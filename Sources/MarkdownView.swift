@@ -15,7 +15,7 @@ struct MarkdownView: View {
             if run.link != nil { linkRanges.append(run.range) }
         }
         for r in codeRanges { a[r].font = .system(size: 15, design: .monospaced); a[r].backgroundColor = Color.hoverFill }
-        for r in linkRanges { a[r].foregroundColor = Color.brand; a[r].underlineStyle = .single }
+        for r in linkRanges { a[r].foregroundColor = Color.brand; a[r].underlineStyle = Text.LineStyle.single }
         return Text(a)
     }
 
