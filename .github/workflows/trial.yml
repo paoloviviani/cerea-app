@@ -1,0 +1,83 @@
+name: trial
+
+# CereaTrial (docs/trial.md): everything of it that runs without a person, and the files for the
+# session on a Mac.
+on:
+  push:
+    branches: ["claude/**", "wt/trial", main]
+    paths:
+      - "Trial/**"
+      - "Core/**"
+      - "scripts/**"
+      - "docs/trial.md"
+      - ".github/workflows/trial.yml"
+  pull_request:
+    paths:
+      - "Trial/**"
+      - "Core/**"
+      - "scripts/**"
+      - "docs/trial.md"
+      - ".github/workflows/trial.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+          go version
+      - name: Core tests
+        timeout-minutes: 10
+        run: swift test --package-path Core
+      - name: Build, sign both ways and run the unattended checks
+        timeout-minutes: 30
+        run: bash scripts/trial-ci.sh "$RUNNER_TEMP/trial"
+      - name: Report
+        if: always()
+        run: |
+          report="$RUNNER_TEMP/trial/report"
+          app="$RUNNER_TEMP/trial/installed/cert/CereaTrial.app/Contents/MacOS/CereaTrial"
+          if [ -x "$app" ] && [ -f "$report/report.json" ]; then
+            "$app" --print "$report" | tee "$report/short.md"
+            cat "$report/short.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report was made."
+          fi
+      - name: Collect the session files
+        if: always()
+        run: |
+          out="$RUNNER_TEMP/session"
+          mkdir -p "$out/scripts" "$out/docs" "$out/report"
+          cp "$RUNNER_TEMP"/trial/zips/*.zip "$out/" 2>/dev/null || true
+          cp scripts/make-signing-cert.sh scripts/trial-keychain.sh scripts/trial-session.sh "$out/scripts/"
+          cp docs/trial.md "$out/docs/"
+          cp "$RUNNER_TEMP"/trial/report/report.* "$out/report/" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CereaTrial-session
+          path: ${{ runner.temp }}/session
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CereaTrial-report
+          path: ${{ runner.temp }}/session/report
+          if-no-files-found: warn
