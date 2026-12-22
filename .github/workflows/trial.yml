@@ -28,7 +28,8 @@ jobs:
   trial:
     # GitHub often has no Apple silicon runner to give (docs/trial.md).
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 75
+    # More than the steps' limits together (85), so that a step ends first and the rest still runs.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v5
@@ -48,7 +49,8 @@ jobs:
         timeout-minutes: 5
         run: bash scripts/test-trial-scripts.sh
       - name: Build, sign both ways and run the unattended checks
-        timeout-minutes: 40
+        # The checks alone may take 33 minutes at their limits (CommandLineTool.parts), then four builds.
+        timeout-minutes: 60
         run: bash scripts/trial-ci.sh "$RUNNER_TEMP/trial"
       # The core tests again, against the galopin and Node the build made.
       - name: Core tests with a real galopin
