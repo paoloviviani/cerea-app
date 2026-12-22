@@ -33,7 +33,8 @@ final class SignInSessionTests: XCTestCase {
 
     private func session(_ server: URL? = nil, store: TokenStore? = nil) throws -> SignInSession {
         let clock = clock
-        return try SignInSession(server: server ?? fake.address, store: store ?? self.store, now: { clock.now })
+        return try SignInSession(server: server ?? fake.address, store: store ?? self.store, now: { clock.now },
+                                 sleep: { clock.sleep($0) })
     }
 
     private func answer(_ attempt: SignInAttempt, allow: Bool = true) throws -> SignInReturn {
@@ -225,7 +226,7 @@ final class SignInSessionTests: XCTestCase {
         XCTAssertEqual(fake.grants("refresh_token"), 1)
     }
 
-    func testALostAnswerIsAskedForAgainOnce() async throws {
+    func testALostAnswerIsAskedForAgain() async throws {
         let s = try await signedIn()
         let id = try XCTUnwrap(entry()?.signInID)
         clock.advance(900)
@@ -237,13 +238,13 @@ final class SignInSessionTests: XCTestCase {
         _ = try await s.me()
     }
 
-    func testTwoLostAnswersKeepTheTokens() async throws {
+    func testThreeLostAnswersKeepTheTokens() async throws {
         let s = try await signedIn()
         let before = try entry()
         clock.advance(900)
-        fake.set { $0.lostAnswers = 2 }
+        fake.set { $0.lostAnswers = 3 }
         await expect(.unavailable(retryAfter: nil)) { try await s.accessToken() }
-        XCTAssertEqual(fake.grants("refresh_token"), 2)
+        XCTAssertEqual(fake.grants("refresh_token"), 3)
         XCTAssertEqual(try entry(), before)
         // Still within the server's window, and the pair it made is unused.
         _ = try await s.accessToken()
@@ -268,6 +269,146 @@ final class SignInSessionTests: XCTestCase {
         let result = await tasks[0].result
         XCTAssertThrowsError(try result.get()) { XCTAssertEqual($0 as? SignInError, .unavailable(retryAfter: nil)) }
         XCTAssertEqual(fake.grants("refresh_token"), 1)
+    }
+
+    // MARK: A failure after the server may have rotated
+
+    func testA503AfterRotatingIsAskedForAgainAfterRetryAfter() async throws {
+        let s = try await signedIn()
+        let id = try XCTUnwrap(entry()?.signInID)
+        clock.advance(900)
+        fake.set { $0.failuresAfterActing = 1 }
+        let token = try await s.accessToken()
+        XCTAssertEqual(clock.slept, [5])
+        XCTAssertEqual(fake.grants("refresh_token"), 2)
+        XCTAssertEqual(Set(fake.requests("/auth/token").suffix(2).map(\.body)).count, 1, "the same token")
+        XCTAssertEqual(try entry()?.accessToken, token)
+        XCTAssertTrue(fake.isLive(id))
+        _ = try await s.me()
+    }
+
+    func testARetryAfterThatDoesNotFitIsNotWaitedFor() async throws {
+        let s = try await signedIn()
+        clock.advance(900)
+        fake.set { $0.failuresAfterActing = 1; $0.failureRetryAfter = 60 }
+        _ = try await s.accessToken()
+        XCTAssertEqual(clock.slept, [])
+        XCTAssertEqual(fake.grants("refresh_token"), 2)
+    }
+
+    func testAServerThatKeepsFailingIsAskedThreeTimes() async throws {
+        let s = try await signedIn()
+        let before = try entry()
+        clock.advance(900)
+        fake.set { $0.failuresAfterActing = 9 }
+        await expect(.unavailable(retryAfter: 5)) { try await s.accessToken() }
+        XCTAssertEqual(fake.grants("refresh_token"), 3)
+        XCTAssertEqual(clock.slept, [5, 5])
+        XCTAssertEqual(try entry(), before)
+        await expect(.unavailable(retryAfter: 5)) { try await s.accessToken() }
+        XCTAssertEqual(fake.grants("refresh_token"), 3, "not before Retry-After")
+
+        // 15 s after the first send: 12 more would pass the window, which did not start anew.
+        clock.advance(5)
+        fake.set { $0.failuresAfterActing = 1; $0.failureRetryAfter = 12 }
+        _ = try await s.accessToken()
+        XCTAssertEqual(clock.slept, [5, 5])
+        XCTAssertEqual(fake.grants("refresh_token"), 5)
+    }
+
+    func testARotatedTokenAfterTheWindowEndsTheSignIn() async throws {
+        let s = try await signedIn()
+        clock.advance(900)
+        fake.set { $0.failuresAfterActing = 3 }
+        await expect(.unavailable(retryAfter: 5)) { try await s.accessToken() }
+        clock.advance(30)
+        await expect(.signInRequired) { try await s.accessToken() }
+        XCTAssertEqual(fake.grants("refresh_token"), 4)
+        XCTAssertEqual(fake.liveSignIns, 0)
+    }
+
+    func testATokenThatWasNotRotatedStillWorksAfterTheWindow() async throws {
+        let s = try await signedIn()
+        clock.advance(900)
+        fake.set { $0.tokenFailures = [(503, 5), (503, 5), (503, 5)] }
+        await expect(.unavailable(retryAfter: 5)) { try await s.accessToken() }
+        clock.advance(30)
+        _ = try await s.accessToken()
+        XCTAssertEqual(fake.liveSignIns, 1)
+    }
+
+    func testAGoodTokenIsNotHeldUpByTheRepeats() async throws {
+        let clock = clock
+        let (sleeping, asleep) = AsyncStream<Void>.makeStream()
+        let (wake, woken) = AsyncStream<Void>.makeStream()
+        let s = try SignInSession(server: fake.address, store: store, now: { clock.now }, sleep: {
+            asleep.yield(())
+            for await _ in wake { break }
+            clock.sleep($0)
+        })
+        // Should the refresh not behave, the test fails instead of hanging.
+        let watchdog = Task {
+            try await Task.sleep(nanoseconds: 10_000_000_000)
+            woken.finish(); asleep.finish()
+        }
+        defer { watchdog.cancel() }
+        try await signIn(s)
+        let first = try await s.accessToken()
+        clock.advance(850)
+        fake.set { $0.failuresAfterActing = 1 }
+        // Returns while the repeat still waits: the one who started it, and one who came later.
+        let starter = try await s.accessToken()
+        for await _ in sleeping { break }
+        let later = try await s.accessToken()
+        XCTAssertEqual([starter, later], [first, first])
+        XCTAssertEqual(fake.grants("refresh_token"), 1, "one refresh at a time")
+        // Held up after all: the rest would wait for a refresh that is over.
+        if starter != first || later != first { return }
+
+        // A refused token waits for that one refresh.
+        fake.expireAccessTokens()
+        let (waiting, told) = AsyncStream<Int>.makeStream()
+        await s.watchWaiting { told.yield($0) }
+        let refused = Task { try await s.me() }
+        // Once with the old token, and again after its 401.
+        var seen = 0
+        for await _ in waiting { seen += 1; if seen == 2 { break } }
+        woken.yield(())
+        _ = try await refused.value
+        XCTAssertEqual(fake.grants("refresh_token"), 2)
+        XCTAssertNotEqual(try entry()?.accessToken, first)
+    }
+
+    func testAnEarlyRefreshThatIsNeverAnsweredStillHandsOutTheGoodToken() async throws {
+        let s = try await signedIn()
+        let first = try await s.accessToken()
+        clock.advance(850)
+        fake.set { $0.lostAnswers = 3 }
+        let same = try await s.accessToken()
+        XCTAssertEqual(same, first)
+        await s.settle()
+        XCTAssertEqual(fake.grants("refresh_token"), 3)
+    }
+
+    func testARateLimitedEarlyRefreshStillHandsOutTheGoodToken() async throws {
+        let s = try await signedIn()
+        let first = try await s.accessToken()
+        clock.advance(850)
+        fake.set { $0.tokenFailures = [(429, 60)] }
+        let same = try await s.accessToken()
+        XCTAssertEqual(same, first)
+        XCTAssertEqual(fake.grants("refresh_token"), 1, "a 429 is not repeated")
+    }
+
+    func testACodeExchangeThatFailsIsNotRepeated() async throws {
+        let s = try session()
+        let attempt = try await s.start(appName: "a", deviceName: "d", redirectURI: redirect)
+        let back = try answer(attempt)
+        fake.set { $0.failuresAfterActing = 1 }
+        await expect(.unavailable(retryAfter: 5)) { try await s.finish(attempt, back) }
+        await expect(.codeRefused) { try await s.finish(attempt, back) }
+        XCTAssertEqual(fake.grants("authorization_code"), 1)
+        XCTAssertEqual(clock.slept, [])
     }
 
     func testAnAttemptOfAnotherServerIsNotFinishedHere() async throws {
@@ -298,38 +439,41 @@ final class SignInSessionTests: XCTestCase {
         let s = try await signedIn()
         let before = try entry()
         clock.advance(900)
-        fake.set { $0.tokenFailures = [(503, 30)] }
+        fake.set { $0.tokenFailures = [(503, 30), (503, 30), (503, 30)] }
         await expect(.unavailable(retryAfter: 30)) { try await s.accessToken() }
         XCTAssertEqual(try entry(), before)
         clock.advance(10)
         await expect(.unavailable(retryAfter: 20)) { try await s.accessToken() }
-        XCTAssertEqual(fake.grants("refresh_token"), 1, "not asked again before Retry-After")
+        XCTAssertEqual(fake.grants("refresh_token"), 3, "not asked again before Retry-After")
         clock.advance(20)
         fake.set { $0.tokenFailures = [(429, 60)] }
         await expect(.unavailable(retryAfter: 60)) { try await s.accessToken() }
         clock.advance(60)
         _ = try await s.accessToken()
-        XCTAssertEqual(fake.grants("refresh_token"), 3)
+        XCTAssertEqual(fake.grants("refresh_token"), 5)
+        XCTAssertEqual(clock.slept, [], "30 s never fits, and a 429 is not repeated")
     }
 
     func testAnEarlyRefreshThatFailsStillHandsOutTheGoodToken() async throws {
         let s = try await signedIn()
         let first = try await s.accessToken()
         clock.advance(850)
-        fake.set { $0.tokenFailures = [(503, nil)] }
+        fake.set { $0.tokenFailures = [(503, nil), (503, nil), (503, nil)] }
         let same = try await s.accessToken()
         XCTAssertEqual(same, first)
+        await s.settle()
     }
 
     func testAGoodTokenIsHandedOutWhileTheServerAsksToWait() async throws {
         let s = try await signedIn()
         let first = try await s.accessToken()
         clock.advance(850)
-        fake.set { $0.tokenFailures = [(503, 30)] }
+        fake.set { $0.tokenFailures = [(503, 30), (503, 30), (503, 30)] }
         let atOnce = try await s.accessToken()
+        await s.settle()
         let meanwhile = try await s.accessToken()
         XCTAssertEqual([atOnce, meanwhile], [first, first])
-        XCTAssertEqual(fake.grants("refresh_token"), 1)
+        XCTAssertEqual(fake.grants("refresh_token"), 3, "not asked again before Retry-After")
     }
 
     func testNetworkErrorKeepsTheTokens() async throws {
@@ -426,6 +570,24 @@ final class SignInSessionTests: XCTestCase {
         XCTAssertNil(try entry())
     }
 
+    func testSignOutRepeatsARevokeThatFailed() async throws {
+        let s = try await signedIn()
+        fake.set { $0.revokeFailures = 2 }
+        let out = try await s.signOut()
+        XCTAssertEqual(out, .revoked)
+        XCTAssertEqual(clock.slept, [5, 5])
+        XCTAssertEqual(fake.liveSignIns, 0)
+    }
+
+    func testSignOutGivesUpOnARevokeThatKeepsFailing() async throws {
+        let s = try await signedIn()
+        fake.set { $0.revokeFailures = 9 }
+        let out = try await s.signOut()
+        XCTAssertEqual(out, .removedHereOnly)
+        XCTAssertEqual(fake.requests("/auth/revoke").count, 3)
+        XCTAssertNil(try entry())
+    }
+
     func testSignOutWaitsForTheRefreshAndRevokesTheNewToken() async throws {
         let s = try await signedIn()
         clock.advance(900)
@@ -478,6 +640,7 @@ final class SignInSessionTests: XCTestCase {
         let spelled = try XCTUnwrap(URL(string: "https://C.Example:443/chat/"))
         var first: SignInSession? = try SignInSession.shared(server: address, store: store)
         XCTAssertTrue(try SignInSession.shared(server: spelled, store: store) === first)
+        XCTAssertTrue(try SignInSession.shared(typed: " c.example/chat ", store: store) === first)
         XCTAssertFalse(try SignInSession.shared(server: address, store: other) === first)
         XCTAssertFalse(try SignInSession.shared(server: XCTUnwrap(URL(string: "https://c.example")), store: store) === first)
         weak var kept = first
@@ -784,7 +947,7 @@ final class SignInSessionTests: XCTestCase {
         try await signIn(s)
         XCTAssertEqual(try entry()?.account?.username, "countess")
         // A server that does not give it: as before.
-        fake.set { $0.user = SignInAccount(username: "countess") }
+        fake.set { $0.user = SignInAccount(username: "countess"); $0.omitsUserID = true }
         try await signIn(s)
     }
 

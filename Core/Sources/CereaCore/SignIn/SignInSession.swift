@@ -14,14 +14,19 @@ public actor SignInSession {
         case notSignedIn
     }
 
-    /// The server's 30 seconds for repeating a lost refresh, less a margin.
+    /// The server takes a rotated refresh token again for 30 seconds; this is less a margin.
     private static let retryWindow: TimeInterval = 25
+    /// How often one refresh or revoke is sent before giving up.
+    private static let sends = 3
+    /// The longest `Retry-After` a revoke waits for.
+    private static let revokeWait: TimeInterval = 10
 
     public nonisolated let server: URL
     private nonisolated let key: String
     private let store: TokenStore
     private let http: SignInHTTP
     private let now: @Sendable () -> Date
+    private let sleep: @Sendable (TimeInterval) async throws -> Void
     private var discovered: SignInDiscovery?
     private var refreshing: Task<Token, Error>?
     /// A completed sign-in or a sign-out under way; no refresh starts meanwhile.
@@ -29,6 +34,12 @@ public actor SignInSession {
     /// A pair the server gave that could not be saved yet. It is not handed out until it is.
     private var unsaved: SignInEntry?
     private var notBefore: Date?
+    /// A refresh token that may or may not have been rotated, and when it was first sent.
+    private var unsure: (token: String, since: Date)?
+    /// Whether the refresh under way got an answer that says nothing about the rotation.
+    private var doubtful = false
+    /// Callers with a good token, who wait for the refresh only until it is in doubt.
+    private var patient: [CheckedContinuation<Bool, Never>] = []
     /// The `state` of each attempt whose code was sent: a second use would end its sign-in.
     private var spent: Set<String> = []
     /// Callers waiting for the refresh under way, told to the tests.
@@ -48,7 +59,7 @@ public actor SignInSession {
     /// The session for this server's address and store, made on first use and kept while the
     /// process runs: it remembers what the store does not (discovery, codes sent, a pair not saved).
     public static func shared(server: URL, store: TokenStore) throws -> SignInSession {
-        let address = try SignInDiscovery.canonical(Discovery.normalize(server.absoluteString))
+        let address = try SignInDiscovery.serverAddress(server.absoluteString)
         // Resolved the same before and after the directory exists.
         let directory = GalopinHome.resolve(store.directory)
         let key = "\(directory)\n\(address.absoluteString)"
@@ -59,14 +70,28 @@ public actor SignInSession {
         return session
     }
 
+    /// The same for the address as the user typed it.
+    public static func shared(typed: String, store: TokenStore) throws -> SignInSession {
+        try shared(server: SignInDiscovery.serverAddress(typed), store: store)
+    }
+
     /// Only for tests, which need their own clock: the app uses `shared`.
     init(server: URL, store: TokenStore, now: @escaping @Sendable () -> Date, timeout: TimeInterval = 10,
-         sending: (@Sendable (URLRequest) -> Void)? = nil) throws {
-        self.server = try SignInDiscovery.canonical(Discovery.normalize(server.absoluteString))
+         sending: (@Sendable (URLRequest) -> Void)? = nil,
+         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
+             try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
+         }) throws {
+        self.server = try SignInDiscovery.serverAddress(server.absoluteString)
+        self.sleep = sleep
         key = self.server.absoluteString
         self.store = store
         self.now = now
         http = SignInHTTP(timeout: timeout, sending: sending)
+    }
+
+    /// Returns once no refresh is under way, for the tests.
+    func settle() async {
+        while let flight = refreshing { _ = await flight.result }
     }
 
     func watchWaiting(_ told: @escaping @Sendable (Int) -> Void) { onWaiting = told }
@@ -303,7 +328,11 @@ public actor SignInSession {
             }
             // Its own task: a caller that is cancelled does not cancel what the others wait for.
             refreshing = Task {
-                defer { self.refreshing = nil }
+                defer {
+                    self.refreshing = nil
+                    self.release(doubt: false)
+                    self.doubtful = false
+                }
                 // The server keeps the sign-in's id over a refresh.
                 return (try await self.refresh(entry, stale: stale), entry.signInID)
             }
@@ -311,29 +340,72 @@ public actor SignInSession {
         let flight = refreshing!
         waiting += 1
         onWaiting?(waiting)
+        // A token that still works is not held back by the repeats.
+        if stale == nil, let held = try? current(), !held.ended, now() < held.expiresAt, await inDoubt(), now() < held.expiresAt {
+            waiting -= 1
+            try Task.checkCancellation()
+            return (held.accessToken, held.signInID)
+        }
         let result = await flight.result
         waiting -= 1
         try Task.checkCancellation()
         return try result.get()
     }
 
+    /// Waits until the refresh under way is over (false) or in doubt (true).
+    private func inDoubt() async -> Bool {
+        if doubtful { return true }
+        return await withCheckedContinuation { patient.append($0) }
+    }
+
+    private func release(doubt: Bool) {
+        let waiters = patient
+        patient = []
+        for waiter in waiters { waiter.resume(returning: doubt) }
+    }
+
+    /// Sends the refresh token, and again while the answer does not say whether it was rotated: no
+    /// answer, a proxy's 502 or 504, or the server's 503. All within the server's window, counted from
+    /// the first send; `Retry-After` is waited for when it still fits, else it is sent at once.
+    ///
+    /// Once the window is over the token is kept, and the next use sends it: if it was not rotated it
+    /// works; if it was, the pair made then is lost anyway and the answer is "sign in again".
+    private func rotate(_ token: String, at url: URL, _ form: [(String, String)]) async -> (answer: (Data, HTTPURLResponse)?, sent: Date) {
+        let earlier = unsure.flatMap { $0.token == token && now().timeIntervalSince($0.since) < Self.retryWindow ? $0.since : nil }
+        let first = earlier ?? now()
+        var attempt = 1
+        while true {
+            let sent = now()
+            let answer = try? await http.postForm(url, form)
+            let status = answer?.1.statusCode
+            if let status, ![502, 503, 504].contains(status) {
+                // A 429 says nothing about an earlier send.
+                if status != 429 { unsure = nil }
+                return (answer, sent)
+            }
+            unsure = (token, first)
+            doubtful = true
+            release(doubt: true)
+            if attempt == Self.sends { return (answer, sent) }
+            if status == 503, let wait = answer.flatMap({ retryAfter($0.1) }), wait > 0,
+               now().timeIntervalSince(first) + wait < Self.retryWindow {
+                try? await sleep(wait)
+            }
+            if now().timeIntervalSince(first) >= Self.retryWindow { return (answer, sent) }
+            attempt += 1
+        }
+    }
+
     private func refresh(_ entry: SignInEntry, stale: String?) async throws -> String {
         let found = try await discovery()
         let form = [("grant_type", "refresh_token"), ("refresh_token", entry.refreshToken), ("client_id", entry.clientID)]
-        let first = now()
-        // The answer may be what was lost (no answer, or a proxy's 502 or 504): the same token
-        // once more, while the server allows it.
-        var answer = try? await http.postForm(found.token, form)
-        if answer.map({ [502, 504].contains($0.1.statusCode) }) ?? true, now().timeIntervalSince(first) < Self.retryWindow,
-           let second = try? await http.postForm(found.token, form) {
-            answer = second
-        }
+        let (answer, sent) = await rotate(entry.refreshToken, at: found.token, form)
         guard let (data, response) = answer else { throw SignInError.unavailable(retryAfter: nil) }
         // The entry as it is now: `me` may have stored the account meanwhile.
         // A store that cannot be read must not cost the new pair.
         let latest = (try? current()).flatMap { $0.signInID == entry.signInID ? $0 : nil } ?? entry
         if response.statusCode == 200 {
-            var new = try Self.entry(data, sent: first, clientID: entry.clientID, deviceName: entry.deviceName)
+            var new = try Self.entry(data, sent: sent, clientID: entry.clientID, deviceName: entry.deviceName)
             new.account = latest.account
             try keep(new)
             notBefore = nil
@@ -347,16 +419,25 @@ public actor SignInSession {
         }
         let error = Self.failure(response)
         if case .unavailable(let wait) = error, let wait { notBefore = now().addingTimeInterval(wait) }
-        // The server did not rotate, so a token that has not expired still works.
-        if [429, 503].contains(response.statusCode), stale == nil, now() < entry.expiresAt { return entry.accessToken }
+        // Not rotated, so a token that has not expired still works. After no answer or a 502, 503 or
+        // 504, callers with such a token have it already.
+        if response.statusCode == 429, stale == nil, now() < entry.expiresAt { return entry.accessToken }
         throw error
     }
 
-    /// Only called inside `exclusively`, so a cancelled caller does not stop it.
+    /// Only called inside `exclusively`, so a cancelled caller does not stop it. Repeated after a 503
+    /// that says when; revoking twice does no harm.
     @discardableResult
     private func revoke(_ token: String, at found: SignInDiscovery) async -> Bool {
-        let answer = try? await http.postForm(found.revoke, [("token", token)])
-        return answer?.1.statusCode == 200
+        var attempt = 1
+        while let (_, response) = try? await http.postForm(found.revoke, [("token", token)]) {
+            if response.statusCode == 200 { return true }
+            guard response.statusCode == 503, attempt < Self.sends,
+                  let wait = retryAfter(response), wait <= Self.revokeWait else { return false }
+            try? await sleep(wait)
+            attempt += 1
+        }
+        return false
     }
 
     private func fetchMe(_ found: SignInDiscovery, token: String) async throws -> Me {

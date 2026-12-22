@@ -55,12 +55,16 @@ final class SignInPartsTests: XCTestCase {
             let body = #"{"apiBasePath":"/chat/api/v3","issuer":"\#(issuer)","signIn":{"available":true,"authorize":"a","token":"t","revoke":"r"}}"#
             _ = try SignInDiscovery.parse(Data(body.utf8), server: server)
         }
-        for same in ["https://c.example/chat", "https://C.Example:443/chat/", "HTTPS://c.example/chat"] {
-            XCTAssertNoThrow(try parse(same, server: server), same)
+        XCTAssertNoThrow(try parse("https://c.example/chat", server: server))
+        XCTAssertNoThrow(try parse("https://xn--bcher-kva.example",
+                                   server: SignInDiscovery.serverAddress("b\u{fc}cher.example")))
+        // Exactly equal to the address asked, which is normalised; the issuer is not.
+        for respelled in ["https://c.example/chat/", "https://C.Example/chat", "HTTPS://c.example/chat",
+                          "https://c.example:443/chat"] {
+            XCTAssertThrowsError(try parse(respelled, server: server), respelled) {
+                XCTAssertEqual($0 as? SignInError, .issuerMismatch)
+            }
         }
-        XCTAssertNoThrow(try parse("https://c.example/chat", server: SignInDiscovery.canonical(XCTUnwrap(URL(string: "https://C.example:443/chat")))))
-        XCTAssertNoThrow(try parse("https://xn--bcher-kva.example", server: Discovery.normalize("https://b\u{fc}cher.example")))
-        XCTAssertNoThrow(try parse("http://LocalHost:80/chat", server: XCTUnwrap(URL(string: "http://localhost/chat"))))
         for other in ["https://c.example", "https://c.example/Chat", "https://c.example/chat/x", "https://c.example:8443/chat",
                       "https://evil.example/chat", "https://c.example@evil.example/chat", "http://c.example/chat", "i", ""] {
             XCTAssertThrowsError(try parse(other, server: server), other) {
@@ -83,6 +87,25 @@ final class SignInPartsTests: XCTestCase {
         XCTAssertThrowsError(try Discovery.normalize("HTTP://c.example"))
         let punycode = "https://xn--bcher-kva.example"
         XCTAssertEqual(try Discovery.normalize("https://B\u{dc}CHER.example").absoluteString.lowercased(), punycode)
+    }
+
+    /// As `serverAddress` in the server's `tests/native-client.ts`.
+    func testTheAddressAsTyped() throws {
+        for (typed, asked) in [
+            (" C.Example ", "https://c.example"),
+            ("c.example:443/Chat//?x=1#y", "https://c.example/Chat"),
+            ("HTTPS://C.EXAMPLE:443/chat/", "https://c.example/chat"),
+            ("localhost:5311", "https://localhost:5311"),
+            ("127.0.0.1/chat", "https://127.0.0.1/chat"),
+            ("http://LocalHost:80/chat", "http://localhost/chat"),
+            ("https://B\u{dc}CHER.example", "https://xn--bcher-kva.example"),
+            ("XN--BCHER-KVA.example", "https://xn--bcher-kva.example"),
+        ] {
+            XCTAssertEqual(try SignInDiscovery.serverAddress(typed).absoluteString, asked, typed)
+        }
+        for refused in ["", "  ", "http://c.example", "ftp://c.example", "https://a@c.example"] {
+            XCTAssertThrowsError(try SignInDiscovery.serverAddress(refused), refused)
+        }
     }
 
     func testTheAuthorizeAddress() throws {

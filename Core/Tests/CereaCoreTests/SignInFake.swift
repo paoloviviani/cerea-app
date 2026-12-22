@@ -13,6 +13,10 @@ final class TestClock: @unchecked Sendable {
     private var time = Date(timeIntervalSince1970: 1_000_000)
     var now: Date { lock.lock(); defer { lock.unlock() }; return time }
     func advance(_ seconds: TimeInterval) { lock.lock(); time += seconds; lock.unlock() }
+    private var naps: [TimeInterval] = []
+    var slept: [TimeInterval] { lock.lock(); defer { lock.unlock() }; return naps }
+    /// A sleep that takes no real time: the clock moves on.
+    func sleep(_ seconds: TimeInterval) { lock.lock(); naps.append(seconds); time += seconds; lock.unlock() }
 }
 
 /// A Cerea as far as an app sees it: discovery, consent, token, revoke and me under `/chat`, with
@@ -54,11 +58,16 @@ final class FakeCerea: @unchecked Sendable {
     private var log: [Request] = []
 
     // What the tests set. Guarded by `lock` through `set`.
-    var user = SignInAccount(username: "ada", name: "Ada", email: "ada@example.org")
+    var user = SignInAccount(id: "u1", username: "ada", name: "Ada", email: "ada@example.org")
     var discoveryOverride: (status: Int, body: String)?
     var tokenFailures: [(status: Int, retryAfter: Int?)] = []
     /// Token answers to lose after the request has been acted on.
     var lostAnswers = 0
+    /// Token requests to act on and then answer as an unexpected failure: 503 with this `Retry-After`.
+    var failuresAfterActing = 0
+    var failureRetryAfter = 5
+    /// Revocations to answer as an unexpected failure, nothing done.
+    var revokeFailures = 0
     var lifetime = 900
     var redirectTo: [String: String] = [:]
     var reauthOnMe = false
@@ -66,6 +75,8 @@ final class FakeCerea: @unchecked Sendable {
     var meStatus: Int?
     var revokeStatus: Int?
     var meExtra = ""
+    /// `me` as before the server gave `user.id`.
+    var omitsUserID = false
     /// A request whose path ends in `holdPath` has its answer made and then waits here until the test
     /// lets it go.
     var hold: DispatchSemaphore?
@@ -116,8 +127,8 @@ final class FakeCerea: @unchecked Sendable {
     private func next(_ prefix: String) -> String { counter += 1; return "\(prefix)\(counter)-SECRET" }
 
     /// The consent page and the user's click: the query the browser takes back to the app, or nil
-    /// where Cerea shows an error page and redirects nowhere. For a `sign_in_id` that has ended or
-    /// is not the user's, the click is the page's "Back to the app" link.
+    /// where Cerea shows an error page and redirects nowhere. For a `sign_in_id` that has ended, or
+    /// is not this user's and app's, the click is the page's "Back to the app" link.
     func consent(_ url: URL, allow: Bool = true) -> String? {
         locked {
             guard url.path == "/chat/app-sign-in",
@@ -128,11 +139,10 @@ final class FakeCerea: @unchecked Sendable {
                   SignInName.clean(client) == client, SignInName.clean(device, fallback: "-") == device else { return nil }
             var renew: String?
             if let id = q["sign_in_id"] {
-                guard let old = signIns[id], !old.ended, old.user == user else {
+                guard let old = signIns[id], !old.ended, old.user == user, old.appName == client else {
                     return FormEncoding.encode([("error", "invalid_request"), ("error_description", "unknown_sign_in_id"),
                                                 ("state", state), ("iss", issuer)])
                 }
-                guard old.appName == client else { return nil }
                 renew = id
             }
             var answer = [("state", state), ("iss", issuer)]
@@ -202,6 +212,11 @@ final class FakeCerea: @unchecked Sendable {
         json(["type": "urn:cerea:error:\(code)", "title": code, "status": status, "detail": code, "code": code, "requestId": "r"])
     }
 
+    private func unexpected(_ retryAfter: Int) -> (Int, [String], String) {
+        (503, ["Retry-After: \(retryAfter)"],
+         json(["error": "temporarily_unavailable", "error_description": "Try again shortly."]))
+    }
+
     private func answer(_ r: Request) -> (Int, [String], String) {
         if let to = redirectTo.first(where: { r.path.hasSuffix($0.key) })?.value { return (307, ["Location: \(to)"], "") }
         let cookie = ["Set-Cookie: session=abc; Path=/"]
@@ -218,9 +233,17 @@ final class FakeCerea: @unchecked Sendable {
                 return (f.status, f.retryAfter.map { ["Retry-After: \($0)"] } ?? [], json(["error": "temporarily_unavailable"]))
             }
             let (status, body) = token(FormEncoding.decode(r.body) ?? [:])
+            if failuresAfterActing > 0 {
+                failuresAfterActing -= 1
+                return unexpected(failureRetryAfter)
+            }
             return (status, cookie, body)
         case "/chat/api/v3/auth/revoke":
             if let revokeStatus { return (revokeStatus, [], "{}") }
+            if revokeFailures > 0 {
+                revokeFailures -= 1
+                return unexpected(5)
+            }
             let sent = FormEncoding.decode(r.body)?["token"] ?? ""
             for (id, s) in signIns where s.refresh == sent || s.access == sent { signIns[id]!.ended = true }
             return (200, [], "{}")
@@ -238,8 +261,9 @@ final class FakeCerea: @unchecked Sendable {
             if let meStatus { return (meStatus, ["Retry-After: 5"], problem(meStatus, "unavailable")) }
             let user: [String: Any] = ["username": s.user.username ?? NSNull(), "name": s.user.name ?? NSNull(),
                                        "email": s.user.email ?? NSNull(), "avatarUrl": NSNull()]
+            // The server always gives an id, one per user.
             var named = user
-            if let id = s.user.id { named["id"] = id }
+            if !omitsUserID { named["id"] = s.user.id ?? "id-" + (s.user.username ?? s.user.email ?? "") }
             var body = json(["user": named, "version": "0.96.0", "features": ["chat": false, "projects": true],
                              "client": ["kind": "app", "appName": s.appName, "deviceName": "d"],
                              "limits": ["maxAttachmentBytes": 10, "messagesPerMinute": NSNull()], "later": 1])

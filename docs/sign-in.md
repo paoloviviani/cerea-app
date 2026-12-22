@@ -8,15 +8,17 @@ does not use it yet: v3 has no chat, so the app keeps its cookie sign-in.
 `SignInSession.shared` gives the same session for a store and server to everyone in the process (a
 refresh token works once), and keeps it while the process runs.
 
-The address must be the server's public one (its `PUBLIC_ORIGIN` and base path): discovery has to
-name the address that was asked, or nothing is sent (`issuerMismatch`). Scheme and host may differ in
-case and a default port may be written or left out; another host name, IP address, port or path is
-refused. An international host name can be typed in Unicode or as punycode (tried on Linux, not on
-Apple systems).
+The address the user typed is normalised as the server's contract says: https when it has no scheme
+(also for this device: write `http://` for plain http, which only this device gets), host in lower
+case and punycode, default port, query, fragment and trailing slashes dropped, base path kept. It
+must then be the server's public one (its `PUBLIC_ORIGIN` and base path): discovery's `issuer` has to
+equal it exactly, or nothing more is sent (`issuerMismatch`). Unlike the server's `serverAddress`,
+`.` and `..` in the path are not resolved and a long IPv6 address is not shortened, so such spellings
+are refused. An international host name was tried on Linux, not on Apple systems.
 
 ```swift
 let store = TokenStore(directory: support + "/sign-in")   // a directory of its own
-let session = try SignInSession.shared(server: address, store: store)
+let session = try SignInSession.shared(typed: address, store: store)
 
 // macOS: the browser comes back to 127.0.0.1.
 let listener = try LoopbackReturn()
@@ -45,8 +47,8 @@ What the app has to handle (`SignInError`):
 | `issuerMismatch` | Ask for the server's public address. |
 | `notSignedIn` from `finish` or `start(renewing:)` | The user signed out meanwhile. Nothing to do. |
 | `storage` from `finish` | A new sign-in was revoked and the old one kept. A renewal is kept in memory and saved later. |
-| `unavailable(retryAfter:)` | Try again later. The tokens are kept. |
-| `cancelled` | The user said no. Not a failure. |
+| `unavailable(retryAfter:)` | Try again later. The tokens are kept. From `finish`, start the sign-in again: the code is not sent twice. |
+| `cancelled` | The user said no, or pressed "Back to the app" on a page saying the sign-in cannot be made recent enough or lasting. Not a failure. |
 
 `signOut()` says `removedHereOnly` when the server could not be told: show that.
 When signing out, the app cancels an open `LoopbackReturn` or web sign-in window.
@@ -60,8 +62,22 @@ When signing out, the app cancels an open `LoopbackReturn` or web sign-in window
 - **Accounts.** A renewal of the sign-in held is the same account when the same `sign_in_id` comes
   back (the server renews only the user's own). After any other sign-in over a kept one, `user.id` is
   compared when both sides have it, else the user name and e-mail, or the name when there is neither.
-- **Lost answers.** A refresh is repeated once, a code never. Apple's `URLSession` retries by itself
-  only requests whose HTTP method is idempotent, and these are `POST`
+- **A refresh that may or may not have rotated** (no answer, a proxy's 502 or 504, the server's 503)
+  sends the same token again, three sends in all, one refresh at a time. The server takes a rotated
+  token for 30 seconds, so nothing is sent again once 25 have passed since the first send.
+  `Retry-After` is waited for when it fits in that, else the token is sent again at once. Callers
+  whose access token has not expired get it as soon as the first answer is in doubt. That token stops
+  working if the server did rotate: `send` then gets a 401, waits for the refresh and repeats, but
+  someone who only asked `accessToken()` sees the 401 themself. A sign-out or finished sign-in waits
+  for the repeats.
+- **After those 30 seconds** the tokens are kept and the next use sends the old one once (and repeats
+  it as above, if that answer is in doubt too). If the server had not rotated, it works. If it had,
+  the new pair is lost whatever the app does: the server ends the sign-in as reused and the app says
+  `signInRequired`. Dropping the tokens ourselves would force a new sign-in also in the first case.
+- **A code** is never sent twice: a second use ends the sign-in it made.
+- **A revoke** answered 503 with a `Retry-After` of at most 10 seconds is repeated, three sends in all.
+- **The network's own retries.** Apple's `URLSession` retries by itself only requests whose HTTP
+  method is idempotent, and these are `POST`
   ([QA1941](https://developer.apple.com/library/archive/qa/qa1941/_index.html)). The same note says
   a proxy on the way might still retry, which the client cannot prevent: a repeated code would end
   the new sign-in (sign in again), a repeated refresh is what the server's 30 seconds allow for.
@@ -86,5 +102,5 @@ When signing out, the app cancels an open `LoopbackReturn` or web sign-in window
 CEREA_SIGNIN_SERVER=https://cerea.example.org swift test --package-path Core --filter SignInReal
 ```
 
-It prints the address to open (or runs the program named in `CEREA_SIGNIN_BROWSER` with it), and asks
-to be allowed twice.
+It prints each address to open and what to press there: allow, allow, "Back to the app", cancel. With
+`CEREA_SIGNIN_BROWSER` it runs that program with the address and `allow`, `back` or `cancel` instead.

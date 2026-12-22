@@ -34,6 +34,15 @@ public struct SignInDiscovery: Equatable, Sendable {
         return c.url ?? url
     }
 
+    /// What a user typed, as `serverAddress` in the server's `tests/native-client.ts`: https without
+    /// a scheme, also for this device; host in lower case and punycode; no default port, query,
+    /// fragment or trailing slash; the base path kept. Plain http stays for this device only.
+    static func serverAddress(_ typed: String) throws -> URL {
+        var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty, !text.contains("://") { text = "https://" + text }
+        return canonical(try Discovery.normalize(text))
+    }
+
     /// An address from discovery is a path on the server. Anything that names a scheme or a host,
     /// or resolves to another origin, is refused.
     static func resolve(_ path: String, server: URL) throws -> URL {
@@ -56,16 +65,15 @@ public struct SignInDiscovery: Equatable, Sendable {
             throw SignInError.signInUnavailable
         }
         // Or a hostile server could name an honest one's issuer, send the browser there and be given
-        // its code and our verifier (server mix-up).
-        guard let issuer = try? Discovery.normalize(wire.issuer),
-              canonical(issuer).absoluteString == canonical(server).absoluteString else { throw SignInError.issuerMismatch }
+        // its code and our verifier (server mix-up). Exactly equal, as RFC 8414 wants.
+        guard Data(wire.issuer.utf8) == Data(server.absoluteString.utf8) else { throw SignInError.issuerMismatch }
         return try SignInDiscovery(name: wire.name ?? server.host ?? "Cerea", issuer: wire.issuer,
                                    apiBase: resolve(wire.apiBasePath, server: server),
                                    authorize: resolve(authorize, server: server),
                                    token: resolve(token, server: server), revoke: resolve(revoke, server: server))
     }
 
-    /// `server` is the canonical address (`Discovery.normalize`).
+    /// `server` is the address from `serverAddress`.
     static func fetch(server: URL, http: SignInHTTP) async throws -> SignInDiscovery {
         let data: Data, response: HTTPURLResponse
         do {
