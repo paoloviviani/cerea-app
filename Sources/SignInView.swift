@@ -5,7 +5,7 @@ import SwiftUI
 /// Once it lands back in Cerea, its session is handed to the native calls.
 struct SignInView: View {
     @ObservedObject var app: AppModel
-    @State private var checking = false
+    @State private var checking = RepeatCheck()
 
     var body: some View {
         if let server = app.server {
@@ -23,10 +23,12 @@ struct SignInView: View {
         }
     }
 
+    /// A page that finishes while a check runs may be the one that is signed in: it is checked again.
     private func check() {
-        guard !checking else { return }
-        checking = true
-        Task { await app.adoptWebSession(); checking = false }
+        guard checking.request() else { return }
+        Task {
+            repeat { await app.adoptWebSession() } while checking.finished()
+        }
     }
 }
 

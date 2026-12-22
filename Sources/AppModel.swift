@@ -171,7 +171,9 @@ final class AppModel: ObservableObject {
         await adoptCookies()
         guard let api, let facts = await api.signInFacts(),
               let origin = try? Discovery.signInOrigin(facts, host: api.server.name),
-              let updated = api.server.learning(issuer: origin), self.api === api else { return self.api?.server }
+              let updated = api.server.learning(issuer: origin), self.api === api,
+              // Forgotten while asking: `api` follows only later, so saving would bring the server back.
+              servers.server == api.server else { return servers.server }
         // The API first: then saving the server is not a change of server, and the sign-in page stays.
         self.api = API(server: updated)
         servers.save(updated)
