@@ -1,3 +1,4 @@
+import CereaCore
 import SwiftUI
 
 /// The one place the web view is still needed: the sign-in page belongs to the identity provider.
@@ -9,12 +10,12 @@ struct SignInView: View {
     var body: some View {
         if let server = app.server {
             NavigationStack {
-                CereaWebView(server: server, onFinish: { check() })
+                CereaWebView(server: server, signingIn: true, onFinish: { check() })
                     .ignoresSafeArea(edges: .bottom)
                     .navigationTitle("Sign in to \(server.name)")
-                    .navigationBarTitleDisplayMode(.inline)
+                    .inlineTitle()
                     .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
+                        ToolbarItem(placement: .barTrailing) {
                             Button("Change server") { Task { await app.changeServer() } }
                         }
                     }

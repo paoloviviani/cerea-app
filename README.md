@@ -1,7 +1,7 @@
 # Cerea app
 
 A native SwiftUI client for [Cerea](https://github.com/paoloviviani/cerea), the self-hosted chat
-front end, for **iPhone, iPad and Mac** from one codebase. It is not a web view wrapped in an app:
+front end, for **iPhone, iPad and Mac** from one codebase (two app targets: iOS and native macOS). It is not a web view wrapped in an app:
 the chat list, conversations, Markdown rendering, composer and the Agents tab are all SwiftUI.
 
 > **Unofficial and early.** This is an independent project, not part of Cerea and not endorsed by
@@ -27,25 +27,32 @@ the chat list, conversations, Markdown rendering, composer and the Agents tab ar
 ## Requirements
 
 - Xcode 16 or newer, macOS with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
-- iOS / iPadOS 17 or newer; macOS 14 or newer (the Mac build uses Mac Catalyst).
+- iOS / iPadOS 17 or newer; macOS 14 or newer.
 - A free Apple ID is enough to run it on your own devices (the app then expires after 7 days and
   needs reinstalling). No paid developer account is needed.
 
 ## Build
 
 ```sh
-./generate.sh          # first run creates project.local.yml and stops
-# edit project.local.yml: your Apple team id, and a bundle id of your own
 ./generate.sh          # generates CereaPad.xcodeproj
 open CereaPad.xcodeproj
 ```
 
-Then pick a destination in Xcode: an iPhone or iPad (real or simulator), or **My Mac (Mac Catalyst)**.
-On a real iPhone or iPad, enable Developer Mode, and trust your developer profile in
-Settings → General → VPN & Device Management the first time.
+Then pick a scheme and destination in Xcode: **CereaPad** on an iPhone or iPad (real or simulator), or
+**CereaMac** on My Mac. The Mac app is not sandboxed and is signed to run locally.
+
+To run on a real iPhone or iPad, copy `project.local.yml.example` to `project.local.yml`, put your
+Apple team id (and a bundle id prefix of your own) in it, and run `./generate.sh` again. Enable
+Developer Mode on the device, and trust your developer profile in Settings → General → VPN & Device
+Management the first time.
 
 `project.local.yml`, the generated `.xcodeproj` and build folders are git-ignored, so your team id
-never lands in the repository.
+never lands in the repository. If you run `xcodegen generate` yourself, set `CEREA_LOCAL=YES` to
+have the local file read. The bundle id prefix and repository addresses are at the top of
+`project.yml`.
+
+On the Mac, closing the window leaves Cerea in the menu bar. Cmd-N starts a chat, Cmd-F searches
+chats, Cmd-R refreshes and Cmd-, opens Settings.
 
 ## First run
 
@@ -66,7 +73,9 @@ Cerea's OpenAI-compatible `/v1` gateway or API keys.
 
 App Transport Security is set to allow arbitrary loads, because self-hosted servers are often on a
 private address or use a self-signed certificate; the certificate pinning above is what protects
-those connections.
+those connections. Certificate exceptions are offered for the server's host and the sign-in host
+only. While signing in, the sign-in page may pass through other https sites (a provider that
+delegates to another); outside sign-in, links to other sites open in the browser.
 
 ## Status
 
@@ -80,13 +89,14 @@ chats, and the whole Agents tab including approvals. Treat it as a preview and e
 
 Not implemented: taking a photo with the camera, audio files and voice input, attachments in agent sessions, retry/edit/branches, artifacts and document editing,
 older agent history, diffs, file browsing and terminals, subagent views, push notifications,
-several server profiles, Mac-specific layout and keyboard shortcuts.
+several server profiles.
 
 ## Layout
 
 ```
-Sources/   SwiftUI app: AppModel, API, AgentsAPI, ChatSession, AgentTranscript, views, theme
-Resources/ asset catalog (generated Info.plist and entitlements are git-ignored)
+Sources/   SwiftUI apps: AppModel, API, AgentsAPI, ChatSession, views, theme, Platform.swift
+Core/      CereaCore package: models, parsing, host rules; `swift test --package-path Core` (Linux too)
+Resources/ asset catalog
 project.yml  XcodeGen spec (project.local.yml holds your signing settings)
 ```
 

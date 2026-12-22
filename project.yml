@@ -1,40 +1,51 @@
 name: CereaPad
-# Your own signing team and bundle id go in project.local.yml (git-ignored); ./generate.sh creates it from the example.
+# Your signing team and bundle ids go in project.local.yml (git-ignored, optional). XcodeGen reads it
+# only when CEREA_LOCAL=YES, which ./generate.sh sets when the file exists.
 include:
   - path: project.local.yml
+    enable: ${CEREA_LOCAL}
 options:
-  bundleIdPrefix: io.github.marcosanti
   deploymentTarget:
     iOS: "17.0"
+    macOS: "14.0"
 settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    # The names and addresses of this distribution, in this one place.
+    CEREA_BUNDLE_PREFIX: org.cerea.app
+    CEREA_REPOSITORY_URL: https://github.com/paoloviviani/cerea-app
+    CEREA_UPDATE_URL: https://github.com/paoloviviani/cerea-app/releases
+packages:
+  CereaCore:
+    path: Core
+targetTemplates:
+  app:
+    type: application
+    sources: [Sources, Resources]
+    dependencies:
+      - package: CereaCore
+    scheme: {}
 targets:
   CereaPad:
-    type: application
+    templates: [app]
     platform: iOS
-    sources: [Sources, Resources]
-    entitlements:
-      path: Resources/CereaPad.entitlements
-      properties:
-        com.apple.security.app-sandbox: true
-        com.apple.security.network.client: true
-        com.apple.security.device.camera: true
-        com.apple.security.device.audio-input: true
-        com.apple.security.files.user-selected.read-write: true
     info:
-      path: Resources/Info.plist
+      path: Generated/iOS/Info.plist
       properties:
         CFBundleDisplayName: Cerea
         UILaunchScreen: {}
+        # App Transport Security stays off. Cerea servers are any address the user types, often with a
+        # self-signed or private-CA certificate that the app pins by fingerprint, and ATS can fail such
+        # a connection whatever the challenge handler answers. NSAllowsLocalNetworking covers only local
+        # names and addresses, and beside it NSAllowsArbitraryLoads would be ignored; per-domain
+        # exceptions cannot be listed ahead. The app itself refuses http except to this device.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
     settings:
       base:
-        SUPPORTS_MACCATALYST: YES
-        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        PRODUCT_BUNDLE_IDENTIFIER: $(CEREA_BUNDLE_PREFIX)
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
@@ -45,3 +56,27 @@ targets:
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Cerea uses the microphone for voice input."
         INFOPLIST_KEY_NSCameraUsageDescription: "Cerea uses the camera when you attach a photo."
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Cerea reads the photos you choose to attach."
+  CereaMac:
+    templates: [app]
+    platform: macOS
+    info:
+      path: Generated/Mac/Info.plist
+      properties:
+        CFBundleDisplayName: Cerea
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSMicrophoneUsageDescription: "Cerea uses the microphone for voice input."
+        NSCameraUsageDescription: "Cerea uses the camera when you attach a photo."
+        # As on iOS, above.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_NAME: Cerea
+        # Electron's app is org.cerea.desktop; this one stays apart while both exist.
+        PRODUCT_BUNDLE_IDENTIFIER: $(CEREA_BUNDLE_PREFIX).native
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # No sandbox: the app is to start helper programs.
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: NO
+        CODE_SIGN_IDENTITY: "-"

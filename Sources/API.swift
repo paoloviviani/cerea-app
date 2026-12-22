@@ -1,3 +1,4 @@
+import CereaCore
 import Foundation
 
 enum APIError: LocalizedError {
@@ -143,24 +144,12 @@ final class API: NSObject, URLSessionDelegate, @unchecked Sendable {
 
     func models() async throws -> [ModelInfo] {
         let arr = try await get("/api/v2/models") as? [[String: Any]] ?? []
-        return arr.compactMap { m in
-            guard let id = m["id"] as? String else { return nil }
-            if m["unlisted"] as? Bool == true { return nil }
-            let name = (m["displayName"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (m["name"] as? String) ?? id
-            let ex = (m["promptExamples"] as? [[String: Any]] ?? []).compactMap { e -> PromptExample? in
-                guard let p = e["prompt"] as? String, !p.isEmpty else { return nil }
-                return PromptExample(title: (e["title"] as? String) ?? p, prompt: p)
-            }
-            return ModelInfo(id: id, name: name, description: m["description"] as? String, examples: ex, multimodal: m["multimodal"] as? Bool ?? false)
-        }
+        return arr.compactMap(ModelInfo.init)
     }
 
     func projects() async -> [ProjectInfo] {
         let o = (try? await get("/api/v2/projects")) as? [String: Any]
-        return (o?["data"] as? [[String: Any]] ?? []).compactMap {
-            guard let id = $0["id"] as? String, let n = $0["name"] as? String else { return nil }
-            return ProjectInfo(id: id, name: n)
-        }
+        return (o?["data"] as? [[String: Any]] ?? []).compactMap(ProjectInfo.init)
     }
 
     /// Whether this deployment offers the Agents panel to the signed-in user.
