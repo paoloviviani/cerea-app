@@ -31,11 +31,13 @@ public struct TrialReport: Codable, Equatable, Sendable {
         public var gating: Bool
         public var numbers: [String: Double]
         public var detail: String
+        /// Whether the short report shows the detail of a pass too (what a pass did not prove).
+        public var keepDetail: Bool?
 
         public init(_ id: String, _ part: Part, _ title: String, _ status: Status, gating: Bool = true,
-                    numbers: [String: Double] = [:], detail: String = "") {
+                    numbers: [String: Double] = [:], detail: String = "", keepDetail: Bool? = nil) {
             self.id = id; self.part = part; self.title = title; self.status = status
-            self.gating = gating; self.numbers = numbers; self.detail = detail
+            self.gating = gating; self.numbers = numbers; self.detail = detail; self.keepDetail = keepDetail
         }
     }
 
@@ -80,7 +82,7 @@ public struct TrialReport: Codable, Equatable, Sendable {
         value == value.rounded() && abs(value) < 1e12 ? String(Int(value)) : String(format: "%.1f", value)
     }
 
-    /// `short` leaves out the details of checks that passed.
+    /// `short` leaves out the details of checks that passed, unless they ask to be kept.
     public func markdown(short: Bool = false) -> String {
         var out = ["# CereaTrial report", ""]
         for key in system.keys.sorted() { out.append("- \(key): \(system[key] ?? "")") }
@@ -100,7 +102,7 @@ public struct TrialReport: Codable, Equatable, Sendable {
                 if !c.numbers.isEmpty {
                     line += " [" + c.numbers.keys.sorted().map { "\($0) \(Self.number(c.numbers[$0]!))" }.joined(separator: ", ") + "]"
                 }
-                if !c.detail.isEmpty && !(short && c.status == .pass) { line += ". " + c.detail.replacingOccurrences(of: "\n", with: " ") }
+                if !c.detail.isEmpty && !(short && c.status == .pass && c.keepDetail != true) { line += ". " + c.detail.replacingOccurrences(of: "\n", with: " ") }
                 out.append(line)
             }
         }
@@ -125,7 +127,21 @@ public struct Redactor: Sendable {
     public var home: String
     public var words: [String]
 
-    /// `words`: the user's and the computer's names, and anything else to hide.
+    /// The host names in addresses such as `https://chat.example.org/chat` or `chat.example.org:8443`,
+    /// to be hidden wherever they appear, also without a scheme (a resolver's error names them so).
+    /// This computer's loopback names are not private.
+    public static func hosts(in addresses: [String?]) -> [String] {
+        var hosts: [String] = []
+        for address in addresses {
+            guard let text = address?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
+                  let host = URLComponents(string: text.contains("://") ? text : "https://" + text)?.host?.lowercased(),
+                  !host.isEmpty, !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host), !hosts.contains(host) else { continue }
+            hosts.append(host)
+        }
+        return hosts
+    }
+
+    /// `words`: the user's and the computer's names, server hosts, and anything else to hide.
     public init(home: String, words: [String]) {
         self.home = home
         self.words = words.filter { $0.count >= 3 }.sorted { $0.count > $1.count }

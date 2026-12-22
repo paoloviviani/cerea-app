@@ -106,3 +106,68 @@ final class SelectionCheckTests: XCTestCase {
         XCTAssertNil(SelectionCheck.wholeReply(in: "", messages: messages))
     }
 }
+
+final class TrialFolderTests: XCTestCase {
+    private var dir = ""
+
+    override func setUpWithError() throws {
+        dir = NSTemporaryDirectory() + "trialfolder-" + UUID().uuidString
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(atPath: dir) }
+
+    func testAFolderItMakesIsMarkedAndAcceptedAgain() throws {
+        try TrialFolder.claim(dir + "/CereaTrial")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir + "/CereaTrial/" + TrialFolder.marker))
+        XCTAssertNoThrow(try TrialFolder.claim(dir + "/CereaTrial"))
+    }
+
+    func testAFolderThatWasThereIsNeitherMarkedNorWritten() throws {
+        let owned = dir + "/CereaTrial"
+        for empty in [false, true] {
+            try? FileManager.default.removeItem(atPath: owned)
+            try FileManager.default.createDirectory(atPath: owned, withIntermediateDirectories: true)
+            if !empty { try Data("mine".utf8).write(to: URL(fileURLWithPath: owned + "/notes.txt")) }
+            XCTAssertThrowsError(try TrialFolder.claim(owned)) { XCTAssertTrue("\($0)".contains("left alone")) }
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: owned), empty ? [] : ["notes.txt"])
+        }
+    }
+
+    func testAFileOrALinkIsRefused() throws {
+        try Data().write(to: URL(fileURLWithPath: dir + "/file"))
+        XCTAssertThrowsError(try TrialFolder.claim(dir + "/file"))
+        try TrialFolder.claim(dir + "/real")
+        try FileManager.default.createSymbolicLink(atPath: dir + "/link", withDestinationPath: dir + "/real")
+        XCTAssertThrowsError(try TrialFolder.claim(dir + "/link"))
+    }
+}
+
+final class RedactionHostTests: XCTestCase {
+    func testServerHostsAreHiddenWithoutAScheme() {
+        let hosts = Redactor.hosts(in: ["chat.example.org/chat", "https://ID.example.net:8443/realms/r", "http://127.0.0.1:9",
+                                        "http://localhost", nil, "", "chat.example.org"])
+        XCTAssertEqual(hosts, ["chat.example.org", "id.example.net"])
+        let out = Redactor(home: "/h", words: hosts)
+            .redact("dial tcp: lookup chat.example.org: no such host; ID.EXAMPLE.NET:8443 refused; 127.0.0.1 localhost")
+        XCTAssertFalse(out.lowercased().contains("example"), out)
+        XCTAssertTrue(out.contains("localhost"), out)
+    }
+
+    func testThePairingFileNamesItsHosts() throws {
+        let file = NSTemporaryDirectory() + "creds-" + UUID().uuidString
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        try Data(#"{"cerea_origin":"https://c.example","issuer":"https://id.example/r","gateway":"https://gw.example","refresh_token":"s"}"#.utf8)
+            .write(to: URL(fileURLWithPath: file))
+        XCTAssertEqual(Redactor.hosts(in: Pairing.Credentials.addresses(file)), ["c.example", "id.example", "gw.example"])
+        XCTAssertEqual(Pairing.Credentials.addresses(file + "-none"), [])
+    }
+
+    func testTheShortReportKeepsWhatAPassDidNotProve() {
+        var report = TrialReport()
+        report.record(.init("a", .sealed, "A", .pass, detail: "not proven: beacon", keepDetail: true))
+        report.record(.init("b", .sealed, "B", .pass, detail: "quiet"))
+        XCTAssertTrue(report.markdown(short: true).contains("not proven: beacon"))
+        XCTAssertFalse(report.markdown(short: true).contains("quiet"))
+    }
+}

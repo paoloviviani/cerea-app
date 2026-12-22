@@ -121,8 +121,7 @@ enum SigningChecks {
         var problem = ""
         do {
             if ask {
-                try FileManager.default.createDirectory(atPath: TrialPaths.documents, withIntermediateDirectories: true)
-                try Data("made by CereaTrial\n".utf8).write(to: URL(fileURLWithPath: TrialPaths.documents + "/.cerea-trial"))
+                try TrialFolder.claim(TrialPaths.documents)
                 try Data("written by build \(build)\n".utf8).write(to: URL(fileURLWithPath: file))
             } else {
                 _ = try Data(contentsOf: URL(fileURLWithPath: file))

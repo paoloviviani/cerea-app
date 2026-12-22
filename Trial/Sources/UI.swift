@@ -146,11 +146,13 @@ final class GalopinSession: ObservableObject {
 
     func findServer() {
         let input = address
+        TrialSystem.hide([input])
         busy = true
         Task {
             server = await Task.detached { ServerProbe.find(input) }.value
             busy = false
             if let server {
+                TrialSystem.hide([server.address, server.issuer, server.identityProvider, server.gateway])
                 log("Found the server. Sign-in is at \(server.identityProvider).")
             } else {
                 log("No Cerea server answered at that address.")
@@ -165,8 +167,7 @@ final class GalopinSession: ObservableObject {
         do {
             client = try makeClient()
             if agent {
-                try FileManager.default.createDirectory(atPath: TrialPaths.documents, withIntermediateDirectories: true)
-                try Data("made by CereaTrial\n".utf8).write(to: URL(fileURLWithPath: TrialPaths.documents + "/.cerea-trial"))
+                try TrialFolder.claim(TrialPaths.documents)
                 try Data(Self.originalNotes.utf8).write(to: URL(fileURLWithPath: notes))
             }
             try FileManager.default.createDirectory(atPath: TrialPaths.connectorFolder, withIntermediateDirectories: true)
@@ -185,13 +186,15 @@ final class GalopinSession: ObservableObject {
         }
         let home = NSHomeDirectory()
         let chosen = options
+        // Stop pressed from here on stays pressed.
+        let intent = client.intent
         busy = true
         Task {
             let result = await Task.detached { () -> GalopinClient.EnrollResult in
-                let result = client.enroll(server: server, options: chosen, userHome: home, replace: agent) { url in
+                let result = client.enroll(server: server, options: chosen, userHome: home, replace: agent, since: intent) { url in
                     Task { @MainActor in NSWorkspace.shared.open(url) }
                 }
-                if result == .ok { client.startRun(server: server) }
+                if result == .ok { client.startRun(server: server, since: intent) }
                 return result
             }.value
             busy = false

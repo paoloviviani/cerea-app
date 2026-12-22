@@ -58,6 +58,15 @@ enum TrialSystem {
         ]
     }
 
+    private static let hiddenLock = NSLock()
+    private static var hidden: [String] = []
+
+    /// Server and identity-provider addresses seen in this run: their hosts are taken out of
+    /// everything written from now on. Those of the pairing are read from its file.
+    static func hide(_ addresses: [String?]) {
+        hiddenLock.lock(); hidden += addresses.compactMap { $0 }; hiddenLock.unlock()
+    }
+
     static var redactor: Redactor {
         var words = [NSUserName(), NSFullUserName()]
         words += NSFullUserName().split(separator: " ").map(String.init)
@@ -65,7 +74,9 @@ enum TrialSystem {
         words += [host, String(host.prefix(while: { $0 != "." }))]
         if let computer = Host.current().localizedName { words.append(computer) }
         // "runner" is the user on CI machines and an ordinary word.
-        return Redactor(home: NSHomeDirectory(), words: words.filter { $0 != "runner" })
+        hiddenLock.lock(); let seen = hidden; hiddenLock.unlock()
+        let paired = Pairing.Credentials.addresses(GalopinHome(support: TrialPaths.support).credentialsFile)
+        return Redactor(home: NSHomeDirectory(), words: words.filter { $0 != "runner" } + Redactor.hosts(in: seen + paired))
     }
 }
 

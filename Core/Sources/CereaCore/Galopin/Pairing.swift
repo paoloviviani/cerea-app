@@ -22,6 +22,13 @@ public enum Pairing: Equatable, Sendable {
             self.cerea = cerea; self.issuer = issuer; self.clientID = clientID; self.mode = mode; self.engine = engine
         }
 
+        /// Every address of a server or identity provider the file records, for redaction.
+        public static func addresses(_ path: String) -> [String] {
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                  let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
+            return ["cerea_origin", "issuer", "token_endpoint", "revocation_endpoint", "gateway"].compactMap { o[$0] as? String }
+        }
+
         /// Only the fields that name the server are read; the tokens stay in the file.
         public static func read(_ path: String) -> Credentials? {
             guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
@@ -38,10 +45,12 @@ public enum Pairing: Equatable, Sendable {
         public var identityProvider: String
         public var issuer: String?
         public var clientID: String?
+        public var gateway: String?
 
-        public init(address: String, origin: String, identityProvider: String, issuer: String? = nil, clientID: String? = nil) {
+        public init(address: String, origin: String, identityProvider: String, issuer: String? = nil, clientID: String? = nil,
+                    gateway: String? = nil) {
             self.address = address; self.origin = origin; self.identityProvider = identityProvider
-            self.issuer = issuer; self.clientID = clientID
+            self.issuer = issuer; self.clientID = clientID; self.gateway = gateway
         }
     }
 
@@ -120,7 +129,8 @@ public enum ServerProbe {
               let checked = URLComponents(string: issuer), let host = checked.host,
               checked.scheme == "https" || (checked.scheme == "http" && isLoopback(host)),
               let origin = Pairing.origin(of: address), let provider = Pairing.origin(of: issuer) else { return nil }
-        return Pairing.Server(address: address, origin: origin, identityProvider: provider, issuer: issuer, clientID: clientID)
+        return Pairing.Server(address: address, origin: origin, identityProvider: provider, issuer: issuer, clientID: clientID,
+                              gateway: o["gateway"] as? String)
     }
 
     private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {

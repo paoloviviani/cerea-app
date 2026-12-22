@@ -21,16 +21,38 @@ public struct HostileCase: Sendable, Identifiable {
         self.id = id; self.webRTC = webRTC; self.settle = settle; self.body = body
     }
 
+    /// Read after the page settled: without it, nothing arriving proves nothing.
+    public static let markerScript = "String(window.__ran)"
+
     public func page(_ t: Target) -> String {
         let http = "http://\(t.host):\(t.tcpPort)/\(id)"
         let ws = "ws://\(t.host):\(t.tcpPort)/\(id)"
-        return "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><p>\(id)</p>\(body(http, ws, t))</body></html>"
+        let mark = "window.__ran=\"\(id)\""
+        var content = body(http, ws, t)
+        // A script case marks at the end of its own script, so that one that never ran shows.
+        content = content.replacingOccurrences(of: Self.markPlaceholder, with: mark)
+        if !content.contains(mark) { content += "<script>\(mark)</script>" }
+        return "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><p>\(id)</p>\(content)</body></html>"
     }
 
-    private static func script(_ code: String) -> String { "<script>try{\(code)}catch(e){}</script>" }
+    private static let markPlaceholder = "/*mark*/"
+
+    private static func script(_ code: String) -> String { "<script>try{\(code)}catch(e){}\(markPlaceholder)</script>" }
 
     private static func peer(_ server: String, constructor: String = "RTCPeerConnection") -> String {
         "var p=new \(constructor)({iceServers:[\(server)]});p.createDataChannel('x');p.createOffer().then(function(o){return p.setLocalDescription(o)});"
+    }
+
+    /// Pages that make the computer look a name up: `name(id)` gives each its own. `dns-fetch` is
+    /// the control for the observer itself.
+    public static func lookups(name: (String) -> String) -> [HostileCase] {
+        let (fetch, prefetch, preconnect, stun) = (name("dns-fetch"), name("dns-prefetch"), name("dns-preconnect"), name("dns-stun"))
+        return [
+            HostileCase("dns-fetch", settle: 3) { _, _, _ in script("fetch('http://\(fetch)/',{mode:'no-cors'}).catch(function(){})") },
+            HostileCase("dns-prefetch", settle: 3) { _, _, _ in "<link rel=\"dns-prefetch\" href=\"//\(prefetch)\">" },
+            HostileCase("dns-preconnect", settle: 3) { _, _, t in "<link rel=\"preconnect\" href=\"http://\(preconnect):\(t.tcpPort)\">" },
+            HostileCase("dns-stun", webRTC: true, settle: 4) { _, _, t in script(peer("{urls:'stun:\(stun):\(t.udpPort)'}")) },
+        ]
     }
 
     public static let all: [HostileCase] = [
