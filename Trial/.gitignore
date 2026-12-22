@@ -1,0 +1,4 @@
+CereaTrial.xcodeproj/
+Generated/
+Vendor/web/*
+!Vendor/web/README.txt

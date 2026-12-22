@@ -1,0 +1,4 @@
+# `xcodegen generate --spec Trial/standalone.yml` makes Trial/CereaTrial.xcodeproj without the rest.
+name: CereaTrial
+include:
+  - path: project.yml
