@@ -24,6 +24,14 @@ public enum AttachmentRules {
         "application/json", "application/xml", "application/csv",
     ]
 
+    /// The pixel size to redraw an image at, or nil when its longer side is within `limit` already.
+    public static func reducedSize(width: Double, height: Double, limit: Double = 2048) -> (width: Double, height: Double)? {
+        let longest = max(width, height)
+        guard longest > limit else { return nil }
+        let s = limit / longest
+        return (max(1, (width * s).rounded()), max(1, (height * s).rounded()))
+    }
+
     /// Why a file cannot be attached, or nil when it can.
     public static func refusal(name: String, mime: String, size: Int, multimodal: Bool, current: [Attachment]) -> String? {
         if size > maxFile { return "\(name) is too large: files are limited to 30 MB." }
