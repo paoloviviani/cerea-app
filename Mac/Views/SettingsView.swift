@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 
+// Each tab has a set height: a grouped form is a scroll view and has no height of its own.
 struct MacSettingsView: View {
     @Bindable var store: MacStore
     @AppStorage("appearance") private var appearance = "system"
@@ -34,7 +35,7 @@ struct MacSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(height: 270)
     }
 
     private var look: some View {
@@ -54,7 +55,7 @@ struct MacSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(height: 190)
     }
 
     private var notifications: some View {
@@ -78,8 +79,7 @@ struct MacSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .disabled(false)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(height: store.notifications.blocked ? 310 : 250)
     }
 
     private var about: some View {
@@ -92,5 +92,6 @@ struct MacSettingsView: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity)
+        .frame(height: 250)
     }
 }

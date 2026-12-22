@@ -84,8 +84,7 @@ enum PictureRunner {
     static func start() {
         guard let folder, let store, let driver else { exit(2) }
         setvbuf(stdout, nil, _IOLBF, 0)
-        // A run that hangs must not hold the runner.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 900) { print("pictures: timed out"); exit(3) }
+        watch()
         Task { @MainActor in
             do {
                 try await run(folder: folder, store: store, driver: driver)
@@ -99,6 +98,27 @@ enum PictureRunner {
     }
 
     private struct Failure: Error { let what: String }
+
+    nonisolated(unsafe) private static var lastPicture = Date()
+    nonisolated(unsafe) private static var watchdog: DispatchSourceTimer?
+
+    /// A run that hangs must not hold the runner: after 90 s without a picture, say where it is and stop.
+    private static func watch() {
+        let timer = DispatchSource.makeTimerSource(queue: .global())
+        timer.schedule(deadline: .now() + 10, repeating: 10)
+        timer.setEventHandler {
+            guard Date().timeIntervalSince(lastPicture) > 90 else { return }
+            print("pictures: stuck")
+            let sample = Process()
+            sample.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+            sample.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "3"]
+            try? sample.run()
+            sample.waitUntilExit()
+            exit(3)
+        }
+        timer.resume()
+        watchdog = timer
+    }
 
     private static func pause(_ seconds: Double) async {
         try? await Task.sleep(for: .milliseconds(Int(seconds * 1000)))
@@ -118,28 +138,6 @@ enum PictureRunner {
         window.makeKeyAndOrderFront(nil)
         for screen in NSScreen.screens { print("screen \(screen.frame) scale \(screen.backingScaleFactor)") }
         let looks: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
-
-        // Settings first, in the real Settings window.
-        openSettings?()
-        await pause(1.5)
-        if let settings = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("Settings") == true }) {
-            let tabs: [(String, SettingsTab, Bool)] = [("general", .general, false), ("appearance", .appearance, false),
-                                                       ("notifications", .notifications, false), ("notifications-blocked", .notifications, true),
-                                                       ("about", .about, false)]
-            for (look, appearance) in looks {
-                NSApp.appearance = NSAppearance(named: appearance)
-                for (name, tab, blocked) in tabs {
-                    store.settingsTab = tab
-                    store.notifications.blocked = blocked
-                    await pause(1.0)
-                    try capture(settings, to: folder, name: "40-settings-\(name)-\(look)")
-                }
-            }
-            settings.close()
-        } else {
-            print("no settings window among \(NSApp.windows.map { $0.identifier?.rawValue ?? $0.title })")
-        }
-        window.makeKeyAndOrderFront(nil)
 
         let large = NSSize(width: 1280, height: 800)
         var small = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).size
@@ -197,6 +195,28 @@ enum PictureRunner {
         }
         Palette.forceHighContrast = false
         defaults.removeObject(forKey: "textSize")
+
+        // Settings last, in the real Settings window.
+        print("opening settings")
+        openSettings?()
+        await pause(1.5)
+        if let settings = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("Settings") == true }) {
+            let tabs: [(String, SettingsTab, Bool)] = [("general", .general, false), ("appearance", .appearance, false),
+                                                       ("notifications", .notifications, false), ("notifications-blocked", .notifications, true),
+                                                       ("about", .about, false)]
+            for (look, appearance) in looks {
+                NSApp.appearance = NSAppearance(named: appearance)
+                for (name, tab, blocked) in tabs {
+                    store.settingsTab = tab
+                    store.notifications.blocked = blocked
+                    await pause(1.0)
+                    try capture(settings, to: folder, name: "40-settings-\(name)-\(look)")
+                }
+            }
+            settings.close()
+        } else {
+            print("no settings window among \(NSApp.windows.map { $0.identifier?.rawValue ?? $0.title })")
+        }
         NSApp.appearance = nil
     }
 
@@ -231,6 +251,7 @@ enum PictureRunner {
             throw Failure(what: "no picture for \(name)")
         }
         try png.write(to: folder.appendingPathComponent("\(name).png"))
+        lastPicture = Date()
         print("\(name) \(image.width)x\(image.height)\(NSApp.isActive ? "" : " (app not active)")")
     }
 
