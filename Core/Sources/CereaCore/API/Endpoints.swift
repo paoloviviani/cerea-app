@@ -25,6 +25,14 @@ extension CereaClient {
         try await decode(Call(method: "PATCH", path: ["settings"], body: try Self.json(patch.fields)))
     }
 
+    public func billingAccounts(cursor: String? = nil, limit: Int? = nil) async throws -> Page<BillingAccount> {
+        try await page(["billing-accounts"], cursor: cursor, limit: limit)
+    }
+
+    public func documentReaders(cursor: String? = nil, limit: Int? = nil) async throws -> Page<DocumentReader> {
+        try await page(["document-readers"], cursor: cursor, limit: limit)
+    }
+
     public func projects(cursor: String? = nil, limit: Int? = nil) async throws -> Page<Project> {
         try await page(["projects"], cursor: cursor, limit: limit)
     }

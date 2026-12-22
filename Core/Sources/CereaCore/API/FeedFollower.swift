@@ -86,7 +86,6 @@ public actor FeedFollower {
     }
 
     private struct Change: Decodable { var conversationId: String; var change: Open<ConversationChange> }
-    private struct State: Decodable { var state: String }
 
     private func take(_ event: ServerSentEvent) -> Bool {
         let data = Data(event.data.utf8)
@@ -103,8 +102,9 @@ public actor FeedFollower {
             if known.isUnfinished { state.replies.append(reply) }
             emit(.reply(reply))
         case "approval":
-            guard let approval = read(FeedApproval.self), let now = read(State.self)?.state,
+            guard var approval = read(FeedApproval.self), let now = approval.state,
                   now == "open" || now == "closed" else { return true }
+            approval.state = nil
             state.approvals.removeAll { $0.id == approval.id }
             if now == "open" { state.approvals.append(approval) }
             emit(.approval(approval, open: now == "open"))

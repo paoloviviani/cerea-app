@@ -82,10 +82,12 @@ public struct SignInAccount: Codable, Equatable, Sendable {
     public var username: String?
     public var name: String?
     public var email: String?
+    public var avatarUrl: String?
 
-    public init(id: String? = nil, username: String? = nil, name: String? = nil, email: String? = nil) {
+    public init(id: String? = nil, username: String? = nil, name: String? = nil, email: String? = nil,
+                avatarUrl: String? = nil) {
         self.id = id
-        self.username = username; self.name = name; self.email = email
+        self.username = username; self.name = name; self.email = email; self.avatarUrl = avatarUrl
     }
 
     /// Whether both can be the same account. With an id on both sides, the id decides. Else a user

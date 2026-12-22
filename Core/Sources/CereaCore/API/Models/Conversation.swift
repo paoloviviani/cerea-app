@@ -64,7 +64,7 @@ public struct Conversation: Decodable, Hashable, Sendable, Identifiable {
     public var createdAt: String?
     public var updatedAt: String?
     public var lastActivityAt: String?
-    public var reply: ConversationReply?
+    @Soft public var reply: ConversationReply?
 
     public var lastActivity: Date? { parseDate(lastActivityAt) ?? parseDate(updatedAt) }
 }

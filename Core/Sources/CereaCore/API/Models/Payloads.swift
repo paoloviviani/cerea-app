@@ -5,7 +5,7 @@ import Foundation
 public struct StatusUpdate: Decodable, Hashable, Sendable {
     public var status: String
     public var message: String?
-    public var statusCode: Int?
+    @Whole public var statusCode: Int?
 }
 
 public struct TitleUpdate: Decodable, Hashable, Sendable {
@@ -43,7 +43,7 @@ public struct ProducedFile: Decodable, Hashable, Sendable {
     public var name: String
     public var fileId: String?
     public var versionId: String?
-    public var size: Int?
+    @Whole public var size: Int?
     public var uploaded: Bool?
     public var prompt: String?
     public var revisedPrompt: String?
@@ -128,7 +128,8 @@ public struct SubAgentUpdate: Decodable, Hashable, Sendable {
 
 public struct BrowseUpdate: Decodable, Hashable, Sendable {
     public struct Step: Decodable, Hashable, Sendable, Identifiable {
-        public var id: Int
+        /// The step's number (a `number` in the contract).
+        public var id: Double
         public var action: String
         public var page: String?
         public var state: String
@@ -172,7 +173,7 @@ public struct MemoryUpdate: Decodable, Hashable, Sendable {
 
 public struct TurnStateUpdate: Decodable, Hashable, Sendable {
     public struct Retry: Decodable, Hashable, Sendable {
-        public var attempt: Int
+        public var attempt: Double
         public var message: String
         public var next: Double?
     }
@@ -236,5 +237,5 @@ public struct AgentSessionUpdate: Decodable, Hashable, Sendable {
 public struct ToolDraftUpdate: Decodable, Hashable, Sendable {
     public var toolCallId: String
     public var name: String
-    public var bytes: Int
+    @Whole public var bytes: Int?
 }

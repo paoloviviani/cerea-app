@@ -9,6 +9,8 @@ public struct FeedReply: Decodable, Hashable, Sendable {
 public struct FeedApproval: Decodable, Hashable, Sendable, Identifiable {
     public var id: String
     public var conversationId: String
+    /// `open` or `closed` on a change; a snapshot lists open ones without it.
+    public var state: String?
 }
 
 public struct FeedTask: Decodable, Hashable, Sendable, Identifiable {

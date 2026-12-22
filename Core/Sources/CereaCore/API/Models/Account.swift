@@ -128,3 +128,15 @@ public struct MessageCost: Decodable, Hashable, Sendable {
     public var cost: String?
     public var currency: String?
 }
+
+public struct BillingAccount: Decodable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var isDefault: Bool?
+    public var current: Bool?
+}
+
+public struct DocumentReader: Decodable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var isDefault: Bool?
+}

@@ -99,3 +99,34 @@ extension KeyedDecodingContainer {
         try decodeIfPresent(type, forKey: key) ?? Lossy(wrappedValue: [])
     }
 }
+
+/// A count the contract types as `number`: a fraction is rounded, not refused.
+@propertyWrapper public struct Whole: Decodable, Hashable, Sendable {
+    public var wrappedValue: Int?
+    public init(wrappedValue: Int?) { self.wrappedValue = wrappedValue }
+    public init(from decoder: Decoder) throws {
+        let value = try? decoder.singleValueContainer().decode(Double.self)
+        wrappedValue = value.flatMap { Int(exactly: $0.rounded()) }
+    }
+}
+
+/// A field worth less than the object that holds it: nil when it cannot be read.
+@propertyWrapper public struct Soft<Value: Decodable>: Decodable {
+    public var wrappedValue: Value?
+    public init(wrappedValue: Value?) { self.wrappedValue = wrappedValue }
+    public init(from decoder: Decoder) throws { wrappedValue = try? Value(from: decoder) }
+}
+
+extension Soft: Sendable where Value: Sendable {}
+extension Soft: Equatable where Value: Equatable {}
+extension Soft: Hashable where Value: Hashable {}
+
+extension KeyedDecodingContainer {
+    public func decode(_ type: Whole.Type, forKey key: Key) throws -> Whole {
+        try decodeIfPresent(type, forKey: key) ?? Whole(wrappedValue: nil)
+    }
+
+    public func decode<V>(_ type: Soft<V>.Type, forKey key: Key) throws -> Soft<V> {
+        try decodeIfPresent(type, forKey: key) ?? Soft(wrappedValue: nil)
+    }
+}

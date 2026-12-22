@@ -257,7 +257,8 @@ public actor SignInSession {
                 try Task.checkCancellation()
                 throw SignInError.unavailable(retryAfter: nil)
             }
-            if (300..<400).contains(response.statusCode) { throw SignInError.serverRedirected }
+            // 304 is an answer to `If-None-Match`, not a redirect.
+            if (300..<400).contains(response.statusCode), response.statusCode != 304 { throw SignInError.serverRedirected }
             guard response.statusCode == 401 else { return (data, response, used.signInID) }
             if Self.problemCode(data) == "reauth_required" {
                 throw SignInError.reauthRequired(Reauthentication(maxAge: Self.maxAge(response), signInID: used.signInID))

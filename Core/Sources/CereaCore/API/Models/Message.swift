@@ -54,24 +54,24 @@ public struct MessageFile: Decodable, Hashable, Sendable {
     public var versionId: String?
     public var name: String
     public var mime: String
-    public var size: Int?
+    @Whole public var size: Int?
     public var available: Bool?
     public var withheld: Withheld?
-    public var pages: Int?
+    @Whole public var pages: Int?
     public var durationSeconds: Double?
     public var extractionError: String?
 }
 
 public struct TurnStats: Decodable, Hashable, Sendable {
     public var model: String?
-    public var inputTokens: Int?
-    public var cachedInputTokens: Int?
-    public var outputTokens: Int?
-    public var reasoningTokens: Int?
-    public var subAgentCalls: Int?
-    public var subAgentInputTokens: Int?
-    public var subAgentOutputTokens: Int?
-    public var subAgentReasoningTokens: Int?
+    @Whole public var inputTokens: Int?
+    @Whole public var cachedInputTokens: Int?
+    @Whole public var outputTokens: Int?
+    @Whole public var reasoningTokens: Int?
+    @Whole public var subAgentCalls: Int?
+    @Whole public var subAgentInputTokens: Int?
+    @Whole public var subAgentOutputTokens: Int?
+    @Whole public var subAgentReasoningTokens: Int?
     public var firstTokenMs: Double?
     public var tokensPerSecond: Double?
     /// A decimal number as text.
@@ -114,8 +114,8 @@ public struct Message: Decodable, Hashable, Sendable, Identifiable {
     public var origin: String?
     public var dictated: Bool?
     public var score: Int?
-    public var route: Route?
-    public var stats: TurnStats?
+    @Soft public var route: Route?
+    @Soft public var stats: TurnStats?
     public var oneVersionPerTurn: Bool?
     @Lossy public var artifactEdits: [ArtifactHandEdit]
 
@@ -129,7 +129,7 @@ public struct Message: Decodable, Hashable, Sendable, Identifiable {
                 parts: [MessagePart] = [], status: ReplyStatus? = nil, eventNumber: Int? = nil) {
         self.id = id; self.parentId = parentId; self.role = Open(role)
         _children = Lossy(wrappedValue: children); _parts = Lossy(wrappedValue: parts)
-        _updates = Lossy(wrappedValue: []); _files = Lossy(wrappedValue: []); _artifactEdits = Lossy(wrappedValue: [])
+        _updates = Lossy(wrappedValue: []); _route = Soft(wrappedValue: nil); _stats = Soft(wrappedValue: nil); _files = Lossy(wrappedValue: []); _artifactEdits = Lossy(wrappedValue: [])
         self.status = status.map { Open($0) }; self.eventNumber = eventNumber
     }
 }
