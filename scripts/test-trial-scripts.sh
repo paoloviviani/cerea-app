@@ -206,6 +206,21 @@ FAKE
   check "they are stopped, by force when need be, and waited for" stop
   check "  the one that ignores SIGTERM too" not alive "$stubborn"
   check "  and nothing else" alive "$other"
+
+  # The real ps, which the above stands in for: on a Mac it must give the whole executable path,
+  # spaces and all. (Linux gives a short name, and the trial does not run there.)
+  if [ "$(uname)" = Darwin ]; then
+    rm -f "$T/fake/ps"
+    real="$T/Application Support/CereaTrial/bin/galopin"
+    mkdir -p "$(dirname "$real")"
+    cp /bin/sleep "$real"
+    codesign --force --sign - "$real" 2>/dev/null
+    running=$( ("$real" 60 >/dev/null 2>&1 & echo $!) )
+    STARTED="$STARTED $running"
+    sleep 1
+    check "the real ps names a program by its whole path" test "$(pids_of "$real")" = "$running"
+    check "and it is stopped" stop_programs 5 "$real"
+  fi
 else
   echo "FAIL there is no trial-host.sh"
   FAILED=1
