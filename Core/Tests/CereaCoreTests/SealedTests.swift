@@ -93,6 +93,16 @@ final class SealedPolicyTests: XCTestCase {
         XCTAssertNil(SealedPolicy(kind: .mcpApp, resources: ["https://*.cdn.example.net"]).networkHostAllowList)
     }
 
+    func testOnlyAFramesOwnDocumentMayLoadBesidesThePage() {
+        XCTAssertTrue(SealedPolicy.isFrameDocument(URL(string: "about:srcdoc"), isMainFrame: false))
+        XCTAssertFalse(SealedPolicy.isFrameDocument(URL(string: "about:srcdoc"), isMainFrame: true))
+        XCTAssertFalse(SealedPolicy.isFrameDocument(URL(string: "about:srcdoc"), isMainFrame: nil))
+        for url in ["about:blank", "about:srcdoc?x", "about:srcdoc#x", "data:text/html,x", "https://a.example/", "cerea-sealed://page/index.html"] {
+            XCTAssertFalse(SealedPolicy.isFrameDocument(URL(string: url), isMainFrame: false), url)
+        }
+        XCTAssertFalse(SealedPolicy.isFrameDocument(nil, isMainFrame: false))
+    }
+
     /// Its behaviour needs a WebKit; this holds the parts that the reasoning rests on.
     func testLinkGuardScript() {
         let script = SealedPolicy.linkGuardScript

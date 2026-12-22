@@ -233,6 +233,8 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
             allowedFirstLoad = true
             return .allow
         }
+        if SealedPolicy.isFrameDocument(navigationAction.request.url,
+                                        isMainFrame: navigationAction.targetFrame?.isMainFrame) { return .allow }
         return isFragmentNavigation(navigationAction) ? .allow : .cancel
     }
 

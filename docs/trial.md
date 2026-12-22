@@ -53,7 +53,8 @@ The sealed web view uses all of these; the test also runs them one at a time.
 - A script in every frame that cancels every click on a link (`SealedPolicy.linkGuardScript`), and
   WebKit's private list of the hosts a web view may contact (`_allowedNetworkHosts`), left empty
   unless hosts are declared. Both are against the clicked link described below.
-- No navigation after the first load (a move to a fragment of the same document apart), no new windows, no downloads, media capture refused
+- No navigation after the first load (a move to a fragment of the same document and a frame's
+  `srcdoc` document apart), no new windows, no downloads, media capture refused
   ([WKUIDelegate](https://developer.apple.com/documentation/webkit/wkuidelegate)), no dialog methods
   implemented.
 - WebRTC: a content policy and content rules are not expected to stop it. WebKit has no public switch

@@ -142,6 +142,13 @@ public struct SealedPolicy: Equatable, Sendable {
         return wildcard ? nil : declaredHosts
     }
 
+    /// A frame's document written in the page (`<iframe srcdoc>`): the one load besides the page's own.
+    /// It loads nothing, and the frame inherits the page's policy and sandbox and gets the same user
+    /// scripts. Never in the main frame, and never with a target that is not a frame (a new window).
+    public static func isFrameDocument(_ url: URL?, isMainFrame: Bool?) -> Bool {
+        isMainFrame == false && url?.absoluteString == "about:srcdoc"
+    }
+
     private static func escapeFilter(_ host: String) -> String { host.replacingOccurrences(of: ".", with: "\\.") }
 
     /// The content rule list, as WebKit's JSON. Block everything, then un-block what is allowed.
