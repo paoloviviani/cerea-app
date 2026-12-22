@@ -1,0 +1,39 @@
+name: probe
+# Temporary: which part of the core tests makes the Mac runner go away (runs 51105413209, 51164029180).
+on:
+  push:
+    branches: [claude/app-mac-probe]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { n: [1, 2] }
+    steps:
+      - uses: actions/checkout@v5
+      - { name: Machine, run: "sysctl hw.memsize hw.ncpu; vm_stat | head -5; df -h /" }
+      - { name: Build 1, timeout-minutes: 8, run: swift build --package-path Core --build-tests }
+      - { name: Build 2, timeout-minutes: 8, run: rm -rf Core/.build && swift build --package-path Core --build-tests }
+      - { name: Build 3, timeout-minutes: 8, run: rm -rf Core/.build && swift build --package-path Core --build-tests }
+      - { name: Build 4, timeout-minutes: 8, run: rm -rf Core/.build && swift build --package-path Core --build-tests }
+      - { name: After, run: "vm_stat | head -5" }
+  test:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { n: [1, 2, 3] }
+    env:
+      LOOP: 'for i in 1 2 3 4 5 6 7 8; do swift test --package-path Core --skip-build --filter "$F" 2>&1 | grep -E "error|Executed|Fatal" | tail -2; [ "${PIPESTATUS[0]}" = 0 ] || exit 1; done'
+    steps:
+      - uses: actions/checkout@v5
+      - { name: Build, timeout-minutes: 10, run: swift build --package-path Core --build-tests }
+      - { name: GalopinProcess x8, if: "!cancelled()", timeout-minutes: 8, env: { F: GalopinProcessTests }, run: 'eval "$LOOP"' }
+      - { name: GalopinClient x8, if: "!cancelled()", timeout-minutes: 8, env: { F: GalopinClientTests }, run: 'eval "$LOOP"' }
+      - { name: SignIn x8, if: "!cancelled()", timeout-minutes: 12, env: { F: SignIn }, run: 'eval "$LOOP"' }
+      - { name: Sealed and Trial x8, if: "!cancelled()", timeout-minutes: 8, env: { F: "Sealed|Leak|Trial|Selection" }, run: 'eval "$LOOP"' }
+      - { name: Everything x2, if: "!cancelled()", timeout-minutes: 12, run: "set -o pipefail; swift test --package-path Core --skip-build 2>&1 | tail -3 && swift test --package-path Core --skip-build 2>&1 | tail -3" }
+      - { name: After, if: "!cancelled()", run: "vm_stat | head -5; ps -axo pid,ppid,rss,command | sort -k3 -nr | head -15" }
