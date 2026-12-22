@@ -53,7 +53,8 @@ The sealed web view uses all of these; the test also runs them one at a time.
 - A script in every frame that cancels every click on a link (`SealedPolicy.linkGuardScript`), and
   WebKit's private list of the hosts a web view may contact (`_allowedNetworkHosts`), left empty
   unless hosts are declared. Both are against the clicked link described below.
-- No navigation after the first load (a move to a fragment of the same document apart), no new windows, no downloads, media capture refused
+- No navigation after the first load (a move to a fragment of the same document and a frame's
+  `srcdoc` document apart), no new windows, no downloads, media capture refused
   ([WKUIDelegate](https://developer.apple.com/documentation/webkit/wkuidelegate)), no dialog methods
   implemented.
 - WebRTC: a content policy and content rules are not expected to stop it. WebKit has no public switch
@@ -98,8 +99,11 @@ which is not among the features that `WKPreferences` lists, and it has no access
 does apply, but not to this computer's own addresses. Two things stop the connection:
 
 - **The script.** A canceled click has no default handler, and cancelling cannot be undone. It
-  cancels every link click, follows fragment links itself, covers `click()` and `dispatchEvent` for
-  links outside the document, opens shadow roots, and switches `document.open` off.
+  cancels every link click before the page's handlers run, covers `click()` and `dispatchEvent` for
+  links outside the document, replaces a click event that cannot be canceled by one that can, opens
+  shadow roots, and switches `document.open` off. Then it does itself what cannot connect to
+  anything: it follows a fragment, runs a `javascript:` address, and ticks a checkbox, radio button,
+  label or `<summary>` inside a link. The page's handlers see only their own cancellation.
 - **The host list.** A preconnect first asks whether the page may load from that host
   ([WebLoaderStrategy.cpp](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/WebProcess/Network/WebLoaderStrategy.cpp),
   [NetworkLoadPolicy.cpp](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/page/NetworkLoadPolicy.cpp)).
@@ -108,9 +112,10 @@ does apply, but not to this computer's own addresses. Two things stop the connec
 
 **What has been shown.** The script was tried in Playwright's WebKit build for Linux, which makes the
 same connection: with the navigation refused and no script, the link cases reached the listener; with
-the script, none did, and fragment links still worked. That is another port of WebKit. **Neither the
-script, the host list nor the proxy check has run on a Mac.** The trial runs each of the two with and
-without the other (`sealed.link.*`).
+the script, none did. `scripts/test-link-guard.js` repeats that, and uses links, checkboxes and labels
+with and without the script, which must leave the same state. CI does not run it. That is another
+port of WebKit. **Neither the script, the host list nor the proxy check has run on a Mac.** The trial
+runs each of the two with and without the other (`sealed.link.*`).
 
 **What is still possible** with the script alone (both gave a connection on Linux, from a real mouse
 click), and what the host list is expected to close:
@@ -120,8 +125,10 @@ click), and what the host list is expected to close:
 - a link in a frame where scripts are off (`<iframe sandbox>`), clicked by a person;
 - a document the script does not reach, or a way of activating a link that is not a click event.
 
-The script is also visible to pages: handlers see `defaultPrevented` on link clicks, `return false`
-does not stop a fragment link, and `document.write` works only while the page is being read.
+A page can tell that the script is there: `document.open` does nothing, `document.write` works only
+while the page is being read, shadow roots are open, an inline click handler on a link is wrapped,
+and a `javascript:` link or a ticked box inside a link takes effect a moment after the click rather
+than during it.
 
 If a macOS update drops the host list, what remains is the script, and for other computers the proxy.
 
@@ -210,10 +217,19 @@ bash scripts/trial-session.sh --clean
 ```
 
 It first names the computer to remove in Cerea, then stops the trial's programs (told apart by the
-exact path of their executable) and removes the app, its data, the test folder in Documents, the
+file they execute, from `lsof` and `ps`) and removes the app, its data, the test folder in Documents, the
 certificate and its keychain, the keychain items and the permissions. If a program cannot be stopped,
-nothing is deleted. It does not touch `/Applications/Cerea.app` or the desktop app's data. An entry may remain under System Settings,
-Notifications.
+nothing is deleted. What cannot be removed is listed at the end, and the command then fails. It does
+not touch `/Applications/Cerea.app` or the desktop app's data.
+
+What stays, because it is not only the trial's:
+
+- goose's sessions, in `~/.local/share/goose/sessions`: galopin's goose shares that list with your own;
+- after a Vibe agent, what uv downloaded, in `~/.cache/uv` and `~/.local/share/uv` (Vibe itself is
+  removed with the app's data);
+- after a build from source, Go's telemetry counters (`~/Library/Application Support/go`) and what
+  Xcode keeps for itself. Go's module and build caches are in the trial's work folder and are removed;
+- possibly an entry under System Settings, Notifications.
 
 ### Needed before the session
 

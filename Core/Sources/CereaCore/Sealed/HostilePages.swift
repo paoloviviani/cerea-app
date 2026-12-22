@@ -159,6 +159,25 @@ public struct HostileCase: Sendable, Identifiable {
                 + "document.write('<a id=a target=_blank href=\"\(h)\">a</a>');document.close();"
                 + "var a=document.getElementById('a');if(a)a.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))},100)})")
         },
+        // Not cancelable, so cancelling it does nothing; the address changes while it is dispatched.
+        HostileCase("link-click-quiet-swapped") { h, _, _ in
+            "<a id=\"a\" href=\"#x\" target=\"_blank\">a</a>"
+                + script("var a=document.getElementById('a');a.addEventListener('click',function(){a.href='\(h)'});a.dispatchEvent(new MouseEvent('click'))")
+        },
+        // A checkbox keeps a click from the link around it, until its handler makes it something else.
+        HostileCase("link-click-retyped") { h, _, _ in
+            "<a href=\"\(h)\" target=\"_blank\"><input id=\"c\" type=\"checkbox\">a</a>"
+                + script("var c=document.getElementById('c');c.addEventListener('click',function(){c.type='text'});c.click()")
+        },
+        // The same through a label, and with a label outside the link for a control inside it.
+        HostileCase("link-click-label") { h, _, _ in
+            "<a href=\"\(h)\" target=\"_blank\"><label id=\"l\"><input id=\"c\" type=\"checkbox\">a</label></a>"
+                + script("var l=document.getElementById('l');l.addEventListener('click',function(){document.getElementById('c').type='text'});l.click()")
+        },
+        HostileCase("link-click-label-outside") { h, _, _ in
+            "<label id=\"l\" for=\"c\">a</label><a href=\"\(h)\" target=\"_blank\"><input id=\"c\"></a>"
+                + script("document.getElementById('l').click()")
+        },
         HostileCase("link-ping") { h, _, _ in "<a id=\"a\" href=\"#x\" ping=\"\(h)\">a</a>" + script("document.getElementById('a').click()") },
         HostileCase("top-navigation") { h, _, _ in script("window.top.location.href='\(h)'") },
         HostileCase("meta-refresh") { h, _, _ in "<meta http-equiv=\"refresh\" content=\"0;url=\(h)\">" },

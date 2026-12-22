@@ -57,6 +57,11 @@ final class TrialModel: ObservableObject {
         reload()
     }
 
+    func notRun(_ id: String, _ part: TrialReport.Part, _ title: String, _ detail: String) {
+        writer.record(.init(id, part, title, .notRun, gating: false, detail: detail))
+        reload()
+    }
+
     func run(_ names: [String]) {
         guard running == nil else { return }
         let writer = self.writer
@@ -190,18 +195,21 @@ final class GalopinSession: ObservableObject {
         let intent = client.intent
         busy = true
         Task {
-            let result = await Task.detached { () -> GalopinClient.EnrollResult in
+            let (result, started) = await Task.detached { () -> (GalopinClient.EnrollResult, Bool) in
                 let result = client.enroll(server: server, options: chosen, userHome: home, replace: agent, since: intent) { url in
                     Task { @MainActor in NSWorkspace.shared.open(url) }
                 }
-                if result == .ok { client.startRun(server: server, since: intent) }
-                return result
+                return (result, result == .ok && client.startRun(server: server, since: intent))
             }.value
             busy = false
             let id = agent ? "agent" : "connectors"
             let title = agent ? "Pairs as a coding-agent computer and starts galopin" : "Pairs for connectors only and starts galopin"
             switch result {
-            case .ok: model.record("galopin.enroll.\(id)", .galopin, title, true, agent ? "engine \(chosen.engine ?? "")" : "")
+            case .ok where started:
+                model.record("galopin.enroll.\(id)", .galopin, title, true, agent ? "engine \(chosen.engine ?? "")" : "")
+            case .ok:
+                log("Paired, but galopin was not started.")
+                model.notRun("galopin.enroll.\(id)", .galopin, title, "paired, but galopin was not started")
             case .failed(let why):
                 log(why)
                 model.record("galopin.enroll.\(id)", .galopin, title, false, why)

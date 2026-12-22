@@ -205,11 +205,11 @@ struct CereaWebView {
 #if os(macOS)
 extension CereaWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView { makeWebView(context.coordinator) }
-    func updateNSView(_ web: WKWebView, context: Context) {}
+    func updateNSView(_ web: WKWebView, context: Context) { context.coordinator.server = server }
 }
 #else
 extension CereaWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView { makeWebView(context.coordinator) }
-    func updateUIView(_ web: WKWebView, context: Context) {}
+    func updateUIView(_ web: WKWebView, context: Context) { context.coordinator.server = server }
 }
 #endif

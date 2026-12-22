@@ -61,6 +61,7 @@ build() { # <arch> <number> [extra setting]
     tail -30 "$log"
     die "build $number for $arch failed"
   fi
+  no_near_misses "$log" || die "build $number for $arch: see above"
   local app="$derived/Build/Products/Release/CereaTrial.app"
   mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources"
   cp "$WORK/galopin-$arch" "$app/Contents/Helpers/galopin"

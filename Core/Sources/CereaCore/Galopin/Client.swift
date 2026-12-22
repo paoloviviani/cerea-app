@@ -145,7 +145,8 @@ public final class GalopinClient: @unchecked Sendable {
         }
         if r.code == 0, !signIn.refused { return .ok }
         if let previous {
-            startRun(server: previous.server, timing: previous.timing, onState: previous.onState, since: asked)
+            _ = start(server: previous.server, timing: previous.timing, onState: previous.onState, since: asked,
+                      installEngine: false)
         }
         if signIn.refused { return .failed("The sign-in address was not on this server's sign-in provider.") }
         return .failed(r.failureReason)
@@ -194,25 +195,34 @@ public final class GalopinClient: @unchecked Sendable {
     /// Keeps `galopin run` going. A goose or Vibe pairing has its engine checked first (an app
     /// update can pin a newer one). Refuses another server's pairing. Blocks while installing.
     /// Does nothing after quit, or when Stop was pressed after `since` (by default, now).
+    /// False when galopin was not started for one of these reasons.
+    @discardableResult
     public func startRun(server: Pairing.Server? = nil, timing: GalopinSupervisor.Timing = .init(),
                          onState: @escaping @Sendable (GalopinSupervisor.State) -> Void = { _ in },
-                         since: Intent? = nil) {
+                         since: Intent? = nil) -> Bool {
+        start(server: server, timing: timing, onState: onState, since: since, installEngine: true)
+    }
+
+    /// `installEngine` false: a galopin that was running is started again, with the engine it had.
+    private func start(server: Pairing.Server?, timing: GalopinSupervisor.Timing,
+                       onState: @escaping @Sendable (GalopinSupervisor.State) -> Void,
+                       since: Intent?, installEngine: Bool) -> Bool {
         if let server, case .other(let address) = pairing(with: server) {
             onLine("Not starting galopin: this computer is paired with \(address), not this server.")
-            return
+            return false
         }
         let asked = (since ?? intent).generation
-        if isStale(asked) { return }
-        if run == nil, let engine = pairedEngine {
+        if isStale(asked) { return false }
+        if installEngine, run == nil, let engine = pairedEngine {
             // A failure (offline, say) starts galopin all the same: an older copy still works.
             let r = execute(GalopinArguments.engineInstall(engine), since: asked, timeout: 1800)
-            if isStale(asked) { return }
+            if isStale(asked) { return false }
             if r.code != 0 { onLine("\(engine) could not be installed: \(r.failureReason)") }
         }
         lifecycle.lock(); defer { lifecycle.unlock() }
         lock.lock()
         // Stopped while the engine was being installed.
-        if closed || asked != generation { lock.unlock(); return }
+        if closed || asked != generation { lock.unlock(); return false }
         let target = supervisor ?? GalopinSupervisor(
             executable: executable, arguments: GalopinArguments.withCredentials(["run"], home.credentialsFile),
             environment: environment, timing: timing, onLine: onLine, onState: onState)
@@ -222,6 +232,7 @@ public final class GalopinClient: @unchecked Sendable {
         }
         lock.unlock()
         target.start()
+        return true
     }
 
     public var run: GalopinSupervisor? { lock.lock(); defer { lock.unlock() }; return supervisor }

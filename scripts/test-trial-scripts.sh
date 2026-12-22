@@ -141,6 +141,37 @@ check "  leaving a Documents folder it did not make" test -f "$DOCUMENTS/notes.t
 check "--clean runs again" clean
 check "  removing the folders that are marked" test ! -e "$INSTALL" -a ! -e "$DOCUMENTS"
 
+# An rm that cannot remove what has "stuck" in its name.
+mkdir -p "$T/stuck-rm"
+cat >"$T/stuck-rm/rm" <<'FAKE'
+#!/bin/bash
+status=0
+for arg in "$@"; do
+  case $arg in
+    -*) ;;
+    *) if [ -n "$(find "$arg" -name '*stuck*' 2>/dev/null)" ]; then echo "rm: $arg: not permitted" >&2; status=1; else /bin/rm -rf "$arg"; fi ;;
+  esac
+done
+exit $status
+FAKE
+chmod +x "$T/stuck-rm/rm"
+SUPPORT="$HOME/Library/Application Support/CereaTrial"
+mkdir -p "$SUPPORT" "$INSTALL" "$DOCUMENTS"
+: >"$SUPPORT/stuck"
+: >"$INSTALL/.cerea-trial"
+: >"$INSTALL/stuck"
+: >"$DOCUMENTS/.cerea-trial"
+PATH="$T/stuck-rm:$PATH" clean >"$T/said" 2>&1
+check "--clean fails when something cannot be removed" test $? -eq 1
+check "  saying which" grep -qx "  $SUPPORT" "$T/said"
+check "  each of them" grep -qx "  $INSTALL" "$T/said"
+check "  after removing the rest" test ! -e "$DOCUMENTS"
+check "  keeping the mark for the next run" test -f "$INSTALL/.cerea-trial"
+check "  and not claiming to be done" not grep -qx "Done." "$T/said"
+rm "$SUPPORT/stuck" "$INSTALL/stuck"
+check "the next --clean finishes" clean
+check "  with everything gone" test ! -e "$INSTALL" -a ! -e "$SUPPORT"
+
 # The shared functions --------------------------------------------------------------------------
 
 if [ -f "$SCRIPTS/trial-host.sh" ]; then
@@ -166,6 +197,11 @@ FAKE
   rm "$T/fake/arm"
   check "Intel is seen" test "$(arch_of)" = x86_64
   rm "$T/fake/sysctl"
+
+  printf '%s\n' "ld: warning: something else" >"$T/build.log"
+  check "a build log with other warnings passes" no_near_misses "$T/build.log"
+  echo "a.swift:1:6: warning: instance method nearly matches optional requirement of protocol" >>"$T/build.log"
+  check "one with a near miss fails" not no_near_misses "$T/build.log"
 
   mkdir -p "$T/zips"
   : >"$T/zips/CereaTrial-x86_64-cert-1.zip"
@@ -207,10 +243,49 @@ FAKE
   check "  the one that ignores SIGTERM too" not alive "$stubborn"
   check "  and nothing else" alive "$other"
 
+  rm -f "$T/fake/ps"
+
+  # lsof, the real one: a program is found by the file it runs, whatever it calls itself.
+  if command -v lsof >/dev/null 2>&1 || [ -x /usr/sbin/lsof ]; then
+    sleeper=$(command -v sleep)
+    support="$T/Application Support/CereaTrial"
+    node="$support/node/24.0.0/bin/node"
+    mkdir -p "$(dirname "$node")" "$support/bin/galopin-goose" "$support/bin/galopin-vibe/venv/lib" "$T/own"
+    cp "$sleeper" "$node"
+    cp "$sleeper" "$T/own/node"
+    [ "$(uname)" != Darwin ] || codesign --force --sign - "$node" "$T/own/node" 2>/dev/null
+    renamed=$( (bash -c 'exec -a node "$1" 60' _ "$node" >/dev/null 2>&1 & echo $!) )
+    another=$( (bash -c 'exec -a node "$1" 60' _ "$T/own/node" >/dev/null 2>&1 & echo $!) )
+    reader=$( (bash -c 'exec sleep 60' <"$node" >/dev/null 2>&1 & echo $!) )
+    STARTED="$STARTED $renamed $another $reader"
+    sleep 1
+    check "a program that calls itself something else is found by its file" test "$(pids_of "$node")" = "$renamed"
+    check "  not one that only reads the file" test "$(mapped_by -p "$reader" "$node")" = ""
+    check "no existing file finds nothing" test -z "$(mapped_by "$T/none" "$T/claim/link")"
+    ln -s "$T/own/node" "$support/bin/link"
+    check "a link does not stand for its target" test -z "$(mapped_by "$support/bin/link")"
+
+    : >"$support/bin/galopin-vibe/venv/lib/_core.so"
+    : >"$T/own/shared.so"
+    ln "$T/own/shared.so" "$support/bin/galopin-vibe/venv/lib/shared.so"
+    trial_programs "$support" >"$T/programs"
+    check "the programs include the app's Node" grep -qxF "$node" "$T/programs"
+    check "  goose, installed or not" grep -qxF "$support/bin/galopin-goose/goose" "$T/programs"
+    check "  Vibe's own modules" grep -qxF "$support/bin/galopin-vibe/venv/lib/_core.so" "$T/programs"
+    check "  and no module shared with another environment" not grep -q shared.so "$T/programs"
+
+    check "it is stopped" stop_programs 5 "$node"
+    check "  and is gone" not alive "$renamed"
+    check "  and nothing else is" alive "$another"
+    check "  nor the reader" alive "$reader"
+  else
+    echo "FAIL there is no lsof"
+    FAILED=1
+  fi
+
   # The real ps, which the above stands in for: on a Mac it must give the whole executable path,
   # spaces and all. (Linux gives a short name, and the trial does not run there.)
   if [ "$(uname)" = Darwin ]; then
-    rm -f "$T/fake/ps"
     real="$T/Application Support/CereaTrial/bin/galopin"
     mkdir -p "$(dirname "$real")"
     cp /bin/sleep "$real"

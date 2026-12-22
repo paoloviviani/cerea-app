@@ -165,6 +165,31 @@ final class GalopinClientTests: XCTestCase {
         XCTAssertTrue(wait { alive().isEmpty })
     }
 
+    func testTheRestartAfterAFailedEnrolmentInstallsNothing() throws {
+        let c = try client(enroll: "echo 'error: sign-in failed' >&2; exit 1")
+        try pair(goose)
+        XCTAssertTrue(c.startRun())
+        XCTAssertTrue(wait { alive().count == 1 })
+        XCTAssertEqual(lines("installs").count, 1)
+        _ = c.enroll(server: server, options: .init(agent: false), userHome: "/h", replace: true) { _ in }
+        XCTAssertTrue(wait { runs().count == 2 && alive().count == 1 })
+        XCTAssertEqual(lines("installs").count, 1)
+        c.stopRun()
+    }
+
+    func testStartSaysWhetherItStartedAnything() throws {
+        let c = try client()
+        try pair(#"{"cerea_origin":"https://other.example"}"#)
+        XCTAssertFalse(c.startRun(server: server))
+        try pair(connectorsOnly)
+        let before = c.intent
+        c.stopRun()
+        XCTAssertFalse(c.startRun(server: server, since: before))
+        XCTAssertTrue(c.startRun(server: server))
+        c.shutdown()
+        XCTAssertFalse(c.startRun(server: server))
+    }
+
     func testAnotherServersPairingIsNeverOverwritten() throws {
         let c = try client()
         let other = #"{"cerea_origin":"https://other.example"}"#

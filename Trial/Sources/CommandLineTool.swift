@@ -14,7 +14,7 @@ enum CommandLineTool {
         ("galopin", .galopin, 600),
         ("chat-swiftui", .chat, 240),
         ("chat-textkit", .chat, 240),
-        ("sealed", .sealed, 600),
+        ("sealed", .sealed, 900),
     ]
 
     @MainActor
