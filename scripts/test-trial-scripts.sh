@@ -198,6 +198,11 @@ FAKE
   check "Intel is seen" test "$(arch_of)" = x86_64
   rm "$T/fake/sysctl"
 
+  printf '%s\n' "ld: warning: something else" >"$T/build.log"
+  check "a build log with other warnings passes" no_near_misses "$T/build.log"
+  echo "a.swift:1:6: warning: instance method nearly matches optional requirement of protocol" >>"$T/build.log"
+  check "one with a near miss fails" not no_near_misses "$T/build.log"
+
   mkdir -p "$T/zips"
   : >"$T/zips/CereaTrial-x86_64-cert-1.zip"
   check "the zips for this processor are found" test "$(zips_for x86_64 "$T/none" "$T/zips")" = "$T/zips"

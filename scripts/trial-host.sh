@@ -35,6 +35,15 @@ claim_folder() {
   [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/.cerea-trial" ]
 }
 
+# no_near_misses <xcodebuild log>: fails when it holds that warning. A delegate method whose signature
+# only "nearly matches" the protocol is never called, so the web view would allow every navigation.
+no_near_misses() {
+  if grep 'nearly matches' "$1" >&2; then
+    echo "A delegate method does not match its protocol and would never be called." >&2
+    return 1
+  fi
+}
+
 # Processes are told apart by the file they execute: a match on the command line would also hit an
 # editor that has one of the trial's files open. Two views of that file, either of which counts:
 # - lsof: the files mapped as program text (the executable and its libraries), whatever the process
