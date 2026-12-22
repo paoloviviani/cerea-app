@@ -121,7 +121,7 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         return view
     }
 
-    private static func ruleList(_ policy: SealedPolicy) async throws -> WKContentRuleList {
+    static func ruleList(_ policy: SealedPolicy) async throws -> WKContentRuleList {
         let source = policy.contentRuleList
         let identifier = "cerea-sealed-" + String(Digest256.hex(of: Data(source.utf8)).prefix(16))
         return try await withCheckedThrowingContinuation { continuation in

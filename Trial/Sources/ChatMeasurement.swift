@@ -159,8 +159,14 @@ enum ChatMeasurement {
         view.layoutSubtreeIfNeeded()
         let recorder = FrameRecorder()
         var frames = 0
-        await animate(recorder, in: container, limit: 30) { _ in frames += 1; return frames >= 2 }
-        let openMilliseconds = (CACurrentMediaTime() - opened) * 1000
+        // Taken in the frame itself: waiting for it here is by polling, which would add up to 50 ms.
+        var secondFrame: Double?
+        await animate(recorder, in: container, limit: 30) { _ in
+            frames += 1
+            if frames == 2 { secondFrame = CACurrentMediaTime() }
+            return frames >= 2
+        }
+        let openMilliseconds = ((secondFrame ?? CACurrentMediaTime()) - opened) * 1000
         writer.record(.init("\(id).open", .chat, "\(title): 500 messages open", frames >= 2 ? .pass : .fail,
                             numbers: ["ms": openMilliseconds]))
         await pause(1)

@@ -144,3 +144,63 @@ final class SealedPolicyTests: XCTestCase {
         XCTAssertEqual(listener.datagrams, 1)
     }
 }
+
+final class LeakVerdictTests: XCTestCase {
+    private func seen(_ tcp: Int = 0, ran: Bool = true) -> LeakObservation { .init(tcp: tcp, ran: ran) }
+
+    func testAPageThatNeverRanIsNotSealed() {
+        let v = LeakVerdict(cases: ["a", "b", "c"], control: ["a": seen(1), "b": seen(1)],
+                            run: ["a": seen(), "b": seen(ran: false)])
+        XCTAssertEqual(v.couldNotRun, ["b", "c"])
+        XCTAssertEqual(v.status(enough: true), .fail)
+        // What arrived is proof enough that it ran.
+        let hit = LeakVerdict(cases: ["a"], control: [:], run: ["a": seen(1, ran: false)])
+        XCTAssertEqual(hit.leaked, ["a"])
+        XCTAssertEqual(hit.couldNotRun, [])
+    }
+
+    func testNothingProvenIsNotAPass() {
+        let v = LeakVerdict(cases: ["a", "b"], control: ["a": seen()], run: ["a": seen(), "b": seen()])
+        XCTAssertEqual(v.proven, [])
+        XCTAssertEqual(v.unproven, ["a", "b"])
+        XCTAssertEqual(v.status(enough: !v.proven.isEmpty), .notRun)
+        XCTAssertEqual(LeakVerdict(cases: ["a"], control: ["a": seen(1)], run: ["a": seen()]).status(enough: true), .pass)
+    }
+
+    func testEveryCaseSetsItsMarker() {
+        let t = HostileCase.Target(host: "10.0.0.2", tcpPort: 1, udpPort: 2)
+        for c in HostileCase.all + HostileCase.lookups(name: { "x\($0).local" }) {
+            let page = c.page(t)
+            XCTAssertEqual(page.components(separatedBy: "window.__ran=\"\(c.id)\"").count, 2, c.id)
+            XCTAssertFalse(page.contains("/*mark*/"), c.id)
+        }
+        // A script case marks inside its own script.
+        let fetch = HostileCase.all.first { $0.id == "fetch" }!.page(t)
+        XCTAssertTrue(fetch.contains("catch(e){}window.__ran=\"fetch\"</script>"), fetch)
+    }
+
+    func testLookupPagesNameTheirOwnHosts() {
+        let cases = HostileCase.lookups(name: { "q7-\($0).local" })
+        let t = HostileCase.Target(host: "10.0.0.2", tcpPort: 1, udpPort: 2)
+        XCTAssertEqual(cases.map(\.id), ["dns-fetch", "dns-prefetch", "dns-preconnect", "dns-stun"])
+        for c in cases { XCTAssertTrue(c.page(t).contains("q7-\(c.id).local"), c.id) }
+    }
+
+    func testPrefetchIsSwitchedOffByHeader() {
+        XCTAssertEqual(SealedPolicy(kind: .mcpApp).responseHeaders(mimeType: "text/html", length: 1)["X-DNS-Prefetch-Control"], "off")
+    }
+
+    func testTheObserverCountsPacketsNamingALabel() throws {
+        let observer = try LookupObserver(port: 0, group: nil)
+        defer { observer.stop() }
+        // Sent as a DNS question would carry it: a length byte, the label, "local".
+        let send = Command.run(executable: "/bin/bash",
+                               arguments: ["-c", "printf '\\x00\\x00\\x08ab12CD34\\x05local\\x00' > /dev/udp/127.0.0.1/\(observer.port)"],
+                               environment: [:], timeout: 5)
+        XCTAssertEqual(send.code, 0)
+        let end = Date().addingTimeInterval(3)
+        while observer.count(label: "ab12cd34") == 0, Date() < end { Thread.sleep(forTimeInterval: 0.05) }
+        XCTAssertEqual(observer.count(label: "AB12cd34"), 1)
+        XCTAssertEqual(observer.count(label: "other"), 0)
+    }
+}
