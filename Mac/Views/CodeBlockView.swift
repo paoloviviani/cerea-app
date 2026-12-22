@@ -117,6 +117,6 @@ struct TableView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(head ? Color.sunken : .clear)
+        .background { Rectangle().fill(head ? Color.sunken : Color.clear) }
     }
 }

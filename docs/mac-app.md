@@ -27,6 +27,7 @@ UI text: short, user-side, says "users" not "people", no marketing.
 
 ## Pictures
 `Cerea --pictures <folder>` writes every screen and state as PNG (light, dark, 1280x800 and minimum size, more
-contrast, larger text) and quits. The Mac job uploads them as the `mac-pictures` artifact: the top folder is drawn
-by the app at 2x, `screen/` is what the window server shows at the runner's own scale. Menus and context menus
-are not pictured.
+contrast, larger text) and quits. They are what the window server shows of the app's own windows (no permission
+needed), at the screen's scale: the Mac job adds a 2x virtual display (`scripts/retina-display.m`) and uploads them
+as the `mac-pictures` artifact. The app's own drawing (`cacheDisplay`) is not used: on macOS 26 it loses the glass
+sidebar. Menus and context menus are not pictured; "more contrast" shows the app's colours, not the system controls'.

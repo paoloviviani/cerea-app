@@ -5,7 +5,7 @@ struct ChatDetail: View {
     @Bindable var store: MacStore
     @State private var dropping = false
 
-    private var title: String { store.selectedRow?.title ?? L("New Chat") }
+    private var title: String { store.selection == nil ? L("New Chat") : store.selectedRow?.title ?? "Cerea" }
     private var isNew: Bool { store.selection == nil && store.transcript.messages.isEmpty && store.transcript.phase == .ready }
 
     var body: some View {
@@ -29,14 +29,16 @@ struct ChatDetail: View {
                         // A new view per chat: folds and scroll position do not carry over.
                         .id(store.selection)
                 }
-                ComposerView(store: store)
-                    .frame(maxWidth: Metrics.column)
-                    .padding(.horizontal, Metrics.gutter).padding(.bottom, 14).padding(.top, 4)
+                if store.transcript.phase == .ready {
+                    ComposerView(store: store)
+                        .frame(maxWidth: Metrics.column)
+                        .padding(.horizontal, Metrics.gutter).padding(.bottom, 14).padding(.top, 4)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.page)
-        .overlay { if dropping { DropTarget() } }
+        .overlay { if dropping || store.dropTargeted { DropTarget() } }
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
             if !files.isEmpty { store.actions.attach(files) }
@@ -125,7 +127,7 @@ private struct NewChatView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                Image("Logo").resizable().scaledToFit().frame(width: 112, height: 56).accessibilityHidden(true)
+                Image("Mountain").resizable().scaledToFit().frame(width: 128, height: 42).accessibilityHidden(true)
                 Text(verbatim: "Cerea").textFont(30, .semibold).padding(.top, 6).padding(.bottom, 26)
                     .accessibilityAddTraits(.isHeader)
                 Flow(spacing: 4, alignment: .center) {

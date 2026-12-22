@@ -80,6 +80,8 @@ final class MacStore {
 
     /// Only for pictures: the message whose hover actions are shown.
     var hovered: String? = nil
+    /// Only for pictures: files are being dragged over the chat.
+    var dropTargeted = false
     var settingsTab = SettingsTab.general
 
     @ObservationIgnored var actions = MacActions()

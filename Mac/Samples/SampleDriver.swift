@@ -33,6 +33,8 @@ final class SampleDriver {
         store.renaming = nil
         store.editing = nil
         store.hovered = nil
+        store.dropTargeted = false
+        store.settingsTab = .general
         store.confirmingDelete = nil
     }
 

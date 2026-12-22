@@ -17,7 +17,7 @@ private struct Centred<Content: View>: View {
 
 private struct Mark: View {
     var body: some View {
-        Image("Logo").resizable().scaledToFit().frame(width: 112, height: 56).accessibilityHidden(true)
+        Image("Mountain").resizable().scaledToFit().frame(width: 128, height: 42).accessibilityHidden(true)
     }
 }
 

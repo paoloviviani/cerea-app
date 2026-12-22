@@ -8,6 +8,8 @@ public struct StickToBottom: Equatable, Sendable {
     public private(set) var showsJump = false
     private var lastOffset: Double = 0
     private var lastMaxOffset: Double = 0
+    private var lastContent: Double = -1
+    private var lastViewport: Double = -1
     /// How close to the end still counts as being there.
     public var slack: Double
 
@@ -15,17 +17,22 @@ public struct StickToBottom: Equatable, Sendable {
 
     /// The view moved, or its content or size changed. `offset` is how far down it is scrolled.
     /// Returns the offset to scroll to, when the view has to be moved to keep following.
-    public mutating func observe(offset: Double, content: Double, viewport: Double) -> Double? {
+    /// `byUser` says the user is scrolling right now; then nothing is moved under their hand.
+    public mutating func observe(offset: Double, content: Double, viewport: Double, byUser: Bool = false) -> Double? {
+        // When the sizes changed and nobody is scrolling, the view moved because of them.
+        let resized = abs(content - lastContent) > 0.5 || abs(viewport - lastViewport) > 0.5
+        lastContent = content
+        lastViewport = viewport
         let maxOffset = max(0, content - viewport)
         let distance = maxOffset - offset
         // Up, and not only because the content or window got smaller under it.
-        let movedUp = offset < lastOffset - 0.5 && offset < min(lastOffset, maxOffset) - 0.5
-        if distance <= slack { following = true }
-        else if movedUp { following = false }
+        let movedUp = (byUser || !resized) && offset < lastOffset - 0.5 && offset < min(lastOffset, maxOffset) - 0.5
+        if movedUp && distance > slack { following = false }
+        else if distance <= slack && !(byUser && offset < lastOffset) { following = true }
         lastOffset = offset
         lastMaxOffset = maxOffset
         showsJump = !following && distance > max(slack, viewport * 0.25)
-        guard following, distance > 0.5 else { return nil }
+        guard following, !byUser, distance > 0.5 else { return nil }
         lastOffset = maxOffset
         return maxOffset
     }

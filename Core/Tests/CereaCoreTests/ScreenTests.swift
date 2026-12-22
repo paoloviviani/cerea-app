@@ -70,6 +70,29 @@ final class StickToBottomTests: XCTestCase {
         XCTAssertTrue(s.following)
     }
 
+    func testAResizeIsNotAScroll() {
+        var s = StickToBottom()
+        _ = s.observe(offset: 500, content: 1000, viewport: 500)
+        // Larger text: taller content, and the system kept a smaller offset.
+        XCTAssertEqual(s.observe(offset: 400, content: 1500, viewport: 450), 1050)
+        XCTAssertTrue(s.following)
+    }
+
+    func testTheUsersScrollWinsOverNewText() {
+        var s = StickToBottom()
+        _ = s.observe(offset: 500, content: 1000, viewport: 500)
+        XCTAssertNil(s.observe(offset: 460, content: 1100, viewport: 500, byUser: true))
+        XCTAssertFalse(s.following)
+        XCTAssertNil(s.observe(offset: 460, content: 1200, viewport: 500))
+    }
+
+    func testNothingMovesUnderTheUsersHand() {
+        var s = StickToBottom()
+        _ = s.observe(offset: 500, content: 1000, viewport: 500)
+        XCTAssertNil(s.observe(offset: 500, content: 1200, viewport: 500, byUser: true))
+        XCTAssertEqual(s.observe(offset: 500, content: 1200, viewport: 500), 700)
+    }
+
     func testJump() {
         var s = StickToBottom()
         _ = s.observe(offset: 500, content: 1000, viewport: 500)

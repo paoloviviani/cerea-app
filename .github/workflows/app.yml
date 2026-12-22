@@ -52,17 +52,23 @@ jobs:
           fi
       # Every screen and state of the Mac app, drawn by the app itself with sample data.
       - name: Pictures
-        timeout-minutes: 15
+        timeout-minutes: 18
         run: |
           mkdir -p pictures logs
           app="$PWD/build/mac/Build/Products/Debug/Cerea.app"
           # Unsigned builds don't start on Apple silicon: sign to run locally.
           codesign --force --deep --sign - "$app"
-          if ! "$app/Contents/MacOS/Cerea" --pictures "$PWD/pictures" -ApplePersistenceIgnoreState YES > logs/pictures.log 2>&1; then
-            tail -60 logs/pictures.log
-            exit 1
-          fi
-          cat logs/pictures.log | tail -200
+          # The runner's screen is 1x: add a 2x one. Without it the pictures come out at 1x.
+          clang -fobjc-arc -framework Foundation -framework CoreGraphics scripts/retina-display.m -o "$RUNNER_TEMP/retina" \
+            && { "$RUNNER_TEMP/retina" > logs/display.log 2>&1 & display=$!; sleep 6; }
+          cat logs/display.log || true
+          # Opened as a user would, so that the window is the active one. Scrollbars as with a trackpad.
+          : > logs/pictures.log
+          open -n -W --stdout "$PWD/logs/pictures.log" --stderr "$PWD/logs/pictures.log" "$app" --args \
+            --pictures "$PWD/pictures" -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES
+          kill "${display:-}" 2>/dev/null || true
+          tail -220 logs/pictures.log
+          grep -q '^pictures: done' logs/pictures.log
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

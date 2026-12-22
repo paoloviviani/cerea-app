@@ -15,7 +15,7 @@ struct TranscriptView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 8) {
                 if state.hasEarlier {
                     Button(L("Show Earlier Messages")) { actions.loadEarlier() }
                         .controlSize(.small)

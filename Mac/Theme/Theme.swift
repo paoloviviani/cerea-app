@@ -17,7 +17,7 @@ private func token(_ light: UInt32, _ dark: UInt32, alpha: (Double, Double) = (1
     NSColor(name: nil) { appearance in
         let match = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])
         let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
-        let isHigh = match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua
+        let isHigh = Palette.forceHighContrast || match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua
         let a = isHigh ? (highAlpha ?? alpha) : alpha
         let hex = isHigh ? (high ?? (light, dark)) : (light, dark)
         return srgb(isDark ? hex.1 : hex.0, isDark ? a.1 : a.0)
@@ -25,6 +25,8 @@ private func token(_ light: UInt32, _ dark: UInt32, alpha: (Double, Double) = (1
 }
 
 enum Palette {
+    /// Only for pictures: AppKit does not let an app switch Increase Contrast on for itself.
+    nonisolated(unsafe) static var forceHighContrast = false
     static let page = token(0xfafafa, 0x121212, high: (0xffffff, 0x000000))
     static let surface = token(0xffffff, 0x1c1c1c, high: (0xffffff, 0x0a0a0a))
     static let sunken = token(0xf2f2f2, 0x0a0a0a, high: (0xf2f2f2, 0x000000))

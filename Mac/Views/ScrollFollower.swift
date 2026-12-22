@@ -29,6 +29,7 @@ struct ScrollFollower: NSViewRepresentable {
         private var offered = false
         private var observers: [NSObjectProtocol] = []
         private var moving = false
+        private var userScrolling = false
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -53,6 +54,15 @@ struct ScrollFollower: NSViewRepresentable {
                 NotificationCenter.default.addObserver(forName: name, object: view, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.moved() }
                 }
+            }
+            // Trackpad, wheel and scroller: while the user scrolls, their hand wins.
+            for (name, on) in [(NSScrollView.willStartLiveScrollNotification, true), (NSScrollView.didEndLiveScrollNotification, false)] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: scroll, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.userScrolling = on
+                        self?.moved()
+                    }
+                })
             }
             moved()
         }
@@ -81,7 +91,7 @@ struct ScrollFollower: NSViewRepresentable {
 
         private func moved() {
             guard !moving, let now = measure() else { return }
-            if let target = stick.observe(offset: now.offset, content: now.content, viewport: now.viewport) {
+            if let target = stick.observe(offset: now.offset, content: now.content, viewport: now.viewport, byUser: userScrolling) {
                 scroll(to: target)
             }
             offer()
