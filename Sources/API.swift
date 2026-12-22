@@ -37,7 +37,7 @@ final class API: NSObject, URLSessionDelegate, @unchecked Sendable {
 
     // The certificate decision belongs at the session level: iOS delivers server-trust challenges here.
     func urlSession(_ s: URLSession, didReceive ch: URLAuthenticationChallenge,
-                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+                    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let ps = ch.protectionSpace
         guard ps.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = ps.serverTrust else {
             return completionHandler(.performDefaultHandling, nil)

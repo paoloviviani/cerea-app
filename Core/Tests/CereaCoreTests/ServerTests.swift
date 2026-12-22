@@ -55,7 +55,9 @@ final class ServerTests: XCTestCase {
 
     func testNavigationWhenNotSigningIn() {
         let s = server("https://chat.example.org", "https://auth.example.org")
-        func go(_ u: String, clicked: Bool = false) -> NavigationVerdict { s.navigation(to: url(u), signingIn: false, userOpened: clicked) }
+        func go(_ u: String, clicked: Bool = false) -> NavigationVerdict {
+            s.navigation(to: url(u), signingIn: false, kind: clicked ? .link : .other)
+        }
         XCTAssertEqual(go("https://chat.example.org/x"), .allow)
         XCTAssertEqual(go("https://auth.example.org/x"), .allow)
         XCTAssertEqual(go("about:blank"), .allow)
@@ -64,15 +66,60 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(go("mailto:a@example.org", clicked: true), .openOutside)
         XCTAssertEqual(go("http://chat.example.org"), .cancel)
         XCTAssertEqual(go("file:///etc/passwd", clicked: true), .cancel)
+        // The host on screen earns nothing outside sign-in.
+        XCTAssertEqual(s.navigation(to: url("https://other.com"), signingIn: false, kind: .link, shownHost: "other.com"), .openOutside)
     }
 
-    func testSigningInMayPassThroughOtherHttpsHosts() {
+    func testSigningInLetsRedirectsAndFormPostsPassThroughOtherHttpsHosts() {
         let s = server("https://chat.example.org", "https://auth.example.org")
-        XCTAssertEqual(s.navigation(to: url("https://login.other.com/a"), signingIn: true, userOpened: false), .allow)
-        XCTAssertEqual(s.navigation(to: url("http://login.other.com/a"), signingIn: true, userOpened: false), .cancel)
-        XCTAssertEqual(s.navigation(to: url("http://localhost:1/a"), signingIn: true, userOpened: false), .cancel)
+        func go(_ u: String) -> NavigationVerdict { s.navigation(to: url(u), signingIn: true, kind: .other) }
+        XCTAssertEqual(go("https://login.other.com/a"), .allow)
+        XCTAssertEqual(go("http://login.other.com/a"), .cancel)
+        XCTAssertEqual(go("http://localhost:1/a"), .cancel)
         // Navigation widens, certificate exceptions do not.
         XCTAssertFalse(s.allowsHost("login.other.com"))
+    }
+
+    func testSigningInKeepsLinksAndNewWindowsToKnownHosts() {
+        let s = server("https://chat.example.org", "https://auth.example.org")
+        for kind in [NavigationKind.link, .newWindow] {
+            func go(_ u: String, shown: String? = "login.other.com") -> NavigationVerdict {
+                s.navigation(to: url(u), signingIn: true, kind: kind, shownHost: shown)
+            }
+            XCTAssertEqual(go("https://chat.example.org/a"), .allow)
+            XCTAssertEqual(go("https://auth.example.org/a"), .allow)
+            XCTAssertEqual(go("https://LOGIN.other.com/a"), .allow)
+            XCTAssertEqual(go("https://evil.com/a"), .openOutside)
+            XCTAssertEqual(go("https://x.login.other.com/a"), .openOutside)
+            XCTAssertEqual(go("https://login.other.com/a", shown: nil), .openOutside)
+            XCTAssertEqual(go("http://login.other.com/a"), .openOutside)
+            XCTAssertEqual(go("file:///etc/passwd"), .cancel)
+        }
+        XCTAssertEqual(s.navigation(to: url("data:text/html,x"), signingIn: true, kind: .newWindow), .cancel)
+        XCTAssertEqual(s.navigation(to: url("about:blank"), signingIn: true, kind: .newWindow), .cancel)
+        XCTAssertEqual(s.navigation(to: url("about:blank"), signingIn: true, kind: .other), .allow)
+    }
+
+    func testARedirectOfAClickedLinkIsNotAClick() {
+        XCTAssertEqual(NavigationKind.of(newWindow: false, linkActivated: true, redirecting: false), .link)
+        XCTAssertEqual(NavigationKind.of(newWindow: false, linkActivated: true, redirecting: true), .other)
+        XCTAssertEqual(NavigationKind.of(newWindow: true, linkActivated: true, redirecting: true), .newWindow)
+        XCTAssertEqual(NavigationKind.of(newWindow: false, linkActivated: false, redirecting: false), .other)
+    }
+
+    func testTheAddressBarShowsOnlyTheHost() {
+        let s = server("https://chat.example.org", "https://auth.example.org")
+        var bar = s.addressBar(for: url("https://u:p@Auth.example.org:8443/a?code=1"))
+        XCTAssertEqual(bar.host, "auth.example.org")
+        XCTAssertTrue(bar.known)
+        bar = s.addressBar(for: url("https://chat.example.org.evil.com/chat.example.org"))
+        XCTAssertEqual(bar.host, "chat.example.org.evil.com")
+        XCTAssertFalse(bar.known)
+        XCTAssertFalse(s.addressBar(for: url("http://chat.example.org")).known)
+        for none in [nil, url("about:blank"), url("data:text/html,x")] {
+            XCTAssertFalse(s.addressBar(for: none).known)
+            XCTAssertEqual(s.addressBar(for: none).host, "No address")
+        }
     }
 
     func testLogsNeverCarryQueryFragmentOrUser() {

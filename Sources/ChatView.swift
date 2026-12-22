@@ -59,7 +59,7 @@ struct CereaWebView {
         #endif
 
         func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction,
-                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+                     decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { return decisionHandler(.cancel) }
             let verdict = server.navigation(to: url, signingIn: signingIn,
                                             userOpened: action.navigationType == .linkActivated || action.targetFrame == nil)
@@ -85,21 +85,21 @@ struct CereaWebView {
 
         func webView(_ w: WKWebView, requestMediaCapturePermissionFor o: WKSecurityOrigin,
                      initiatedByFrame f: WKFrameInfo, type: WKMediaCaptureType,
-                     decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+                     decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void) {
             decisionHandler(o.host == server.address.host ? .prompt : .deny)
         }
 
         // JS dialogs
         func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo,
-                     completionHandler: @escaping () -> Void) {
+                     completionHandler: @escaping @MainActor @Sendable () -> Void) {
             ask(nil, m, confirm: "OK", cancel: nil) { _ in completionHandler() }
         }
         func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo,
-                     completionHandler: @escaping (Bool) -> Void) {
+                     completionHandler: @escaping @MainActor @Sendable (Bool) -> Void) {
             ask(nil, m, confirm: "OK", cancel: "Cancel", completionHandler)
         }
 
-        private func ask(_ title: String?, _ message: String, confirm: String, cancel: String?, _ done: @escaping (Bool) -> Void) {
+        private func ask(_ title: String?, _ message: String, confirm: String, cancel: String?, _ done: @escaping @MainActor (Bool) -> Void) {
             #if os(macOS)
             let a = NSAlert()
             a.messageText = title ?? message
@@ -121,7 +121,7 @@ struct CereaWebView {
         #if os(macOS)
         // Without this a page's file button does nothing on the Mac.
         func webView(_ w: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo,
-                     completionHandler: @escaping ([URL]?) -> Void) {
+                     completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void) {
             let panel = NSOpenPanel()
             panel.allowsMultipleSelection = parameters.allowsMultipleSelection
             panel.canChooseDirectories = parameters.allowsDirectories
@@ -131,7 +131,7 @@ struct CereaWebView {
 
         // A self-signed certificate the user pinned is accepted; a new one asks first (server and sign-in hosts only).
         func webView(_ w: WKWebView, didReceive ch: URLAuthenticationChallenge,
-                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+                     completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
             let ps = ch.protectionSpace
             guard ps.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = ps.serverTrust else {
                 return completionHandler(.performDefaultHandling, nil)

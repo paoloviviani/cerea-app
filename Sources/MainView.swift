@@ -66,7 +66,7 @@ struct MainView: View {
         .sheet(item: $reauth) { t in
             if let server = app.server {
                 NavigationStack {
-                    CereaWebView(server: server, path: t.path, signingIn: true, onFinish: {
+                    SignInWebView(server: server, path: t.path, onFinish: {
                         Task {
                             for c in await WKWebsiteDataStore.default().httpCookieStore.allCookies() { HTTPCookieStorage.shared.setCookie(c) }
                             if await app.api?.codeFresh() == true { reauth = nil; await agents.load() }

@@ -74,8 +74,10 @@ Cerea's OpenAI-compatible `/v1` gateway or API keys.
 App Transport Security is set to allow arbitrary loads, because self-hosted servers are often on a
 private address or use a self-signed certificate; the certificate pinning above is what protects
 those connections. Certificate exceptions are offered for the server's host and the sign-in host
-only. While signing in, the sign-in page may pass through other https sites (a provider that
-delegates to another); outside sign-in, links to other sites open in the browser.
+only. While signing in, redirects and form posts may pass through other https sites (a provider that
+delegates to another), and a bar above the page always shows which host it is on. Links and new
+windows that lead anywhere other than the server, the sign-in host or the host on screen open in the
+browser. Outside sign-in, links to other sites open in the browser.
 
 ## Status
 

@@ -27,7 +27,7 @@ public struct Server: Codable, Equatable, Sendable {
         return s
     }
 
-    private static func bare(_ host: String) -> String {
+    static func bare(_ host: String) -> String {
         host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
     }
 }
