@@ -1,0 +1,105 @@
+import AppKit
+import CereaCore
+import SwiftUI
+
+/// Sits inside a scroll view's content and keeps it at the end while the user is there.
+struct ScrollFollower: NSViewRepresentable {
+    var jump: Int
+    var onJumpOffer: (Bool) -> Void
+
+    func makeNSView(context: Context) -> FollowerView {
+        let view = FollowerView()
+        view.jumps = jump
+        view.onJumpOffer = onJumpOffer
+        return view
+    }
+
+    func updateNSView(_ view: FollowerView, context: Context) {
+        view.onJumpOffer = onJumpOffer
+        if view.jumps != jump {
+            view.jumps = jump
+            DispatchQueue.main.async { view.jumpToEnd() }
+        }
+    }
+
+    final class FollowerView: NSView {
+        var onJumpOffer: (Bool) -> Void = { _ in }
+        var jumps = 0
+        private var stick = StickToBottom()
+        private var offered = false
+        private var observers: [NSObjectProtocol] = []
+        private var moving = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            DispatchQueue.main.async { [weak self] in self?.watch() }
+        }
+
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+
+        private func watch() {
+            guard window != nil, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
+            let clip = scroll.contentView
+            clip.postsBoundsChangedNotifications = true
+            clip.postsFrameChangedNotifications = true
+            document.postsFrameChangedNotifications = true
+            let changes: [(Notification.Name, NSView)] = [
+                (NSView.boundsDidChangeNotification, clip), (NSView.frameDidChangeNotification, clip),
+                (NSView.frameDidChangeNotification, document),
+            ]
+            observers = changes.map { name, view in
+                NotificationCenter.default.addObserver(forName: name, object: view, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.moved() }
+                }
+            }
+            moved()
+        }
+
+        /// How far down, and how tall, counting the insets the toolbar adds.
+        private func measure() -> (offset: Double, content: Double, viewport: Double)? {
+            guard let scroll = enclosingScrollView, let document = scroll.documentView else { return nil }
+            let clip = scroll.contentView
+            let insets = scroll.contentInsets
+            let height = document.frame.height
+            let top = document.isFlipped ? clip.bounds.minY : height - clip.bounds.maxY
+            return (top + insets.top, height + insets.top + insets.bottom, clip.bounds.height)
+        }
+
+        private func scroll(to offset: Double) {
+            guard let scroll = enclosingScrollView, let document = scroll.documentView else { return }
+            let clip = scroll.contentView
+            let insets = scroll.contentInsets
+            let top = offset - insets.top
+            let y = document.isFlipped ? top : document.frame.height - clip.bounds.height - top
+            moving = true
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
+            scroll.reflectScrolledClipView(clip)
+            moving = false
+        }
+
+        private func moved() {
+            guard !moving, let now = measure() else { return }
+            if let target = stick.observe(offset: now.offset, content: now.content, viewport: now.viewport) {
+                scroll(to: target)
+            }
+            offer()
+        }
+
+        func jumpToEnd() {
+            guard let now = measure() else { return }
+            _ = stick.observe(offset: now.offset, content: now.content, viewport: now.viewport)
+            _ = stick.jump()
+            scroll(to: max(0, now.content - now.viewport))
+            offer()
+        }
+
+        private func offer() {
+            guard stick.showsJump != offered else { return }
+            offered = stick.showsJump
+            let value = offered
+            DispatchQueue.main.async { [weak self] in self?.onJumpOffer(value) }
+        }
+    }
+}

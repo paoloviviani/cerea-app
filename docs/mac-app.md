@@ -1,0 +1,32 @@
+# Cerea for Mac: chat, first real version
+
+Decided by the owner: fully native (SwiftUI/AppKit), no web view except the sealed one for HTML artifacts and MCP
+apps; public API v3 only; no Apple account; polished. macOS 14+. The iPhone target must keep building but isn't the
+subject.
+
+## How it fits together
+- `Core/` (CereaCore): no UI. API client, reply folding, sign-in. Tests on Linux.
+- `Mac/`: the new Mac app's screens. Views take plain value types ("view state", in Mac/State) and closures. They
+  never see an API type. Sample data in Mac/Samples fills every screen without a server.
+- An adapter (next step, not now) maps CereaCore to view state.
+
+## Look
+Cerea's own design language on native controls: tokens in Cerea's src/styles/tokens.css and docs/dev/design-tokens.md
+(light and dark). Blue is for actions, never for "selected". Native where macOS has an answer: NavigationSplitView with
+a real sidebar material, toolbar, Settings scene, menus, context menus, sheets, popovers, focus rings, SF Symbols.
+UI text: short, user-side, says "users" not "people", no marketing.
+
+## The screens (Mac/)
+- `Mac/State`: `MacStore` (observable) holds the view state; `MacActions` holds the closures. An adapter fills both.
+- `Mac/Samples`: sample data with the hard cases, and `SampleDriver`, which answers the actions.
+- `Mac/Views`: the screens. The whole transcript is behind `TranscriptView`, so a renderer on one `NSTextView`
+  can replace it after measurements on a real Mac. Text is selectable within a block, not across blocks.
+- Pure decisions live in `Core/Sources/CereaCore/Screen` with Linux tests: day headings, stick to bottom,
+  drafts, reading direction, syntax colouring, list and quote grouping.
+- Strings go through `L("…")`; `scripts/strings.py` keeps `Mac/Localizable.xcstrings` in step (CI checks it).
+
+## Pictures
+`Cerea --pictures <folder>` writes every screen and state as PNG (light, dark, 1280x800 and minimum size, more
+contrast, larger text) and quits. The Mac job uploads them as the `mac-pictures` artifact: the top folder is drawn
+by the app at 2x, `screen/` is what the window server shows at the runner's own scale. Menus and context menus
+are not pictured.

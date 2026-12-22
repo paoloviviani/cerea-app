@@ -39,15 +39,35 @@ jobs:
           which xcodegen || brew install xcodegen
       - name: Generate the project
         run: xcodegen generate
+      - name: String catalog
+        run: python3 scripts/strings.py --check
       # Each build writes its whole log to a file (uploaded below) and prints only the errors.
       - name: Build for macOS
         run: |
           mkdir -p logs
           if ! xcodebuild -project CereaPad.xcodeproj -scheme CereaMac -destination 'generic/platform=macOS' \
-              CODE_SIGNING_ALLOWED=NO build > logs/macos.log 2>&1; then
+              -derivedDataPath build/mac CODE_SIGNING_ALLOWED=NO build > logs/macos.log 2>&1; then
             grep -E 'error:|BUILD FAILED' logs/macos.log | sed "s|$PWD/||" | awk '!seen[$0]++' | head -80
             exit 1
           fi
+      # Every screen and state of the Mac app, drawn by the app itself with sample data.
+      - name: Pictures
+        timeout-minutes: 15
+        run: |
+          mkdir -p pictures logs
+          app="$PWD/build/mac/Build/Products/Debug/Cerea.app"
+          # Unsigned builds don't start on Apple silicon: sign to run locally.
+          codesign --force --deep --sign - "$app"
+          if ! "$app/Contents/MacOS/Cerea" --pictures "$PWD/pictures" -ApplePersistenceIgnoreState YES > logs/pictures.log 2>&1; then
+            tail -60 logs/pictures.log
+            exit 1
+          fi
+          cat logs/pictures.log | tail -200
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mac-pictures
+          path: pictures/
       - name: Build for the iOS Simulator
         if: ${{ !cancelled() }}
         run: |

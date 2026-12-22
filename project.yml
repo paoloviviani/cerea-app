@@ -58,8 +58,13 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: "Cerea uses the camera when you attach a photo."
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Cerea reads the photos you choose to attach."
   CereaMac:
-    templates: [app]
+    type: application
     platform: macOS
+    # Its own screens (Mac/); the iPhone and iPad app keeps Sources/.
+    sources: [Mac, Resources]
+    dependencies:
+      - package: CereaCore
+    scheme: {}
     info:
       path: Generated/Mac/Info.plist
       properties:
@@ -81,3 +86,4 @@ targets:
         ENABLE_APP_SANDBOX: NO
         ENABLE_HARDENED_RUNTIME: NO
         CODE_SIGN_IDENTITY: "-"
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES

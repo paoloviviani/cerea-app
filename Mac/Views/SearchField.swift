@@ -1,0 +1,40 @@
+import AppKit
+import SwiftUI
+
+/// The system search field, which a menu command can focus.
+struct SearchField: NSViewRepresentable {
+    @Binding var text: String
+    var placeholder: String
+    var focus: Int
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.placeholderString = placeholder
+        field.delegate = context.coordinator
+        field.controlSize = .large
+        field.sendsSearchStringImmediately = true
+        field.setAccessibilityLabel(placeholder)
+        context.coordinator.focus = focus
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        context.coordinator.text = $text
+        if field.stringValue != text { field.stringValue = text }
+        if context.coordinator.focus != focus {
+            context.coordinator.focus = focus
+            DispatchQueue.main.async { field.window?.makeFirstResponder(field) }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var text: Binding<String>
+        var focus = 0
+        init(text: Binding<String>) { self.text = text }
+        func controlTextDidChange(_ note: Notification) {
+            text.wrappedValue = (note.object as? NSSearchField)?.stringValue ?? ""
+        }
+    }
+}
