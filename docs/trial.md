@@ -217,7 +217,7 @@ bash scripts/trial-session.sh --clean
 ```
 
 It first names the computer to remove in Cerea, then stops the trial's programs (told apart by the
-exact path of their executable) and removes the app, its data, the test folder in Documents, the
+file they execute, from `lsof` and `ps`) and removes the app, its data, the test folder in Documents, the
 certificate and its keychain, the keychain items and the permissions. If a program cannot be stopped,
 nothing is deleted. It does not touch `/Applications/Cerea.app` or the desktop app's data. An entry may remain under System Settings,
 Notifications.

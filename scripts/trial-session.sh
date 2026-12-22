@@ -53,10 +53,8 @@ quit_trial() {
   stop_programs 30 "$INSTALL/cert/CereaTrial.app/Contents/MacOS/CereaTrial" \
     "$INSTALL/adhoc/CereaTrial.app/Contents/MacOS/CereaTrial" \
     || die "CereaTrial is still running and could not be stopped. Nothing more was done."
-  local left=("$SUPPORT/bin/galopin" "$SUPPORT/unattended/bin/galopin") node
-  for node in "$SUPPORT"/node/*/bin/node "$SUPPORT"/unattended/node/*/bin/node; do
-    if [ -e "$node" ]; then left[${#left[@]}]=$node; fi
-  done
+  local left=() file
+  while IFS= read -r file; do left[${#left[@]}]=$file; done <<<"$(trial_programs "$SUPPORT")"
   stop_programs 10 "${left[@]}" || die "a program of the trial is still running. Nothing more was done."
 }
 
