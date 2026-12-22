@@ -141,6 +141,37 @@ check "  leaving a Documents folder it did not make" test -f "$DOCUMENTS/notes.t
 check "--clean runs again" clean
 check "  removing the folders that are marked" test ! -e "$INSTALL" -a ! -e "$DOCUMENTS"
 
+# An rm that cannot remove what has "stuck" in its name.
+mkdir -p "$T/stuck-rm"
+cat >"$T/stuck-rm/rm" <<'FAKE'
+#!/bin/bash
+status=0
+for arg in "$@"; do
+  case $arg in
+    -*) ;;
+    *) if [ -n "$(find "$arg" -name '*stuck*' 2>/dev/null)" ]; then echo "rm: $arg: not permitted" >&2; status=1; else /bin/rm -rf "$arg"; fi ;;
+  esac
+done
+exit $status
+FAKE
+chmod +x "$T/stuck-rm/rm"
+SUPPORT="$HOME/Library/Application Support/CereaTrial"
+mkdir -p "$SUPPORT" "$INSTALL" "$DOCUMENTS"
+: >"$SUPPORT/stuck"
+: >"$INSTALL/.cerea-trial"
+: >"$INSTALL/stuck"
+: >"$DOCUMENTS/.cerea-trial"
+PATH="$T/stuck-rm:$PATH" clean >"$T/said" 2>&1
+check "--clean fails when something cannot be removed" test $? -eq 1
+check "  saying which" grep -qx "  $SUPPORT" "$T/said"
+check "  each of them" grep -qx "  $INSTALL" "$T/said"
+check "  after removing the rest" test ! -e "$DOCUMENTS"
+check "  keeping the mark for the next run" test -f "$INSTALL/.cerea-trial"
+check "  and not claiming to be done" not grep -qx "Done." "$T/said"
+rm "$SUPPORT/stuck" "$INSTALL/stuck"
+check "the next --clean finishes" clean
+check "  with everything gone" test ! -e "$INSTALL" -a ! -e "$SUPPORT"
+
 # The shared functions --------------------------------------------------------------------------
 
 if [ -f "$SCRIPTS/trial-host.sh" ]; then

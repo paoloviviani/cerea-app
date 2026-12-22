@@ -101,7 +101,9 @@ build_galopin() { # <work> <arm64|x86_64>...: makes <work>/galopin-<arch>
   fi
   for arch in "$@"; do
     target=$([ "$arch" = x86_64 ] && echo amd64 || echo arm64)
-    (cd "$src/agent" && GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=darwin GOARCH="$target" "$go" build -trimpath \
+    # Go's caches stay in the work folder, writable so that removing it works.
+    (cd "$src/agent" && GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=darwin GOARCH="$target" GOPATH="$work/gopath" \
+      GOMODCACHE="$work/gopath/pkg/mod" GOCACHE="$work/go-cache" "$go" build -modcacherw -trimpath \
       -ldflags="-s -w -X main.agentVersion=$GALOPIN_VERSION" -o "$work/galopin-$arch" .)
   done
 }

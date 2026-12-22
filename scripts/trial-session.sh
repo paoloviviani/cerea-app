@@ -84,28 +84,54 @@ clean() {
   local id
   for id in org.cerea.trial org.cerea.trial.adhoc; do
     tccutil reset All "$id" >/dev/null 2>&1 || true
-    rm -rf "$HOME/Library/Caches/$id" "$HOME/Library/WebKit/$id" "$HOME/Library/HTTPStorages/$id" \
+    remove_paths "$HOME/Library/Caches/$id" "$HOME/Library/WebKit/$id" "$HOME/Library/HTTPStorages/$id" \
       "$HOME/Library/Saved Application State/$id.savedState" "$HOME/Library/Preferences/$id.plist"
   done
   while security delete-generic-password -s org.cerea.trial.probe >/dev/null 2>&1; do :; done
-  rm -rf "$SUPPORT" "$WORK" "${TMPDIR:-/tmp}/CereaTrial-files"
+  remove_paths "$SUPPORT" "$WORK" "${TMPDIR:-/tmp}/CereaTrial-files"
   # Only the folders the trial made and marked as its own.
   local folder
   for folder in "$DOCUMENTS" "$INSTALL"; do
     if [ -f "$folder/.cerea-trial" ]; then
-      rm -rf "$folder"
+      # The mark goes last: without it a second --clean would not touch what the first one left.
+      find "$folder" -mindepth 1 -maxdepth 1 ! -name .cerea-trial -exec rm -rf {} + || true
+      if [ -z "$(find "$folder" -mindepth 1 -maxdepth 1 ! -name .cerea-trial)" ]; then
+        remove_paths "$folder"
+      else
+        NOT_REMOVED[${#NOT_REMOVED[@]}]=$folder
+      fi
     elif [ -e "$folder" ]; then
       echo "Left $folder alone: the trial did not make it."
     fi
   done
   if [ -f "$ROOT/Trial/project.yml" ]; then
-    rm -rf "$ROOT/Trial/CereaTrial.xcodeproj" "$ROOT/Trial/Generated"
-    rm -f "$ROOT/Trial/Vendor/web/"*.js "$ROOT/Trial/Vendor/web/LICENSES.txt"
+    remove_paths "$ROOT/Trial/CereaTrial.xcodeproj" "$ROOT/Trial/Generated" "$ROOT/Trial/Vendor/web/"*.js \
+      "$ROOT/Trial/Vendor/web/LICENSES.txt"
   fi
+  say "What stays, because it is not only the trial's:"
+  echo "  goose's sessions, in ~/.local/share/goose/sessions (with those of your own goose);"
+  echo "  what uv downloaded for Vibe, in ~/.cache/uv and ~/.local/share/uv;"
+  echo "  after a build from source, Go's and Xcode's own settings and logs."
+  echo "Copies of the app that you unpacked yourself (Downloads, for instance) can be deleted by hand."
   if [ "$signing_left" = yes ]; then
     say "NOT all removed: the signing certificate (see above). Run  bash $SCRIPT_DIR/make-signing-cert.sh remove  again."
   fi
-  say "Done. Copies of the app that you unpacked yourself (Downloads, for instance) can be deleted by hand."
+  if [ ${#NOT_REMOVED[@]} -gt 0 ]; then
+    say "NOT all removed. Delete these by hand, or run --clean again:"
+    printf '  %s\n' "${NOT_REMOVED[@]}"
+  fi
+  if [ "$signing_left" = yes ] || [ ${#NOT_REMOVED[@]} -gt 0 ]; then exit 1; fi
+  say "Done."
+}
+
+# remove_paths <path>...: a failure does not end --clean; what is still there is noted.
+NOT_REMOVED=()
+remove_paths() {
+  local path
+  for path in "$@"; do
+    rm -rf "$path" || true
+    if [ -e "$path" ] || [ -L "$path" ]; then NOT_REMOVED[${#NOT_REMOVED[@]}]=$path; fi
+  done
 }
 
 case ${1:-} in

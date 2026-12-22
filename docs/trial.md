@@ -219,8 +219,17 @@ bash scripts/trial-session.sh --clean
 It first names the computer to remove in Cerea, then stops the trial's programs (told apart by the
 file they execute, from `lsof` and `ps`) and removes the app, its data, the test folder in Documents, the
 certificate and its keychain, the keychain items and the permissions. If a program cannot be stopped,
-nothing is deleted. It does not touch `/Applications/Cerea.app` or the desktop app's data. An entry may remain under System Settings,
-Notifications.
+nothing is deleted. What cannot be removed is listed at the end, and the command then fails. It does
+not touch `/Applications/Cerea.app` or the desktop app's data.
+
+What stays, because it is not only the trial's:
+
+- goose's sessions, in `~/.local/share/goose/sessions`: galopin's goose shares that list with your own;
+- after a Vibe agent, what uv downloaded, in `~/.cache/uv` and `~/.local/share/uv` (Vibe itself is
+  removed with the app's data);
+- after a build from source, Go's telemetry counters (`~/Library/Application Support/go`) and what
+  Xcode keeps for itself. Go's module and build caches are in the trial's work folder and are removed;
+- possibly an entry under System Settings, Notifications.
 
 ### Needed before the session
 
