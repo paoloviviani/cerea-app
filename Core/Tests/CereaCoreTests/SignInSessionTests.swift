@@ -570,7 +570,7 @@ final class SignInSessionTests: XCTestCase {
             XCTAssertTrue(get(listener.redirectURI, bad).hasPrefix("HTTP/1.1 400"), bad)
         }
         // Too big: closed without an answer (or reset).
-        XCTAssertFalse(get(listener.redirectURI, "/callback?state=right&x=" + String(repeating: "a", count: 9000)).contains("200 OK"))
+        XCTAssertFalse(get(listener.redirectURI, "/callback?state=right&x=" + String(repeating: "a", count: 70_000)).contains("200 OK"))
         // Never finished: closed when its time is up.
         XCTAssertEqual(talk(listener.redirectURI, "GET /callback?state=right"), "")
         let page = get(listener.redirectURI, "/callback?state=right&code=%3Cscript%3E&iss=i")

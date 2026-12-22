@@ -10,12 +10,14 @@ import Glibc
 
 public final class LoopbackReturn: Redacted, @unchecked Sendable {
     public static let path = "/callback"
-    static let requestBytes = 8192
+    /// Large, as the browser sends every cookie of 127.0.0.1, whichever port set it.
+    static let requestBytes = 65536
     private static let clients = 16
 
     public let redirectURI: String
 
     private let requestTimeout: TimeInterval
+    private let prepare: @Sendable (Int32) -> Bool
     private let lock = NSLock()
     private var outcome: Result<SignInReturn, SignInError>?
     private var waiter: CheckedContinuation<SignInReturn, Error>?
@@ -25,7 +27,12 @@ public final class LoopbackReturn: Redacted, @unchecked Sendable {
 
     /// Listens at once, on a random port. Nothing is accepted until `expect` gives the state. It
     /// ends by itself after `timeout`.
-    public init(timeout: TimeInterval = 300, requestTimeout: TimeInterval = 5) throws {
+    public convenience init(timeout: TimeInterval = 300, requestTimeout: TimeInterval = 5) throws {
+        try self.init(timeout: timeout, requestTimeout: requestTimeout, prepare: { LeakListener.withoutSIGPIPE($0) })
+    }
+
+    init(timeout: TimeInterval, requestTimeout: TimeInterval, prepare: @escaping @Sendable (Int32) -> Bool) throws {
+        self.prepare = prepare
         let (socket, port) = try LeakListener.open(host: "127.0.0.1", stream: true)
         guard listen(socket, 16) == 0 else {
             close(socket)
@@ -82,6 +89,8 @@ public final class LoopbackReturn: Redacted, @unchecked Sendable {
             guard LeakListener.readable(socket) else { continue }
             let client = accept(socket, nil, nil)
             if client < 0 { continue }
+            // At once, while the peer is still there.
+            guard prepare(client) else { close(client); continue }
             lock.lock()
             let room = serving < Self.clients
             if room { serving += 1 }
@@ -101,7 +110,7 @@ public final class LoopbackReturn: Redacted, @unchecked Sendable {
     private func requestLine(_ client: Int32) -> Substring? {
         let deadline = Date().addingTimeInterval(requestTimeout)
         var head = Data()
-        var buffer = [UInt8](repeating: 0, count: 1024)
+        var buffer = [UInt8](repeating: 0, count: 4096)
         while head.range(of: Data("\r\n\r\n".utf8)) == nil {
             if Date() >= deadline || head.count >= Self.requestBytes || over { return nil }
             guard LeakListener.readable(client) else { continue }

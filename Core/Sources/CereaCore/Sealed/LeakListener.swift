@@ -52,7 +52,11 @@ public final class LeakListener: @unchecked Sendable {
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
-    public init(host: String = "127.0.0.1", refusing: Bool = false) throws {
+    public convenience init(host: String = "127.0.0.1", refusing: Bool = false) throws {
+        try self.init(host: host, refusing: refusing, prepare: { LeakListener.withoutSIGPIPE($0) })
+    }
+
+    init(host: String, refusing: Bool, prepare: @escaping @Sendable (Int32) -> Bool) throws {
         self.host = host
         self.refusing = refusing
         (tcp, tcpPort) = try Self.open(host: host, stream: true)
@@ -64,6 +68,7 @@ public final class LeakListener: @unchecked Sendable {
                 let client = accept(tcp, nil, nil)
                 if client < 0 { continue }
                 locked { connectionCount += 1 }
+                guard prepare(client) else { close(client); continue }
                 spawn { [self] in serve(client) }
             }
             close(tcp)
@@ -113,11 +118,22 @@ public final class LeakListener: @unchecked Sendable {
         Self.write(client, response)
     }
 
-    /// Sends a whole response; a peer that already hung up gives no signal.
-    static func write(_ client: Int32, _ response: String) {
+    /// To be called on a socket as soon as it exists, before anything is written to it. False when
+    /// it could not be done (XNU refuses on a socket already reset): then nothing may be sent, as
+    /// `send` would kill the process with SIGPIPE. Linux does it per `send` instead.
+    static func withoutSIGPIPE(_ fd: Int32) -> Bool {
         #if canImport(Darwin)
         var one: Int32 = 1
-        setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        return setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size)) == 0
+        #else
+        return true
+        #endif
+    }
+
+    /// Sends a whole response; a peer that already hung up gives no signal. On Apple systems the
+    /// socket must have passed `withoutSIGPIPE`.
+    static func write(_ client: Int32, _ response: String) {
+        #if canImport(Darwin)
         let flags: Int32 = 0
         #else
         let flags = Int32(MSG_NOSIGNAL)
