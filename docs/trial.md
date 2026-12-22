@@ -99,8 +99,11 @@ which is not among the features that `WKPreferences` lists, and it has no access
 does apply, but not to this computer's own addresses. Two things stop the connection:
 
 - **The script.** A canceled click has no default handler, and cancelling cannot be undone. It
-  cancels every link click, follows fragment links itself, covers `click()` and `dispatchEvent` for
-  links outside the document, opens shadow roots, and switches `document.open` off.
+  cancels every link click before the page's handlers run, covers `click()` and `dispatchEvent` for
+  links outside the document, replaces a click event that cannot be canceled by one that can, opens
+  shadow roots, and switches `document.open` off. Then it does itself what cannot connect to
+  anything: it follows a fragment, runs a `javascript:` address, and ticks a checkbox, radio button,
+  label or `<summary>` inside a link. The page's handlers see only their own cancellation.
 - **The host list.** A preconnect first asks whether the page may load from that host
   ([WebLoaderStrategy.cpp](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/WebProcess/Network/WebLoaderStrategy.cpp),
   [NetworkLoadPolicy.cpp](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/page/NetworkLoadPolicy.cpp)).
@@ -109,9 +112,10 @@ does apply, but not to this computer's own addresses. Two things stop the connec
 
 **What has been shown.** The script was tried in Playwright's WebKit build for Linux, which makes the
 same connection: with the navigation refused and no script, the link cases reached the listener; with
-the script, none did, and fragment links still worked. That is another port of WebKit. **Neither the
-script, the host list nor the proxy check has run on a Mac.** The trial runs each of the two with and
-without the other (`sealed.link.*`).
+the script, none did. `scripts/test-link-guard.js` repeats that, and uses links, checkboxes and labels
+with and without the script, which must leave the same state. CI does not run it. That is another
+port of WebKit. **Neither the script, the host list nor the proxy check has run on a Mac.** The trial
+runs each of the two with and without the other (`sealed.link.*`).
 
 **What is still possible** with the script alone (both gave a connection on Linux, from a real mouse
 click), and what the host list is expected to close:
@@ -121,8 +125,10 @@ click), and what the host list is expected to close:
 - a link in a frame where scripts are off (`<iframe sandbox>`), clicked by a person;
 - a document the script does not reach, or a way of activating a link that is not a click event.
 
-The script is also visible to pages: handlers see `defaultPrevented` on link clicks, `return false`
-does not stop a fragment link, and `document.write` works only while the page is being read.
+A page can tell that the script is there: `document.open` does nothing, `document.write` works only
+while the page is being read, shadow roots are open, an inline click handler on a link is wrapped,
+and a `javascript:` link or a ticked box inside a link takes effect a moment after the click rather
+than during it.
 
 If a macOS update drops the host list, what remains is the script, and for other computers the proxy.
 

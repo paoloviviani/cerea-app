@@ -106,7 +106,7 @@ final class SealedPolicyTests: XCTestCase {
     /// Its behaviour needs a WebKit; this holds the parts that the reasoning rests on.
     func testLinkGuardScript() {
         let script = SealedPolicy.linkGuardScript
-        for part in ["'click',onClick,true", "'auxclick',onClick,true", "'dispatchEvent'", "'click',function", "'attachShadow'",
+        for part in ["'click',onClick,true", "'auxclick',onClick,true", "'dispatchEvent'", "HTMLElement.prototype,'click',press", "'attachShadow'",
                      "options.mode='open'", "'open'", "'writeln'", "configurable:false"] {
             XCTAssertTrue(script.contains(part), part)
         }
@@ -180,6 +180,17 @@ final class SealedPolicyTests: XCTestCase {
             for part in page.components(separatedBy: "://").dropFirst() { XCTAssertTrue(part.hasPrefix("10.0.0.2:"), c.id) }
         }
         XCTAssertEqual(HostileCase.all.filter(\.webRTC).count, 3)
+    }
+
+    /// For `scripts/test-link-guard.js`, which tries the pages in a browser engine.
+    func testWriteTheLinkPagesForTheBrowserTest() throws {
+        guard let directory = ProcessInfo.processInfo.environment["CEREA_LINK_PAGES"] else {
+            throw XCTSkip("set CEREA_LINK_PAGES to write them")
+        }
+        let target = HostileCase.Target(host: "127.0.0.1", tcpPort: 11111, udpPort: 2222)
+        for c in HostileCase.all where c.id.hasPrefix("link-click") {
+            try c.page(target).write(toFile: directory + "/" + c.id + ".html", atomically: true, encoding: .utf8)
+        }
     }
 
     func testListenerCountsConnectionsAndDatagrams() throws {

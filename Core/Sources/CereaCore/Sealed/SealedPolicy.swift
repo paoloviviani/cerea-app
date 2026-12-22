@@ -189,9 +189,18 @@ public struct SealedPolicy: Equatable, Sendable {
     /// whatever the navigation policy, content rules or CSP then say:
     /// https://github.com/WebKit/WebKit/blob/main/Source/WebCore/html/HTMLAnchorElement.cpp
     /// A canceled click has no default handler, and a canceled flag cannot be taken back. So every
-    /// click on a link is canceled, and a fragment link is then followed by the script. A detached
-    /// link has no window above it, and a script's click event need not be cancelable, so `click()`
-    /// and `dispatchEvent` are covered too. `document.open` would remove the listener.
+    /// click on a link is canceled, before the page's handlers run.
+    ///
+    /// Afterwards the script does what the click would have done, when that cannot connect to
+    /// anything: it follows a fragment, runs a `javascript:` address, or ticks the checkbox, radio
+    /// button, label or `<summary>` inside the link. It reads the address after the handlers have
+    /// run. The page's handlers see its own cancellation only (`defaultPrevented`, `returnValue`,
+    /// `return false`). These controls are not simply left to WebKit: a handler that turns the
+    /// checkbox into a text field gets the link followed after all.
+    ///
+    /// A detached link has no window above it, and a script's click event need not be cancelable,
+    /// so `click()` and `dispatchEvent` are covered too: an event that cannot be canceled is
+    /// replaced by a copy that can. `document.open` would remove the listener.
     ///
     /// What it cannot cover, being a script in the page's own world:
     /// - a link in a closed shadow root made by markup (`<template shadowrootmode="closed">`), which
@@ -200,22 +209,28 @@ public struct SealedPolicy: Equatable, Sendable {
     /// - a frame or document that this script does not reach, or a way of activating a link that
     ///   is not a click event.
     /// The host allow-list (`networkHostAllowList`) is what closes these; it is private API.
-    /// A page's handlers see `defaultPrevented` on link clicks, and `return false` there does not
-    /// stop a fragment link.
     public static let linkGuardScript = #"""
     (function(){
       var W=window, D=document, apply=Reflect.apply, define=Object.defineProperty, descriptor=Object.getOwnPropertyDescriptor, assign=Object.assign;
       function get(proto,name){var d=proto&&descriptor(proto,name);return d&&d.get;}
+      function set(proto,name){var d=proto&&descriptor(proto,name);return d&&d.set;}
       var type=get(Event.prototype,'type'), cancelable=get(Event.prototype,'cancelable'), prevented=get(Event.prototype,'defaultPrevented');
-      var prevent=Event.prototype.preventDefault, pathOf=Event.prototype.composedPath, Click=W.MouseEvent;
-      var parentOf=get(Node.prototype,'parentNode'), connected=get(Node.prototype,'isConnected'), hostOf=get(W.ShadowRoot&&W.ShadowRoot.prototype,'host');
+      var prevent=Event.prototype.preventDefault, pathOf=Event.prototype.composedPath, Click=W.MouseEvent, Plain=W.Event;
+      var parentOf=get(Node.prototype,'parentNode'), connected=get(Node.prototype,'isConnected'), documentOf=get(Node.prototype,'ownerDocument');
+      var hostOf=get(W.ShadowRoot&&W.ShadowRoot.prototype,'host');
       var slotOfElement=get(Element.prototype,'assignedSlot'), slotOfText=get(Text.prototype,'assignedSlot'), nameOf=get(Element.prototype,'localName');
       var controlOf=get(W.HTMLLabelElement&&W.HTMLLabelElement.prototype,'control');
-      var getAttribute=Element.prototype.getAttribute, getAttributeNS=Element.prototype.getAttributeNS, trim=String.prototype.trim;
+      var input=W.HTMLInputElement&&W.HTMLInputElement.prototype;
+      var inputType=get(input,'type'), checkedOf=get(input,'checked'), check=set(input,'checked'), indeterminate=set(input,'indeterminate');
+      var details=W.HTMLDetailsElement&&W.HTMLDetailsElement.prototype, openOf=get(details,'open'), open=set(details,'open');
+      var getAttribute=Element.prototype.getAttribute, getAttributeNS=Element.prototype.getAttributeNS;
+      var trim=String.prototype.trim, replace=String.prototype.replace, slice=String.prototype.slice, lower=String.prototype.toLowerCase;
       var readyState=get(Document.prototype,'readyState'), currentScript=get(Document.prototype,'currentScript');
       var later=W.setTimeout, scrollTo=W.scrollTo, byId=Document.prototype.getElementById, scrollIntoView=Element.prototype.scrollIntoView;
       var listen=EventTarget.prototype.addEventListener, dispatch=EventTarget.prototype.dispatchEvent;
       var click=HTMLElement.prototype.click, attach=Element.prototype.attachShadow;
+      var states=new WeakMap(), stateOf=WeakMap.prototype.get, keep=WeakMap.prototype.set;
+      var ours=new WeakSet(), isOurs=WeakSet.prototype.has, mine=WeakSet.prototype.add;
 
       function read(getter,node){try{return getter?apply(getter,node,[]):null;}catch(e){return null;}}
       /* The href of an HTML, SVG or MathML link; null for anything else. */
@@ -226,35 +241,126 @@ public struct SealedPolicy: Equatable, Sendable {
         if(h===null) h=apply(getAttributeNS,node,['http://www.w3.org/1999/xlink','href']);
         return h===null?null:apply(trim,h,[]);
       }
-      /* The link that a click on `node` would activate, looking up through slots and shadow hosts. */
+      /* The next node up, through slots and shadow hosts. */
+      function up(node){return read(slotOfElement,node)||read(slotOfText,node)||read(parentOf,node)||read(hostOf,node);}
+      function chain(node){var list=[];while(node){list[list.length]=node;node=up(node);}return list;}
+      /* The link that a click on `node` would activate. */
       function linkAbove(node,label){
         while(node){
-          var h=hrefOf(node);
-          if(h!==null) return h;
-          if(label&&controlOf){var c=read(controlOf,node);if(c){var v=linkAbove(c,false);if(v!==null) return v;}}
-          node=read(slotOfElement,node)||read(slotOfText,node)||read(parentOf,node)||read(hostOf,node);
+          if(hrefOf(node)!==null) return node;
+          if(label&&controlOf){var c=read(controlOf,node);if(c){var v=linkAbove(c,false);if(v) return v;}}
+          node=up(node);
         }
         return null;
       }
-      function follow(h){
+
+      /* An inline handler's `return false` cancels without calling anything, so it is noted here. */
+      function watch(node,name){
         try{
-          if(h.length<2){apply(scrollTo,W,[0,0]);return;}
-          W.location.hash=h;
-          var target=apply(byId,D,[h.slice(1)]);
-          if(target) apply(scrollIntoView,target,[]);
+          var handler=node[name];
+          if(typeof handler!=='function'||apply(isOurs,ours,[handler])) return;
+          var watched=function(event){
+            var result=apply(handler,this,arguments);
+            if(result===false){var s=apply(stateOf,states,[event]);if(s&&s.cancelable) s.canceled=true;}
+            return result;
+          };
+          apply(mine,ours,[watched]);
+          node[name]=watched;
         }catch(e){}
+      }
+      /* Cancels the event, and from then on tells the page only what the page itself canceled. */
+      function guard(event,nodes){
+        var s=apply(stateOf,states,[event]);
+        var first=!s;
+        if(first) s={canceled:apply(prevented,event,[])===true, cancelable:apply(cancelable,event,[])===true, seen:false, planned:false};
+        apply(prevent,event,[]);
+        if(!first) return s;
+        apply(keep,states,[event,s]);
+        try{
+          define(event,'preventDefault',{configurable:true,value:function(){if(s.cancelable) s.canceled=true;}});
+          define(event,'defaultPrevented',{configurable:true,get:function(){return s.canceled;}});
+          define(event,'returnValue',{configurable:true,get:function(){return !s.canceled;},set:function(v){if(!v&&s.cancelable) s.canceled=true;}});
+          var name='on'+apply(type,event,[]);
+          for(var i=0;i<nodes.length;i++) watch(nodes[i],name);
+        }catch(e){}
+        return s;
+      }
+
+      function tick(box,value){
+        if(read(checkedOf,box)===value) return;
+        apply(check,box,[value]);
+        apply(indeterminate,box,[false]);
+        if(read(connected,box)!==true) return;
+        apply(dispatch,box,[new Plain('input',{bubbles:true,composed:true})]);
+        apply(dispatch,box,[new Plain('change',{bubbles:true})]);
+      }
+      /* What a click does when a control inside the link takes it: the link is then not followed.
+         `undone`: the event is over, so what it changed beforehand has been put back. */
+      function control(nodes,link,undone){
+        for(var i=0;i<nodes.length&&nodes[i]!==link;i++){
+          var node=nodes[i], name=read(nameOf,node);
+          if(name==='input'){
+            var kind=read(inputType,node);
+            if(kind!=='checkbox'&&kind!=='radio') return null;
+            var value=read(checkedOf,node);
+            if(undone) value=kind==='radio'||!value;
+            return function(){tick(node,value);};
+          }
+          if(name==='button'||name==='select'||name==='textarea') return null;
+          if(name==='label'){
+            var target=read(controlOf,node);
+            if(target){
+              /* A click that came from the control itself is not passed on to it again. */
+              for(var j=0;j<i;j++) if(nodes[j]===target) return null;
+              return function(){apply(press,target,[]);};
+            }
+          }
+          if(name==='summary'){
+            var box=read(parentOf,node);
+            if(read(nameOf,box)==='details'){var value2=!read(openOf,box);return function(){apply(open,box,[value2]);};}
+          }
+        }
+        return null;
+      }
+      /* Only what cannot connect to anything: a fragment, or script that is the page's own. */
+      function follow(link){
+        try{
+          var h=hrefOf(link);
+          if(h===null) return;
+          if(h[0]==='#'){
+            if(h.length<2){apply(scrollTo,W,[0,0]);return;}
+            W.location.hash=h;
+            var target=apply(byId,D,[apply(slice,h,[1])]);
+            if(target) apply(scrollIntoView,target,[]);
+            return;
+          }
+          var address=apply(replace,h,[/[\t\n\r]/g,'']);
+          if(apply(lower,apply(slice,address,[0,11]),[])!=='javascript:') return;
+          /* Another window or frame is out of reach, as it would be without this script. */
+          var where=apply(getAttribute,link,['target']);
+          if(where&&where!=='_self'&&!((where==='_top'||where==='_parent')&&W.parent===W)) return;
+          W.location.href=address;
+        }catch(e){}
+      }
+      /* After the page's handlers: what the click would have done. */
+      function plan(s,link,nodes,undone){
+        if(s.planned) return;
+        var act=control(nodes,link,undone);
+        s.planned=true;
+        apply(later,W,[function(){
+          s.planned=false;
+          if(s.canceled) return;
+          if(act) act(); else follow(link);
+        },0]);
       }
 
       function onClick(event){
-        var path=apply(pathOf,event,[]), h=null;
-        for(var i=0;i<path.length&&h===null;i++) h=hrefOf(path[i]);
-        if(h===null) return;
-        var already=apply(prevented,event,[]);
-        apply(prevent,event,[]);
-        if(already||h[0]!=='#') return;
-        var canceled=false;
-        define(event,'preventDefault',{configurable:true,value:function(){canceled=true;}});
-        apply(later,W,[function(){if(!canceled) follow(h);},0]);
+        var path=apply(pathOf,event,[]), link=null;
+        for(var i=0;i<path.length&&link===null;i++) if(hrefOf(path[i])!==null) link=path[i];
+        if(link===null) return;
+        var s=guard(event,path);
+        s.seen=true;
+        if(apply(type,event,[])==='click') plan(s,link,path,false);
       }
       apply(listen,W,['click',onClick,true]);
       apply(listen,W,['auxclick',onClick,true]);
@@ -265,27 +371,42 @@ public struct SealedPolicy: Equatable, Sendable {
           if(this!==proto) define(this,name,{configurable:true,enumerable:true,writable:true,value:v});
         }});}catch(e){}
       }
-      /* A fragment link in the document is left to the listener, which follows it. */
-      function mustCancel(node){
-        var h=linkAbove(node,true);
-        return h!==null&&!(h[0]==='#'&&read(connected,node)===true);
+      /* The link a click made by script on `node` would activate. A label in the document passes the
+         click on to its control, where the listener sees it. */
+      function scripted(node){
+        var link=linkAbove(node,false);
+        if(link||(read(connected,node)===true&&read(documentOf,node)===D)) return link;
+        return linkAbove(node,true);
       }
+      /* Dispatches a click on a link, canceled. The listener does the rest, where it hears it. */
+      function send(node,event,link,cancelableByPage){
+        var nodes=chain(node), s=guard(event,nodes);
+        if(!cancelableByPage){s.cancelable=false;s.canceled=false;}
+        s.seen=false;
+        apply(dispatch,node,[event]);
+        if(!s.seen&&apply(type,event,[])==='click') plan(s,link,nodes,true);
+        return !s.canceled;
+      }
+      var copied=['bubbles','composed','detail','view','screenX','screenY','clientX','clientY','ctrlKey','shiftKey','altKey','metaKey','button','buttons','relatedTarget'];
       fix(EventTarget.prototype,'dispatchEvent',function(event){
-        var t=null;
+        var t=null, node=this||W;
         try{t=apply(type,event,[]);}catch(e){}
-        if((t==='click'||t==='auxclick')&&mustCancel(this||W)){
-          /* One that cannot be canceled is not delivered at all. */
-          if(!apply(cancelable,event,[])) return true;
-          apply(prevent,event,[]);
-        }
-        return apply(dispatch,this,arguments);
+        var link=t==='click'||t==='auxclick'?scripted(node):null;
+        if(!link) return apply(dispatch,this,arguments);
+        if(apply(cancelable,event,[])) return send(node,event,link,true);
+        /* One that cannot be canceled would be followed: a copy that can be takes its place. */
+        var init={cancelable:true};
+        for(var i=0;i<copied.length;i++){var v=event[copied[i]];if(v!==undefined) init[copied[i]]=v;}
+        send(node,new Click(t,init),link,false);
+        return true;
       });
-      fix(HTMLElement.prototype,'click',function(){
-        if(!mustCancel(this)) return apply(click,this,arguments);
-        var event=new Click('click',{bubbles:true,cancelable:true,composed:true});
-        apply(prevent,event,[]);
-        apply(dispatch,this,[event]);
-      });
+      function press(){
+        var link=scripted(this);
+        if(!link) return apply(click,this,arguments);
+        if(this.disabled===true) return;
+        send(this,new Click('click',{bubbles:true,cancelable:true,composed:true}),link,true);
+      }
+      fix(HTMLElement.prototype,'click',press);
       /* A closed shadow root would hide its links from the listener. */
       if(attach) fix(Element.prototype,'attachShadow',function(init){
         var options=assign({},init);
