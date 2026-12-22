@@ -90,3 +90,19 @@ final class TrialSupportTests: XCTestCase {
         XCTAssertEqual(FrameStats.numbers(timestamps: [1])["frames"], 1)
     }
 }
+
+final class SelectionCheckTests: XCTestCase {
+    private let messages = [
+        ChatContent.Message(id: 0, isUser: true, text: "Question"),
+        ChatContent.Message(id: 1, isUser: false, text: "First **words** ([notes](https://example.invalid/x)).\n\n- middle\n\nThe last line."),
+    ]
+
+    func testWholeReplyIsRecognisedWithoutMarks() {
+        XCTAssertEqual(SelectionCheck.wholeReply(in: "First words (notes).\n•\tmiddle\nThe last line.", messages: messages), 1)
+    }
+
+    func testOneBlockAloneIsNotAWholeReply() {
+        XCTAssertNil(SelectionCheck.wholeReply(in: "The last line.", messages: messages))
+        XCTAssertNil(SelectionCheck.wholeReply(in: "", messages: messages))
+    }
+}
