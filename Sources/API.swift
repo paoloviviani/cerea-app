@@ -103,6 +103,16 @@ final class API: NSObject, URLSessionDelegate, @unchecked Sendable {
         }
     }
 
+    /// `galopin/enroll.json`, read with the session, so a sign-in portal in front lets it through.
+    /// Nil when anything else answered.
+    func signInFacts() async -> [String: Any]? {
+        let r = request("GET", "/galopin/enroll.json")
+        guard let (data, resp) = try? await session.data(for: r), let http = resp as? HTTPURLResponse,
+              http.statusCode == 200, data.count <= 64 * 1024, let from = http.url, let asked = r.url,
+              from.path == asked.path, Server.origin(of: from) == Server.origin(of: asked) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
     /// The reply with superjson's wrapper taken off. Dates stay as the ISO strings they are on the wire.
     func json(_ r: URLRequest) async throws -> Any {
         let data = try await perform(r)

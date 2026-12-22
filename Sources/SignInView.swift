@@ -10,7 +10,7 @@ struct SignInView: View {
     var body: some View {
         if let server = app.server {
             NavigationStack {
-                SignInWebView(server: server, onFinish: { check() })
+                SignInWebView(server: server, learnServer: { await app.learnSignInHost() }, onFinish: { check() })
                     .ignoresSafeArea(edges: .bottom)
                     .navigationTitle("Sign in to \(server.name)")
                     .inlineTitle()
@@ -35,6 +35,7 @@ struct SignInView: View {
 struct SignInWebView: View {
     let server: Server
     var path = ""
+    let learnServer: () async -> Server?
     let onFinish: () -> Void
     @State private var page: URL?
 
@@ -51,7 +52,8 @@ struct SignInWebView: View {
             .foregroundStyle(bar.known ? Color.inkMuted : Color.danger)
             .frame(maxWidth: .infinity).padding(.horizontal, 12).padding(.vertical, 6)
             .background(Color.sunken)
-            CereaWebView(server: server, path: path, signingIn: true, onPage: { page = $0 }, onFinish: onFinish)
+            CereaWebView(server: server, path: path, signingIn: true, onPage: { page = $0 },
+                         learnServer: learnServer, onFinish: onFinish)
         }
     }
 }

@@ -65,9 +65,9 @@ struct MainView: View {
         .sheet(item: $reauth) { t in
             if let server = app.server {
                 NavigationStack {
-                    SignInWebView(server: server, path: t.path, onFinish: {
+                    SignInWebView(server: server, path: t.path, learnServer: { await app.learnSignInHost() }, onFinish: {
                         Task {
-                            await app.adoptCookies()
+                            _ = await app.learnSignInHost()     // takes the cookies too
                             if await app.api?.codeFresh() == true { reauth = nil; await agents.load() }
                         }
                     })

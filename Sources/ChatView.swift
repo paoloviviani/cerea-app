@@ -8,6 +8,7 @@ struct CereaWebView {
     var path = ""                       // appended to the server address, e.g. "/conversation/<id>"
     var signingIn = false               // may pass through other https hosts, see `navigation(to:)`
     var onPage: ((URL?) -> Void)? = nil // the page now on screen
+    var learnServer: (() async -> Server?)? = nil   // asks for the sign-in host behind a portal
     var onFinish: (() -> Void)? = nil   // called after each page load (the sign-in watches it)
 
     static func clearData(keepingPins: Bool = false) async {
@@ -19,7 +20,7 @@ struct CereaWebView {
     }
 
     func makeCoordinator() -> Coordinator {
-        let c = Coordinator(server, signingIn: signingIn); c.onFinish = onFinish; c.onPage = onPage; return c
+        let c = Coordinator(server, signingIn: signingIn); c.onFinish = onFinish; c.onPage = onPage; c.learnServer = learnServer; return c
     }
 
     private func makeWebView(_ coordinator: Coordinator) -> WKWebView {
@@ -49,7 +50,9 @@ struct CereaWebView {
 
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
-        let server: Server
+        var server: Server
+        var learnServer: (() async -> Server?)?
+        private var refusedHost: String?    // its certificate could not be offered for trust
         weak var web: WKWebView?
         var onFinish: (() -> Void)?
         let signingIn: Bool
@@ -158,11 +161,22 @@ struct CereaWebView {
             case .accept: completionHandler(.useCredential, URLCredential(trust: trust))
             case .reject: completionHandler(.cancelAuthenticationChallenge, nil)
             case .untrusted(let fp):
-                guard server.allowsHost(ps.host) else { return completionHandler(.cancelAuthenticationChallenge, nil) }
-                let key = CertPins.hostKey(ps.host, ps.port)
-                ask("Certificate not trusted or changed", "\(key)\n\n\(fp)", confirm: "Trust", cancel: "Cancel") { yes in
-                    guard yes else { return completionHandler(.cancelAuthenticationChallenge, nil) }
-                    CertPins.pin(key, fp); completionHandler(.useCredential, URLCredential(trust: trust))
+                let host = ps.host, key = CertPins.hostKey(ps.host, ps.port)
+                let offer = { @MainActor [weak self] () -> Void in
+                    guard let self, self.server.allowsHost(host) else {
+                        self?.refusedHost = host
+                        return completionHandler(.cancelAuthenticationChallenge, nil)
+                    }
+                    self.ask("Certificate not trusted or changed", "\(key)\n\n\(fp)", confirm: "Trust", cancel: "Cancel") { yes in
+                        guard yes else { return completionHandler(.cancelAuthenticationChallenge, nil) }
+                        CertPins.pin(key, fp); completionHandler(.useCredential, URLCredential(trust: trust))
+                    }
+                }
+                // Behind a portal the provider's host is not known yet: ask Cerea for it first.
+                guard !server.allowsHost(host), signingIn, let learnServer else { return offer() }
+                Task { @MainActor [weak self] in
+                    if let learnt = await learnServer() { self?.server = learnt }
+                    offer()
                 }
             }
         }
@@ -176,7 +190,12 @@ struct CereaWebView {
             loading = false
             debugLog("NAV provisional fail \(loggable(e))")
             let ns = e as NSError
-            let why = "\(ns.localizedDescription) (\(ns.domain) \(ns.code))".replacingOccurrences(of: "<", with: "&lt;")
+            var why = "\(ns.localizedDescription) (\(ns.domain) \(ns.code))"
+            if let host = refusedHost, (ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.host == host {
+                why = "The certificate of \(host) is not issued by a trusted authority. The app only offers to trust your Cerea and its sign-in host. Install that certificate's authority on this device."
+                refusedHost = nil
+            }
+            why = why.replacingOccurrences(of: "<", with: "&lt;")
             let html = "<meta name=viewport content='width=device-width'><body style='font:17px -apple-system;text-align:center;margin:30vh 24px 0;color:#666'><p>Cerea could not be reached.</p><p style='font-size:14px'>\(why)</p><p style='font-size:14px'>\(server.address.absoluteString)</p><p><a href='\(server.address.absoluteString)'>Try again</a></p>"
             w.loadHTMLString(html, baseURL: server.address)
         }

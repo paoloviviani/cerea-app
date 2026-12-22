@@ -45,6 +45,23 @@ final class ServerTests: XCTestCase {
         XCTAssertThrowsError(try Discovery.signInOrigin(["issuer": "https://id.example.org"], host: "h"))
     }
 
+    func testBehindAPortalTheIssuerIsLearntAndThePortalKept() throws {
+        let s = server("https://chat.example.org", "https://portal.example.org")
+        let learnt = try XCTUnwrap(s.learning(issuer: url("https://id.other.org:8443")))
+        for h in ["chat.example.org", "portal.example.org", "id.other.org"] { XCTAssertTrue(learnt.allowsHost(h), h) }
+        XCTAssertFalse(learnt.allowsHost("x.id.other.org"))
+        XCTAssertNil(learnt.learning(issuer: url("https://id.other.org:8443")))
+        XCTAssertNil(s.learning(issuer: url("https://portal.example.org")))
+        XCTAssertNil(s.learning(issuer: url("http://localhost:8080")))
+        XCTAssertNil(s.learning(issuer: url("http://id.other.org")))
+    }
+
+    func testAServerSavedBeforeThereWasAnIssuerStillLoads() throws {
+        let old = #"{"address":"https://chat.example.org","idp":"https://auth.example.org","name":"x"}"#
+        let s = try JSONDecoder().decode(Server.self, from: Data(old.utf8))
+        XCTAssertNil(s.issuer)
+    }
+
     func testCandidates() throws {
         let typed = url("https://example.org")
         XCTAssertEqual(try Discovery.candidates(for: typed, startURL: "/app/home").map(\.absoluteString),

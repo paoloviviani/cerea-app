@@ -164,9 +164,23 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// A portal in front answers discovery before Cerea can, so only the portal's host is stored.
+    /// Once past it, Cerea's sign-in settings are readable: keep the provider's host too. Returns
+    /// the server as it now is.
+    func learnSignInHost() async -> Server? {
+        await adoptCookies()
+        guard let api, let facts = await api.signInFacts(),
+              let origin = try? Discovery.signInOrigin(facts, host: api.server.name),
+              let updated = api.server.learning(issuer: origin), self.api === api else { return self.api?.server }
+        // The API first: then saving the server is not a change of server, and the sign-in page stays.
+        self.api = API(server: updated)
+        servers.save(updated)
+        return updated
+    }
+
     /// The web view signed in: take its cookies, then ask who we are.
     func adoptWebSession() async {
-        await adoptCookies()
+        _ = await learnSignInHost()     // takes the cookies too
         await checkSession(quiet: true)
     }
 
