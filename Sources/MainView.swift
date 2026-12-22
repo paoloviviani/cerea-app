@@ -1,6 +1,5 @@
 import CereaCore
 import SwiftUI
-import WebKit
 
 enum SidebarMode: String, CaseIterable { case chats = "Chats", recent = "Recent", agents = "Agents" }
 
@@ -66,9 +65,9 @@ struct MainView: View {
         .sheet(item: $reauth) { t in
             if let server = app.server {
                 NavigationStack {
-                    CereaWebView(server: server, path: t.path, signingIn: true, onFinish: {
+                    SignInWebView(server: server, path: t.path, learnServer: { await app.learnSignInHost() }, onFinish: {
                         Task {
-                            for c in await WKWebsiteDataStore.default().httpCookieStore.allCookies() { HTTPCookieStorage.shared.setCookie(c) }
+                            _ = await app.learnSignInHost()     // takes the cookies too
                             if await app.api?.codeFresh() == true { reauth = nil; await agents.load() }
                         }
                     })

@@ -65,6 +65,18 @@ jobs:
             grep -E 'error:|failed' logs/core-tests.log | sed "s|$PWD/||" | awk '!seen[$0]++' | head -80
             exit 1
           fi
+      # A delegate method whose signature only "nearly matches" the protocol is never called, so the
+      # web view would allow every navigation: that warning fails the build.
+      - name: Warnings
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p logs
+          cat logs/*.log 2>/dev/null | grep 'warning:' | sed "s|$PWD/||" | sort -u > warnings.txt || true
+          echo "Other warnings: $(grep -vc 'nearly matches' warnings.txt || true)"
+          if grep 'nearly matches' warnings.txt; then
+            echo "A delegate method does not match its protocol and would never be called."
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

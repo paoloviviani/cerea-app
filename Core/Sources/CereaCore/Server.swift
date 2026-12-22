@@ -5,18 +5,28 @@ public struct Server: Codable, Equatable, Sendable {
     public var address: URL      // scheme, host and base path, no trailing slash
     public var idp: URL          // sign-in provider's (or portal's) origin, as discovery found it
     public var name: String
+    public var issuer: URL?      // behind a portal: the sign-in provider's origin, learnt after passing it
 
-    public init(address: URL, idp: URL, name: String) {
-        self.address = address; self.idp = idp; self.name = name
+    public init(address: URL, idp: URL, name: String, issuer: URL? = nil) {
+        self.address = address; self.idp = idp; self.name = name; self.issuer = issuer
+    }
+
+    /// With the sign-in origin that `enroll.json` gave once the portal let the app through; nil when
+    /// there is nothing to learn (not https, or a host already allowed). The portal stays allowed.
+    public func learning(issuer origin: URL) -> Server? {
+        guard origin.scheme == "https", let host = origin.host, !allowsHost(host) else { return nil }
+        var s = self
+        s.issuer = origin
+        return s
     }
 
     public var origin: String { Server.origin(of: address) }
 
-    /// Exactly the server's host or the sign-in host. No sibling or parent-domain matching: the last
+    /// Exactly the server's host or a sign-in host (the portal's or the provider's). No sibling or parent-domain matching: the last
     /// two labels of chat.example.co.uk are all of .co.uk.
     public func allowsHost(_ host: String) -> Bool {
         let h = Server.bare(host)
-        return [address.host, idp.host].contains { $0.map(Server.bare) == h }
+        return [address.host, idp.host, issuer?.host].contains { $0.map(Server.bare) == h }
     }
 
     public static func origin(of url: URL) -> String {
@@ -27,7 +37,7 @@ public struct Server: Codable, Equatable, Sendable {
         return s
     }
 
-    private static func bare(_ host: String) -> String {
+    static func bare(_ host: String) -> String {
         host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
     }
 }

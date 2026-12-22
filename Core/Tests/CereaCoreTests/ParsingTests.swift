@@ -64,6 +64,16 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(groups.map(\.title), ["Today", "Yesterday", "Previous 7 days", "Previous 30 days", "Earlier"])
     }
 
+    func testImagesAreReducedToAtMost2048Pixels() {
+        XCTAssertNil(AttachmentRules.reducedSize(width: 2048, height: 100))
+        let wide = AttachmentRules.reducedSize(width: 4032, height: 3024)
+        XCTAssertEqual(wide?.width, 2048)
+        XCTAssertEqual(wide?.height, 1536)
+        let tall = AttachmentRules.reducedSize(width: 1, height: 10000)
+        XCTAssertEqual(tall?.width, 1)
+        XCTAssertEqual(tall?.height, 2048)
+    }
+
     func testAttachmentRules() {
         func why(_ mime: String, size: Int = 1, multimodal: Bool = false) -> String? {
             AttachmentRules.refusal(name: "f", mime: mime, size: size, multimodal: multimodal, current: [])

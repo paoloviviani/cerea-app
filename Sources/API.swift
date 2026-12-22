@@ -37,7 +37,7 @@ final class API: NSObject, URLSessionDelegate, @unchecked Sendable {
 
     // The certificate decision belongs at the session level: iOS delivers server-trust challenges here.
     func urlSession(_ s: URLSession, didReceive ch: URLAuthenticationChallenge,
-                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+                    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let ps = ch.protectionSpace
         guard ps.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = ps.serverTrust else {
             return completionHandler(.performDefaultHandling, nil)
@@ -101,6 +101,16 @@ final class API: NSObject, URLSessionDelegate, @unchecked Sendable {
             if let u = takeUntrusted() { throw APIError.certificate(u) }
             throw e
         }
+    }
+
+    /// `galopin/enroll.json`, read with the session, so a sign-in portal in front lets it through.
+    /// Nil when anything else answered.
+    func signInFacts() async -> [String: Any]? {
+        let r = request("GET", "/galopin/enroll.json")
+        guard let (data, resp) = try? await session.data(for: r), let http = resp as? HTTPURLResponse,
+              http.statusCode == 200, data.count <= 64 * 1024, let from = http.url, let asked = r.url,
+              from.path == asked.path, Server.origin(of: from) == Server.origin(of: asked) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
 
     /// The reply with superjson's wrapper taken off. Dates stay as the ISO strings they are on the wire.

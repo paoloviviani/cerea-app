@@ -34,11 +34,12 @@ extension AttachmentRules {
         return (out as Data, base + (isPNG ? ".png" : ".jpg"), isPNG ? "image/png" : "image/jpeg")
         #else
         guard let img = UIImage(data: data) else { return nil }
-        let longest = max(img.size.width, img.size.height), limit: CGFloat = 2048
         var out = img
-        if longest > limit {
-            let s = limit / longest, size = CGSize(width: img.size.width * s, height: img.size.height * s)
-            out = UIGraphicsImageRenderer(size: size).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+        if let small = reducedSize(width: img.size.width * img.scale, height: img.size.height * img.scale) {
+            let size = CGSize(width: small.width, height: small.height)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1                    // the size is in pixels, not points of this screen
+            out = UIGraphicsImageRenderer(size: size, format: format).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
         }
         if isPNG, let d = out.pngData() { return (d, base + ".png", "image/png") }
         guard let d = out.jpegData(compressionQuality: 0.85) else { return nil }

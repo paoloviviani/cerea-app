@@ -40,7 +40,7 @@ final class WebFetcher: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ w: WKWebView, decidePolicyFor response: WKNavigationResponse,
-                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
         if response.isForMainFrame, let http = response.response as? HTTPURLResponse { status = http.statusCode }
         decisionHandler(.allow)
     }
@@ -58,7 +58,7 @@ final class WebFetcher: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ w: WKWebView, didReceive ch: URLAuthenticationChallenge,
-                 completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+                 completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let ps = ch.protectionSpace
         guard ps.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = ps.serverTrust else {
             return completionHandler(.performDefaultHandling, nil)
