@@ -7,6 +7,7 @@ struct CereaWebView {
     let server: Server
     var path = ""                       // appended to the server address, e.g. "/conversation/<id>"
     var signingIn = false               // may pass through other https hosts, see `navigation(to:)`
+    var onPage: ((URL?) -> Void)? = nil // the page now on screen
     var onFinish: (() -> Void)? = nil   // called after each page load (the sign-in watches it)
 
     static func clearData(keepingPins: Bool = false) async {
@@ -18,7 +19,7 @@ struct CereaWebView {
     }
 
     func makeCoordinator() -> Coordinator {
-        let c = Coordinator(server, signingIn: signingIn); c.onFinish = onFinish; return c
+        let c = Coordinator(server, signingIn: signingIn); c.onFinish = onFinish; c.onPage = onPage; return c
     }
 
     private func makeWebView(_ coordinator: Coordinator) -> WKWebView {
@@ -52,17 +53,25 @@ struct CereaWebView {
         weak var web: WKWebView?
         var onFinish: (() -> Void)?
         let signingIn: Bool
+        var onPage: ((URL?) -> Void)?
+        private var shownHost: String?      // of the committed page, not of one still loading
+        private var loading = false         // a main-frame navigation has started and not committed
         init(_ s: Server, signingIn: Bool) { server = s; self.signingIn = signingIn }
 
         #if !os(macOS)
         @objc func reload(_ r: UIRefreshControl) { web?.reload(); r.endRefreshing() }
         #endif
 
+        private func verdict(for url: URL, _ action: WKNavigationAction, newWindow: Bool) -> NavigationVerdict {
+            let kind = NavigationKind.of(newWindow: newWindow, linkActivated: action.navigationType == .linkActivated,
+                                         redirecting: loading && action.targetFrame?.isMainFrame == true)
+            return server.navigation(to: url, signingIn: signingIn, kind: kind, shownHost: shownHost)
+        }
+
         func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { return decisionHandler(.cancel) }
-            let verdict = server.navigation(to: url, signingIn: signingIn,
-                                            userOpened: action.navigationType == .linkActivated || action.targetFrame == nil)
+            let verdict = verdict(for: url, action, newWindow: action.targetFrame == nil)
             debugLog("NAV decide \(loggable(url)) \(verdict)")
             if verdict == .allow { return decisionHandler(.allow) }
             // Anything else (links out of a chat) opens in the browser, never in the Cerea window.
@@ -74,13 +83,21 @@ struct CereaWebView {
         func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration,
                      for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             if let url = action.request.url {
-                switch server.navigation(to: url, signingIn: signingIn, userOpened: true) {
+                switch verdict(for: url, action, newWindow: true) {
                 case .allow: w.load(action.request)
                 case .openOutside: openOutside(url)
                 case .cancel: break
                 }
             }
             return nil
+        }
+
+        func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { loading = true }
+
+        func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
+            loading = false
+            shownHost = w.url?.host
+            onPage?(w.url)
         }
 
         func webView(_ w: WKWebView, requestMediaCapturePermissionFor o: WKSecurityOrigin,
@@ -151,8 +168,12 @@ struct CereaWebView {
         }
 
         func webView(_ w: WKWebView, didFinish n: WKNavigation!) { onFinish?() }
-        func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { debugLog("NAV fail \(loggable(e))") }
+        func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) {
+            loading = false
+            debugLog("NAV fail \(loggable(e))")
+        }
         func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
+            loading = false
             debugLog("NAV provisional fail \(loggable(e))")
             let ns = e as NSError
             let why = "\(ns.localizedDescription) (\(ns.domain) \(ns.code))".replacingOccurrences(of: "<", with: "&lt;")
