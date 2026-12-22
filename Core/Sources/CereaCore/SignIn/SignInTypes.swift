@@ -116,6 +116,8 @@ public struct Me: Decodable, Equatable, Sendable {
         public var maxMessageAttachmentsBytes: Int?
         public var maxDocumentBytes: Int?
         public var messagesPerMinute: Int?
+        public var maxTranscriptionBytes: Int?
+        public var codeRunTimeoutSeconds: Int?
     }
 
     public var user: SignInAccount?
@@ -123,11 +125,12 @@ public struct Me: Decodable, Equatable, Sendable {
     public var client: Client?
     public var limits: Limits?
     public var features: [String: Bool]
+    public var caveat: String?
 
     /// Missing means off.
     public func isOn(_ feature: String) -> Bool { features[feature] ?? false }
 
-    private enum Key: String, CodingKey { case user, version, client, limits, features }
+    private enum Key: String, CodingKey { case user, version, client, limits, features, caveat }
 
     private struct Flag: Decodable {
         var value: Bool?
@@ -140,6 +143,7 @@ public struct Me: Decodable, Equatable, Sendable {
         version = try c.decodeIfPresent(String.self, forKey: .version)
         client = try c.decodeIfPresent(Client.self, forKey: .client)
         limits = try c.decodeIfPresent(Limits.self, forKey: .limits)
+        caveat = try? c.decodeIfPresent(String.self, forKey: .caveat)
         features = (try c.decodeIfPresent([String: Flag].self, forKey: .features) ?? [:]).compactMapValues(\.value)
     }
 }
