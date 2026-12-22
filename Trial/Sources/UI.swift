@@ -185,13 +185,15 @@ final class GalopinSession: ObservableObject {
         }
         let home = NSHomeDirectory()
         let chosen = options
+        // Stop pressed from here on stays pressed.
+        let intent = client.intent
         busy = true
         Task {
             let result = await Task.detached { () -> GalopinClient.EnrollResult in
-                let result = client.enroll(server: server, options: chosen, userHome: home, replace: agent) { url in
+                let result = client.enroll(server: server, options: chosen, userHome: home, replace: agent, since: intent) { url in
                     Task { @MainActor in NSWorkspace.shared.open(url) }
                 }
-                if result == .ok { client.startRun(server: server) }
+                if result == .ok { client.startRun(server: server, since: intent) }
                 return result
             }.value
             busy = false
