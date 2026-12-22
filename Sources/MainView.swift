@@ -1,6 +1,5 @@
 import CereaCore
 import SwiftUI
-import WebKit
 
 enum SidebarMode: String, CaseIterable { case chats = "Chats", recent = "Recent", agents = "Agents" }
 
@@ -68,7 +67,7 @@ struct MainView: View {
                 NavigationStack {
                     SignInWebView(server: server, path: t.path, onFinish: {
                         Task {
-                            for c in await WKWebsiteDataStore.default().httpCookieStore.allCookies() { HTTPCookieStorage.shared.setCookie(c) }
+                            await app.adoptCookies()
                             if await app.api?.codeFresh() == true { reauth = nil; await agents.load() }
                         }
                     })

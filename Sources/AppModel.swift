@@ -154,10 +154,19 @@ final class AppModel: ObservableObject {
 
     func dropSessions() { sessions = [:] }
 
-    /// The web view signed in: take its cookies for the native calls, then ask who we are.
+    /// Copies the web view's cookies that are the server's own for the native calls. The identity
+    /// provider's stay in the web view; signing out clears both stores.
+    func adoptCookies() async {
+        guard let server = api?.server else { return }
+        for c in await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+        where server.takesCookie(domain: c.domain, path: c.path, secure: c.isSecure) {
+            HTTPCookieStorage.shared.setCookie(c)
+        }
+    }
+
+    /// The web view signed in: take its cookies, then ask who we are.
     func adoptWebSession() async {
-        let store = WKWebsiteDataStore.default().httpCookieStore
-        for c in await store.allCookies() { HTTPCookieStorage.shared.setCookie(c) }
+        await adoptCookies()
         await checkSession(quiet: true)
     }
 
