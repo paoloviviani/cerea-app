@@ -38,24 +38,24 @@ public actor SignInSession {
     var onBlocked: (@Sendable () -> Void)?
     private var waiting = 0
 
-    private struct Weak { weak var session: SignInSession? }
-
     private final class Registry: @unchecked Sendable {
         let lock = NSLock()
-        var sessions: [String: Weak] = [:]
+        var sessions: [String: SignInSession] = [:]
     }
 
     private static let registry = Registry()
 
-    /// The session for this server's address and store, made on first use and kept while in use.
+    /// The session for this server's address and store, made on first use and kept while the
+    /// process runs: it remembers what the store does not (discovery, codes sent, a pair not saved).
     public static func shared(server: URL, store: TokenStore) throws -> SignInSession {
         let address = try SignInDiscovery.canonical(Discovery.normalize(server.absoluteString))
-        let directory = URL(fileURLWithPath: store.directory).resolvingSymlinksInPath().path
+        // Resolved the same before and after the directory exists.
+        let directory = GalopinHome.resolve(store.directory)
         let key = "\(directory)\n\(address.absoluteString)"
         registry.lock.lock(); defer { registry.lock.unlock() }
-        if let session = registry.sessions[key]?.session { return session }
+        if let session = registry.sessions[key] { return session }
         let session = try SignInSession(server: address, store: store, now: { Date() })
-        registry.sessions[key] = Weak(session: session)
+        registry.sessions[key] = session
         return session
     }
 
@@ -83,17 +83,23 @@ public actor SignInSession {
     }
 
     /// The address to open in the browser. `appName` and `deviceName` are cleaned to the server's
-    /// rules. `renewing` comes from `reauthRequired`: the app keeps its name then.
+    /// rules. `renewing` comes from `reauthRequired`: the app keeps its name then. It
+    /// throws `notSignedIn` when nobody is signed in any more.
     public func start(appName: String, deviceName: String, redirectURI: String,
                       renewing: Reauthentication? = nil) async throws -> SignInAttempt {
         let found = try await discovery()
         var client = SignInName.clean(appName)
         var device = SignInName.clean(deviceName, fallback: "This device")
-        if let renewing, let held = try current(), held.signInID == renewing.signInID {
-            (client, device) = (held.clientID, held.deviceName)
+        var renewed: String?
+        if let renewing {
+            guard let held = try current() else { throw SignInError.notSignedIn }
+            // The server cannot renew a sign-in that another has replaced: it only asks for a recent one.
+            if held.signInID == renewing.signInID {
+                (client, device, renewed) = (held.clientID, held.deviceName, renewing.signInID)
+            }
         }
         return try SignInAttempt(discovery: found, redirectURI: redirectURI, clientID: client, deviceName: device,
-                                 maxAge: renewing?.maxAge, renewing: renewing?.signInID)
+                                 maxAge: renewing?.maxAge, renewing: renewed)
     }
 
     /// Checks what came back, exchanges the code and saves the tokens. A different account than the

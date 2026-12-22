@@ -55,10 +55,11 @@ final class SignInPartsTests: XCTestCase {
             let body = #"{"apiBasePath":"/chat/api/v3","issuer":"\#(issuer)","signIn":{"available":true,"authorize":"a","token":"t","revoke":"r"}}"#
             _ = try SignInDiscovery.parse(Data(body.utf8), server: server)
         }
-        for same in ["https://c.example/chat", "https://C.Example:443/chat/"] {
+        for same in ["https://c.example/chat", "https://C.Example:443/chat/", "HTTPS://c.example/chat"] {
             XCTAssertNoThrow(try parse(same, server: server), same)
         }
         XCTAssertNoThrow(try parse("https://c.example/chat", server: SignInDiscovery.canonical(XCTUnwrap(URL(string: "https://C.example:443/chat")))))
+        XCTAssertNoThrow(try parse("https://xn--bcher-kva.example", server: Discovery.normalize("https://b\u{fc}cher.example")))
         XCTAssertNoThrow(try parse("http://LocalHost:80/chat", server: XCTUnwrap(URL(string: "http://localhost/chat"))))
         for other in ["https://c.example", "https://c.example/Chat", "https://c.example/chat/x", "https://c.example:8443/chat",
                       "https://evil.example/chat", "https://c.example@evil.example/chat", "http://c.example/chat", "i", ""] {
@@ -74,6 +75,14 @@ final class SignInPartsTests: XCTestCase {
                                     authorize: URL(string: "https://c.example/chat/app-sign-in")!, token: server, revoke: server)
         return try SignInAttempt(discovery: found, redirectURI: redirect, clientID: "A & B+=", deviceName: "é 1",
                                  maxAge: maxAge, renewing: renewing)
+    }
+
+    func testASchemeInCapitalsAndAnInternationalName() throws {
+        XCTAssertEqual(try Discovery.normalize("HTTPS://c.example/Chat").absoluteString, "https://c.example/Chat")
+        XCTAssertEqual(try Discovery.normalize("Http://localhost:3000").absoluteString, "http://localhost:3000")
+        XCTAssertThrowsError(try Discovery.normalize("HTTP://c.example"))
+        let punycode = "https://xn--bcher-kva.example"
+        XCTAssertEqual(try Discovery.normalize("https://B\u{dc}CHER.example").absoluteString.lowercased(), punycode)
     }
 
     func testTheAuthorizeAddress() throws {

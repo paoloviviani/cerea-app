@@ -480,9 +480,67 @@ final class SignInSessionTests: XCTestCase {
         XCTAssertTrue(try SignInSession.shared(server: spelled, store: store) === first)
         XCTAssertFalse(try SignInSession.shared(server: address, store: other) === first)
         XCTAssertFalse(try SignInSession.shared(server: XCTUnwrap(URL(string: "https://c.example")), store: store) === first)
-        weak var gone = first
+        weak var kept = first
         first = nil
-        XCTAssertNil(gone, "kept only while in use")
+        XCTAssertNotNil(kept, "kept while the process runs")
+    }
+
+    func testTheSessionIsTheSameOnceASymlinkedStoreExists() throws {
+        try FileManager.default.createDirectory(atPath: dir + "/real", withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: dir + "/link", withDestinationPath: dir + "/real")
+        let linked = TokenStore(directory: dir + "/link/sign-in")
+        let first = try SignInSession.shared(server: fake.address, store: linked)
+        try FileManager.default.createDirectory(atPath: dir + "/real/sign-in", withIntermediateDirectories: true)
+        XCTAssertTrue(try SignInSession.shared(server: fake.address, store: linked) === first)
+    }
+
+    // MARK: A session nobody holds
+
+    // Each test's store is in its own directory, so no test is given another's session.
+    private func shared(_ store: TokenStore? = nil) throws -> SignInSession {
+        try SignInSession.shared(server: fake.address, store: store ?? self.store)
+    }
+
+    /// Starts an attempt and lets go of the session.
+    private func startAndDrop() async throws -> (SignInAttempt, SignInReturn) {
+        let attempt = try await shared().start(appName: "a", deviceName: "d", redirectURI: redirect)
+        return (attempt, try answer(attempt))
+    }
+
+    func testAnAttemptIsFinishedThoughNobodyHeldTheSession() async throws {
+        let (attempt, back) = try await startAndDrop()
+        try await shared().finish(attempt, back)
+        XCTAssertNotNil(try entry())
+    }
+
+    func testACodeSentIsRememberedThoughNobodyHeldTheSession() async throws {
+        let (attempt, back) = try await startAndDrop()
+        try await shared().finish(attempt, back)
+        // A new session would have discovery again, and send the code.
+        _ = try await shared().discovery()
+        await expect(.codeRefused) { try await self.shared().finish(attempt, back) }
+        XCTAssertEqual(fake.grants("authorization_code"), 1)
+        XCTAssertEqual(fake.liveSignIns, 1)
+    }
+
+    /// Signs in, then renews with saving broken, and lets go of the session.
+    private func failToSaveARenewalAndDrop() async throws -> SignInEntry {
+        let store = store
+        let s = try shared(store)
+        try await signIn(s)
+        let before = try XCTUnwrap(entry())
+        let (attempt, back) = try await openRenewal(s)
+        let repair = try breakSaving(store)
+        await expectStorageError { try await s.finish(attempt, back) }
+        try repair()
+        return before
+    }
+
+    func testAPairNotSavedIsStillThereThoughNobodyHeldTheSession() async throws {
+        let before = try await failToSaveARenewalAndDrop()
+        let token = try await shared().accessToken()
+        XCTAssertNotEqual(token, before.accessToken)
+        XCTAssertEqual(try entry()?.accessToken, token)
     }
 
     func testTheHostIsKeptInLowerCase() async throws {
@@ -544,6 +602,27 @@ final class SignInSessionTests: XCTestCase {
         await expect(.notSignedIn) { try await s.finish(attempt, back) }
         XCTAssertNil(try entry())
         XCTAssertEqual(fake.liveSignIns, 0, "the new pair was revoked")
+    }
+
+    func testARenewalWithNothingHeldIsNotStarted() async throws {
+        let s = try await signedIn()
+        let need = Reauthentication(maxAge: 600, signInID: try XCTUnwrap(entry()?.signInID))
+        _ = try await s.signOut()
+        await expect(.notSignedIn) {
+            try await s.start(appName: "a", deviceName: "d", redirectURI: self.redirect, renewing: need)
+        }
+    }
+
+    func testARenewalOfAReplacedSignInOnlyAsksForARecentOne() async throws {
+        let s = try await signedIn()
+        let need = Reauthentication(maxAge: 600, signInID: try XCTUnwrap(entry()?.signInID))
+        try await signIn(s, replacing: true)
+        let attempt = try await s.start(appName: "a", deviceName: "d", redirectURI: redirect, renewing: need)
+        let query = try XCTUnwrap(FormEncoding.decode(URLComponents(url: attempt.url, resolvingAgainstBaseURL: false)!.percentEncodedQuery!))
+        XCTAssertNil(query["sign_in_id"])
+        XCTAssertEqual(query["max_age"], "600")
+        try await s.finish(attempt, answer(attempt))
+        XCTAssertEqual(fake.liveSignIns, 1)
     }
 
     // MARK: Saving fails

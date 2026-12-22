@@ -6,12 +6,13 @@ does not use it yet: v3 has no chat, so the app keeps its cookie sign-in.
 ## How the app uses it
 
 `SignInSession.shared` gives the same session for a store and server to everyone in the process (a
-refresh token works once).
+refresh token works once), and keeps it while the process runs.
 
 The address must be the server's public one (its `PUBLIC_ORIGIN` and base path): discovery has to
 name the address that was asked, or nothing is sent (`issuerMismatch`). Scheme and host may differ in
 case and a default port may be written or left out; another host name, IP address, port or path is
-refused. An international host name has to be typed as the server writes it (punycode).
+refused. An international host name can be typed in Unicode or as punycode (tried on Linux, not on
+Apple systems).
 
 ```swift
 let store = TokenStore(directory: support + "/sign-in")   // a directory of its own
@@ -41,12 +42,13 @@ What the app has to handle (`SignInError`):
 | `differentAccount` | Ask the user; to switch, start again and pass `replacingAccount: true`. |
 | `unknownKeptAccount` | As above, but say that the account signed in before is not known. |
 | `issuerMismatch` | Ask for the server's public address. |
-| `notSignedIn` from `finish` | The user signed out while a renewal was open. Nothing to do. |
+| `notSignedIn` from `finish` or `start(renewing:)` | The user signed out meanwhile. Nothing to do. |
 | `storage` from `finish` | A new sign-in was revoked and the old one kept. A renewal is kept in memory and saved later. |
 | `unavailable(retryAfter:)` | Try again later. The tokens are kept. |
 | `cancelled` | The user said no. Not a failure. |
 
 `signOut()` says `removedHereOnly` when the server could not be told: show that.
+When signing out, the app cancels an open `LoopbackReturn` or web sign-in window.
 
 ## Choices
 

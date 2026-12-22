@@ -76,6 +76,7 @@ public enum Discovery {
         if c.user != nil || c.password != nil {
             throw ServerError("The address cannot contain a user name or password.")
         }
+        c.scheme = c.scheme?.lowercased()
         guard c.scheme == "https" || (c.scheme == "http" && isLoopback(host)) else {
             throw ServerError("The address must start with https:// (http:// only works for this device).")
         }
