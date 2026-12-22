@@ -1,0 +1,90 @@
+# Signing in to Cerea's public API v3
+
+The code is in `Core/Sources/CereaCore/SignIn`. It follows Cerea's `docs/dev/app-sign-in.md`. The app
+does not use it yet: v3 has no chat, so the app keeps its cookie sign-in.
+
+## How the app uses it
+
+`SignInSession.shared` gives the same session for a store and server to everyone in the process (a
+refresh token works once), and keeps it while the process runs.
+
+The address must be the server's public one (its `PUBLIC_ORIGIN` and base path): discovery has to
+name the address that was asked, or nothing is sent (`issuerMismatch`). Scheme and host may differ in
+case and a default port may be written or left out; another host name, IP address, port or path is
+refused. An international host name can be typed in Unicode or as punycode (tried on Linux, not on
+Apple systems).
+
+```swift
+let store = TokenStore(directory: support + "/sign-in")   // a directory of its own
+let session = try SignInSession.shared(server: address, store: store)
+
+// macOS: the browser comes back to 127.0.0.1.
+let listener = try LoopbackReturn()
+let attempt = try await session.start(appName: "Cerea", deviceName: name, redirectURI: listener.redirectURI)
+listener.expect(state: attempt.state)
+// open attempt.url in the browser
+try await session.finish(attempt, try await listener.result())
+
+let me = try await session.me()
+let (data, response) = try await session.send(request)    // adds the token, refreshes, repeats once on 401
+```
+
+iOS and Catalyst have no listener: use a private scheme with a dot (`org.example.app:/callback`), open
+`attempt.url` with `ASWebAuthenticationSession`, and read the address it returns with
+`SignInReturn(url:redirectURI:)`.
+
+What the app has to handle (`SignInError`):
+
+| Error | What to do |
+| --- | --- |
+| `signInRequired` | Start a new sign-in, without `renewing`. |
+| `reauthRequired(r)` | Start with `renewing: r`, then repeat the request. |
+| `renewalNotPossible` from `finish` | Start a new sign-in, without `renewing`. It is compared with the account kept; repeat the request, and handle `reauthRequired` again if it comes. |
+| `differentAccount` | Ask the user; to switch, start again and pass `replacingAccount: true`. |
+| `unknownKeptAccount` | As above, but say that the account signed in before is not known. |
+| `issuerMismatch` | Ask for the server's public address. |
+| `notSignedIn` from `finish` or `start(renewing:)` | The user signed out meanwhile. Nothing to do. |
+| `storage` from `finish` | A new sign-in was revoked and the old one kept. A renewal is kept in memory and saved later. |
+| `unavailable(retryAfter:)` | Try again later. The tokens are kept. |
+| `cancelled` | The user said no. Not a failure. |
+
+`signOut()` says `removedHereOnly` when the server could not be told: show that.
+When signing out, the app cancels an open `LoopbackReturn` or web sign-in window.
+
+## Choices
+
+- **A file, not the keychain**, which asks again after each unsigned update: `tokens.json`, 0600, in a
+  0700 directory, never through a symbolic link, excluded from backups on Apple systems. One entry
+  that cannot be read is left in the file as it is.
+- **No redirects and no cookies.** Addresses from discovery must stay on the server's origin.
+- **Accounts.** A renewal of the sign-in held is the same account when the same `sign_in_id` comes
+  back (the server renews only the user's own). After any other sign-in over a kept one, `user.id` is
+  compared when both sides have it, else the user name and e-mail, or the name when there is neither.
+- **Lost answers.** A refresh is repeated once, a code never. Apple's `URLSession` retries by itself
+  only requests whose HTTP method is idempotent, and these are `POST`
+  ([QA1941](https://developer.apple.com/library/archive/qa/qa1941/_index.html)). The same note says
+  a proxy on the way might still retry, which the client cannot prevent: a repeated code would end
+  the new sign-in (sign in again), a repeated refresh is what the server's 30 seconds allow for.
+- **Timeouts.** Sign-in's own requests (discovery, `me`, token, revoke) give up after 10 seconds
+  without data; a request given to `send` keeps its own.
+
+## Not done yet
+
+- The app's screens, opening the browser, `ASWebAuthenticationSession`.
+- A server behind a sign-in portal: these requests do not pass it.
+- Two processes sharing one token file: nothing locks it, and both would refresh the same token.
+- A renewal whose `sign_in_id` has ended or is another user's gets a page with a "Back to the app"
+  link, which gives `renewalNotPossible`. The user may close that page instead, so the app still needs
+  its own timeout and a way to cancel, then sign in without `renewing`. `start(renewing:)` already
+  leaves the id out when it knows the sign-in has ended.
+- Not covered by the Linux tests: anything on Apple systems (Apple's `URLSession`, the backup
+  exclusion, a private scheme through `ASWebAuthenticationSession`).
+
+## Trying it against a server
+
+```
+CEREA_SIGNIN_SERVER=https://cerea.example.org swift test --package-path Core --filter SignInReal
+```
+
+It prints the address to open (or runs the program named in `CEREA_SIGNIN_BROWSER` with it), and asks
+to be allowed twice.

@@ -114,8 +114,10 @@ does apply, but not to this computer's own addresses. Two things stop the connec
 same connection: with the navigation refused and no script, the link cases reached the listener; with
 the script, none did. `scripts/test-link-guard.js` repeats that, and uses links, checkboxes and labels
 with and without the script, which must leave the same state. CI does not run it. That is another
-port of WebKit. **Neither the script, the host list nor the proxy check has run on a Mac.** The trial
-runs each of the two with and without the other (`sealed.link.*`).
+port of WebKit. On a Mac, the trial runs the script and the host list each with and without the other
+(`sealed.link.*`), and the proxy check. All of them ran on 22 December 2026, on an Intel virtual
+machine with macOS 26 (trial run 51105413209): 47 cases proven, 0 connections, 0 leaks. The proxy
+check for `dns-prefetch` could not run.
 
 **What is still possible** with the script alone (both gave a connection on Linux, from a real mouse
 click), and what the host list is expected to close:

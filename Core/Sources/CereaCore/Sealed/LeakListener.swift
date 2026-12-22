@@ -1,4 +1,5 @@
-// Only the trial and the tests listen; the iOS and Catalyst apps do not need it.
+// Only the trial and the tests listen here; the iOS and Catalyst apps do not need it.
+// SignIn/LoopbackReturn.swift uses the same socket helpers.
 #if os(macOS) || os(Linux)
 import Foundation
 #if canImport(Darwin)
@@ -51,7 +52,11 @@ public final class LeakListener: @unchecked Sendable {
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
-    public init(host: String = "127.0.0.1", refusing: Bool = false) throws {
+    public convenience init(host: String = "127.0.0.1", refusing: Bool = false) throws {
+        try self.init(host: host, refusing: refusing, prepare: { LeakListener.withoutSIGPIPE($0) })
+    }
+
+    init(host: String, refusing: Bool, prepare: @escaping @Sendable (Int32) -> Bool) throws {
         self.host = host
         self.refusing = refusing
         (tcp, tcpPort) = try Self.open(host: host, stream: true)
@@ -63,6 +68,7 @@ public final class LeakListener: @unchecked Sendable {
                 let client = accept(tcp, nil, nil)
                 if client < 0 { continue }
                 locked { connectionCount += 1 }
+                guard prepare(client) else { close(client); continue }
                 spawn { [self] in serve(client) }
             }
             close(tcp)
@@ -90,20 +96,13 @@ public final class LeakListener: @unchecked Sendable {
         Thread { body(); group.leave() }.start()
     }
 
-    private static func readable(_ fd: Int32) -> Bool {
+    static func readable(_ fd: Int32) -> Bool {
         var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
         return poll(&p, 1, 100) > 0
     }
 
     private func serve(_ client: Int32) {
         defer { close(client) }
-        #if canImport(Darwin)
-        var one: Int32 = 1
-        setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
-        let flags: Int32 = 0
-        #else
-        let flags = Int32(MSG_NOSIGNAL)
-        #endif
         var buffer = [UInt8](repeating: 0, count: 8192)
         var p = pollfd(fd: client, events: Int16(POLLIN), revents: 0)
         guard poll(&p, 1, 1000) > 0 else { return }
@@ -116,10 +115,39 @@ public final class LeakListener: @unchecked Sendable {
         let response = refusing
             ? "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             : "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(body.utf8.count)\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n\(body)"
-        _ = response.withCString { send(client, $0, strlen($0), flags) }
+        Self.write(client, response)
     }
 
-    private static func open(host: String, stream: Bool) throws -> (Int32, Int) {
+    /// To be called on a socket as soon as it exists, before anything is written to it. False when
+    /// it could not be done (XNU refuses on a socket already reset): then nothing may be sent, as
+    /// `send` would kill the process with SIGPIPE. Linux does it per `send` instead.
+    static func withoutSIGPIPE(_ fd: Int32) -> Bool {
+        #if canImport(Darwin)
+        var one: Int32 = 1
+        return setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size)) == 0
+        #else
+        return true
+        #endif
+    }
+
+    /// Sends a whole response; a peer that already hung up gives no signal. On Apple systems the
+    /// socket must have passed `withoutSIGPIPE`.
+    static func write(_ client: Int32, _ response: String) {
+        #if canImport(Darwin)
+        let flags: Int32 = 0
+        #else
+        let flags = Int32(MSG_NOSIGNAL)
+        #endif
+        let bytes = Array(response.utf8)
+        var sent = 0
+        while sent < bytes.count {
+            let n = bytes.withUnsafeBytes { send(client, $0.baseAddress! + sent, bytes.count - sent, flags) }
+            if n <= 0 { return }
+            sent += n
+        }
+    }
+
+    static func open(host: String, stream: Bool) throws -> (Int32, Int) {
         #if canImport(Darwin)
         let type = stream ? SOCK_STREAM : SOCK_DGRAM
         #else
