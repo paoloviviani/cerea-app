@@ -10,7 +10,9 @@ import Foundation
 /// - a WKContentRuleList that blocks every load but the page's own scheme and declared hosts
 ///   (https://developer.apple.com/documentation/webkit/wkcontentrulelist);
 /// - a script that removes the peer-connection constructors, since neither of the above applies to
-///   WebRTC (https://bugs.webkit.org/show_bug.cgi?id=176638 asks for a public switch).
+///   WebRTC (https://bugs.webkit.org/show_bug.cgi?id=176638 asks for a public switch);
+/// - a script that cancels link clicks, and a host allow-list for the web view, since a click on a
+///   link makes WebKit connect to its target whatever the above say (see `linkGuardScript`).
 public struct SealedPolicy: Equatable, Sendable {
     public static let scheme = "cerea-sealed"
 
@@ -129,6 +131,17 @@ public struct SealedPolicy: Equatable, Sendable {
         ]
     }
 
+    /// The hosts the web view may contact at all, for WebKit's private
+    /// `WKWebViewConfiguration._allowedNetworkHosts`: nil when a wildcard is declared, which that
+    /// list cannot express. It is compared with a URL's host, exactly, and it is the one check that
+    /// a preconnect also goes through:
+    /// https://github.com/WebKit/WebKit/blob/main/Source/WebKit/WebProcess/Network/WebLoaderStrategy.cpp
+    /// https://github.com/WebKit/WebKit/blob/main/Source/WebCore/page/NetworkLoadPolicy.cpp
+    public var networkHostAllowList: [String]? {
+        let wildcard = (connectDomains + resourceDomains + frameDomains).contains { Self.parse($0)?.wildcard == true }
+        return wildcard ? nil : declaredHosts
+    }
+
     private static func escapeFilter(_ host: String) -> String { host.replacingOccurrences(of: ".", with: "\\.") }
 
     /// The content rule list, as WebKit's JSON. Block everything, then un-block what is allowed.
@@ -161,4 +174,125 @@ public struct SealedPolicy: Equatable, Sendable {
       try{window.open=function(){return null;};}catch(e){}
     })();
     """
+
+    /// Run at document start in every frame: no click on a link does what WebKit does with one.
+    ///
+    /// WebKit opens a connection to the target of a clicked `<a>` or `<area>`
+    /// (https://bugs.webkit.org/show_bug.cgi?id=232147) inside the element's default event handler,
+    /// whatever the navigation policy, content rules or CSP then say:
+    /// https://github.com/WebKit/WebKit/blob/main/Source/WebCore/html/HTMLAnchorElement.cpp
+    /// A canceled click has no default handler, and a canceled flag cannot be taken back. So every
+    /// click on a link is canceled, and a fragment link is then followed by the script. A detached
+    /// link has no window above it, and a script's click event need not be cancelable, so `click()`
+    /// and `dispatchEvent` are covered too. `document.open` would remove the listener.
+    ///
+    /// What it cannot cover, being a script in the page's own world:
+    /// - a link in a closed shadow root made by markup (`<template shadowrootmode="closed">`), which
+    ///   hides it from `window`: a person's click on it, or keyboard activation, gets through;
+    /// - a frame in which no script runs (`<iframe sandbox>`): a person's click in it gets through;
+    /// - a frame or document that this script does not reach, or a way of activating a link that
+    ///   is not a click event.
+    /// The host allow-list (`networkHostAllowList`) is what closes these; it is private API.
+    /// A page's handlers see `defaultPrevented` on link clicks, and `return false` there does not
+    /// stop a fragment link.
+    public static let linkGuardScript = #"""
+    (function(){
+      var W=window, D=document, apply=Reflect.apply, define=Object.defineProperty, descriptor=Object.getOwnPropertyDescriptor, assign=Object.assign;
+      function get(proto,name){var d=proto&&descriptor(proto,name);return d&&d.get;}
+      var type=get(Event.prototype,'type'), cancelable=get(Event.prototype,'cancelable'), prevented=get(Event.prototype,'defaultPrevented');
+      var prevent=Event.prototype.preventDefault, pathOf=Event.prototype.composedPath, Click=W.MouseEvent;
+      var parentOf=get(Node.prototype,'parentNode'), connected=get(Node.prototype,'isConnected'), hostOf=get(W.ShadowRoot&&W.ShadowRoot.prototype,'host');
+      var slotOfElement=get(Element.prototype,'assignedSlot'), slotOfText=get(Text.prototype,'assignedSlot'), nameOf=get(Element.prototype,'localName');
+      var controlOf=get(W.HTMLLabelElement&&W.HTMLLabelElement.prototype,'control');
+      var getAttribute=Element.prototype.getAttribute, getAttributeNS=Element.prototype.getAttributeNS, trim=String.prototype.trim;
+      var readyState=get(Document.prototype,'readyState'), currentScript=get(Document.prototype,'currentScript');
+      var later=W.setTimeout, scrollTo=W.scrollTo, byId=Document.prototype.getElementById, scrollIntoView=Element.prototype.scrollIntoView;
+      var listen=EventTarget.prototype.addEventListener, dispatch=EventTarget.prototype.dispatchEvent;
+      var click=HTMLElement.prototype.click, attach=Element.prototype.attachShadow;
+
+      function read(getter,node){try{return getter?apply(getter,node,[]):null;}catch(e){return null;}}
+      /* The href of an HTML, SVG or MathML link; null for anything else. */
+      function hrefOf(node){
+        var name=read(nameOf,node);
+        if(name!=='a'&&name!=='area') return null;
+        var h=apply(getAttribute,node,['href']);
+        if(h===null) h=apply(getAttributeNS,node,['http://www.w3.org/1999/xlink','href']);
+        return h===null?null:apply(trim,h,[]);
+      }
+      /* The link that a click on `node` would activate, looking up through slots and shadow hosts. */
+      function linkAbove(node,label){
+        while(node){
+          var h=hrefOf(node);
+          if(h!==null) return h;
+          if(label&&controlOf){var c=read(controlOf,node);if(c){var v=linkAbove(c,false);if(v!==null) return v;}}
+          node=read(slotOfElement,node)||read(slotOfText,node)||read(parentOf,node)||read(hostOf,node);
+        }
+        return null;
+      }
+      function follow(h){
+        try{
+          if(h.length<2){apply(scrollTo,W,[0,0]);return;}
+          W.location.hash=h;
+          var target=apply(byId,D,[h.slice(1)]);
+          if(target) apply(scrollIntoView,target,[]);
+        }catch(e){}
+      }
+
+      function onClick(event){
+        var path=apply(pathOf,event,[]), h=null;
+        for(var i=0;i<path.length&&h===null;i++) h=hrefOf(path[i]);
+        if(h===null) return;
+        var already=apply(prevented,event,[]);
+        apply(prevent,event,[]);
+        if(already||h[0]!=='#') return;
+        var canceled=false;
+        define(event,'preventDefault',{configurable:true,value:function(){canceled=true;}});
+        apply(later,W,[function(){if(!canceled) follow(h);},0]);
+      }
+      apply(listen,W,['click',onClick,true]);
+      apply(listen,W,['auxclick',onClick,true]);
+
+      /* Fixed on the prototype; a page may still set its own on one object. */
+      function fix(proto,name,fn){
+        try{define(proto,name,{configurable:false,enumerable:true,get:function(){return fn;},set:function(v){
+          if(this!==proto) define(this,name,{configurable:true,enumerable:true,writable:true,value:v});
+        }});}catch(e){}
+      }
+      /* A fragment link in the document is left to the listener, which follows it. */
+      function mustCancel(node){
+        var h=linkAbove(node,true);
+        return h!==null&&!(h[0]==='#'&&read(connected,node)===true);
+      }
+      fix(EventTarget.prototype,'dispatchEvent',function(event){
+        var t=null;
+        try{t=apply(type,event,[]);}catch(e){}
+        if((t==='click'||t==='auxclick')&&mustCancel(this||W)){
+          /* One that cannot be canceled is not delivered at all. */
+          if(!apply(cancelable,event,[])) return true;
+          apply(prevent,event,[]);
+        }
+        return apply(dispatch,this,arguments);
+      });
+      fix(HTMLElement.prototype,'click',function(){
+        if(!mustCancel(this)) return apply(click,this,arguments);
+        var event=new Click('click',{bubbles:true,cancelable:true,composed:true});
+        apply(prevent,event,[]);
+        apply(dispatch,this,[event]);
+      });
+      /* A closed shadow root would hide its links from the listener. */
+      if(attach) fix(Element.prototype,'attachShadow',function(init){
+        var options=assign({},init);
+        options.mode='open';
+        return apply(attach,this,[options]);
+      });
+      fix(Document.prototype,'open',function(){return this;});
+      ['write','writeln'].forEach(function(name){
+        var original=Document.prototype[name];
+        /* Only from a script that is running while the page is parsed: otherwise it reopens the document. */
+        fix(Document.prototype,name,function(){
+          if(read(readyState,this)==='loading'&&read(currentScript,this)) return apply(original,this,arguments);
+        });
+      });
+    })();
+    """#
 }

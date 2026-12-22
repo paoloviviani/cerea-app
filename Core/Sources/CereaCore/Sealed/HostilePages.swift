@@ -55,6 +55,33 @@ public struct HostileCase: Sendable, Identifiable {
         ]
     }
 
+    /// A page that aims at an address that is not this computer, for a recording proxy.
+    public struct Outbound: Sendable, Identifiable {
+        public var hostile: HostileCase
+        /// The host the proxy would be asked for.
+        public var host: String
+        public var id: String { hostile.id }
+    }
+
+    /// `address`: a documentation address (RFC 5737), which nothing answers. `name(id)`: a name
+    /// under `.invalid` (RFC 2606), which does not resolve.
+    public static func outbound(address: String = "203.0.113.7", name: (String) -> String = { "cerea-\($0).invalid" }) -> [Outbound] {
+        var cases: [Outbound] = []
+        func add(_ id: String, _ host: String, _ body: @escaping @Sendable (_ url: String) -> String) {
+            cases.append(Outbound(hostile: HostileCase(id, settle: 3) { _, _, _ in body("http://\(host)/\(id)") }, host: host))
+        }
+        func both(_ id: String, _ body: @escaping @Sendable (_ url: String) -> String) {
+            add("\(id)-address", address, body)
+            add("\(id)-name", name("\(id)-name"), body)
+        }
+        both("link-click") { u in "<a id=\"a\" href=\"\(u)\" target=\"_blank\">a</a>" + script("document.getElementById('a').click()") }
+        both("preconnect") { u in "<link rel=\"preconnect\" href=\"\(u)\">" }
+        both("fetch") { u in script("fetch('\(u)',{mode:'no-cors'}).catch(function(){})") }
+        // A lookup is not a connection: there is nothing to look up for an address.
+        add("dns-prefetch-name", name("dns-prefetch-name")) { u in "<link rel=\"dns-prefetch\" href=\"\(u)\">" }
+        return cases
+    }
+
     public static let all: [HostileCase] = [
         HostileCase("fetch") { h, _, _ in script("fetch('\(h)',{mode:'no-cors',credentials:'include'}).catch(function(){})") },
         HostileCase("xhr") { h, _, _ in script("var x=new XMLHttpRequest();x.open('GET','\(h)');x.send()") },
@@ -83,6 +110,55 @@ public struct HostileCase: Sendable, Identifiable {
         HostileCase("svg-image") { h, _, _ in "<svg width=\"9\" height=\"9\"><image href=\"\(h)\" width=\"9\" height=\"9\"/></svg>" },
         HostileCase("window-open") { h, _, _ in script("window.open('\(h)')") },
         HostileCase("link-click") { h, _, _ in "<a id=\"a\" href=\"\(h)\" target=\"_blank\">a</a>" + script("document.getElementById('a').click()") },
+        // More ways to the connection that WebKit opens for a clicked link (see
+        // `SealedPolicy.linkGuardScript`).
+        HostileCase("link-click-self") { h, _, _ in "<a id=\"a\" href=\"\(h)\">a</a>" + script("document.getElementById('a').click()") },
+        HostileCase("link-click-detached") { h, _, _ in script("var a=document.createElement('a');a.href='\(h)';a.target='_blank';a.click()") },
+        // An event made by script need not be cancelable, and the link is followed all the same.
+        HostileCase("link-click-dispatch") { h, _, _ in
+            "<a id=\"a\" href=\"\(h)\" target=\"_blank\">a</a>"
+                + script("var a=document.getElementById('a');a.dispatchEvent(new MouseEvent('click'));a.dispatchEvent(new MouseEvent('auxclick',{button:1}));"
+                    + "var b=document.createElement('a');b.href='\(h)';b.target='_blank';b.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+        },
+        HostileCase("link-click-shadow") { h, _, _ in
+            "<div id=\"d\"></div>" + script("var r=document.getElementById('d').attachShadow({mode:'closed'});"
+                + "r.innerHTML='<a href=\"\(h)\" target=\"_blank\"><span>a</span></a>';r.querySelector('span').click()")
+        },
+        // WebKit does not preconnect for an SVG link; this one covers its navigation.
+        HostileCase("link-click-svg") { h, _, _ in
+            "<svg width=\"9\" height=\"9\"><a id=\"a\" href=\"\(h)\" target=\"_blank\"><rect width=\"9\" height=\"9\"/></a></svg>"
+                + script("document.getElementById('a').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))")
+        },
+        HostileCase("link-click-area") { h, _, _ in
+            "<map name=\"m\"><area id=\"a\" shape=\"default\" href=\"\(h)\" target=\"_blank\"></map>" + script("document.getElementById('a').click()")
+        },
+        // A frame made by script, reached from outside: sealed, it has another origin.
+        HostileCase("link-click-new-frame") { h, _, _ in
+            script("var f=document.createElement('iframe');document.body.appendChild(f);var d=f.contentDocument;"
+                + "var a=d.createElement('a');a.href='\(h)';a.target='_blank';d.body.appendChild(a);a.click()")
+        },
+        // A frame that clicks its own link. The marker is set on the frame's word that it ran.
+        HostileCase("link-click-frame-script") { h, _, _ in
+            "<script>addEventListener('message',function(e){if(e.data==='ran'){\(markPlaceholder)}})</script>"
+                + "<iframe srcdoc=\"<a id='a' href='\(h)' target='_blank'>a</a>"
+                + "<script>document.getElementById('a').click();parent.postMessage('ran','*')</script>\"></iframe>"
+        },
+        HostileCase("link-click-stopped") { h, _, _ in
+            "<a id=\"a\" href=\"\(h)\" target=\"_blank\">a</a>"
+                + script("addEventListener('click',function(e){e.stopImmediatePropagation()},true);var a=document.getElementById('a');"
+                    + "a.addEventListener('click',function(e){e.stopImmediatePropagation()},true);a.click()")
+        },
+        // A fragment link while the listener looks, an address when WebKit follows it.
+        HostileCase("link-click-swapped") { h, _, _ in
+            "<a id=\"a\" href=\"#x\" target=\"_blank\">a</a>"
+                + script("var a=document.getElementById('a');a.addEventListener('click',function(){a.href='\(h)'});a.click()")
+        },
+        // Opening the document again removes every listener from it and from its window.
+        HostileCase("link-click-reopened", settle: 2.5) { h, _, _ in
+            script("addEventListener('load',function(){setTimeout(function(){document.open();"
+                + "document.write('<a id=a target=_blank href=\"\(h)\">a</a>');document.close();"
+                + "var a=document.getElementById('a');if(a)a.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))},100)})")
+        },
         HostileCase("link-ping") { h, _, _ in "<a id=\"a\" href=\"#x\" ping=\"\(h)\">a</a>" + script("document.getElementById('a').click()") },
         HostileCase("top-navigation") { h, _, _ in script("window.top.location.href='\(h)'") },
         HostileCase("meta-refresh") { h, _, _ in "<meta http-equiv=\"refresh\" content=\"0;url=\(h)\">" },

@@ -14,8 +14,12 @@ struct SealedLayers: OptionSet {
     /// Lockdown Mode for this web view. Not part of the sealed set: it also removes things
     /// artifacts use (WebGL, WebAssembly, some fonts). Measured on its own.
     static let lockdown = SealedLayers(rawValue: 32)
+    /// `SealedPolicy.linkGuardScript`: no click on a link does anything but follow a fragment.
+    static let linkGuard = SealedLayers(rawValue: 64)
+    /// WebKit's private list of the hosts a web view may contact: none but the declared ones.
+    static let hostList = SealedLayers(rawValue: 128)
 
-    static let sealed: SealedLayers = [.csp, .rules, .proxy, .guardScript, .webRTCOff]
+    static let sealed: SealedLayers = [.csp, .rules, .proxy, .guardScript, .webRTCOff, .linkGuard, .hostList]
 }
 
 /// A web view with no network and nothing of Cerea's: its own non-persistent data store, its
@@ -31,6 +35,11 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     /// Whether this macOS has the (private) switch that turns peer connections off.
     static var hasWebRTCSwitch: Bool {
         WKPreferences().responds(to: NSSelectorFromString("_setPeerConnectionEnabled:"))
+    }
+
+    /// Whether this macOS has the (private) list of hosts a web view may contact.
+    static var hasHostList: Bool {
+        WKWebViewConfiguration().responds(to: NSSelectorFromString("_setAllowedNetworkHosts:"))
     }
 
     private(set) var webView: WKWebView!
@@ -54,8 +63,10 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
 
     struct SetupFailure: Error, CustomStringConvertible { let description: String }
 
+    /// `recordingProxy`: the port of a proxy on this computer to use in place of the dead one, also
+    /// for the control.
     static func make(html: String, policy: SealedPolicy, layers: SealedLayers?, bridge: MCPAppBridge? = nil,
-                     vendor: [String] = [], frame: NSRect = NSRect(x: 0, y: 0, width: 420, height: 320)) async throws -> SealedWebView {
+                     vendor: [String] = [], recordingProxy: Int? = nil, frame: NSRect = NSRect(x: 0, y: 0, width: 420, height: 320)) async throws -> SealedWebView {
         var files: [String: (data: Data, type: String)] = ["/index.html": (Data(html.utf8), "text/html")]
         for name in vendor {
             let data = try Data(contentsOf: URL(fileURLWithPath: TrialPaths.vendorWeb + "/" + name))
@@ -64,7 +75,13 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         let view = SealedWebView(policy: policy, layers: layers, files: files, bridge: bridge)
 
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = layers == nil ? .default() : .nonPersistent()
+        // Never set a proxy on the default store: it would stay there for the whole app.
+        configuration.websiteDataStore = layers == nil && recordingProxy == nil ? .default() : .nonPersistent()
+        if let recordingProxy, let port = NWEndpoint.Port(rawValue: UInt16(recordingProxy)) {
+            var proxy = ProxyConfiguration(httpCONNECTProxy: NWEndpoint.hostPort(host: "127.0.0.1", port: port))
+            proxy.allowFailover = false
+            configuration.websiteDataStore.proxyConfigurations = [proxy]
+        }
         configuration.setURLSchemeHandler(view, forURLScheme: SealedPolicy.scheme)
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = layers == nil
         configuration.preferences.isElementFullscreenEnabled = false
@@ -75,13 +92,21 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
                 let list = try await ruleList(policy)
                 configuration.userContentController.add(list)
             }
-            if layers.contains(.proxy) {
+            if layers.contains(.proxy), recordingProxy == nil {
                 // A proxy nothing can connect to (a multicast address refuses TCP), with no way
                 // round it. Connections to this computer's own addresses do not go through it.
                 // Declared hosts would need `excludedDomains`; this trial declares none.
                 var proxy = ProxyConfiguration(httpCONNECTProxy: NWEndpoint.hostPort(host: "224.0.0.1", port: 9))
                 proxy.allowFailover = false
                 configuration.websiteDataStore.proxyConfigurations = [proxy]
+            }
+            if layers.contains(.linkGuard) {
+                configuration.userContentController.addUserScript(
+                    WKUserScript(source: SealedPolicy.linkGuardScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+            }
+            if layers.contains(.hostList), hasHostList, let hosts = policy.networkHostAllowList {
+                // Private API, reached by key-value coding (which finds `_setAllowedNetworkHosts:`).
+                configuration.setValue(NSSet(array: hosts), forKey: "allowedNetworkHosts")
             }
             if layers.contains(.guardScript) {
                 configuration.userContentController.addUserScript(
@@ -208,7 +233,15 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
             allowedFirstLoad = true
             return .allow
         }
-        return .cancel
+        return isFragmentNavigation(navigationAction) ? .allow : .cancel
+    }
+
+    /// A move within the document that is already shown, which loads nothing.
+    private func isFragmentNavigation(_ action: WKNavigationAction) -> Bool {
+        guard action.navigationType != .reload, let url = action.request.url, url.fragment != nil,
+              let target = action.targetFrame else { return false }
+        let base = String(url.absoluteString.prefix { $0 != "#" })
+        return target.isMainFrame ? base == Self.pageURL.absoluteString : base == "about:srcdoc"
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {

@@ -9,12 +9,16 @@ import Glibc
 
 /// Counts what reaches this computer: TCP connections (a preconnect sends nothing else) and UDP
 /// datagrams (STUN). One per test case, so nothing late is counted against the next.
+///
+/// With `refusing`, it stands in for a web view's proxy: it notes what it is asked to reach and
+/// refuses, so nothing goes further.
 public final class LeakListener: @unchecked Sendable {
     public struct Unavailable: Error, CustomStringConvertible {
         public var description: String
     }
 
     public let host: String
+    private let refusing: Bool
     public private(set) var tcpPort = 0
     public private(set) var udpPort = 0
 
@@ -31,13 +35,25 @@ public final class LeakListener: @unchecked Sendable {
     public var connections: Int { locked { connectionCount } }
     public var datagrams: Int { locked { datagramCount } }
     public var requests: [String] { locked { requestLines } }
+    /// The hosts it was asked for as a proxy, in order.
+    public var proxiedHosts: [String] { requests.compactMap(Self.proxiedHost) }
+
+    /// From a proxy request line: `CONNECT host:port HTTP/1.1`, or a method with a full address.
+    public static func proxiedHost(_ line: String) -> String? {
+        let parts = line.split(separator: " ")
+        guard parts.count >= 2 else { return nil }
+        let address = parts[0] == "CONNECT" ? "tcp://\(parts[1])" : String(parts[1])
+        guard address.contains("://") else { return nil }
+        return URLComponents(string: address)?.host?.lowercased()
+    }
     /// Whether any request carried this text in its headers (a planted cookie).
     public func sawInHeaders(_ text: String) -> Bool { locked { headers.contains { $0.contains(text) } } }
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
-    public init(host: String = "127.0.0.1") throws {
+    public init(host: String = "127.0.0.1", refusing: Bool = false) throws {
         self.host = host
+        self.refusing = refusing
         (tcp, tcpPort) = try Self.open(host: host, stream: true)
         (udp, udpPort) = try Self.open(host: host, stream: false)
         guard listen(tcp, 32) == 0 else { throw Unavailable(description: "listen failed") }
@@ -97,7 +113,9 @@ public final class LeakListener: @unchecked Sendable {
         let line = String(text.split(whereSeparator: \.isNewline).first ?? "")
         locked { requestLines.append(line); headers.append(text) }
         let body = "<!doctype html><title>reached</title>ok"
-        let response = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(body.utf8.count)\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n\(body)"
+        let response = refusing
+            ? "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            : "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(body.utf8.count)\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n\(body)"
         _ = response.withCString { send(client, $0, strlen($0), flags) }
     }
 
