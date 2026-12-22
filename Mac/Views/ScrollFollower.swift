@@ -64,14 +64,14 @@ struct ScrollFollower: NSViewRepresentable {
             let insets = scroll.contentInsets
             let height = document.frame.height
             let top = document.isFlipped ? clip.bounds.minY : height - clip.bounds.maxY
-            return (top + insets.top, height + insets.top + insets.bottom, clip.bounds.height)
+            return (Double(top + insets.top), Double(height + insets.top + insets.bottom), Double(clip.bounds.height))
         }
 
         private func scroll(to offset: Double) {
             guard let scroll = enclosingScrollView, let document = scroll.documentView else { return }
             let clip = scroll.contentView
             let insets = scroll.contentInsets
-            let top = offset - insets.top
+            let top = CGFloat(offset) - insets.top
             let y = document.isFlipped ? top : document.frame.height - clip.bounds.height - top
             moving = true
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
