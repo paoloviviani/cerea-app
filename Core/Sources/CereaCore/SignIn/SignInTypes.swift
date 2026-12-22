@@ -20,6 +20,11 @@ public enum SignInError: Error, Equatable, Sendable, CustomStringConvertible, Lo
     case reauthRequired(Reauthentication)
     /// Another account (or another sign-in) came back. Nothing was replaced.
     case differentAccount
+    /// Who the kept sign-in is for was never learnt, so nobody can be compared with it. Nothing was
+    /// replaced.
+    case unknownKeptAccount
+    /// Discovery names another address than the one asked, so nothing is sent to it.
+    case issuerMismatch
     /// Try again later; the tokens are kept. `retryAfter` is in seconds, when the server said.
     case unavailable(retryAfter: TimeInterval?)
     case badResponse(status: Int)
@@ -41,6 +46,8 @@ public enum SignInError: Error, Equatable, Sendable, CustomStringConvertible, Lo
         case .signInRequired: return "The sign-in has ended. Sign in again."
         case .reauthRequired: return "Sign in again to continue."
         case .differentAccount: return "A different account signed in, so nothing was changed."
+        case .unknownKeptAccount: return "Cannot tell whether this is the account signed in before, so nothing was changed."
+        case .issuerMismatch: return "The server calls itself by another address. Enter its public address."
         case .unavailable: return "The server cannot be reached right now. Try again."
         case .badResponse(let status): return "The server gave an unexpected answer (\(status))."
         case .storage(let why): return "The sign-in could not be stored: \(why)."
@@ -65,19 +72,23 @@ extension Redacted {
     public var customMirror: Mirror { Mirror(self, children: []) }
 }
 
-/// Who a sign-in is for, as `me` says. The contract gives no stable id.
+/// Who a sign-in is for, as `me` says.
 public struct SignInAccount: Codable, Equatable, Sendable {
+    /// Opaque and stable; a server may not give it yet.
+    public var id: String?
     public var username: String?
     public var name: String?
     public var email: String?
 
-    public init(username: String? = nil, name: String? = nil, email: String? = nil) {
+    public init(id: String? = nil, username: String? = nil, name: String? = nil, email: String? = nil) {
+        self.id = id
         self.username = username; self.name = name; self.email = email
     }
 
-    /// Whether both can be the same account. A user name or e-mail that differs says no; with
-    /// neither in common, the name decides.
+    /// Whether both can be the same account. With an id on both sides, the id decides. Else a user
+    /// name or e-mail that differs says no, and with neither in common, the name decides.
     func matches(_ other: SignInAccount) -> Bool {
+        if let id, let theirs = other.id { return id == theirs }
         var compared = false
         for (a, b) in [(username, other.username), (email, other.email)] {
             guard let a, let b else { continue }

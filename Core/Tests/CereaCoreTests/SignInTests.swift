@@ -50,6 +50,24 @@ final class SignInPartsTests: XCTestCase {
         }
     }
 
+    func testTheIssuerMustBeTheAddressAsked() throws {
+        func parse(_ issuer: String, server: URL) throws {
+            let body = #"{"apiBasePath":"/chat/api/v3","issuer":"\#(issuer)","signIn":{"available":true,"authorize":"a","token":"t","revoke":"r"}}"#
+            _ = try SignInDiscovery.parse(Data(body.utf8), server: server)
+        }
+        for same in ["https://c.example/chat", "https://C.Example:443/chat/"] {
+            XCTAssertNoThrow(try parse(same, server: server), same)
+        }
+        XCTAssertNoThrow(try parse("https://c.example/chat", server: SignInDiscovery.canonical(XCTUnwrap(URL(string: "https://C.example:443/chat")))))
+        XCTAssertNoThrow(try parse("http://LocalHost:80/chat", server: XCTUnwrap(URL(string: "http://localhost/chat"))))
+        for other in ["https://c.example", "https://c.example/Chat", "https://c.example/chat/x", "https://c.example:8443/chat",
+                      "https://evil.example/chat", "https://c.example@evil.example/chat", "http://c.example/chat", "i", ""] {
+            XCTAssertThrowsError(try parse(other, server: server), other) {
+                XCTAssertEqual($0 as? SignInError, .issuerMismatch)
+            }
+        }
+    }
+
     private func attempt(redirect: String = "org.cerea.app:/callback", maxAge: Int? = nil,
                          renewing: String? = nil) throws -> SignInAttempt {
         let found = SignInDiscovery(name: "c", issuer: "https://c.example/chat", apiBase: server,

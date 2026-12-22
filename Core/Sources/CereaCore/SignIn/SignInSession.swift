@@ -3,8 +3,8 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// The app's sign-in with one server. Make one per server and share it: a refresh token works once,
-/// so only one may refresh.
+/// The app's sign-in with one server. A refresh token works once, so only one may refresh: `shared`
+/// gives everyone in the process the same session for a store and server.
 public actor SignInSession {
     public enum SignOutResult: Equatable, Sendable {
         case revoked
@@ -23,31 +23,55 @@ public actor SignInSession {
     private let http: SignInHTTP
     private let now: @Sendable () -> Date
     private var discovered: SignInDiscovery?
-    private var refreshing: Task<String, Error>?
+    private var refreshing: Task<Token, Error>?
     /// A completed sign-in or a sign-out under way; no refresh starts meanwhile.
     private var exclusive: Task<Void, Never>?
     /// A pair the server gave that could not be saved yet. It is not handed out until it is.
     private var unsaved: SignInEntry?
     private var notBefore: Date?
+    /// The `state` of each attempt whose code was sent: a second use would end its sign-in.
+    private var spent: Set<String> = []
     /// Callers waiting for the refresh under way, told to the tests.
     var onWaiting: (@Sendable (Int) -> Void)?
     var onExclusive: (@Sendable () -> Void)?
+    /// A caller of the token that waits for a sign-in or sign-out, told to the tests.
+    var onBlocked: (@Sendable () -> Void)?
     private var waiting = 0
 
-    public init(server: URL, store: TokenStore) throws {
-        try self.init(server: server, store: store, now: { Date() })
+    private struct Weak { weak var session: SignInSession? }
+
+    private final class Registry: @unchecked Sendable {
+        let lock = NSLock()
+        var sessions: [String: Weak] = [:]
     }
 
-    init(server: URL, store: TokenStore, now: @escaping @Sendable () -> Date, timeout: TimeInterval = 10) throws {
-        self.server = try Discovery.normalize(server.absoluteString)
+    private static let registry = Registry()
+
+    /// The session for this server's address and store, made on first use and kept while in use.
+    public static func shared(server: URL, store: TokenStore) throws -> SignInSession {
+        let address = try SignInDiscovery.canonical(Discovery.normalize(server.absoluteString))
+        let directory = URL(fileURLWithPath: store.directory).resolvingSymlinksInPath().path
+        let key = "\(directory)\n\(address.absoluteString)"
+        registry.lock.lock(); defer { registry.lock.unlock() }
+        if let session = registry.sessions[key]?.session { return session }
+        let session = try SignInSession(server: address, store: store, now: { Date() })
+        registry.sessions[key] = Weak(session: session)
+        return session
+    }
+
+    /// Only for tests, which need their own clock: the app uses `shared`.
+    init(server: URL, store: TokenStore, now: @escaping @Sendable () -> Date, timeout: TimeInterval = 10,
+         sending: (@Sendable (URLRequest) -> Void)? = nil) throws {
+        self.server = try SignInDiscovery.canonical(Discovery.normalize(server.absoluteString))
         key = self.server.absoluteString
         self.store = store
         self.now = now
-        http = SignInHTTP(timeout: timeout)
+        http = SignInHTTP(timeout: timeout, sending: sending)
     }
 
     func watchWaiting(_ told: @escaping @Sendable (Int) -> Void) { onWaiting = told }
     func watchExclusive(_ told: @escaping @Sendable () -> Void) { onExclusive = told }
+    func watchBlocked(_ told: @escaping @Sendable () -> Void) { onBlocked = told }
 
     // MARK: Signing in
 
@@ -82,7 +106,9 @@ public actor SignInSession {
     }
 
     private func exchange(_ attempt: SignInAttempt, code: String, replacingAccount: Bool) async throws {
-        let held = try current()
+        // Read first, so a store that cannot be read does not cost the code.
+        let before = try current()
+        guard spent.insert(attempt.state).inserted else { throw SignInError.codeRefused }
         let sent = now()
         let data: Data, response: HTTPURLResponse
         do {
@@ -100,28 +126,38 @@ public actor SignInSession {
         }
         var entry = try Self.entry(data, sent: sent, clientID: attempt.clientID, deviceName: attempt.deviceName)
 
+        func refuse(_ error: SignInError) async -> SignInError {
+            await revoke(entry.refreshToken, at: attempt.discovery)
+            return error
+        }
         // The server renews only the user's own sign-in, so the same id is the same account.
-        if let renewing = attempt.renewing {
-            if entry.signInID != renewing {
-                await revoke(entry.refreshToken, at: attempt.discovery)
-                throw SignInError.differentAccount
-            }
-            entry.account = held?.signInID == renewing ? held?.account : nil
-        }
+        if let renewing = attempt.renewing, entry.signInID != renewing { throw await refuse(.differentAccount) }
         let account = try? await fetchMe(attempt.discovery, token: entry.accessToken).user
+        // Read again: `me` may have stored the account meanwhile.
+        let held: SignInEntry?
+        do { held = try current() } catch { held = before }
+        // A sign-out wins over a browser window opened before it.
+        if attempt.renewing != nil, held == nil { throw await refuse(.notSignedIn) }
+        let renewsHeld = attempt.renewing != nil && held?.signInID == attempt.renewing
+        if renewsHeld { entry.account = held?.account }
         if let account { entry.account = account }
-        if attempt.renewing == nil, let held, !replacingAccount {
-            guard let account else {
-                await revoke(entry.refreshToken, at: attempt.discovery)
-                throw SignInError.unavailable(retryAfter: nil)
-            }
-            if held.account?.matches(account) != true {
-                await revoke(entry.refreshToken, at: attempt.discovery)
-                throw SignInError.differentAccount
-            }
+        if !renewsHeld, let held, !replacingAccount {
+            guard let account else { throw await refuse(.unavailable(retryAfter: nil)) }
+            guard let kept = held.account else { throw await refuse(.unknownKeptAccount) }
+            if !kept.matches(account) { throw await refuse(.differentAccount) }
         }
-        try keep(entry)
         notBefore = nil
+        let pending = unsaved
+        do {
+            try keep(entry)
+        } catch {
+            // A renewal of the sign-in held stays in memory: its old tokens are already dead.
+            if held?.signInID != entry.signInID {
+                unsaved = pending
+                await revoke(entry.refreshToken, at: attempt.discovery)
+            }
+            throw error
+        }
         // The sign-in this one replaces would stay listed in Settings.
         if let held, held.signInID != entry.signInID { await revoke(held.refreshToken, at: attempt.discovery) }
     }
@@ -141,19 +177,27 @@ public actor SignInSession {
 
     /// A valid access token, refreshed first when it is about to expire.
     public func accessToken() async throws -> String {
-        try await token(replacing: nil)
+        try await token(replacing: nil).access
     }
 
     /// Sends a request to this server with the access token. A 401 refreshes and repeats it once;
     /// `reauth_required` is thrown. Other statuses are the caller's.
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (data, response, _) = try await authorisedSend(request)
+        return (data, response)
+    }
+
+    /// `send`, also saying which sign-in the answer is to.
+    private func authorisedSend(_ request: URLRequest) async throws -> (Data, HTTPURLResponse, signInID: String) {
         guard let url = request.url, url.user == nil, url.password == nil,
-              Server.origin(of: url) == Server.origin(of: server) else { throw SignInError.unsafeAddress }
+              Server.origin(of: SignInDiscovery.canonical(url)) == Server.origin(of: server) else {
+            throw SignInError.unsafeAddress
+        }
         var used = try await token(replacing: nil)
-        let signInID = try current()?.signInID
-        for repeated in [false, true] {
+        var repeated = false
+        while true {
             var authorised = request
-            authorised.setValue("Bearer \(used)", forHTTPHeaderField: "Authorization")
+            authorised.setValue("Bearer \(used.access)", forHTTPHeaderField: "Authorization")
             let data: Data, response: HTTPURLResponse
             do {
                 (data, response) = try await http.send(authorised)
@@ -164,22 +208,23 @@ public actor SignInSession {
                 throw SignInError.unavailable(retryAfter: nil)
             }
             if (300..<400).contains(response.statusCode) { throw SignInError.serverRedirected }
-            guard response.statusCode == 401 else { return (data, response) }
-            if Self.problemCode(data) == "reauth_required", let held = try current() {
-                throw SignInError.reauthRequired(Reauthentication(maxAge: Self.maxAge(response), signInID: held.signInID))
+            guard response.statusCode == 401 else { return (data, response, used.signInID) }
+            if Self.problemCode(data) == "reauth_required" {
+                throw SignInError.reauthRequired(Reauthentication(maxAge: Self.maxAge(response), signInID: used.signInID))
             }
-            if repeated { return (data, response) }
-            used = try await token(replacing: used)
+            if repeated { return (data, response, used.signInID) }
+            let next = try await token(replacing: used.access)
             // Not repeated as someone else, should another sign-in have replaced this one.
-            if try current()?.signInID != signInID { return (data, response) }
+            if next.signInID != used.signInID { return (data, response, used.signInID) }
+            (used, repeated) = (next, true)
         }
-        throw SignInError.badResponse(status: 401)   // not reached
     }
 
     public func me() async throws -> Me {
         let found = try await discovery()
-        let asked = try current()?.signInID
-        let (data, response) = try await send(URLRequest(url: found.apiBase.appendingPathComponent("me")))
+        var request = URLRequest(url: found.apiBase.appendingPathComponent("me"))
+        request.timeoutInterval = http.timeout
+        let (data, response, asked) = try await authorisedSend(request)
         let me = try Self.me(data, response)
         // Kept for comparing with whoever signs in next.
         if let user = me.user, var entry = try current(), entry.signInID == asked, entry.account != user {
@@ -214,7 +259,8 @@ public actor SignInSession {
         unsaved = nil
     }
 
-    /// Runs `body` alone, after the refresh under way. A cancelled caller does not stop it.
+    /// Runs `body` alone, after the refresh under way. It is a task of its own, so a cancelled caller
+    /// does not stop it: a sign-out or a finished sign-in always revokes what it has to.
     private func exclusively<T: Sendable>(_ body: @escaping () async throws -> T) async throws -> T {
         while let other = exclusive { await other.value }
         let task = Task { () throws -> T in
@@ -227,8 +273,13 @@ public actor SignInSession {
         return try await task.value
     }
 
-    private func token(replacing stale: String?) async throws -> String {
-        while let other = exclusive { await other.value }
+    private typealias Token = (access: String, signInID: String)
+
+    private func token(replacing stale: String?) async throws -> Token {
+        while let other = exclusive {
+            onBlocked?()
+            await other.value
+        }
         try Task.checkCancellation()
         if refreshing == nil {
             guard let entry = try current() else { throw SignInError.notSignedIn }
@@ -237,16 +288,17 @@ public actor SignInSession {
             if unsaved != nil { try keep(entry) }
             let time = now()
             if entry.accessToken != stale {
-                if stale != nil || time < entry.refreshAt { return entry.accessToken }
+                if stale != nil || time < entry.refreshAt { return (entry.accessToken, entry.signInID) }
             }
             if let notBefore, time < notBefore {
-                if stale == nil, time < entry.expiresAt { return entry.accessToken }
+                if stale == nil, time < entry.expiresAt { return (entry.accessToken, entry.signInID) }
                 throw SignInError.unavailable(retryAfter: notBefore.timeIntervalSince(time).rounded(.up))
             }
             // Its own task: a caller that is cancelled does not cancel what the others wait for.
             refreshing = Task {
                 defer { self.refreshing = nil }
-                return try await self.refresh(entry, stale: stale)
+                // The server keeps the sign-in's id over a refresh.
+                return (try await self.refresh(entry, stale: stale), entry.signInID)
             }
         }
         let flight = refreshing!
@@ -270,15 +322,18 @@ public actor SignInSession {
             answer = second
         }
         guard let (data, response) = answer else { throw SignInError.unavailable(retryAfter: nil) }
+        // The entry as it is now: `me` may have stored the account meanwhile.
+        // A store that cannot be read must not cost the new pair.
+        let latest = (try? current()).flatMap { $0.signInID == entry.signInID ? $0 : nil } ?? entry
         if response.statusCode == 200 {
             var new = try Self.entry(data, sent: first, clientID: entry.clientID, deviceName: entry.deviceName)
-            new.account = entry.account
+            new.account = latest.account
             try keep(new)
             notBefore = nil
             return new.accessToken
         }
         if response.statusCode == 400, Self.oauthError(data) == "invalid_grant" {
-            var ended = entry
+            var ended = latest
             ended.ended = true
             try keep(ended)
             throw SignInError.signInRequired
@@ -290,18 +345,16 @@ public actor SignInSession {
         throw error
     }
 
+    /// Only called inside `exclusively`, so a cancelled caller does not stop it.
     @discardableResult
     private func revoke(_ token: String, at found: SignInDiscovery) async -> Bool {
-        let http = http
-        // Its own task: cancelling the caller does not leave the sign-in alive.
-        return await Task {
-            let answer = try? await http.postForm(found.revoke, [("token", token)])
-            return answer?.1.statusCode == 200
-        }.value
+        let answer = try? await http.postForm(found.revoke, [("token", token)])
+        return answer?.1.statusCode == 200
     }
 
     private func fetchMe(_ found: SignInDiscovery, token: String) async throws -> Me {
         var request = URLRequest(url: found.apiBase.appendingPathComponent("me"))
+        request.timeoutInterval = http.timeout
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await http.send(request)
         return try Self.me(data, response)

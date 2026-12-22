@@ -7,7 +7,10 @@ import FoundationNetworking
 /// so a token never goes to another host.
 final class SignInHTTP: Sendable {
     private let session: URLSession
-    private let timeout: TimeInterval
+    /// For what sign-in asks itself; a caller's own request keeps its own.
+    let timeout: TimeInterval
+    /// Sees each request as it is sent, for the tests.
+    private let sending: (@Sendable (URLRequest) -> Void)?
 
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -16,8 +19,9 @@ final class SignInHTTP: Sendable {
         }
     }
 
-    init(timeout: TimeInterval = 10) {
+    init(timeout: TimeInterval = 10, sending: (@Sendable (URLRequest) -> Void)? = nil) {
         self.timeout = timeout
+        self.sending = sending
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieStorage = nil
         c.httpShouldSetCookies = false
@@ -33,6 +37,7 @@ final class SignInHTTP: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         var request = request
         request.httpShouldHandleCookies = false
+        sending?(request)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw SignInError.badResponse(status: 0) }
         return (data, http)

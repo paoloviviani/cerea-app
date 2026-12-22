@@ -25,6 +25,15 @@ public struct SignInDiscovery: Equatable, Sendable {
         var signIn: SignIn
     }
 
+    /// `url` with scheme and host in lower case and no default port.
+    static func canonical(_ url: URL) -> URL {
+        guard var c = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return url }
+        c.scheme = c.scheme?.lowercased()
+        if let host = c.host, host != host.lowercased() { c.host = host.lowercased() }
+        if (c.scheme == "https" && c.port == 443) || (c.scheme == "http" && c.port == 80) { c.port = nil }
+        return c.url ?? url
+    }
+
     /// An address from discovery is a path on the server. Anything that names a scheme or a host,
     /// or resolves to another origin, is refused.
     static func resolve(_ path: String, server: URL) throws -> URL {
@@ -46,6 +55,10 @@ public struct SignInDiscovery: Equatable, Sendable {
         guard s.available, let authorize = s.authorize, let token = s.token, let revoke = s.revoke else {
             throw SignInError.signInUnavailable
         }
+        // Or a hostile server could name an honest one's issuer, send the browser there and be given
+        // its code and our verifier (server mix-up).
+        guard let issuer = try? Discovery.normalize(wire.issuer),
+              canonical(issuer).absoluteString == canonical(server).absoluteString else { throw SignInError.issuerMismatch }
         return try SignInDiscovery(name: wire.name ?? server.host ?? "Cerea", issuer: wire.issuer,
                                    apiBase: resolve(wire.apiBasePath, server: server),
                                    authorize: resolve(authorize, server: server),
@@ -56,7 +69,9 @@ public struct SignInDiscovery: Equatable, Sendable {
     static func fetch(server: URL, http: SignInHTTP) async throws -> SignInDiscovery {
         let data: Data, response: HTTPURLResponse
         do {
-            (data, response) = try await http.send(URLRequest(url: server.appendingPathComponent("api/v3/discovery")))
+            var request = URLRequest(url: server.appendingPathComponent("api/v3/discovery"))
+            request.timeoutInterval = http.timeout
+            (data, response) = try await http.send(request)
         } catch let error as SignInError {
             throw error
         } catch {

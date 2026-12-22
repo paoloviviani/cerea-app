@@ -5,11 +5,17 @@ does not use it yet: v3 has no chat, so the app keeps its cookie sign-in.
 
 ## How the app uses it
 
-Make one `SignInSession` per server and share it (a refresh token works once).
+`SignInSession.shared` gives the same session for a store and server to everyone in the process (a
+refresh token works once).
+
+The address must be the server's public one (its `PUBLIC_ORIGIN` and base path): discovery has to
+name the address that was asked, or nothing is sent (`issuerMismatch`). Scheme and host may differ in
+case and a default port may be written or left out; another host name, IP address, port or path is
+refused. An international host name has to be typed as the server writes it (punycode).
 
 ```swift
 let store = TokenStore(directory: support + "/sign-in")   // a directory of its own
-let session = try SignInSession(server: address, store: store)
+let session = try SignInSession.shared(server: address, store: store)
 
 // macOS: the browser comes back to 127.0.0.1.
 let listener = try LoopbackReturn()
@@ -33,6 +39,10 @@ What the app has to handle (`SignInError`):
 | `signInRequired` | Start a new sign-in, without `renewing`. |
 | `reauthRequired(r)` | Start with `renewing: r`, then repeat the request. |
 | `differentAccount` | Ask the user; to switch, start again and pass `replacingAccount: true`. |
+| `unknownKeptAccount` | As above, but say that the account signed in before is not known. |
+| `issuerMismatch` | Ask for the server's public address. |
+| `notSignedIn` from `finish` | The user signed out while a renewal was open. Nothing to do. |
+| `storage` from `finish` | A new sign-in was revoked and the old one kept. A renewal is kept in memory and saved later. |
 | `unavailable(retryAfter:)` | Try again later. The tokens are kept. |
 | `cancelled` | The user said no. Not a failure. |
 
@@ -41,11 +51,19 @@ What the app has to handle (`SignInError`):
 ## Choices
 
 - **A file, not the keychain**, which asks again after each unsigned update: `tokens.json`, 0600, in a
-  0700 directory, never through a symbolic link, excluded from backups on Apple systems.
+  0700 directory, never through a symbolic link, excluded from backups on Apple systems. One entry
+  that cannot be read is left in the file as it is.
 - **No redirects and no cookies.** Addresses from discovery must stay on the server's origin.
-- **Accounts.** `me` gives no stable id. A renewal is the same account when the same `sign_in_id`
-  comes back (the server renews only the user's own). After a new sign-in over a kept one, the user
-  name and e-mail are compared, or the name when there is neither.
+- **Accounts.** A renewal of the sign-in held is the same account when the same `sign_in_id` comes
+  back (the server renews only the user's own). After any other sign-in over a kept one, `user.id` is
+  compared when both sides have it, else the user name and e-mail, or the name when there is neither.
+- **Lost answers.** A refresh is repeated once, a code never. Apple's `URLSession` retries by itself
+  only requests whose HTTP method is idempotent, and these are `POST`
+  ([QA1941](https://developer.apple.com/library/archive/qa/qa1941/_index.html)). The same note says
+  a proxy on the way might still retry, which the client cannot prevent: a repeated code would end
+  the new sign-in (sign in again), a repeated refresh is what the server's 30 seconds allow for.
+- **Timeouts.** Sign-in's own requests (discovery, `me`, token, revoke) give up after 10 seconds
+  without data; a request given to `send` keeps its own.
 
 ## Not done yet
 

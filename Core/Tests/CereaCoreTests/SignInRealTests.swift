@@ -16,7 +16,7 @@ final class SignInRealTests: XCTestCase {
         let dir = NSTemporaryDirectory() + "cereasignin-real-" + UUID().uuidString
         defer { try? FileManager.default.removeItem(atPath: dir) }
         let store = TokenStore(directory: dir)
-        let session = try SignInSession(server: address, store: store)
+        let session = try SignInSession.shared(server: address, store: store)
 
         try await signIn(session, renewing: nil)
 
@@ -48,7 +48,7 @@ final class SignInRealTests: XCTestCase {
         XCTAssertEqual(out, .revoked)
         // The server no longer takes either token.
         try store.set(after, for: later.server.absoluteString)
-        let gone = try SignInSession(server: address, store: store)
+        let gone = try SignInSession(server: address, store: store, now: { Date() })
         do {
             _ = try await gone.me()
             XCTFail("the revoked sign-in still works")

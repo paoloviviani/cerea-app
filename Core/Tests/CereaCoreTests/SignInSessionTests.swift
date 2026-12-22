@@ -31,9 +31,9 @@ final class SignInSessionTests: XCTestCase {
         try? FileManager.default.removeItem(atPath: dir)
     }
 
-    private func session(_ server: URL? = nil) throws -> SignInSession {
+    private func session(_ server: URL? = nil, store: TokenStore? = nil) throws -> SignInSession {
         let clock = clock
-        return try SignInSession(server: server ?? fake.address, store: store, now: { clock.now })
+        return try SignInSession(server: server ?? fake.address, store: store ?? self.store, now: { clock.now })
     }
 
     private func answer(_ attempt: SignInAttempt, allow: Bool = true) throws -> SignInReturn {
@@ -112,12 +112,17 @@ final class SignInSessionTests: XCTestCase {
         XCTAssertEqual(fake.grants("authorization_code"), 0)
     }
 
-    func testACodeWorksOnce() async throws {
+    func testFinishingAnAttemptTwiceSendsNothingAndKeepsTheSignIn() async throws {
         let s = try session()
         let attempt = try await s.start(appName: "a", deviceName: "d", redirectURI: redirect)
         let back = try answer(attempt)
         try await s.finish(attempt, back)
         await expect(.codeRefused) { try await s.finish(attempt, back) }
+        XCTAssertEqual(fake.grants("authorization_code"), 1)
+        XCTAssertEqual(fake.liveSignIns, 1)
+        clock.advance(900)
+        _ = try await s.accessToken()
+        _ = try await s.me()
     }
 
     func testNoPublicAPIAndSignInNotOffered() async throws {
@@ -128,7 +133,7 @@ final class SignInSessionTests: XCTestCase {
         await expect(.signInUnavailable) { try await s.discovery() }
         fake.set { $0.discoveryOverride = (503, "") }
         await expect(.unavailable(retryAfter: nil)) { try await s.discovery() }
-        XCTAssertThrowsError(try SignInSession(server: URL(string: "http://c.example")!, store: store))
+        XCTAssertThrowsError(try SignInSession.shared(server: URL(string: "http://c.example")!, store: store))
     }
 
     func testRedirectsAreRefused() async throws {
@@ -316,6 +321,17 @@ final class SignInSessionTests: XCTestCase {
         XCTAssertEqual(same, first)
     }
 
+    func testAGoodTokenIsHandedOutWhileTheServerAsksToWait() async throws {
+        let s = try await signedIn()
+        let first = try await s.accessToken()
+        clock.advance(850)
+        fake.set { $0.tokenFailures = [(503, 30)] }
+        let atOnce = try await s.accessToken()
+        let meanwhile = try await s.accessToken()
+        XCTAssertEqual([atOnce, meanwhile], [first, first])
+        XCTAssertEqual(fake.grants("refresh_token"), 1)
+    }
+
     func testNetworkErrorKeepsTheTokens() async throws {
         let s = try await signedIn()
         let before = try entry()
@@ -428,6 +444,439 @@ final class SignInSessionTests: XCTestCase {
         XCTAssertEqual(fake.liveSignIns, 0)
     }
 
+    // MARK: Server mix-up
+
+    func testAHostileServerNamingAnHonestOnesIssuerGetsNothing() async throws {
+        let hostile = try FakeCerea(clock: clock)
+        defer { hostile.stop() }
+        let honest = fake.issuer
+        hostile.set {
+            $0.discoveryOverride = (200, """
+            {"apiBasePath":"/chat/api/v3","issuer":"\(honest)","signIn":{"available":true,\
+            "authorize":"/chat/app-sign-in","token":"/chat/api/v3/auth/token","revoke":"/chat/api/v3/auth/revoke"}}
+            """)
+        }
+        let s = try session(hostile.address)
+        do {
+            let attempt = try await s.start(appName: "a", deviceName: "d", redirectURI: redirect)
+            // The hostile server's page sends the browser on to the honest one.
+            let onward = attempt.url.absoluteString.replacingOccurrences(of: hostile.address.absoluteString, with: honest)
+            let back = try XCTUnwrap(SignInReturn(query: XCTUnwrap(fake.consent(XCTUnwrap(URL(string: onward))))))
+            try await s.finish(attempt, back)
+            XCTFail("signed in")
+        } catch {
+            XCTAssertEqual(error as? SignInError, .issuerMismatch)
+        }
+        XCTAssertEqual(hostile.requests.map(\.path), ["/chat/api/v3/discovery"], "no code, no verifier")
+    }
+
+    // MARK: One session, one address
+
+    func testOneSessionForAServerAndStore() throws {
+        let other = TokenStore(directory: dir + "/other")
+        let address = try XCTUnwrap(URL(string: "https://c.example/chat"))
+        let spelled = try XCTUnwrap(URL(string: "https://C.Example:443/chat/"))
+        var first: SignInSession? = try SignInSession.shared(server: address, store: store)
+        XCTAssertTrue(try SignInSession.shared(server: spelled, store: store) === first)
+        XCTAssertFalse(try SignInSession.shared(server: address, store: other) === first)
+        XCTAssertFalse(try SignInSession.shared(server: XCTUnwrap(URL(string: "https://c.example")), store: store) === first)
+        weak var gone = first
+        first = nil
+        XCTAssertNil(gone, "kept only while in use")
+    }
+
+    func testTheHostIsKeptInLowerCase() async throws {
+        let s = try SignInSession(server: XCTUnwrap(URL(string: "https://C.Example:443/Chat/")), store: store, now: { Date() })
+        XCTAssertEqual(s.server.absoluteString, "https://c.example/Chat")
+        try store.set(sample("1"), for: "https://c.example/Chat")
+        let signedIn = try await s.isSignedIn()
+        XCTAssertTrue(signedIn)
+    }
+
+    // MARK: A connection that cannot be silenced
+
+    func testAConnectionThatCouldNotBeSilencedIsClosedUnanswered() throws {
+        let listener = try LoopbackReturn(timeout: 30, requestTimeout: 5, prepare: { _ in false })
+        defer { listener.cancel() }
+        listener.expect(state: "right")
+        XCTAssertEqual(get(listener.redirectURI, "/callback?state=right&code=c"), "")
+
+        let counting = try LeakListener(host: "127.0.0.1", refusing: false, prepare: { _ in false })
+        defer { counting.stop() }
+        XCTAssertEqual(get("http://127.0.0.1:\(counting.tcpPort)/", "/"), "")
+    }
+
+    func testTheListenerTakesTheCookiesOfAllOfLoopback() async throws {
+        let listener = try LoopbackReturn()
+        listener.expect(state: "right")
+        let cookie = String(repeating: "c", count: 60_000)
+        let page = talk(listener.redirectURI, "GET /callback?state=right&code=c HTTP/1.1\r\nHost: x\r\nCookie: a=\(cookie)\r\n\r\n")
+        XCTAssertTrue(page.hasPrefix("HTTP/1.1 200"), String(page.prefix(40)))
+        listener.cancel()
+    }
+
+    // MARK: Renewing when what is held has changed
+
+    /// A renewal of the sign-in held, allowed in the browser and not yet finished.
+    private func openRenewal(_ s: SignInSession) async throws -> (SignInAttempt, SignInReturn) {
+        let need = Reauthentication(maxAge: 600, signInID: try XCTUnwrap(entry()?.signInID))
+        let attempt = try await s.start(appName: "a", deviceName: "d", redirectURI: redirect, renewing: need)
+        return (attempt, try answer(attempt))
+    }
+
+    func testAnOldRenewalDoesNotReplaceAnotherAccount() async throws {
+        let s = try await signedIn()
+        let (attempt, back) = try await openRenewal(s)
+        // The server is not told, so the old sign-in can still be renewed there.
+        fake.set { $0.user = SignInAccount(username: "bob"); $0.revokeStatus = 503 }
+        try await signIn(s, replacing: true)
+        let bob = try XCTUnwrap(entry())
+        await expect(.differentAccount) { try await s.finish(attempt, back) }
+        XCTAssertEqual(try entry(), bob)
+    }
+
+    func testASignOutWinsOverAnOldBrowserWindow() async throws {
+        let s = try await signedIn()
+        let (attempt, back) = try await openRenewal(s)
+        fake.set { $0.revokeStatus = 503 }
+        _ = try await s.signOut()
+        fake.set { $0.revokeStatus = nil }
+        await expect(.notSignedIn) { try await s.finish(attempt, back) }
+        XCTAssertNil(try entry())
+        XCTAssertEqual(fake.liveSignIns, 0, "the new pair was revoked")
+    }
+
+    // MARK: Saving fails
+
+    /// From the next write on, something that cannot be renamed over is where the token file was.
+    /// Returns what puts the file back.
+    private func breakSaving(_ store: TokenStore) throws -> () throws -> Void {
+        let file = file
+        let kept = try Data(contentsOf: URL(fileURLWithPath: file))
+        store.writing = {
+            try? FileManager.default.removeItem(atPath: file)
+            try? FileManager.default.createDirectory(atPath: file + "/blocked", withIntermediateDirectories: true)
+        }
+        return {
+            store.writing = nil
+            try FileManager.default.removeItem(atPath: file)
+            try kept.write(to: URL(fileURLWithPath: file))
+        }
+    }
+
+    private func expectStorageError<T>(_ body: () async throws -> T, line: UInt = #line) async {
+        let error = await failure(body)
+        guard case .storage = error as? SignInError else { return XCTFail("\(String(describing: error))", line: line) }
+    }
+
+    func testASignInThatCannotBeSavedIsRevokedAndTheOldOneKept() async throws {
+        let store = store
+        let s = try session(store: store)
+        try await signIn(s)
+        let before = try XCTUnwrap(entry())
+        let repair = try breakSaving(store)
+        await expectStorageError { try await self.signIn(s, replacing: true) }
+        try repair()
+        let token = try await s.accessToken()
+        XCTAssertEqual(token, before.accessToken)
+        XCTAssertEqual(try entry(), before)
+        XCTAssertEqual(fake.liveSignIns, 1)
+        XCTAssertTrue(fake.isLive(before.signInID))
+    }
+
+    func testARenewalThatCannotBeSavedIsKeptInMemory() async throws {
+        let store = store
+        let s = try session(store: store)
+        try await signIn(s)
+        let before = try XCTUnwrap(entry())
+        let (attempt, back) = try await openRenewal(s)
+        let repair = try breakSaving(store)
+        await expectStorageError { try await s.finish(attempt, back) }
+        try repair()
+        let token = try await s.accessToken()
+        XCTAssertNotEqual(token, before.accessToken)
+        XCTAssertEqual(try entry()?.accessToken, token)
+        XCTAssertEqual(try entry()?.signInID, before.signInID)
+        XCTAssertTrue(fake.isLive(before.signInID))
+    }
+
+    func testAFailedSignInKeepsAPairThatWasStillToBeSaved() async throws {
+        let store = store
+        let s = try session(store: store)
+        try await signIn(s)
+        clock.advance(900)
+        var repair = try breakSaving(store)
+        await expectStorageError { try await s.accessToken() }
+        try repair()
+        repair = try breakSaving(store)
+        await expectStorageError { try await self.signIn(s, replacing: true) }
+        try repair()
+        let token = try await s.accessToken()
+        XCTAssertEqual(try entry()?.accessToken, token)
+        XCTAssertEqual(fake.grants("refresh_token"), 1, "the refreshed pair was still there")
+    }
+
+    // MARK: Who the account is
+
+    func testAKeptAccountThatWasNeverLearntHasItsOwnError() async throws {
+        fake.set { $0.meStatus = 503 }
+        let s = try await signedIn()
+        let before = try XCTUnwrap(entry())
+        XCTAssertNil(before.account)
+        fake.set { $0.meStatus = nil }
+        await expect(.unknownKeptAccount) { try await self.signIn(s) }
+        XCTAssertEqual(try entry(), before)
+        XCTAssertEqual(fake.liveSignIns, 1)
+    }
+
+    /// `me` answers while a refresh is under way; `ending` makes that refresh fail for good.
+    private func accountStoredDuringARefresh(ending: Bool) async throws {
+        fake.set { $0.meStatus = 503 }
+        let s = try await signedIn()
+        fake.set { $0.meStatus = nil }
+        let me = hold("/me")
+        let asking = Task { try await s.me() }
+        await me.arrived()
+        clock.advance(900)
+        if ending { fake.endAll() }
+        let token = hold("/auth/token")
+        let refreshing = Task { try await s.accessToken() }
+        await token.arrived()
+        me.gate.signal()
+        _ = try await asking.value
+        XCTAssertEqual(try entry()?.account?.username, "ada")
+        token.gate.signal()
+        let result = await refreshing.result
+        XCTAssertEqual((try? result.get()) == nil, ending)
+        XCTAssertEqual(try entry()?.ended, ending)
+        XCTAssertEqual(try entry()?.account?.username, "ada")
+    }
+
+    func testARefreshKeepsAnAccountStoredMeanwhile() async throws { try await accountStoredDuringARefresh(ending: false) }
+    func testAnEndedSignInKeepsAnAccountStoredMeanwhile() async throws { try await accountStoredDuringARefresh(ending: true) }
+
+    func testTheUsersIdDecidesWhenBothSidesHaveIt() async throws {
+        fake.set { $0.user = SignInAccount(id: "u1", username: "ada") }
+        let s = try await signedIn()
+        XCTAssertEqual(try entry()?.account?.id, "u1")
+        fake.set { $0.user = SignInAccount(id: "u2", username: "ada") }
+        await expect(.differentAccount) { try await self.signIn(s) }
+        fake.set { $0.user = SignInAccount(id: "u1", username: "countess") }
+        try await signIn(s)
+        XCTAssertEqual(try entry()?.account?.username, "countess")
+        // A server that does not give it: as before.
+        fake.set { $0.user = SignInAccount(username: "countess") }
+        try await signIn(s)
+    }
+
+    // MARK: Order and cancellation
+
+    /// The next request whose path ends in `path` waits, its answer made, until the gate is signalled.
+    private func hold(_ path: String) -> (gate: DispatchSemaphore, arrived: () async -> Void) {
+        let gate = DispatchSemaphore(value: 0)
+        let (arrivals, arrived) = AsyncStream<Void>.makeStream()
+        fake.set { $0.holdPath = path; $0.hold = gate; $0.held = { arrived.yield(()) } }
+        return (gate, {
+            for await _ in arrivals { break }
+            self.fake.set { $0.hold = nil }
+        })
+    }
+
+    /// Asks for the token while `path` is held, and checks that the caller waits.
+    private func askWhileHeld(_ s: SignInSession, _ path: String,
+                              _ body: @escaping @Sendable () async throws -> Void) async throws -> Result<String, Error> {
+        let held = hold(path)
+        let under = Task { try await body() }
+        await held.arrived()
+        let (events, event) = AsyncStream<String>.makeStream()
+        await s.watchBlocked { event.yield("waits") }
+        let asking = Task {
+            defer { event.yield("answered") }
+            return try await s.accessToken()
+        }
+        var first = ""
+        for await value in events { first = value; break }
+        XCTAssertEqual(first, "waits", path)
+        held.gate.signal()
+        try await under.value
+        return await asking.result
+    }
+
+    func testTheTokenWaitsForASignOutAndAFinishUnderWay() async throws {
+        let s = try await signedIn()
+        let old = try XCTUnwrap(entry()?.accessToken)
+        let attempt = try await s.start(appName: "a", deviceName: "d", redirectURI: redirect)
+        let back = try answer(attempt)
+        let new = try await askWhileHeld(s, "/auth/token") { try await s.finish(attempt, back) }.get()
+        XCTAssertNotEqual(new, old)
+        XCTAssertEqual(new, try entry()?.accessToken)
+        let gone = try await askWhileHeld(s, "/auth/revoke") { _ = try await s.signOut() }
+        XCTAssertThrowsError(try gone.get()) { XCTAssertEqual($0 as? SignInError, .notSignedIn) }
+    }
+
+    /// Sends `me` while the server is in the state `refusal` sets, and replaces the sign-in before
+    /// the refusal arrives.
+    private func replacedBeforeTheRefusal(_ s: SignInSession, _ refusal: (FakeCerea) -> Void) async throws
+        -> Result<(Data, HTTPURLResponse), Error> {
+        let api = try await s.discovery().apiBase
+        fake.set(refusal)
+        let held = hold("/me")
+        let asking = Task { try await s.send(URLRequest(url: api.appendingPathComponent("me"))) }
+        await held.arrived()
+        fake.set { $0.refuseAccess = false; $0.reauthOnMe = false }
+        try await signIn(s, replacing: true)
+        held.gate.signal()
+        return await asking.result
+    }
+
+    func testA401IsNotRepeatedAsTheSignInThatReplacedThisOne() async throws {
+        let s = try await signedIn()
+        let result = try await replacedBeforeTheRefusal(s) { $0.refuseAccess = true }
+        XCTAssertEqual(try result.get().1.statusCode, 401)
+        XCTAssertEqual(fake.requests("/me").count, 3, "two sign-ins' and the refused one")
+    }
+
+    func testReauthRequiredNamesTheSignInThatAsked() async throws {
+        let s = try await signedIn()
+        let old = try XCTUnwrap(entry()?.signInID)
+        let result = try await replacedBeforeTheRefusal(s) { $0.reauthOnMe = true }
+        XCTAssertNotEqual(try entry()?.signInID, old)
+        XCTAssertThrowsError(try result.get()) {
+            XCTAssertEqual($0 as? SignInError, .reauthRequired(Reauthentication(maxAge: 600, signInID: old)))
+        }
+    }
+
+    func testA401AfterAnotherCallerRefreshedDoesNotRefreshAgain() async throws {
+        let s = try await signedIn()
+        fake.expireAccessTokens()
+        let held = hold("/me")
+        let slow = Task { try await s.me() }
+        await held.arrived()
+        _ = try await s.me()
+        held.gate.signal()
+        _ = try await slow.value
+        XCTAssertEqual(fake.grants("refresh_token"), 1)
+    }
+
+    func testACodeIsNotPostedAgainAfterALostAnswer() async throws {
+        fake.set { $0.lostAnswers = 1 }
+        let s = try session()
+        await expect(.unavailable(retryAfter: nil)) { try await self.signIn(s) }
+        XCTAssertEqual(fake.grants("authorization_code"), 1)
+        XCTAssertNil(try entry())
+    }
+
+    func testANewSignInOverAKeptOneNeedsMe() async throws {
+        let s = try await signedIn()
+        let before = try XCTUnwrap(entry())
+        fake.set { $0.meStatus = 503 }
+        await expect(.unavailable(retryAfter: nil)) { try await self.signIn(s) }
+        XCTAssertEqual(try entry(), before)
+        XCTAssertEqual(fake.liveSignIns, 1)
+    }
+
+    func testSignOutRemovesAlsoWhenDiscoveryFails() async throws {
+        _ = try await signedIn()
+        fake.set { $0.discoveryOverride = (503, "") }
+        let out = try await session().signOut()
+        XCTAssertEqual(out, .removedHereOnly)
+        XCTAssertNil(try entry())
+    }
+
+    func testARefreshKeepsTheAccount() async throws {
+        let s = try await signedIn()
+        clock.advance(900)
+        _ = try await s.accessToken()
+        XCTAssertEqual(try entry()?.account?.username, "ada")
+    }
+
+    func testMeSavesTheAccount() async throws {
+        fake.set { $0.meStatus = 503 }
+        let s = try await signedIn()
+        fake.set { $0.meStatus = nil }
+        _ = try await s.me()
+        XCTAssertEqual(try entry()?.account?.username, "ada")
+    }
+
+    func testARenewalCarriesTheAccount() async throws {
+        let s = try await signedIn()
+        let (attempt, back) = try await openRenewal(s)
+        fake.set { $0.meStatus = 503 }
+        try await s.finish(attempt, back)
+        XCTAssertEqual(try entry()?.account?.username, "ada")
+    }
+
+    func testACancelledFinishStillSaves() async throws {
+        let s = try session()
+        let attempt = try await s.start(appName: "a", deviceName: "d", redirectURI: redirect)
+        let back = try answer(attempt)
+        let held = hold("/auth/token")
+        let finishing = Task { try await s.finish(attempt, back) }
+        await held.arrived()
+        finishing.cancel()
+        held.gate.signal()
+        try await finishing.value
+        XCTAssertNotNil(try entry())
+    }
+
+    func testACancelledSignOutStillRevokes() async throws {
+        let s = try await signedIn()
+        let held = hold("/auth/revoke")
+        let leaving = Task { try await s.signOut() }
+        await held.arrived()
+        leaving.cancel()
+        held.gate.signal()
+        let out = try await leaving.value
+        XCTAssertEqual(out, .revoked)
+        XCTAssertNil(try entry())
+    }
+
+    func testExpiryCountsFromTheRequest() async throws {
+        let s = try session()
+        let attempt = try await s.start(appName: "a", deviceName: "d", redirectURI: redirect)
+        let back = try answer(attempt)
+        for step in ["sign-in", "refresh"] {
+            let sent = clock.now
+            let held = hold("/auth/token")
+            let working = Task {
+                if step == "sign-in" { try await s.finish(attempt, back) } else { _ = try await s.accessToken() }
+            }
+            await held.arrived()
+            clock.advance(100)
+            held.gate.signal()
+            try await working.value
+            XCTAssertEqual(try entry()?.expiresAt, sent.addingTimeInterval(900), step)
+            clock.advance(900)
+        }
+    }
+
+    // MARK: Timeouts
+
+    func testSignInsOwnRequestsHaveTheShortTimeout() async throws {
+        let seen = Seen()
+        let clock = clock
+        let s = try SignInSession(server: fake.address, store: store, now: { clock.now }, timeout: 7, sending: { seen.add($0) })
+        try await signIn(s)
+        _ = try await s.me()
+        clock.advance(900)
+        _ = try await s.accessToken()
+        let api = try await s.discovery().apiBase
+        _ = try await s.send(URLRequest(url: api.appendingPathComponent("other")))
+        _ = try await s.signOut()
+        let own = seen.all.filter { !$0.path.hasSuffix("/other") }
+        XCTAssertEqual(Set(own.map { $0.path.split(separator: "/").last.map(String.init) ?? "" }),
+                       ["discovery", "token", "me", "revoke"])
+        for request in own { XCTAssertEqual(request.timeout, 7, request.path) }
+        XCTAssertEqual(seen.all.first { $0.path.hasSuffix("/other") }?.timeout, 60, "the caller's own is left alone")
+    }
+
+    private final class Seen: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [(path: String, timeout: TimeInterval)] = []
+        var all: [(path: String, timeout: TimeInterval)] { lock.lock(); defer { lock.unlock() }; return list }
+        func add(_ r: URLRequest) { lock.lock(); list.append((r.url?.path ?? "", r.timeoutInterval)); lock.unlock() }
+    }
+
     // MARK: The store
 
     private func mode(_ path: String) throws -> Int {
@@ -461,11 +910,45 @@ final class SignInSessionTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir + "/real"), [])
     }
 
-    func testOneEntryPerServerAndADamagedFile() throws {
-        func entry(_ id: String) -> SignInEntry {
-            SignInEntry(accessToken: id, refreshToken: id, expiresAt: Date(timeIntervalSince1970: 1), refreshAt: Date(timeIntervalSince1970: 1),
-                        signInID: id, clientID: "a", deviceName: "d")
+    private func sample(_ id: String, at time: TimeInterval = 1) -> SignInEntry {
+        SignInEntry(accessToken: id, refreshToken: id, expiresAt: Date(timeIntervalSince1970: time),
+                    refreshAt: Date(timeIntervalSince1970: time), signInID: id, clientID: "a", deviceName: "d")
+    }
+
+    func testAnEntryThatCannotBeReadIsLeftAsItIs() throws {
+        let fine = sample("1", at: 1_766_400_000.123456)
+        try store.set(fine, for: "https://a.example")
+        var all = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as? [String: Any])
+        all["https://b.example"] = ["accessToken": "kept", "later": true]
+        all["https://c.example"] = 5
+        try JSONSerialization.data(withJSONObject: all).write(to: URL(fileURLWithPath: file))
+
+        XCTAssertEqual(try store.entry("https://a.example"), fine)
+        XCTAssertNil(try store.entry("https://b.example"))
+        XCTAssertNil(try store.entry("https://c.example"))
+        try store.set(sample("2"), for: "https://d.example")
+        let after = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as? [String: Any])
+        XCTAssertEqual((after["https://b.example"] as? [String: Any])?["accessToken"] as? String, "kept")
+        XCTAssertEqual(after["https://c.example"] as? Int, 5)
+        XCTAssertEqual(try store.entry("https://a.example"), fine)
+    }
+
+    func testAStoreWritesUnderTheProcessWideLock() throws {
+        let store = store
+        let ran = DispatchSemaphore(value: 0)
+        store.writing = {
+            if TokenStore.lock.try() {
+                TokenStore.lock.unlock()
+                XCTFail("written without the lock")
+            }
+            ran.signal()
         }
+        try store.set(sample("1"), for: "https://a.example")
+        XCTAssertEqual(ran.wait(timeout: .now()), .success)
+    }
+
+    func testOneEntryPerServerAndADamagedFile() throws {
+        func entry(_ id: String) -> SignInEntry { sample(id) }
         try store.set(entry("1"), for: "https://a.example")
         try store.set(entry("2"), for: "https://b.example")
         try store.set(entry("3"), for: "https://a.example")
@@ -543,6 +1026,7 @@ final class SignInSessionTests: XCTestCase {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
         guard connected == 0 else { return "no connection" }
+        guard LeakListener.withoutSIGPIPE(fd) else { return "" }
         LeakListener.write(fd, request)
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)

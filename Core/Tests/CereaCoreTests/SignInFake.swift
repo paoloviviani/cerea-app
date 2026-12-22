@@ -32,12 +32,15 @@ final class FakeCerea: @unchecked Sendable {
         var pairUsed = false
         var ended = false
         var spent: Set<String> = []
+        /// The code that made this token family.
+        var code = ""
     }
 
     private struct Code {
         var challenge: String, redirect: String, client: String, user: SignInAccount
         var renew: String?
         var used = false
+        var signIn: String?
     }
 
     private let lock = NSLock()
@@ -63,9 +66,11 @@ final class FakeCerea: @unchecked Sendable {
     var meStatus: Int?
     var revokeStatus: Int?
     var meExtra = ""
-    /// Token requests wait here until the test lets them go.
+    /// A request whose path ends in `holdPath` has its answer made and then waits here until the test
+    /// lets it go.
     var hold: DispatchSemaphore?
     var held: (@Sendable () -> Void)?
+    var holdPath = "/auth/token"
 
     var address: URL { URL(string: "http://127.0.0.1:\(port)/chat")! }
     var issuer: String { address.absoluteString }
@@ -80,6 +85,7 @@ final class FakeCerea: @unchecked Sendable {
             while !self.locked({ self.stopping }) {
                 guard LeakListener.readable(socket) else { continue }
                 let client = accept(socket, nil, nil)
+                if client >= 0, !LeakListener.withoutSIGPIPE(client) { close(client); continue }
                 if client >= 0 { Thread { self.serve(client); close(client) }.start() }
             }
             close(socket)
@@ -160,12 +166,17 @@ final class FakeCerea: @unchecked Sendable {
         switch form["grant_type"] {
         case "authorization_code":
             guard let value = form["code"], let code = codes[value] else { return refused }
-            if code.used { return refused }
+            if code.used {
+                // As the real server: a second use ends what the first one made.
+                if let id = code.signIn, signIns[id]?.code == value { signIns[id]!.ended = true }
+                return refused
+            }
             codes[value]!.used = true
             guard form["client_id"] == code.client, form["redirect_uri"] == code.redirect,
                   Self.challenge(form["code_verifier"] ?? "") == code.challenge else { return refused }
             let id = code.renew ?? next("signin")
-            signIns[id] = SignIn(user: code.user, appName: code.client)
+            codes[value]!.signIn = id
+            signIns[id] = SignIn(user: code.user, appName: code.client, code: value)
             return (200, pair(id))
         case "refresh_token":
             let sent = form["refresh_token"] ?? ""
@@ -222,7 +233,9 @@ final class FakeCerea: @unchecked Sendable {
             if let meStatus { return (meStatus, ["Retry-After: 5"], problem(meStatus, "unavailable")) }
             let user: [String: Any] = ["username": s.user.username ?? NSNull(), "name": s.user.name ?? NSNull(),
                                        "email": s.user.email ?? NSNull(), "avatarUrl": NSNull()]
-            var body = json(["user": user, "version": "0.96.0", "features": ["chat": false, "projects": true],
+            var named = user
+            if let id = s.user.id { named["id"] = id }
+            var body = json(["user": named, "version": "0.96.0", "features": ["chat": false, "projects": true],
                              "client": ["kind": "app", "appName": s.appName, "deviceName": "d"],
                              "limits": ["maxAttachmentBytes": 10, "messagesPerMinute": NSNull()], "later": 1])
             if !meExtra.isEmpty { body = meExtra }
@@ -252,17 +265,15 @@ final class FakeCerea: @unchecked Sendable {
                               body: String(decoding: body, as: UTF8.self))
         }
         let r = request!
-        let gate: (DispatchSemaphore?, (@Sendable () -> Void)?) = locked {
+        let (status, headers, body, lose, gate, held): (Int, [String], String, Bool, DispatchSemaphore?, (@Sendable () -> Void)?) = locked {
             log.append(r)
-            return r.path.hasSuffix("/auth/token") ? (hold, held) : (nil, nil)
-        }
-        if let semaphore = gate.0 { gate.1?(); semaphore.wait() }
-        let (status, headers, body, lose): (Int, [String], String, Bool) = locked {
             let (status, headers, body) = answer(r)
             var lose = false
             if r.path.hasSuffix("/auth/token"), lostAnswers > 0 { lostAnswers -= 1; lose = true }
-            return (status, headers, body, lose)
+            let waits = r.path.hasSuffix(holdPath)
+            return (status, headers, body, lose, waits ? hold : nil, waits ? self.held : nil)
         }
+        if let gate { held?(); gate.wait() }
         if lose { return }
         LeakListener.write(client, "HTTP/1.1 \(status) X\r\n" + headers.map { $0 + "\r\n" }.joined()
             + "Content-Length: \(body.utf8.count)\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n\(body)")
