@@ -1,9 +1,12 @@
+import CereaCore
 import SwiftUI
 import WebKit
 
-struct CereaWebView: UIViewRepresentable {
+@MainActor
+struct CereaWebView {
     let server: Server
     var path = ""                       // appended to the server address, e.g. "/conversation/<id>"
+    var signingIn = false               // may pass through other https hosts, see `navigation(to:)`
     var onFinish: (() -> Void)? = nil   // called after each page load (the sign-in watches it)
 
     static func clearData(keepingPins: Bool = false) async {
@@ -14,64 +17,68 @@ struct CereaWebView: UIViewRepresentable {
         await store.removeData(ofTypes: types, for: records)
     }
 
-    func makeCoordinator() -> Coordinator { let c = Coordinator(server); c.onFinish = onFinish; return c }
+    func makeCoordinator() -> Coordinator {
+        let c = Coordinator(server, signingIn: signingIn); c.onFinish = onFinish; return c
+    }
 
-    func makeUIView(context: Context) -> WKWebView {
+    private func makeWebView(_ coordinator: Coordinator) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()          // sign-in persists across launches
+        #if !os(macOS)
         cfg.allowsInlineMediaPlayback = true
+        #endif
         cfg.mediaTypesRequiringUserActionForPlayback = []
         let web = WKWebView(frame: .zero, configuration: cfg)
-        web.navigationDelegate = context.coordinator
-        web.uiDelegate = context.coordinator
+        web.navigationDelegate = coordinator
+        web.uiDelegate = coordinator
         web.allowsBackForwardNavigationGestures = true
+        #if DEBUG
         web.isInspectable = true
+        #endif
+        #if !os(macOS)
         web.scrollView.contentInsetAdjustmentBehavior = .automatic
         let refresh = UIRefreshControl()
-        refresh.addTarget(context.coordinator, action: #selector(Coordinator.reload(_:)), for: .valueChanged)
+        refresh.addTarget(coordinator, action: #selector(Coordinator.reload(_:)), for: .valueChanged)
         web.scrollView.refreshControl = refresh
-        context.coordinator.web = web
+        #endif
+        coordinator.web = web
         web.load(URLRequest(url: path.isEmpty ? server.address : URL(string: server.address.absoluteString + path) ?? server.address))
         return web
     }
 
-    func updateUIView(_ web: WKWebView, context: Context) {}
-
+    @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let server: Server
         weak var web: WKWebView?
         var onFinish: (() -> Void)?
-        init(_ s: Server) { server = s }
+        let signingIn: Bool
+        init(_ s: Server, signingIn: Bool) { server = s; self.signingIn = signingIn }
 
+        #if !os(macOS)
         @objc func reload(_ r: UIRefreshControl) { web?.reload(); r.endRefreshing() }
-
-        private func allowed(_ url: URL) -> Bool {
-            if url.scheme == "about" || url.scheme == "blob" || url.scheme == "data" { return true }
-            guard let host = url.host else { return false }
-            let secure = url.scheme == "https" || Discovery.isLoopback(host)
-            return secure && server.allowsHost(host)
-        }
+        #endif
 
         func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { return decisionHandler(.cancel) }
-            #if DEBUG
-            print("NAV decide", url.absoluteString.prefix(120), "allowed=\(allowed(url))", "type=\(action.navigationType.rawValue)")
-            #endif
-            if allowed(url) { return decisionHandler(.allow) }
-            // Anything else (links out of a chat) opens in Safari, never in the Cerea window.
-            if action.navigationType == .linkActivated || action.targetFrame == nil,
-               ["http", "https", "mailto", "tel"].contains(url.scheme ?? "") {
-                UIApplication.shared.open(url)
-            }
+            let verdict = server.navigation(to: url, signingIn: signingIn,
+                                            userOpened: action.navigationType == .linkActivated || action.targetFrame == nil)
+            debugLog("NAV decide \(loggable(url)) \(verdict)")
+            if verdict == .allow { return decisionHandler(.allow) }
+            // Anything else (links out of a chat) opens in the browser, never in the Cerea window.
+            if verdict == .openOutside { openOutside(url) }
             decisionHandler(.cancel)
         }
 
-        // target=_blank and window.open: stay in the window when allowed, else Safari.
+        // target=_blank and window.open: stay in the window when allowed, else the browser.
         func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration,
                      for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             if let url = action.request.url {
-                if allowed(url) { w.load(action.request) } else { UIApplication.shared.open(url) }
+                switch server.navigation(to: url, signingIn: signingIn, userOpened: true) {
+                case .allow: w.load(action.request)
+                case .openOutside: openOutside(url)
+                case .cancel: break
+                }
             }
             return nil
         }
@@ -85,55 +92,68 @@ struct CereaWebView: UIViewRepresentable {
         // JS dialogs
         func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo,
                      completionHandler: @escaping () -> Void) {
-            present(UIAlertController(title: nil, message: m, preferredStyle: .alert)) { a in
-                a.addAction(.init(title: "OK", style: .default) { _ in completionHandler() })
-            }
+            ask(nil, m, confirm: "OK", cancel: nil) { _ in completionHandler() }
         }
         func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo,
                      completionHandler: @escaping (Bool) -> Void) {
-            present(UIAlertController(title: nil, message: m, preferredStyle: .alert)) { a in
-                a.addAction(.init(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
-                a.addAction(.init(title: "OK", style: .default) { _ in completionHandler(true) })
-            }
+            ask(nil, m, confirm: "OK", cancel: "Cancel", completionHandler)
         }
 
-        private func present(_ a: UIAlertController, _ setup: (UIAlertController) -> Void) {
-            setup(a)
+        private func ask(_ title: String?, _ message: String, confirm: String, cancel: String?, _ done: @escaping (Bool) -> Void) {
+            #if os(macOS)
+            let a = NSAlert()
+            a.messageText = title ?? message
+            if title != nil { a.informativeText = message }
+            a.addButton(withTitle: confirm)
+            if let cancel { a.addButton(withTitle: cancel) }
+            if let window = web?.window { a.beginSheetModal(for: window) { done($0 == .alertFirstButtonReturn) } }
+            else { done(a.runModal() == .alertFirstButtonReturn) }
+            #else
+            let a = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            if let cancel { a.addAction(.init(title: cancel, style: .cancel) { _ in done(false) }) }
+            a.addAction(.init(title: confirm, style: .default) { _ in done(true) })
             let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.rootViewController
             var top = root; while let p = top?.presentedViewController { top = p }
             top?.present(a, animated: true)
+            #endif
         }
+
+        #if os(macOS)
+        // Without this a page's file button does nothing on the Mac.
+        func webView(_ w: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo,
+                     completionHandler: @escaping ([URL]?) -> Void) {
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+            panel.canChooseDirectories = parameters.allowsDirectories
+            panel.begin { completionHandler($0 == .OK ? panel.urls : nil) }
+        }
+        #endif
 
         // A self-signed certificate the user pinned is accepted; a new one asks first (server and sign-in hosts only).
         func webView(_ w: WKWebView, didReceive ch: URLAuthenticationChallenge,
                      completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
             let ps = ch.protectionSpace
-            print("NAV challenge", ps.authenticationMethod, ps.host, ps.port)
             guard ps.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = ps.serverTrust else {
                 return completionHandler(.performDefaultHandling, nil)
             }
-            let v = CertPins.evaluate(trust, host: ps.host, port: ps.port)
-            print("NAV verdict", v)
-            switch v {
+            switch CertPins.evaluate(trust, host: ps.host, port: ps.port) {
             case .useDefault: completionHandler(.performDefaultHandling, nil)
             case .accept: completionHandler(.useCredential, URLCredential(trust: trust))
             case .reject: completionHandler(.cancelAuthenticationChallenge, nil)
             case .untrusted(let fp):
                 guard server.allowsHost(ps.host) else { return completionHandler(.cancelAuthenticationChallenge, nil) }
                 let key = CertPins.hostKey(ps.host, ps.port)
-                present(UIAlertController(title: "Certificate not trusted or changed", message: "\(key)\n\n\(fp)", preferredStyle: .alert)) { a in
-                    a.addAction(.init(title: "Cancel", style: .cancel) { _ in completionHandler(.cancelAuthenticationChallenge, nil) })
-                    a.addAction(.init(title: "Trust", style: .default) { _ in
-                        CertPins.pin(key, fp); completionHandler(.useCredential, URLCredential(trust: trust))
-                    })
+                ask("Certificate not trusted or changed", "\(key)\n\n\(fp)", confirm: "Trust", cancel: "Cancel") { yes in
+                    guard yes else { return completionHandler(.cancelAuthenticationChallenge, nil) }
+                    CertPins.pin(key, fp); completionHandler(.useCredential, URLCredential(trust: trust))
                 }
             }
         }
 
-        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { print("NAV finished", w.url?.absoluteString.prefix(120) ?? "nil"); onFinish?() }
-        func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { print("NAV fail", e) }
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { onFinish?() }
+        func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { debugLog("NAV fail \(loggable(e))") }
         func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
-            print("NAV provisional fail", e)
+            debugLog("NAV provisional fail \(loggable(e))")
             let ns = e as NSError
             let why = "\(ns.localizedDescription) (\(ns.domain) \(ns.code))".replacingOccurrences(of: "<", with: "&lt;")
             let html = "<meta name=viewport content='width=device-width'><body style='font:17px -apple-system;text-align:center;margin:30vh 24px 0;color:#666'><p>Cerea could not be reached.</p><p style='font-size:14px'>\(why)</p><p style='font-size:14px'>\(server.address.absoluteString)</p><p><a href='\(server.address.absoluteString)'>Try again</a></p>"
@@ -141,3 +161,15 @@ struct CereaWebView: UIViewRepresentable {
         }
     }
 }
+
+#if os(macOS)
+extension CereaWebView: NSViewRepresentable {
+    func makeNSView(context: Context) -> WKWebView { makeWebView(context.coordinator) }
+    func updateNSView(_ web: WKWebView, context: Context) {}
+}
+#else
+extension CereaWebView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView { makeWebView(context.coordinator) }
+    func updateUIView(_ web: WKWebView, context: Context) {}
+}
+#endif

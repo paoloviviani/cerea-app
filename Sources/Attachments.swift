@@ -1,63 +1,49 @@
+import CereaCore
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
+import ImageIO
 
-/// A file waiting to be sent with a message.
-struct Attachment: Identifiable, Equatable {
-    let id = UUID()
-    let name: String
-    let mime: String
-    let data: Data
-    var isImage: Bool { mime.hasPrefix("image/") }
-    var preview: UIImage? { isImage ? UIImage(data: data) : nil }
-    static func == (a: Attachment, b: Attachment) -> Bool { a.id == b.id }
+extension Attachment {
+    var preview: PlatformImage? { isImage ? PlatformImage(data: data) : nil }
 }
 
-/// A file already on a sent message: name and type only, the server keeps the bytes.
-struct FileRef: Equatable, Hashable { let name: String; let mime: String }
-
-enum AttachmentRules {
-    static let maxFile = 30 * 1024 * 1024
-    static let maxTotal = 90 * 1024 * 1024
-    static let documents: Set<String> = [
-        "application/pdf", "application/msword",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.spreadsheet",
-        "application/vnd.oasis.opendocument.presentation", "application/epub+zip",
-        "application/json", "application/xml", "application/csv",
-    ]
-
+extension AttachmentRules {
     static func mime(for url: URL) -> String? {
         guard let t = UTType(filenameExtension: url.pathExtension) else { return nil }
         if t.conforms(to: .text) { return t.preferredMIMEType ?? "text/plain" }
         return t.preferredMIMEType
     }
 
-    /// Why a file cannot be attached, or nil when it can.
-    static func refusal(name: String, mime: String, size: Int, multimodal: Bool, current: [Attachment]) -> String? {
-        if size > maxFile { return "\(name) is too large: files are limited to 30 MB." }
-        if current.reduce(size, { $0 + $1.data.count }) > maxTotal { return "A message takes up to 90 MB of files in all." }
-        if mime.hasPrefix("image/") { return multimodal ? nil : "This model cannot look at images. Pick one that can, or attach a document." }
-        if mime.hasPrefix("text/") || documents.contains(mime) { return nil }
-        return "\(name) is not a type Cerea can read (documents, text and images are)."
-    }
-
     /// Images go up as JPEG or PNG at a sensible size (a camera HEIC is not accepted as it is).
     static func normalizedImage(_ data: Data, name: String) -> (data: Data, name: String, mime: String)? {
-        guard let img = UIImage(data: data) else { return nil }
         let isPNG = data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+        let base = (name as NSString).deletingPathExtension
+        #if os(macOS)
+        // ImageIO applies the photo's orientation and never enlarges.
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 2048] as [CFString: Any]
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let out = NSMutableData()
+        let type = isPNG ? UTType.png : UTType.jpeg
+        guard let destination = CGImageDestinationCreateWithData(out as CFMutableData, type.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return (out as Data, base + (isPNG ? ".png" : ".jpg"), isPNG ? "image/png" : "image/jpeg")
+        #else
+        guard let img = UIImage(data: data) else { return nil }
         let longest = max(img.size.width, img.size.height), limit: CGFloat = 2048
         var out = img
         if longest > limit {
             let s = limit / longest, size = CGSize(width: img.size.width * s, height: img.size.height * s)
             out = UIGraphicsImageRenderer(size: size).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
         }
-        let base = (name as NSString).deletingPathExtension
         if isPNG, let d = out.pngData() { return (d, base + ".png", "image/png") }
         guard let d = out.jpegData(compressionQuality: 0.85) else { return nil }
         return (d, base + ".jpg", "image/jpeg")
+        #endif
     }
 }
 
@@ -78,6 +64,7 @@ struct AttachButton: View {
             Image(systemName: "plus").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.inkMuted)
                 .frame(width: 34, height: 34).background(Color.hoverFill, in: Circle())
         }
+        .plainMenu()
         .fileImporter(isPresented: $showFiles, allowedContentTypes: multimodal ? [.item] : [.text, .pdf, .json, .xml, .item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             for url in urls { addFile(url) }
@@ -122,7 +109,7 @@ struct AttachmentStrip: View {
                 ForEach(attachments) { a in
                     ZStack(alignment: .topTrailing) {
                         if let img = a.preview {
-                            Image(uiImage: img).resizable().scaledToFill().frame(width: 56, height: 56)
+                            Image(platformImage: img).resizable().scaledToFill().frame(width: 56, height: 56)
                                 .clipShape(RoundedRectangle(cornerRadius: Radius.md))
                                 .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Color.line))
                         } else {

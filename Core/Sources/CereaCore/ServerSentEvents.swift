@@ -38,3 +38,19 @@ public struct ServerSentEventParser: Sendable {
         return nil
     }
 }
+
+/// Feeds the parser from a byte stream. Needed because `AsyncBytes.lines` drops the blank lines
+/// that end an event.
+public struct ServerSentEventReader: Sendable {
+    private var parser: ServerSentEventParser
+    private var line: [UInt8] = []
+
+    public init(lastEventId: String? = nil) { parser = ServerSentEventParser(lastEventId: lastEventId) }
+
+    public mutating func feed(_ byte: UInt8) -> ServerSentEvent? {
+        if byte != 10 { line.append(byte); return nil }
+        if line.last == 13 { line.removeLast() }
+        defer { line.removeAll(keepingCapacity: true) }
+        return parser.feed(String(decoding: line, as: UTF8.self))
+    }
+}

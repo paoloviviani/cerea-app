@@ -24,3 +24,11 @@ final class ServerSentEventTests: XCTestCase {
         XCTAssertEqual(events("data: a"), [])
     }
 }
+
+final class ServerSentEventReaderTests: XCTestCase {
+    func testBytesWithCarriageReturns() {
+        var r = ServerSentEventReader(lastEventId: "3")
+        let out = "data: a\r\n\r\nid: 4\nevent: update\ndata: é\n\n".utf8.compactMap { r.feed($0) }
+        XCTAssertEqual(out, [ServerSentEvent(id: "3", data: "a"), ServerSentEvent(id: "4", event: "update", data: "é")])
+    }
+}
