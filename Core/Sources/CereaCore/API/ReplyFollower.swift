@@ -108,7 +108,7 @@ public actor ReplyFollower {
             case .unreachable(let asked, _):
                 wait = asked
                 phase = .reconnecting; send()
-            case .silent: phase = .reconnecting; send()
+            case .silent, .broken: phase = .reconnecting; send()
             case .closed, .done: break
             }
             if expired.value {

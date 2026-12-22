@@ -21,12 +21,14 @@ extension CereaClient {
     }
 
     /// How many bytes the server has.
-    public func uploadOffset(_ id: String) async throws -> Int {
+    public func uploadOffset(_ id: String) async throws -> Int { try await head(id).offset }
+
+    private func head(_ id: String) async throws -> (offset: Int, length: Int?) {
         let (_, response) = try await perform(Call(method: "HEAD", path: ["uploads", id], headers: Self.tus))
         guard let offset = response.value(forHTTPHeaderField: "Upload-Offset").flatMap(Int.init) else {
             throw APIError.unreadable(status: response.statusCode)
         }
-        return offset
+        return (offset, response.value(forHTTPHeaderField: "Upload-Length").flatMap(Int.init))
     }
 
     /// Sends bytes from `offset`; returns the new one.
@@ -74,7 +76,14 @@ extension CereaClient {
             try Task.checkCancellation()
             do {
                 let at: Int
-                if let offset { at = offset } else { at = try await uploadOffset(upload) }
+                if let offset {
+                    at = offset
+                } else {
+                    let held = try await head(upload)
+                    // Another file's upload must not be continued with this one's bytes.
+                    if let length = held.length, length != size { throw APIError(status: 0, code: Open(.conflict)) }
+                    at = held.offset
+                }
                 guard at >= 0, at <= size else { throw APIError.unreadable(status: 200) }
                 offset = at
                 if at > reached { (reached, failures) = (at, 0) }
@@ -100,7 +109,7 @@ extension CereaClient {
         if let error = error as? SignInError, case .unavailable(let wait) = error { return .some(wait) }
         guard let error = error as? APIError else { return nil }
         // `conflict`: the server's offset is not where this thought it was.
-        if error.code == .conflict || [429, 502, 503, 504].contains(error.status) { return .some(error.retryAfter) }
+        if (error.code == .conflict && error.status == 409) || [429, 502, 503, 504].contains(error.status) { return .some(error.retryAfter) }
         return nil
     }
 

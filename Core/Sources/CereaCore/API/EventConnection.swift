@@ -7,8 +7,10 @@ import FoundationNetworking
 enum ConnectionEnd: Sendable {
     /// The one reading it had enough.
     case done
-    /// The server closed it, or the network broke it.
+    /// The server closed it, as it does every few minutes.
     case closed
+    /// It broke in the middle.
+    case broken
     /// Nothing came for too long, heartbeats included.
     case silent
     /// Could not connect, or the server said to wait.
@@ -82,7 +84,9 @@ struct EventConnection: Sendable {
                                 if let event = reader.feed(byte), await !handle(event) { return .done }
                             }
                         }
-                    } catch {}
+                    } catch {
+                        return .broken
+                    }
                     return .closed
                 }
                 // A refusal's body is small; a proxy's page is not worth more.

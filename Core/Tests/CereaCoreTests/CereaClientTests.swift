@@ -273,6 +273,16 @@ final class CereaClientTests: APITestCase {
         XCTAssertEqual(tus.data, Data())
     }
 
+    func testAnotherFilesUploadIsNotContinued() async throws {
+        let tus = Tus()
+        tus.size = 99
+        routes { tus.answer($0) }
+        let (url, _) = try file(10)
+        let error = await failure { try await self.client.upload(file: url, name: "f", type: "a/b", resuming: "up1") }
+        XCTAssertEqual((error as? APIError)?.code, Open(.conflict))
+        XCTAssertTrue(fake.requests.allSatisfy { $0.method != "PATCH" })
+    }
+
     func testARefusedFileIsNotRetried() async throws {
         routes { _ in .json(#"{"code":"file_too_large"}"#, status: 413) }
         let (url, _) = try file(10)

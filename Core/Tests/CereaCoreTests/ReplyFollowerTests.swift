@@ -68,6 +68,31 @@ final class ReplyFollowerTests: APITestCase {
         }
     }
 
+    func testABrokenConnectionIsSaidAndAClosedOneIsNot() async throws {
+        let recording = recording
+        for broken in [true, false] {
+            let connections = Counter()
+            routes { [self] r in
+                let after = Int(r.headers["last-event-id"] ?? "0") ?? 0
+                if connections.next() > 1 { return stream { $0.write(ReplyRecording.wire(recording.connection(after: after))) } }
+                // Chunked, and gone before the last chunk when broken.
+                var reply = stream { out in
+                    let part = ReplyRecording.wire(Array(recording.connection(after: 0).prefix(6)))
+                    out.write("\(String(part.count, radix: 16))\r\n")
+                    out.write(part)
+                    out.write(broken ? "\r\n100\r\nhalf" : "\r\n0\r\n\r\n")
+                }
+                reply.headers.append("Transfer-Encoding: chunked")
+                return reply
+            }
+            let states = await all(follower(nil, TestPacing()))
+            check(states.last, "broken \(broken)")
+            XCTAssertEqual(connections.value, 2)
+            // Only the newest state is kept, so a slow reader may miss the passing one.
+            if !broken { XCTAssertFalse(states.contains { $0.phase == .reconnecting }) }
+        }
+    }
+
     func testAReplayNeverShrinksWhatIsShown() async throws {
         // Cut late, then replay the parts in small writes: every state shown must cover the one before.
         let recording = recording

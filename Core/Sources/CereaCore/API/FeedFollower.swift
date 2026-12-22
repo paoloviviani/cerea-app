@@ -72,7 +72,7 @@ public actor FeedFollower {
                 state.connected = false
                 return emit(.failed(FollowFailure(error)))
             case .unreachable(let asked, _): wait = asked
-            case .silent: break
+            case .silent, .broken: break
             // The planned end after a snapshot is not worth showing.
             case .closed, .done: lost = !heardSnapshot
             }
