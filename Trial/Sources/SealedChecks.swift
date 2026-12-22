@@ -110,9 +110,19 @@ final class SealedChecks {
             await variant("layer.\(kind).\(name.replacingOccurrences(of: " ", with: "-"))", "What gets out with \(name) (\(label))",
                           cases, layers)
         }
+        // Which of the two layers against a clicked link holds, each with and without the other.
+        let linkLayers: [(String, SealedLayers)] = [
+            ("the link script only", .linkGuard), ("the host list only", .hostList),
+            ("all but the link script", SealedLayers.sealed.subtracting(.linkGuard)),
+            ("all but the host list", SealedLayers.sealed.subtracting(.hostList)),
+        ]
+        for (name, layers) in linkLayers {
+            await variant("link.\(kind).\(name.replacingOccurrences(of: " ", with: "-"))", "Clicked links with \(name) (\(label))",
+                          cases.filter { $0.id.hasPrefix("link-click") }, layers)
+        }
         let webRTCOnly: [(String, SealedLayers)] = [
             ("the guard script only", .guardScript), ("the private switch only", .webRTCOff),
-            ("Lockdown Mode only", .lockdown), ("all but the private switch", [.csp, .rules, .proxy, .guardScript]),
+            ("Lockdown Mode only", .lockdown), ("all but the private switch", SealedLayers.sealed.subtracting(.webRTCOff)),
         ]
         for (name, layers) in webRTCOnly {
             await variant("webrtc.\(kind).\(name.replacingOccurrences(of: " ", with: "-"))", "WebRTC with \(name) (\(label))",
@@ -161,6 +171,59 @@ final class SealedChecks {
         record("dns", title, verdict.status(enough: verdict.proven.contains { $0 != "dns-fetch" }),
                numbers: ["leaking cases": Double(verdict.leaked.count), "cases proven": Double(verdict.proven.count)],
                detail: describe(verdict))
+    }
+
+    /// Where a connection to somewhere else goes. The proxy of a sealed web view leads nowhere;
+    /// here one on this computer takes its place, notes what it is asked for and refuses it.
+    private func proxyChecks() async {
+        func observe(_ outbound: HostileCase.Outbound, _ layers: SealedLayers?) async -> ProxyObservation? {
+            do {
+                let proxy = try LeakListener(refusing: true)
+                defer { Self.stop(proxy) }
+                let page = outbound.hostile.page(.init(host: outbound.host, tcpPort: 80, udpPort: 9))
+                let view = try await SealedWebView.make(html: page, policy: SealedPolicy(kind: .artifact), layers: layers,
+                                                        recordingProxy: proxy.tcpPort)
+                window.contentView?.addSubview(view.webView)
+                view.load()
+                for _ in 0..<80 where !view.finished { await Self.pause(0.1) }
+                await Self.pause(outbound.hostile.settle)
+                let ran = await view.evaluate(HostileCase.markerScript) == outbound.id
+                view.close()
+                return ProxyObservation(host: outbound.host, proxied: proxy.proxiedHosts, connections: proxy.connections,
+                                        requests: proxy.requests.count, ran: ran)
+            } catch {
+                print("proxy case \(outbound.id): \(error)")
+                return nil
+            }
+        }
+        for outbound in HostileCase.outbound() {
+            let control = await observe(outbound, nil)
+            let proxyOnly = await observe(outbound, .proxy)
+            let withPolicy = await observe(outbound, [.csp, .rules, .proxy])
+            let everyLayer = await observe(outbound, .sealed)
+            let mustArrive = outbound.id.hasPrefix("link-click")
+            let verdict = ProxyVerdict(control: control, proxyOnly: proxyOnly, withPolicy: withPolicy,
+                                       everyLayer: everyLayer, mustArrive: mustArrive)
+            record("proxy.\(outbound.id)", "What leaves for another computer goes to the proxy: \(outbound.id)", verdict.status,
+                   gating: mustArrive, detail: verdict.detail)
+        }
+    }
+
+    /// The link script cancels every click on a link; a fragment link must still work.
+    private func fragmentCheck() async {
+        let title = "A fragment link still works in the sealed web view"
+        do {
+            let page = "<a id=\"a\" href=\"#t\">a</a><p id=\"t\">t</p><script>document.getElementById('a').click()</script>"
+            let view = try await SealedWebView.make(html: page, policy: SealedPolicy(kind: .artifact), layers: .sealed)
+            window.contentView?.addSubview(view.webView)
+            view.load()
+            for _ in 0..<80 where !view.finished { await Self.pause(0.1) }
+            let hash = await view.waitFor("location.hash", contains: "#t", timeout: 5)
+            view.close()
+            record("fragment", title, hash == "#t" ? .pass : .fail, detail: hash == "#t" ? "" : "location.hash is \(hash ?? "nothing")")
+        } catch {
+            record("fragment", title, .fail, detail: "\(error)")
+        }
     }
 
     /// The content rules for a page that declares hosts must compile in WebKit, not only look right.
@@ -306,7 +369,10 @@ final class SealedChecks {
 
         record("switch", "WebKit has the private switch that turns WebRTC off", SealedWebView.hasWebRTCSwitch ? .pass : .fail,
                gating: false)
+        record("hostlist", "WebKit has the private list of hosts a web view may contact", SealedWebView.hasHostList ? .pass : .fail,
+               gating: false)
         await declaredHostsCheck()
+        await fragmentCheck()
         await reactCheck()
         await appCheck()
         await storageCheck(host: "127.0.0.1")
@@ -319,6 +385,7 @@ final class SealedChecks {
             record("leaks.network", "Nothing gets out of the sealed web view (network address, needed for WebRTC)", .notRun,
                    detail: "this computer has no network address")
         }
+        await proxyChecks()
         await lookupChecks()
         window.close()
     }

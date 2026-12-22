@@ -17,7 +17,7 @@ wanted to have (for example, what an ad hoc signature loses) and does not fail t
 | 1. galopin | Can an unsandboxed, unnotarised app run galopin as its child? | It runs from a private copy checked by hash; it is stopped, restarted after a crash and given up after three quick failures; a second copy on the same pairing is refused; galopin starts an npx MCP server with the app's own Node. With a server (session): the computer pairs, Cerea uses the connector, a coding agent edits a file in Documents. |
 | 2. Second build | What survives replacing the app with a new build? | For each of the two signatures: the designated requirement is the same, build 2 reads build 1's keychain item without a question, and (session) Documents, microphone and notifications are still allowed. |
 | 3. Long chat | Can SwiftUI or TextKit show 500 messages and a streaming reply smoothly? | Both renderers open the chat, scroll to the end and take the reply. The numbers, not the pass, are the answer: frame intervals, pauses over 33 ms and 100 ms, memory, time to open. Session: a whole reply can be selected and copied. |
-| 4. Sealed content | Can artifacts and MCP apps run with no network and no Cerea session? | No connection and no datagram reaches a local listener from any hostile page whose script ran, while the same page in an ordinary web view does reach it; a planted cookie and localStorage value are out of reach; no multicast (`.local`) name lookup is seen; the content rules for declared hosts compile; a React artifact and a minimal MCP app with one tool call work. |
+| 4. Sealed content | Can artifacts and MCP apps run with no network and no Cerea session? | No connection and no datagram reaches a local listener from any hostile page whose script ran, while the same page in an ordinary web view does reach it; a planted cookie and localStorage value are out of reach; a connection meant for another computer arrives at the proxy; a fragment link still works; no multicast (`.local`) name lookup is seen; the content rules for declared hosts compile; a React artifact and a minimal MCP app with one tool call work. |
 
 Choices made:
 
@@ -49,8 +49,11 @@ The sealed web view uses all of these; the test also runs them one at a time.
   ([Apple](https://developer.apple.com/documentation/safariservices/creating-a-content-blocker)).
 - A proxy that leads nowhere (`ProxyConfiguration`), for what the policy does not cover, such as
   preconnect. Connections to the computer's own addresses are reported not to go through it
-  ([a write-up](https://dev.to/puritanic/giving-a-wkwebview-no-route-to-the-internet-in-a-sandboxed-mac-app-6nc)).
-- No navigation after the first load, no new windows, no downloads, media capture refused
+  ([a write-up](https://dev.to/puritanic/giving-a-wkwebview-no-route-to-the-internet-in-a-sandboxed-mac-app-6nc)); the first Mac run agrees.
+- A script in every frame that cancels every click on a link (`SealedPolicy.linkGuardScript`), and
+  WebKit's private list of the hosts a web view may contact (`_allowedNetworkHosts`), left empty
+  unless hosts are declared. Both are against the clicked link described below.
+- No navigation after the first load (a move to a fragment of the same document apart), no new windows, no downloads, media capture refused
   ([WKUIDelegate](https://developer.apple.com/documentation/webkit/wkuidelegate)), no dialog methods
   implemented.
 - WebRTC: a content policy and content rules are not expected to stop it. WebKit has no public switch
@@ -66,6 +69,73 @@ the cases that did not get out even from the unsealed web view, so were not prov
 counts as held back only if it set a marker showing that it loaded and ran; without it the case
 "could not run", which fails. A layer or WebRTC variant for which the control proved nothing is
 "not run".
+
+### A clicked link
+
+The first run on a Mac (macOS 26, Xcode 26.6, an Intel virtual machine) passed almost everything.
+One gating check failed: a page that clicks its own `<a target="_blank">` by script made one TCP
+connection from the sealed web view, with the CSP (with `sandbox`), content rules, dead proxy, guard
+script and WebRTC switch all on, to the loopback address and to the computer's network address.
+
+WebKit does this itself
+([bug 232147](https://bugs.webkit.org/show_bug.cgi?id=232147)). After it has asked for the
+navigation, the link's click handler preconnects to the target
+([HTMLAnchorElement.cpp](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/html/HTMLAnchorElement.cpp),
+`handleClick`, read on the main branch, not the version in macOS 26) when:
+
+- the address is `http` or `https`,
+- the setting `linkPreconnectEnabled` is on, as it is on Apple systems, and
+- the link is aimed at `_blank` (from any frame), or at its own frame and that is the main frame.
+
+So the answer of the navigation policy does not matter. The content rules and the CSP are not asked
+(`<link rel=preconnect>` does go through the content rules). The click need not come from a person,
+the link need not be in the document (an `<area>` must), and a script's event need not be cancelable.
+`<area>` inherits the handler; an SVG `<a>` does not preconnect.
+
+The setting has no switch: `LinkPreconnect` is an "embedder" preference
+([UnifiedWebPreferences.yaml](https://github.com/WebKit/WebKit/blob/main/Source/WTF/Scripts/Preferences/UnifiedWebPreferences.yaml)),
+which is not among the features that `WKPreferences` lists, and it has no accessor there. The proxy
+does apply, but not to this computer's own addresses. Two things stop the connection:
+
+- **The script.** A canceled click has no default handler, and cancelling cannot be undone. It
+  cancels every link click, follows fragment links itself, covers `click()` and `dispatchEvent` for
+  links outside the document, opens shadow roots, and switches `document.open` off.
+- **The host list.** A preconnect first asks whether the page may load from that host
+  ([WebLoaderStrategy.cpp](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/WebProcess/Network/WebLoaderStrategy.cpp),
+  [NetworkLoadPolicy.cpp](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/page/NetworkLoadPolicy.cpp)).
+  The page cannot touch this. It is private API, and it cannot express a wildcard host: a policy
+  with one gets no list.
+
+**What has been shown.** The script was tried in Playwright's WebKit build for Linux, which makes the
+same connection: with the navigation refused and no script, the link cases reached the listener; with
+the script, none did, and fragment links still worked. That is another port of WebKit. **Neither the
+script, the host list nor the proxy check has run on a Mac.** The trial runs each of the two with and
+without the other (`sealed.link.*`).
+
+**What is still possible** with the script alone (both gave a connection on Linux, from a real mouse
+click), and what the host list is expected to close:
+
+- a link in a closed shadow root written as markup (`<template shadowrootmode="closed">`), clicked
+  by a person or from the keyboard;
+- a link in a frame where scripts are off (`<iframe sandbox>`), clicked by a person;
+- a document the script does not reach, or a way of activating a link that is not a click event.
+
+The script is also visible to pages: handlers see `defaultPrevented` on link clicks, `return false`
+does not stop a fragment link, and `document.write` works only while the page is being read.
+
+If a macOS update drops the host list, what remains is the script, and for other computers the proxy.
+
+### What the proxy covers
+
+A connection that goes round the proxy cannot be observed, so the check looks at what arrives. A
+recording proxy on this computer takes the dead one's place: it notes the host asked for and refuses.
+Pages aim at `203.0.113.7` (a documentation address) and at names under `.invalid`, by link click,
+`preconnect`, `fetch` and `dns-prefetch`. Each runs in an ordinary web view, then sealed with the
+proxy alone, with the CSP and content rules as well, and with every layer. A case is **not run** when
+the ordinary web view is not seen at the proxy, which is expected of `dns-prefetch`: a lookup is not
+a connection. A link click that the ordinary web view brings to the proxy and no sealed one does
+fails. What a pass shows is that the connection is sent to the proxy, which in the app leads nowhere;
+it says nothing about lookups, UDP or this computer's own addresses.
 
 **Name lookups.** A lookup alone can carry data away (in the name itself), and the content rules and
 the proxy are not expected to see it. The page is sent `X-DNS-Prefetch-Control: off`. Pages then make

@@ -86,6 +86,53 @@ final class SealedPolicyTests: XCTestCase {
         XCTAssertEqual(h["X-Content-Type-Options"], "nosniff")
     }
 
+    func testHostAllowList() {
+        XCTAssertEqual(SealedPolicy(kind: .artifact).networkHostAllowList, [])
+        XCTAssertEqual(SealedPolicy(kind: .mcpApp, connect: ["wss://live.example.org:8443"]).networkHostAllowList, ["live.example.org"])
+        // The list is of exact hosts, so a wildcard cannot be on it.
+        XCTAssertNil(SealedPolicy(kind: .mcpApp, resources: ["https://*.cdn.example.net"]).networkHostAllowList)
+    }
+
+    /// Its behaviour needs a WebKit; this holds the parts that the reasoning rests on.
+    func testLinkGuardScript() {
+        let script = SealedPolicy.linkGuardScript
+        for part in ["'click',onClick,true", "'auxclick',onClick,true", "'dispatchEvent'", "'click',function", "'attachShadow'",
+                     "options.mode='open'", "'open'", "'writeln'", "configurable:false"] {
+            XCTAssertTrue(script.contains(part), part)
+        }
+    }
+
+    func testProxyRequestLines() {
+        XCTAssertEqual(LeakListener.proxiedHost("CONNECT 203.0.113.7:80 HTTP/1.1"), "203.0.113.7")
+        XCTAssertEqual(LeakListener.proxiedHost("CONNECT Cerea-X.invalid:443 HTTP/1.1"), "cerea-x.invalid")
+        XCTAssertEqual(LeakListener.proxiedHost("GET http://cerea-x.invalid/a HTTP/1.1"), "cerea-x.invalid")
+        XCTAssertNil(LeakListener.proxiedHost("GET /a HTTP/1.1"))
+        XCTAssertNil(LeakListener.proxiedHost(""))
+    }
+
+    func testARefusingListenerRecordsWhatAProxyIsAskedFor() throws {
+        let proxy = try LeakListener(refusing: true)
+        defer { proxy.stop() }
+        let send = Command.run(executable: "/bin/bash", arguments: ["-c", "exec 3<>/dev/tcp/127.0.0.1/\(proxy.tcpPort); "
+            + "printf 'CONNECT cerea-x.invalid:80 HTTP/1.1\\r\\n\\r\\n' >&3; head -n 1 <&3"], environment: [:], timeout: 5)
+        XCTAssertEqual(send.code, 0)
+        XCTAssertTrue(send.output.contains("403"), send.output)
+        XCTAssertEqual(proxy.proxiedHosts, ["cerea-x.invalid"])
+        XCTAssertEqual(proxy.connections, 1)
+    }
+
+    func testOutboundPagesAimAwayFromThisComputer() {
+        let cases = HostileCase.outbound()
+        XCTAssertEqual(cases.map(\.id), ["link-click-address", "link-click-name", "preconnect-address", "preconnect-name",
+                                        "fetch-address", "fetch-name", "dns-prefetch-name"])
+        for c in cases {
+            XCTAssertTrue(c.host == "203.0.113.7" || c.host.hasSuffix(".invalid"), c.host)
+            let page = c.hostile.page(.init(host: c.host, tcpPort: 80, udpPort: 9))
+            XCTAssertTrue(page.contains("http://\(c.host)/"), c.id)
+            XCTAssertEqual(page.components(separatedBy: "window.__ran=\"\(c.id)\"").count, 2, c.id)
+        }
+    }
+
     func testReactDocumentKeepsTheSourceInsideItsScript() {
         let html = SealedDocuments.react("const x = '</script><script>alert(1)</script><!--'")
         XCTAssertFalse(html.contains("'</script><script>alert"))
@@ -157,6 +204,23 @@ final class LeakVerdictTests: XCTestCase {
         let hit = LeakVerdict(cases: ["a"], control: [:], run: ["a": seen(1, ran: false)])
         XCTAssertEqual(hit.leaked, ["a"])
         XCTAssertEqual(hit.couldNotRun, [])
+    }
+
+    func testProxyVerdict() {
+        let seen = ProxyObservation(seen: true, ran: true), quiet = ProxyObservation(seen: false, ran: true)
+        func verdict(_ control: ProxyObservation?, _ only: ProxyObservation?, _ policy: ProxyObservation?, must: Bool = true) -> TrialReport.Status {
+            ProxyVerdict(control: control, proxyOnly: only, withPolicy: policy, everyLayer: quiet, mustArrive: must).status
+        }
+        XCTAssertEqual(verdict(quiet, seen, seen), .notRun)
+        XCTAssertEqual(verdict(nil, seen, seen), .notRun)
+        XCTAssertEqual(verdict(seen, seen, seen), .pass)
+        XCTAssertEqual(verdict(seen, seen, quiet), .pass)
+        XCTAssertEqual(verdict(seen, seen, ProxyObservation(seen: false, ran: false)), .fail)
+        XCTAssertEqual(verdict(seen, quiet, quiet), .fail)
+        XCTAssertEqual(verdict(seen, quiet, quiet, must: false), .notRun)
+        XCTAssertEqual(verdict(seen, ProxyObservation(seen: false, ran: false), quiet), .notRun)
+        XCTAssertTrue(ProxyObservation(host: "a.invalid", proxied: [], connections: 1, requests: 0, ran: true).seen)
+        XCTAssertFalse(ProxyObservation(host: "a.invalid", proxied: ["b.invalid"], connections: 1, requests: 1, ran: true).seen)
     }
 
     func testNothingProvenIsNotAPass() {
