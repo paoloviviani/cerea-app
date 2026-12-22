@@ -6,8 +6,9 @@ import XCTest
 ///
 ///     CEREA_SIGNIN_SERVER=https://cerea.example.org swift test --package-path Core --filter SignInReal
 ///
-/// The address to open is printed. With `CEREA_SIGNIN_BROWSER` set to a program, it is run with the
-/// address as its argument instead. Allow the app on the page, twice, each within five minutes.
+/// The address to open is printed, with what to do there, each within five minutes: allow, allow
+/// again, press "Back to the app", then cancel. With `CEREA_SIGNIN_BROWSER` set to a program, it is
+/// run instead, with the address and `allow`, `back` or `cancel` as its arguments.
 final class SignInRealTests: XCTestCase {
     func testSignInRefreshAndSignOut() async throws {
         guard let address = ProcessInfo.processInfo.environment["CEREA_SIGNIN_SERVER"].flatMap(URL.init(string:)) else {
@@ -23,7 +24,8 @@ final class SignInRealTests: XCTestCase {
         let me = try await session.me()
         XCTAssertEqual(me.client?.kind, "app")
         XCTAssertEqual(me.client?.appName, "Cerea core test")
-        XCTAssertNotNil(me.user)
+        XCTAssertNotNil(me.user?.id)
+        XCTAssertEqual(try store.entry(session.server.absoluteString)?.account?.id, me.user?.id)
         print("signed in to \(me.version ?? "?") as an app; features on: \(me.features.filter(\.value).keys.sorted())")
 
         // Signing in again for the same sign-in, as after `reauth_required`.
@@ -48,6 +50,24 @@ final class SignInRealTests: XCTestCase {
         XCTAssertEqual(out, .revoked)
         // The server no longer takes either token.
         try store.set(after, for: later.server.absoluteString)
+
+        // The app does not know yet, and asks to renew it.
+        await expect(.renewalNotPossible) {
+            try await self.signIn(later, renewing: Reauthentication(maxAge: 600, signInID: after.signInID), press: "back")
+        }
+        try store.set(nil, for: later.server.absoluteString)
+        await expect(.cancelled) { try await self.signIn(later, renewing: nil, press: "cancel") }
+        XCTAssertNil(try store.entry(later.server.absoluteString))
+
+        // The same server by another name is not the address it calls itself.
+        var other = try XCTUnwrap(URLComponents(url: later.server, resolvingAgainstBaseURL: false))
+        if let swapped = ["127.0.0.1": "localhost", "localhost": "127.0.0.1"][other.host ?? ""] {
+            other.host = swapped
+            let wrong = try SignInSession(server: XCTUnwrap(other.url), store: store, now: { Date() })
+            await expect(.issuerMismatch) { _ = try await wrong.discovery() }
+        }
+
+        try store.set(after, for: later.server.absoluteString)
         let gone = try SignInSession(server: address, store: store, now: { Date() })
         do {
             _ = try await gone.me()
@@ -57,7 +77,16 @@ final class SignInRealTests: XCTestCase {
         }
     }
 
-    private func signIn(_ session: SignInSession, renewing: Reauthentication?) async throws {
+    private func expect(_ want: SignInError, line: UInt = #line, _ body: () async throws -> Void) async {
+        do {
+            try await body()
+            XCTFail("no error, expected \(want)", line: line)
+        } catch {
+            XCTAssertEqual(error as? SignInError, want, "\(error)", line: line)
+        }
+    }
+
+    private func signIn(_ session: SignInSession, renewing: Reauthentication?, press: String = "allow") async throws {
         let environment = ProcessInfo.processInfo.environment
         let listener = try LoopbackReturn()
         defer { listener.cancel() }
@@ -65,18 +94,21 @@ final class SignInRealTests: XCTestCase {
                                               redirectURI: listener.redirectURI, renewing: renewing)
         listener.expect(state: attempt.state)
         var browser: Process?
+        // Waited for also when the sign-in is refused.
+        defer {
+            browser?.waitUntilExit()
+            XCTAssertEqual(browser?.terminationStatus ?? 0, 0)
+        }
         if let program = environment["CEREA_SIGNIN_BROWSER"] {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: program)
-            process.arguments = [attempt.url.absoluteString]
+            process.arguments = [attempt.url.absoluteString, press]
             try process.run()
             browser = process
         } else {
-            print("Open this address and allow the app:\n\(attempt.url.absoluteString)")
+            print("Open this address and press \(press):\n\(attempt.url.absoluteString)")
         }
         try await session.finish(attempt, try await listener.result())
-        browser?.waitUntilExit()
-        XCTAssertEqual(browser?.terminationStatus ?? 0, 0)
     }
 }
 #endif
