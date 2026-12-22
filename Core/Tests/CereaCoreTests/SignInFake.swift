@@ -40,6 +40,20 @@ final class FakeCerea: @unchecked Sendable {
         var method: String, path: String
         var headers: [String: String]
         var body: String
+        var data = Data()
+    }
+
+    /// An API route of the tests, below `/chat/api/v3`, reached with a good token.
+    struct Reply {
+        var status = 200
+        var headers: [String] = []
+        var body = Data()
+        /// Writes the body itself and the connection closes when it returns.
+        var stream: (@Sendable (FakeStream) -> Void)?
+
+        static func json(_ text: String, status: Int = 200, headers: [String] = []) -> Reply {
+            Reply(status: status, headers: headers + ["Content-Type: application/json"], body: Data(text.utf8))
+        }
     }
 
     private struct SignIn {
@@ -96,6 +110,8 @@ final class FakeCerea: @unchecked Sendable {
     var hold: DispatchSemaphore?
     var held: (@Sendable () -> Void)?
     var holdPath = "/auth/token"
+    /// Nil falls through to the routes above.
+    var routes: (@Sendable (Request) -> Reply?)?
 
     var address: URL { URL(string: "http://127.0.0.1:\(port)/chat")! }
     var issuer: String { address.absoluteString }
@@ -124,6 +140,7 @@ final class FakeCerea: @unchecked Sendable {
     func stop() {
         if locked({ let was = stopping; stopping = true; return was }) { return }
         closed.wait()
+        // Streams see `stopping` and end.
     }
 
     private func locked<T>(_ body: () throws -> T) rethrows -> T { lock.lock(); defer { lock.unlock() }; return try body() }
@@ -289,6 +306,31 @@ final class FakeCerea: @unchecked Sendable {
         }
     }
 
+    var isStopping: Bool { locked { stopping } }
+
+    private func route(_ r: Request) -> Reply? {
+        let (handler, known): ((@Sendable (Request) -> Reply?)?, Bool) = locked {
+            let bearer = String((r.headers["authorization"] ?? "").dropFirst("Bearer ".count))
+            return (routes, !refuseAccess && signIns.values.contains { $0.access == bearer && !$0.ended })
+        }
+        // Without a good token the route below answers 401.
+        guard let handler, known, r.path.hasPrefix("/chat/api/v3/"), let reply = handler(r) else { return nil }
+        locked { log.append(r) }
+        return reply
+    }
+
+    private func respond(_ client: Int32, _ r: Request, _ reply: Reply) {
+        var head = "HTTP/1.1 \(reply.status) X\r\n" + reply.headers.map { $0 + "\r\n" }.joined()
+        if reply.stream == nil, !reply.headers.contains(where: { $0.hasPrefix("Content-Length:") }) {
+            head += "Content-Length: \(reply.body.count)\r\n"
+        }
+        head += "Connection: close\r\n\r\n"
+        let out = FakeStream(client: client, server: self)
+        guard out.write(Data(head.utf8)) else { return }
+        if let stream = reply.stream { stream(out) }
+        else if r.method != "HEAD" { _ = out.write(reply.body) }
+    }
+
     private func serve(_ client: Int32) {
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
@@ -308,9 +350,10 @@ final class FakeCerea: @unchecked Sendable {
             let body = data[end.upperBound...]
             if body.count < Int(headers["content-length"] ?? "") ?? 0 { continue }
             request = Request(method: String(first[0]), path: String(first[1]), headers: headers,
-                              body: String(decoding: body, as: UTF8.self))
+                              body: String(decoding: body, as: UTF8.self), data: Data(body))
         }
         let r = request!
+        if let reply = route(r) { return respond(client, r, reply) }
         let (status, headers, body, lose, gate, held): (Int, [String], String, Bool, DispatchSemaphore?, (@Sendable () -> Void)?) = locked {
             log.append(r)
             let (status, headers, body) = answer(r)
@@ -323,6 +366,41 @@ final class FakeCerea: @unchecked Sendable {
         if lose { return }
         LeakListener.write(client, "HTTP/1.1 \(status) X\r\n" + headers.map { $0 + "\r\n" }.joined()
             + "Content-Length: \(body.utf8.count)\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n\(body)")
+    }
+}
+
+/// The open connection a streaming route writes to.
+struct FakeStream: @unchecked Sendable {
+    let client: Int32
+    unowned let server: FakeCerea
+
+    @discardableResult
+    func write(_ data: Data) -> Bool {
+        #if canImport(Darwin)
+        let flags: Int32 = 0
+        #else
+        let flags = Int32(MSG_NOSIGNAL)
+        #endif
+        let bytes = Array(data)
+        var sent = 0
+        while sent < bytes.count {
+            let n = bytes.withUnsafeBytes { send(client, $0.baseAddress! + sent, bytes.count - sent, flags) }
+            if n <= 0 { return false }
+            sent += n
+        }
+        return true
+    }
+
+    @discardableResult
+    func write(_ text: String) -> Bool { write(Data(text.utf8)) }
+
+    /// Keeps the connection open and silent until the app hangs up or the server stops.
+    func waitForHangUp() {
+        while !server.isStopping {
+            guard LeakListener.readable(client) else { continue }
+            var byte: UInt8 = 0
+            if recv(client, &byte, 1, 0) <= 0 { return }
+        }
     }
 }
 #endif
