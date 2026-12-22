@@ -1,0 +1,32 @@
+name: app
+
+on:
+  push:
+    branches: ["claude/**", main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+          which xcodegen || brew install xcodegen
+      - name: Build the existing Catalyst app
+        run: |
+          xcodegen generate
+          xcodebuild -project CereaPad.xcodeproj -scheme CereaPad \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' \
+            CODE_SIGNING_ALLOWED=NO build | tail -40
