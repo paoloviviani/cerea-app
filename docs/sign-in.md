@@ -39,6 +39,7 @@ What the app has to handle (`SignInError`):
 | --- | --- |
 | `signInRequired` | Start a new sign-in, without `renewing`. |
 | `reauthRequired(r)` | Start with `renewing: r`, then repeat the request. |
+| `renewalNotPossible` from `finish` | Start a new sign-in, without `renewing`. It is compared with the account kept; repeat the request, and handle `reauthRequired` again if it comes. |
 | `differentAccount` | Ask the user; to switch, start again and pass `replacingAccount: true`. |
 | `unknownKeptAccount` | As above, but say that the account signed in before is not known. |
 | `issuerMismatch` | Ask for the server's public address. |
@@ -72,8 +73,10 @@ When signing out, the app cancels an open `LoopbackReturn` or web sign-in window
 - The app's screens, opening the browser, `ASWebAuthenticationSession`.
 - A server behind a sign-in portal: these requests do not pass it.
 - Two processes sharing one token file: nothing locks it, and both would refresh the same token.
-- `reauth_required` with a `sign_in_id` the server has already ended shows an error page and never
-  returns: the app should let the user cancel, then sign in without `renewing`.
+- A renewal whose `sign_in_id` has ended or is another user's gets a page with a "Back to the app"
+  link, which gives `renewalNotPossible`. The user may close that page instead, so the app still needs
+  its own timeout and a way to cancel, then sign in without `renewing`. `start(renewing:)` already
+  leaves the id out when it knows the sign-in has ended.
 - Not covered by the Linux tests: anything on Apple systems (Apple's `URLSession`, the backup
   exclusion, a private scheme through `ASWebAuthenticationSession`).
 

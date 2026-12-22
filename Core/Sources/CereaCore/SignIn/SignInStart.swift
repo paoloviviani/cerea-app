@@ -113,6 +113,10 @@ public struct SignInAttempt: Redacted, Sendable {
         }
         if let error = answer.values["error"] {
             if error == "access_denied" { throw SignInError.cancelled }
+            // The sign-in to renew has ended or is another user's. The description is only compared.
+            if renewing != nil, error == "invalid_request", answer.values["error_description"] == "unknown_sign_in_id" {
+                throw SignInError.renewalNotPossible
+            }
             // Only an OAuth-like word is repeated.
             let plain = error.count <= 40 && error.allSatisfy { $0.isASCII && ($0.isLetter || $0 == "_") }
             throw SignInError.refused(plain ? error : "unknown")

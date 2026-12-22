@@ -12,6 +12,8 @@ public enum SignInError: Error, Equatable, Sendable, CustomStringConvertible, Lo
     case wrongIssuer
     /// The `error` sign-in came back with, other than `access_denied`.
     case refused(String)
+    /// The server will not renew this sign-in: start a new one, without `renewing`.
+    case renewalNotPossible
     case codeRefused
     case notSignedIn
     /// The sign-in no longer works: sign in again.
@@ -41,6 +43,7 @@ public enum SignInError: Error, Equatable, Sendable, CustomStringConvertible, Lo
         case .wrongState: return "The answer does not belong to this sign-in."
         case .wrongIssuer: return "The answer came from another server, so it was refused."
         case .refused(let code): return "The server refused the sign-in (\(code))."
+        case .renewalNotPossible: return "This sign-in cannot be renewed. Sign in again."
         case .codeRefused: return "The server did not accept the sign-in. Start again."
         case .notSignedIn: return "Not signed in."
         case .signInRequired: return "The sign-in has ended. Sign in again."

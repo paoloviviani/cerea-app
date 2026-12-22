@@ -625,6 +625,46 @@ final class SignInSessionTests: XCTestCase {
         XCTAssertEqual(fake.liveSignIns, 1)
     }
 
+    func testARenewalOfASignInTheServerEndedStartsOver() async throws {
+        let s = try await signedIn()
+        let before = try XCTUnwrap(entry())
+        // Ended on the server, which the app has not learnt.
+        fake.endAll()
+        let (attempt, back) = try await openRenewal(s)
+        await expect(.renewalNotPossible) { try await s.finish(attempt, back) }
+        XCTAssertEqual(fake.grants("authorization_code"), 1, "only the first sign-in's")
+        XCTAssertEqual(try entry(), before)
+
+        try await signIn(s)
+        XCTAssertNotEqual(try entry()?.signInID, before.signInID)
+        XCTAssertEqual(fake.liveSignIns, 1)
+    }
+
+    func testARenewalAsAnotherUserStartsOverAndComparesAccounts() async throws {
+        let s = try await signedIn()
+        let before = try XCTUnwrap(entry())
+        fake.set { $0.user = SignInAccount(username: "bob") }
+        let (attempt, back) = try await openRenewal(s)
+        await expect(.renewalNotPossible) { try await s.finish(attempt, back) }
+        await expect(.differentAccount) { try await self.signIn(s) }
+        XCTAssertEqual(try entry(), before)
+    }
+
+    func testARenewalOfASignInKnownToHaveEndedLeavesItsIdOut() async throws {
+        let s = try await signedIn()
+        let need = Reauthentication(maxAge: 600, signInID: try XCTUnwrap(entry()?.signInID))
+        fake.endAll()
+        clock.advance(900)
+        await expect(.signInRequired) { try await s.accessToken() }
+        let attempt = try await s.start(appName: "a", deviceName: "d", redirectURI: redirect, renewing: need)
+        let query = try XCTUnwrap(FormEncoding.decode(URLComponents(url: attempt.url, resolvingAgainstBaseURL: false)!.percentEncodedQuery!))
+        XCTAssertNil(query["sign_in_id"])
+        XCTAssertEqual(query["max_age"], "600")
+        try await s.finish(attempt, answer(attempt))
+        XCTAssertNotEqual(try entry()?.signInID, need.signInID)
+        XCTAssertEqual(try entry()?.ended, false)
+    }
+
     // MARK: Saving fails
 
     /// From the next write on, something that cannot be renamed over is where the token file was.

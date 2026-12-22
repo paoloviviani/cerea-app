@@ -117,6 +117,33 @@ final class SignInPartsTests: XCTestCase {
         XCTAssertNotNil(check(good))
     }
 
+    func testOnlyARenewalsUnknownSignInCannotBeRenewed() throws {
+        let renewal = try attempt(renewing: "0123456789abcdef01234567"), new = try attempt()
+        func check(_ a: SignInAttempt, _ values: [(String, String)], state: String? = nil,
+                   iss: String = "https://c.example/chat") -> SignInError? {
+            let query = FormEncoding.encode([("state", state ?? a.state), ("iss", iss)] + values)
+            do { _ = try a.code(from: XCTUnwrap(SignInReturn(query: query))); return nil }
+            catch { return error as? SignInError }
+        }
+        let pair = [("error", "invalid_request"), ("error_description", "unknown_sign_in_id")]
+        XCTAssertEqual(check(renewal, pair), .renewalNotPossible)
+        XCTAssertEqual(check(renewal, pair, state: "other"), .wrongState)
+        XCTAssertEqual(check(renewal, pair, iss: "https://evil.example"), .wrongIssuer)
+        XCTAssertEqual(check(new, pair), .refused("invalid_request"))
+        XCTAssertEqual(check(renewal, [pair[0]]), .refused("invalid_request"))
+        XCTAssertEqual(check(renewal, [pair[0], ("error_description", "unknown_sign_in_id SECRET")]), .refused("invalid_request"))
+        XCTAssertEqual(check(renewal, [("error", "server_error"), pair[1]]), .refused("server_error"))
+    }
+
+    func testTheDescriptionOfAnErrorIsReadOnce() {
+        let own = "org.cerea.app:/callback"
+        let query = "error=invalid_request&error_description=unknown_sign_in_id&state=s"
+        let got = SignInReturn(url: URL(string: "\(own)?\(query)")!, redirectURI: own)
+        XCTAssertEqual(got?.values["error_description"], "unknown_sign_in_id")
+        XCTAssertNil(SignInReturn(url: URL(string: "\(own)?\(query)&error_description=x")!, redirectURI: own))
+        XCTAssertNil(SignInReturn(query: "\(query)&error_description=x"))
+    }
+
     func testAPrivateSchemeReturnAddress() throws {
         let own = "org.cerea.app:/callback"
         let got = SignInReturn(url: URL(string: "org.cerea.app:/callback?state=s&iss=https%3A%2F%2Fc.example&code=c")!, redirectURI: own)

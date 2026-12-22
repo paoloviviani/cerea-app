@@ -93,8 +93,9 @@ public actor SignInSession {
         var renewed: String?
         if let renewing {
             guard let held = try current() else { throw SignInError.notSignedIn }
-            // The server cannot renew a sign-in that another has replaced: it only asks for a recent one.
-            if held.signInID == renewing.signInID {
+            // The server cannot renew a sign-in that has ended or that another has replaced: it only
+            // asks for a recent one.
+            if held.signInID == renewing.signInID, !held.ended {
                 (client, device, renewed) = (held.clientID, held.deviceName, renewing.signInID)
             }
         }

@@ -116,7 +116,8 @@ final class FakeCerea: @unchecked Sendable {
     private func next(_ prefix: String) -> String { counter += 1; return "\(prefix)\(counter)-SECRET" }
 
     /// The consent page and the user's click: the query the browser takes back to the app, or nil
-    /// where Cerea shows an error page and redirects nowhere.
+    /// where Cerea shows an error page and redirects nowhere. For a `sign_in_id` that has ended or
+    /// is not the user's, the click is the page's "Back to the app" link.
     func consent(_ url: URL, allow: Bool = true) -> String? {
         locked {
             guard url.path == "/chat/app-sign-in",
@@ -127,7 +128,11 @@ final class FakeCerea: @unchecked Sendable {
                   SignInName.clean(client) == client, SignInName.clean(device, fallback: "-") == device else { return nil }
             var renew: String?
             if let id = q["sign_in_id"] {
-                guard let old = signIns[id], !old.ended, old.user == user, old.appName == client else { return nil }
+                guard let old = signIns[id], !old.ended, old.user == user else {
+                    return FormEncoding.encode([("error", "invalid_request"), ("error_description", "unknown_sign_in_id"),
+                                                ("state", state), ("iss", issuer)])
+                }
+                guard old.appName == client else { return nil }
                 renew = id
             }
             var answer = [("state", state), ("iss", issuer)]
