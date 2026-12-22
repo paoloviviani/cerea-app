@@ -24,7 +24,15 @@ struct SignInEntry: Codable, Equatable, Redacted, Sendable {
 /// locks the file against another.
 public final class TokenStore: Sendable {
     /// Serialises read-change-write of every store in this process.
-    private static let lock = NSLock()
+    static let lock = NSLock()
+    /// Runs between the read and the write of `set`, for the tests.
+    var writing: (@Sendable () -> Void)? {
+        get { hook.value }
+        set { hook.value = newValue }
+    }
+    private let hook = Hook()
+
+    private final class Hook: @unchecked Sendable { var value: (@Sendable () -> Void)? }
     public let directory: String
     private var path: String { directory + "/tokens.json" }
 
@@ -33,15 +41,23 @@ public final class TokenStore: Sendable {
 
     func entry(_ server: String) throws -> SignInEntry? {
         Self.lock.lock(); defer { Self.lock.unlock() }
-        return try read()[server]
+        return try read()[server].flatMap(Self.decode)
     }
 
     /// Nil removes the server's entry.
     func set(_ entry: SignInEntry?, for server: String) throws {
         Self.lock.lock(); defer { Self.lock.unlock() }
         var all = try read()
-        all[server] = entry
+        all[server] = try entry.map {
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode($0))
+        }
+        writing?()
         try write(all)
+    }
+
+    private static func decode(_ value: Any) -> SignInEntry? {
+        guard value is [String: Any], let data = try? JSONSerialization.data(withJSONObject: value) else { return nil }
+        return try? JSONDecoder().decode(SignInEntry.self, from: data)
     }
 
     private func prepare() throws {
@@ -52,7 +68,8 @@ public final class TokenStore: Sendable {
         }
     }
 
-    private func read() throws -> [String: SignInEntry] {
+    /// Each server's entry as JSON, so one this version cannot read is written back as it was.
+    private func read() throws -> [String: Any] {
         try prepare()
         let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         if fd < 0 {
@@ -67,14 +84,14 @@ public final class TokenStore: Sendable {
         if info.st_mode & 0o077 != 0, fchmod(fd, 0o600) != 0 { throw SignInError.storage("the token file is not private") }
         guard let data = try? file.readToEnd() ?? Data() else { throw SignInError.storage("the token file cannot be read") }
         // A damaged file holds nothing that can be used: signing in again replaces it.
-        return (try? JSONDecoder().decode([String: SignInEntry].self, from: data)) ?? [:]
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
     /// Written whole beside the file and renamed over it; private from the moment it exists.
-    private func write(_ all: [String: SignInEntry]) throws {
+    private func write(_ all: [String: Any]) throws {
         let failed = SignInError.storage("the token file cannot be written")
         let data: Data
-        do { data = try JSONEncoder().encode(all) } catch { throw failed }
+        do { data = try JSONSerialization.data(withJSONObject: all) } catch { throw failed }
         let tmp = directory + "/.tokens-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)"
         let fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
         guard fd >= 0 else { throw failed }
