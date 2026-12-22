@@ -7,6 +7,20 @@ import Glibc
 #endif
 @testable import CereaCore
 
+/// The tests' only use of real time: ends a test that hangs. A stuck await cannot be failed from
+/// outside, so the whole run stops, naming the test.
+final class Watchdog {
+    private let timer = DispatchSource.makeTimerSource(queue: .global())
+
+    init(_ test: String, seconds: Int = 60) {
+        timer.schedule(deadline: .now() + .seconds(seconds))
+        timer.setEventHandler { fatalError("\(test) did not finish in \(seconds) s") }
+        timer.resume()
+    }
+
+    func stop() { timer.cancel() }
+}
+
 /// Time the tests move by hand.
 final class TestClock: @unchecked Sendable {
     private let lock = NSLock()
@@ -245,7 +259,10 @@ final class FakeCerea: @unchecked Sendable {
                 return unexpected(5)
             }
             let sent = FormEncoding.decode(r.body)?["token"] ?? ""
-            for (id, s) in signIns where s.refresh == sent || s.access == sent { signIns[id]!.ended = true }
+            // As the real server: a spent refresh token still names its family.
+            for (id, s) in signIns where s.refresh == sent || s.access == sent || s.spent.contains(sent) {
+                signIns[id]!.ended = true
+            }
             return (200, [], "{}")
         default:
             guard r.path.hasPrefix("/chat/api/v3/") else { return (404, [], "<html>") }

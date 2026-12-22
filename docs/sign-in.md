@@ -65,11 +65,17 @@ When signing out, the app cancels an open `LoopbackReturn` or web sign-in window
 - **A refresh that may or may not have rotated** (no answer, a proxy's 502 or 504, the server's 503)
   sends the same token again, three sends in all, one refresh at a time. The server takes a rotated
   token for 30 seconds, so nothing is sent again once 25 have passed since the first send.
-  `Retry-After` is waited for when it fits in that, else the token is sent again at once. Callers
-  whose access token has not expired get it as soon as the first answer is in doubt. That token stops
-  working if the server did rotate: `send` then gets a 401, waits for the refresh and repeats, but
-  someone who only asked `accessToken()` sees the 401 themself. A sign-out or finished sign-in waits
-  for the repeats.
+  Before sending again it waits for `Retry-After`, or 5 seconds when there is none that fits in that;
+  when 5 do not fit either, it sends at once. Callers whose access token has not expired get it as
+  soon as the first answer is in doubt. That token stops working if the server did rotate: `send`
+  then gets a 401, waits for the refresh and repeats, but someone who only asked `accessToken()` sees
+  the 401 themself. A sign-out or finished sign-in stops the repeats: it waits only for the send or
+  pause under way, and the old token still ends a rotated sign-in (the server revokes the family).
+  While in doubt, a 429 does not count as "not rotated", and `Retry-After` is not waited for past the
+  25 seconds.
+- **A stalled send** can still end a good sign-in: the server does not drop a request the client gave
+  up on, so one that finishes late, after the 30 seconds or after the new pair was used, counts as
+  reuse. Only the server can fix this.
 - **After those 30 seconds** the tokens are kept and the next use sends the old one once (and repeats
   it as above, if that answer is in doubt too). If the server had not rotated, it works. If it had,
   the new pair is lost whatever the app does: the server ends the sign-in as reused and the app says
@@ -87,6 +93,8 @@ When signing out, the app cancels an open `LoopbackReturn` or web sign-in window
 ## Not done yet
 
 - The app's screens, opening the browser, `ASWebAuthenticationSession`.
+- On iOS, when the app starts using this, run the refresh under
+  `ProcessInfo.performExpiringActivity`, so that suspending the app does not cut it off.
 - A server behind a sign-in portal: these requests do not pass it.
 - Two processes sharing one token file: nothing locks it, and both would refresh the same token.
 - A renewal whose `sign_in_id` has ended or is another user's gets a page with a "Back to the app"

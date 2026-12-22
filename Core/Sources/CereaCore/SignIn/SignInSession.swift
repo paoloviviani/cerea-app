@@ -18,6 +18,8 @@ public actor SignInSession {
     private static let retryWindow: TimeInterval = 25
     /// How often one refresh or revoke is sent before giving up.
     private static let sends = 3
+    /// Waited before sending a refresh again when the server did not say how long.
+    private static let pause: TimeInterval = 5
     /// The longest `Retry-After` a revoke waits for.
     private static let revokeWait: TimeInterval = 10
 
@@ -33,7 +35,8 @@ public actor SignInSession {
     private var exclusive: Task<Void, Never>?
     /// A pair the server gave that could not be saved yet. It is not handed out until it is.
     private var unsaved: SignInEntry?
-    private var notBefore: Date?
+    /// No refresh between these: `set` tells when the clock has been set back since.
+    private var notBefore: (set: Date, until: Date)?
     /// A refresh token that may or may not have been rotated, and when it was first sent.
     private var unsure: (token: String, since: Date)?
     /// Whether the refresh under way got an answer that says nothing about the rotation.
@@ -322,9 +325,9 @@ public actor SignInSession {
             if entry.accessToken != stale {
                 if stale != nil || time < entry.refreshAt { return (entry.accessToken, entry.signInID) }
             }
-            if let notBefore, time < notBefore {
+            if let notBefore, time >= notBefore.set, time < notBefore.until {
                 if stale == nil, time < entry.expiresAt { return (entry.accessToken, entry.signInID) }
-                throw SignInError.unavailable(retryAfter: notBefore.timeIntervalSince(time).rounded(.up))
+                throw SignInError.unavailable(retryAfter: notBefore.until.timeIntervalSince(time).rounded(.up))
             }
             // Its own task: a caller that is cancelled does not cancel what the others wait for.
             refreshing = Task {
@@ -349,7 +352,13 @@ public actor SignInSession {
         let result = await flight.result
         waiting -= 1
         try Task.checkCancellation()
-        return try result.get()
+        let token = try result.get()
+        // After a 429 the refresh gives the old token back: no use to who had it refused.
+        if token.access == stale {
+            let left = notBefore.map { $0.until.timeIntervalSince(now()).rounded(.up) }
+            throw SignInError.unavailable(retryAfter: left.flatMap { $0 > 0 ? $0 : nil })
+        }
+        return token
     }
 
     /// Waits until the refresh under way is over (false) or in doubt (true).
@@ -366,7 +375,8 @@ public actor SignInSession {
 
     /// Sends the refresh token, and again while the answer does not say whether it was rotated: no
     /// answer, a proxy's 502 or 504, or the server's 503. All within the server's window, counted from
-    /// the first send; `Retry-After` is waited for when it still fits, else it is sent at once.
+    /// the first send. Before the next send it waits for `Retry-After`, or `pause` without one that
+    /// fits; when neither fits it sends at once. No more sends once a sign-out or sign-in waits.
     ///
     /// Once the window is over the token is kept, and the next use sends it: if it was not rotated it
     /// works; if it was, the pair made then is lost anyway and the answer is "sign in again".
@@ -386,12 +396,14 @@ public actor SignInSession {
             unsure = (token, first)
             doubtful = true
             release(doubt: true)
-            if attempt == Self.sends { return (answer, sent) }
-            if status == 503, let wait = answer.flatMap({ retryAfter($0.1) }), wait > 0,
-               now().timeIntervalSince(first) + wait < Self.retryWindow {
+            // `unsure` stays, and a revoke ends the whole token family, rotated or not.
+            if attempt == Self.sends || exclusive != nil { return (answer, sent) }
+            let asked = status == 503 ? answer.flatMap { retryAfter($0.1) } : nil
+            let elapsed = now().timeIntervalSince(first)
+            if let wait = [asked, Self.pause].compactMap({ $0 }).first(where: { $0 > 0 && elapsed + $0 < Self.retryWindow }) {
                 try? await sleep(wait)
             }
-            if now().timeIntervalSince(first) >= Self.retryWindow { return (answer, sent) }
+            if exclusive != nil || now().timeIntervalSince(first) >= Self.retryWindow { return (answer, sent) }
             attempt += 1
         }
     }
@@ -417,11 +429,21 @@ public actor SignInSession {
             try keep(ended)
             throw SignInError.signInRequired
         }
-        let error = Self.failure(response)
-        if case .unavailable(let wait) = error, let wait { notBefore = now().addingTimeInterval(wait) }
+        var error = Self.failure(response)
+        // An earlier send of this token may have rotated it.
+        let doubted = unsure.flatMap { $0.token == entry.refreshToken ? $0.since : nil }
+        if case .unavailable(let asked) = error, var wait = asked {
+            let time = now()
+            // In doubt, a send helps only inside the window, so do not wait past it.
+            if let left = doubted?.addingTimeInterval(Self.retryWindow).timeIntervalSince(time), left > 0, left < wait {
+                wait = left
+                error = .unavailable(retryAfter: left.rounded(.up))
+            }
+            notBefore = (time, time.addingTimeInterval(wait))
+        }
         // Not rotated, so a token that has not expired still works. After no answer or a 502, 503 or
         // 504, callers with such a token have it already.
-        if response.statusCode == 429, stale == nil, now() < entry.expiresAt { return entry.accessToken }
+        if response.statusCode == 429, doubted == nil, stale == nil, now() < entry.expiresAt { return entry.accessToken }
         throw error
     }
 
