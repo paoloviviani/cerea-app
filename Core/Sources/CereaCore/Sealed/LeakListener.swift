@@ -1,4 +1,5 @@
-// Only the trial and the tests listen; the iOS and Catalyst apps do not need it.
+// Only the trial and the tests listen here; the iOS and Catalyst apps do not need it.
+// SignIn/LoopbackReturn.swift uses the same socket helpers.
 #if os(macOS) || os(Linux)
 import Foundation
 #if canImport(Darwin)
@@ -90,20 +91,13 @@ public final class LeakListener: @unchecked Sendable {
         Thread { body(); group.leave() }.start()
     }
 
-    private static func readable(_ fd: Int32) -> Bool {
+    static func readable(_ fd: Int32) -> Bool {
         var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
         return poll(&p, 1, 100) > 0
     }
 
     private func serve(_ client: Int32) {
         defer { close(client) }
-        #if canImport(Darwin)
-        var one: Int32 = 1
-        setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
-        let flags: Int32 = 0
-        #else
-        let flags = Int32(MSG_NOSIGNAL)
-        #endif
         var buffer = [UInt8](repeating: 0, count: 8192)
         var p = pollfd(fd: client, events: Int16(POLLIN), revents: 0)
         guard poll(&p, 1, 1000) > 0 else { return }
@@ -116,10 +110,28 @@ public final class LeakListener: @unchecked Sendable {
         let response = refusing
             ? "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             : "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(body.utf8.count)\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n\(body)"
-        _ = response.withCString { send(client, $0, strlen($0), flags) }
+        Self.write(client, response)
     }
 
-    private static func open(host: String, stream: Bool) throws -> (Int32, Int) {
+    /// Sends a whole response; a peer that already hung up gives no signal.
+    static func write(_ client: Int32, _ response: String) {
+        #if canImport(Darwin)
+        var one: Int32 = 1
+        setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        let flags: Int32 = 0
+        #else
+        let flags = Int32(MSG_NOSIGNAL)
+        #endif
+        let bytes = Array(response.utf8)
+        var sent = 0
+        while sent < bytes.count {
+            let n = bytes.withUnsafeBytes { send(client, $0.baseAddress! + sent, bytes.count - sent, flags) }
+            if n <= 0 { return }
+            sent += n
+        }
+    }
+
+    static func open(host: String, stream: Bool) throws -> (Int32, Int) {
         #if canImport(Darwin)
         let type = stream ? SOCK_STREAM : SOCK_DGRAM
         #else

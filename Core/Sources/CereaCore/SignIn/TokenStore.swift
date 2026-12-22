@@ -1,0 +1,99 @@
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+/// One server's sign-in as it is kept.
+struct SignInEntry: Codable, Equatable, Redacted, Sendable {
+    var accessToken: String
+    var refreshToken: String
+    var expiresAt: Date
+    var refreshAt: Date
+    var signInID: String
+    var clientID: String
+    var deviceName: String
+    var account: SignInAccount?
+    /// The server refused the refresh token. The entry stays, to compare the next account with.
+    var ended: Bool = false
+}
+
+/// The tokens of every server, in one 0600 file in a 0700 directory of its own. A file and not the
+/// keychain, which asks the user again after each unsigned update. One process at a time: nothing
+/// locks the file against another.
+public final class TokenStore: Sendable {
+    /// Serialises read-change-write of every store in this process.
+    private static let lock = NSLock()
+    public let directory: String
+    private var path: String { directory + "/tokens.json" }
+
+    /// `directory` is the store's own: it is made private.
+    public init(directory: String) { self.directory = directory }
+
+    func entry(_ server: String) throws -> SignInEntry? {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        return try read()[server]
+    }
+
+    /// Nil removes the server's entry.
+    func set(_ entry: SignInEntry?, for server: String) throws {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        var all = try read()
+        all[server] = entry
+        try write(all)
+    }
+
+    private func prepare() throws {
+        do {
+            try StableCopy.ensurePrivateDirectory(directory)
+        } catch {
+            throw SignInError.storage("its directory is not private")
+        }
+    }
+
+    private func read() throws -> [String: SignInEntry] {
+        try prepare()
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        if fd < 0 {
+            if errno == ENOENT { return [:] }
+            throw SignInError.storage("the token file cannot be opened safely")
+        }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid() else {
+            throw SignInError.storage("the token file is not this user's own file")
+        }
+        if info.st_mode & 0o077 != 0, fchmod(fd, 0o600) != 0 { throw SignInError.storage("the token file is not private") }
+        guard let data = try? file.readToEnd() ?? Data() else { throw SignInError.storage("the token file cannot be read") }
+        // A damaged file holds nothing that can be used: signing in again replaces it.
+        return (try? JSONDecoder().decode([String: SignInEntry].self, from: data)) ?? [:]
+    }
+
+    /// Written whole beside the file and renamed over it; private from the moment it exists.
+    private func write(_ all: [String: SignInEntry]) throws {
+        let failed = SignInError.storage("the token file cannot be written")
+        let data: Data
+        do { data = try JSONEncoder().encode(all) } catch { throw failed }
+        let tmp = directory + "/.tokens-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)"
+        let fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
+        guard fd >= 0 else { throw failed }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            try file.write(contentsOf: data)
+            guard fchmod(fd, 0o600) == 0 else { throw failed }
+            try file.synchronize()
+            guard rename(tmp, path) == 0 else { throw failed }
+        } catch {
+            unlink(tmp)
+            throw failed
+        }
+        #if canImport(Darwin)
+        // Not in backups. Not covered by the Linux tests.
+        var url = URL(fileURLWithPath: path)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+        #endif
+    }
+}

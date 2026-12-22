@@ -1,0 +1,117 @@
+import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import CereaCore
+
+/// The parts that need no server.
+final class SignInPartsTests: XCTestCase {
+    private let server = URL(string: "https://c.example/chat")!
+
+    func testPKCEMatchesTheExampleOfRFC7636() {
+        XCTAssertEqual(PKCE.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        let values = (0..<50).map { _ in PKCE.random() }
+        XCTAssertEqual(Set(values).count, 50)
+        XCTAssertTrue(values.allSatisfy { $0.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil })
+    }
+
+    func testNamesAreCleanedToTheServersRules() {
+        XCTAssertEqual(SignInName.clean("  Cerea\nfor\u{00A0}Mac  "), "Cerea for Mac")
+        XCTAssertEqual(SignInName.clean("a\u{202E}b\u{200B}c\u{0007}\u{E000}\u{3164}d"), "abcd")
+        XCTAssertEqual(SignInName.clean("a\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}"), "a\u{0301}\u{0301}\u{0301}")
+        XCTAssertEqual(SignInName.clean("x\u{2800}y\u{FFFC}z"), "x y z")
+        XCTAssertEqual(SignInName.clean(String(repeating: "a", count: 80)).unicodeScalars.count, 64)
+        XCTAssertEqual(SignInName.clean(String(repeating: "a", count: 63) + " b").unicodeScalars.count, 63)
+        for nothing in ["", "   ", "...", "★", "\u{202E}"] { XCTAssertEqual(SignInName.clean(nothing), "Cerea") }
+        for good in ["Ada’s laptop", "मेरा फ़ोन हूँ", "アプリ", "42"] { XCTAssertEqual(SignInName.clean(good), good) }
+    }
+
+    func testDiscoveryAddressesStayOnTheServer() throws {
+        for (path, want) in [("/chat/api/v3", "https://c.example/chat/api/v3"),
+                             ("app-sign-in", "https://c.example/chat/app-sign-in"),
+                             ("/other", "https://c.example/other")] {
+            XCTAssertEqual(try SignInDiscovery.resolve(path, server: server).absoluteString, want)
+        }
+        for bad in ["", "//evil.example/x", "https://evil.example/x", "http://c.example/x", "javascript:alert(1)",
+                    "/\\evil.example", "\\\\evil.example", "/\t/evil.example", " //evil.example", "/x#y"] {
+            XCTAssertThrowsError(try SignInDiscovery.resolve(bad, server: server), bad) {
+                XCTAssertEqual($0 as? SignInError, .unsafeAddress)
+            }
+        }
+    }
+
+    func testDiscoveryWithoutSignInOrWithoutThePublicAPI() {
+        let closed = #"{"apiBasePath":"/api/v3","issuer":"https://c.example","signIn":{"available":false}}"#
+        XCTAssertThrowsError(try SignInDiscovery.parse(Data(closed.utf8), server: server)) {
+            XCTAssertEqual($0 as? SignInError, .signInUnavailable)
+        }
+        XCTAssertThrowsError(try SignInDiscovery.parse(Data("<html>".utf8), server: server)) {
+            XCTAssertEqual($0 as? SignInError, .noPublicAPI)
+        }
+    }
+
+    private func attempt(redirect: String = "org.cerea.app:/callback", maxAge: Int? = nil,
+                         renewing: String? = nil) throws -> SignInAttempt {
+        let found = SignInDiscovery(name: "c", issuer: "https://c.example/chat", apiBase: server,
+                                    authorize: URL(string: "https://c.example/chat/app-sign-in")!, token: server, revoke: server)
+        return try SignInAttempt(discovery: found, redirectURI: redirect, clientID: "A & B+=", deviceName: "é 1",
+                                 maxAge: maxAge, renewing: renewing)
+    }
+
+    func testTheAuthorizeAddress() throws {
+        let a = try attempt(maxAge: 600, renewing: "0123456789abcdef01234567")
+        let query = try XCTUnwrap(URLComponents(url: a.url, resolvingAgainstBaseURL: false)?.percentEncodedQuery)
+        XCTAssertTrue(query.contains("client_id=A%20%26%20B%2B%3D&"))
+        XCTAssertEqual(FormEncoding.decode(query), [
+            "response_type": "code", "client_id": "A & B+=", "device_name": "é 1", "redirect_uri": "org.cerea.app:/callback",
+            "state": a.state, "code_challenge": PKCE.challenge(a.verifier), "code_challenge_method": "S256",
+            "max_age": "600", "sign_in_id": "0123456789abcdef01234567",
+        ])
+        XCTAssertNotEqual(a.state, a.verifier)
+    }
+
+    func testStateThenIssuerThenErrorThenCode() throws {
+        let a = try attempt()
+        func check(_ values: [(String, String)]) -> SignInError? {
+            do { _ = try a.code(from: XCTUnwrap(SignInReturn(query: FormEncoding.encode(values)))); return nil }
+            catch { return error as? SignInError }
+        }
+        let good = [("state", a.state), ("iss", "https://c.example/chat")]
+        XCTAssertNil(check(good + [("code", "c")]))
+        XCTAssertEqual(check([("state", "other"), ("iss", "x"), ("error", "access_denied")]), .wrongState)
+        XCTAssertEqual(check([("iss", "https://c.example/chat"), ("code", "c")]), .wrongState)
+        for iss in ["https://c.example/chat/", "https://C.example/chat", "https://evil.example"] {
+            XCTAssertEqual(check([("state", a.state), ("iss", iss), ("error", "access_denied")]), .wrongIssuer)
+        }
+        XCTAssertEqual(check([("state", a.state), ("code", "c")]), .wrongIssuer)
+        XCTAssertEqual(check(good + [("error", "access_denied"), ("code", "c")]), .cancelled)
+        XCTAssertEqual(check(good + [("error", "server_error")]), .refused("server_error"))
+        XCTAssertEqual(check(good + [("error", "<b>bad")]), .refused("unknown"))
+        XCTAssertNotNil(check(good))
+    }
+
+    func testAPrivateSchemeReturnAddress() throws {
+        let own = "org.cerea.app:/callback"
+        let got = SignInReturn(url: URL(string: "org.cerea.app:/callback?state=s&iss=https%3A%2F%2Fc.example&code=c")!, redirectURI: own)
+        XCTAssertEqual(got?.values, ["state": "s", "iss": "https://c.example", "code": "c"])
+        XCTAssertNotNil(SignInReturn(url: URL(string: "ORG.Cerea.App:/callback?code=c")!, redirectURI: own))
+        for bad in ["org.cerea.app:/other?code=c", "org.cerea.other:/callback?code=c", "org.cerea.app:/callback",
+                    "org.cerea.app:/callback?code=c#f", "org.cerea.app:/callback?code=a&code=b", "org.cerea.app://callback?code=c"] {
+            XCTAssertNil(SignInReturn(url: URL(string: bad)!, redirectURI: own), bad)
+        }
+        XCTAssertFalse(SignInReturn.isPrivateScheme("cerea:/callback"))
+        XCTAssertNil(SignInReturn(url: URL(string: "cerea:/callback?code=c")!, redirectURI: "cerea:/callback"))
+    }
+
+    func testDescriptionsAndReflectionShowNoSecret() throws {
+        let entry = SignInEntry(accessToken: "AT-SECRET", refreshToken: "RT-SECRET", expiresAt: Date(), refreshAt: Date(),
+                                signInID: "id", clientID: "a", deviceName: "d")
+        let a = try attempt()
+        let back = try XCTUnwrap(SignInReturn(query: "code=CODE-SECRET&state=s"))
+        for value in [entry as Any, a, back, [entry], Optional(a) as Any] {
+            var text = "\(value) \(String(describing: value)) \(String(reflecting: value))"
+            dump(value, to: &text)
+            for secret in ["SECRET", a.verifier, a.state] { XCTAssertFalse(text.contains(secret), text) }
+        }
+    }
+}

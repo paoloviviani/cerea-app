@@ -1,0 +1,77 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// The requests of sign-in and of the public API: no cookies, no cache, and no redirect is followed,
+/// so a token never goes to another host.
+final class SignInHTTP: Sendable {
+    private let session: URLSession
+    private let timeout: TimeInterval
+
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    init(timeout: TimeInterval = 10) {
+        self.timeout = timeout
+        let c = URLSessionConfiguration.ephemeral
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.httpCookieAcceptPolicy = .never
+        c.urlCache = nil
+        c.urlCredentialStorage = nil
+        session = URLSession(configuration: c, delegate: NoRedirects(), delegateQueue: nil)
+    }
+
+    deinit { session.finishTasksAndInvalidate() }
+
+    /// Throws only when no answer arrived. The caller checks the status, 3xx included.
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        var request = request
+        request.httpShouldHandleCookies = false
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw SignInError.badResponse(status: 0) }
+        return (data, http)
+    }
+
+    func postForm(_ url: URL, _ values: [(String, String)]) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        // Short, so that a lost refresh can be repeated within the server's 30 seconds.
+        request.timeoutInterval = timeout
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(FormEncoding.encode(values).utf8)
+        return try await send(request)
+    }
+}
+
+/// `application/x-www-form-urlencoded`: everything but the unreserved characters is percent-encoded.
+enum FormEncoding {
+    private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
+    static func encode(_ values: [(String, String)]) -> String {
+        values.map { "\(escape($0.0))=\(escape($0.1))" }.joined(separator: "&")
+    }
+
+    static func escape(_ text: String) -> String {
+        text.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+    }
+
+    /// Nil when a name comes twice or the encoding is broken.
+    static func decode(_ query: String) -> [String: String]? {
+        var out: [String: String] = [:]
+        for pair in query.split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map {
+                $0.replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+            }
+            guard let name = parts[0] else { return nil }
+            let value = parts.count > 1 ? parts[1] : ""
+            guard let value, out.updateValue(value, forKey: name) == nil else { return nil }
+        }
+        return out
+    }
+}
