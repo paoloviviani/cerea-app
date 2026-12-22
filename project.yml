@@ -4,6 +4,7 @@ name: CereaPad
 include:
   - path: project.local.yml
     enable: ${CEREA_LOCAL}
+  - path: Trial/project.yml
 options:
   deploymentTarget:
     iOS: "17.0"

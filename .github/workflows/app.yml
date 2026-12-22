@@ -4,6 +4,10 @@ on:
   push:
     branches: ["claude/**", main]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac runner label
+        default: macos-26-intel
 
 permissions:
   contents: read
@@ -22,7 +26,8 @@ jobs:
       - run: swift test --package-path Core
 
   mac:
-    runs-on: macos-26
+    # GitHub often has no Apple silicon runner to give; the Intel ones build the same code.
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5

@@ -4,14 +4,7 @@ name: trial
 # session on a Mac.
 on:
   push:
-    branches: ["claude/**", "wt/trial", main]
-    paths:
-      - "Trial/**"
-      - "Core/**"
-      - "scripts/**"
-      - "docs/trial.md"
-      - ".github/workflows/trial.yml"
-  pull_request:
+    branches: ["claude/**", main]
     paths:
       - "Trial/**"
       - "Core/**"
@@ -19,6 +12,10 @@ on:
       - "docs/trial.md"
       - ".github/workflows/trial.yml"
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac runner label
+        default: macos-26-intel
 
 permissions:
   contents: read
@@ -29,7 +26,8 @@ concurrency:
 
 jobs:
   trial:
-    runs-on: macos-26
+    # GitHub often has no Apple silicon runner to give (docs/trial.md).
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5

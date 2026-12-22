@@ -44,6 +44,7 @@ struct MarkdownView: View {
                 inline(s).font(.system(size: 17)).foregroundStyle(Color.inkMuted).lineSpacing(5).textSelection(.enabled)
             }.fixedSize(horizontal: false, vertical: true)
         case .code(let lang, let s): CodeBlock(language: lang, code: s)
+        case .math(let s): CodeBlock(language: "math", code: s)
         case .table(let rows): TableBlock(rows: rows, inline: inline)
         case .rule: Divider().overlay(Color.line)
         }
