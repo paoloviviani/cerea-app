@@ -13,6 +13,8 @@ SCRIPT_DIR=$(cd -P "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$SCRIPT_DIR")
 # shellcheck source=trial-keychain.sh
 . "$SCRIPT_DIR/trial-keychain.sh"
+# shellcheck source=trial-host.sh
+. "$SCRIPT_DIR/trial-host.sh"
 
 SUPPORT="$HOME/Library/Application Support/CereaTrial"
 SIGNING="$HOME/Library/Application Support/CereaTrial-signing"
@@ -46,14 +48,16 @@ note() {
 }
 
 quit_trial() {
-  # Only programs started from the trial's own folders.
-  pkill -TERM -f "$INSTALL/" 2>/dev/null || true
-  local i
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    pgrep -f "$INSTALL/" >/dev/null 2>&1 || return 0
-    sleep 1
+  # The apps first: on SIGTERM each ends its own galopin, which can take about 20 s. Then what a
+  # killed app or an unattended check left running.
+  stop_programs 30 "$INSTALL/cert/CereaTrial.app/Contents/MacOS/CereaTrial" \
+    "$INSTALL/adhoc/CereaTrial.app/Contents/MacOS/CereaTrial" \
+    || die "CereaTrial is still running and could not be stopped. Nothing more was done."
+  local left=("$SUPPORT/bin/galopin" "$SUPPORT/unattended/bin/galopin") node
+  for node in "$SUPPORT"/node/*/bin/node "$SUPPORT"/unattended/node/*/bin/node; do
+    if [ -e "$node" ]; then left[${#left[@]}]=$node; fi
   done
-  pkill -KILL -f "$INSTALL/" 2>/dev/null || true
+  stop_programs 10 "${left[@]}" || die "a program of the trial is still running. Nothing more was done."
 }
 
 open_and_wait() { # <app> <what to do>
@@ -77,8 +81,8 @@ clean() {
     wait_key "Press Return when the computer is removed (or if you never paired). "
   fi
   quit_trial
-  pkill -TERM -f "$SUPPORT/" 2>/dev/null || true
-  if [ -d "$SIGNING" ]; then "$SCRIPT_DIR/make-signing-cert.sh" remove || true; fi
+  local signing_left=no
+  if [ -d "$SIGNING" ]; then "$SCRIPT_DIR/make-signing-cert.sh" remove || signing_left=yes; fi
   local id
   for id in org.cerea.trial org.cerea.trial.adhoc; do
     tccutil reset All "$id" >/dev/null 2>&1 || true
@@ -86,16 +90,22 @@ clean() {
       "$HOME/Library/Saved Application State/$id.savedState" "$HOME/Library/Preferences/$id.plist"
   done
   while security delete-generic-password -s org.cerea.trial.probe >/dev/null 2>&1; do :; done
-  rm -rf "$SUPPORT" "$INSTALL" "$WORK" "${TMPDIR:-/tmp}/CereaTrial-files"
-  # Only the folder this trial marked as its own.
-  if [ -f "$DOCUMENTS/.cerea-trial" ]; then
-    rm -rf "$DOCUMENTS"
-  elif [ -e "$DOCUMENTS" ]; then
-    echo "Left $DOCUMENTS alone: the trial did not make it."
-  fi
+  rm -rf "$SUPPORT" "$WORK" "${TMPDIR:-/tmp}/CereaTrial-files"
+  # Only the folders the trial made and marked as its own.
+  local folder
+  for folder in "$DOCUMENTS" "$INSTALL"; do
+    if [ -f "$folder/.cerea-trial" ]; then
+      rm -rf "$folder"
+    elif [ -e "$folder" ]; then
+      echo "Left $folder alone: the trial did not make it."
+    fi
+  done
   if [ -f "$ROOT/Trial/project.yml" ]; then
     rm -rf "$ROOT/Trial/CereaTrial.xcodeproj" "$ROOT/Trial/Generated"
     rm -f "$ROOT/Trial/Vendor/web/"*.js "$ROOT/Trial/Vendor/web/LICENSES.txt"
+  fi
+  if [ "$signing_left" = yes ]; then
+    say "NOT all removed: the signing certificate (see above). Run  bash $SCRIPT_DIR/make-signing-cert.sh remove  again."
   fi
   say "Done. Copies of the app that you unpacked yourself (Downloads, for instance) can be deleted by hand."
 }
@@ -109,21 +119,22 @@ esac
 [ "$(uname)" = Darwin ] || die "this needs a Mac"
 [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ] || die "this needs macOS 14 or newer"
 
-mkdir -p "$SUPPORT" "$INSTALL"
+claim_folder "$INSTALL" || die "$INSTALL already exists and was not made by this trial. Rename or move it, then run again."
+mkdir -p "$SUPPORT"
 chmod 700 "$SUPPORT"
 
-# Where the two builds come from.
-ZIPS=""
-for candidate in "$ROOT" "$ROOT/zips" "$SCRIPT_DIR"; do
-  if [ -f "$candidate/CereaTrial-cert-1.zip" ]; then ZIPS=$candidate; break; fi
-done
+# Where the two builds come from: zips made for this processor, else built from source.
+ARCH=$(host_arch)
+found=0
+ZIPS=$(zips_for "$ARCH" "$ROOT" "$ROOT/zips" "$SCRIPT_DIR") || found=$?
+[ "$found" -ne 2 ] || exit 1
 APPS="$SUPPORT/apps"
 if [ -n "$ZIPS" ]; then
   say "Step 0 (1 minute): unpacking the builds made by CI."
   rm -rf "$APPS"
   for family in adhoc cert; do
     for number in 1 2; do
-      zip="$ZIPS/CereaTrial-$family-$number.zip"
+      zip="$ZIPS/CereaTrial-$ARCH-$family-$number.zip"
       [ -f "$zip" ] || die "missing $zip"
       mkdir -p "$APPS/$family/$number"
       /usr/bin/ditto -x -k "$zip" "$APPS/$family/$number"
@@ -137,7 +148,7 @@ else
   say "Step 0 (about 5 minutes): building the app twice. Nothing to do meanwhile."
   "$SCRIPT_DIR/make-signing-cert.sh" create
   "$SCRIPT_DIR/trial-build.sh" --work "$WORK" --signing-dir "$SIGNING"
-  APPS="$WORK/apps"
+  APPS="$WORK/apps/$ARCH"
   ZIPS="$WORK/zips"
 fi
 
@@ -147,10 +158,10 @@ quit_trial
 signing_checks "$APPS" "$INSTALL" "$REPORT"
 
 say "Step 2 (2 minutes): opening an app that Apple has not checked, as users would."
-if xattr -p com.apple.quarantine "$ZIPS/CereaTrial-cert-1.zip" >/dev/null 2>&1; then
-  echo "In the Finder window that opens: double-click CereaTrial-cert-1.zip, then double-click the CereaTrial"
+if xattr -p com.apple.quarantine "$ZIPS/CereaTrial-$ARCH-cert-1.zip" >/dev/null 2>&1; then
+  echo "In the Finder window that opens: double-click CereaTrial-$ARCH-cert-1.zip, then double-click the CereaTrial"
   echo "that appears. If macOS blocks it: System Settings, Privacy & Security, 'Open Anyway'. Then quit it."
-  /usr/bin/open -R "$ZIPS/CereaTrial-cert-1.zip"
+  /usr/bin/open -R "$ZIPS/CereaTrial-$ARCH-cert-1.zip"
   wait_key
   answer=$(ask "Did it open straight away (d), only after Open Anyway (a), or not at all (n)?" dan)
   case $answer in

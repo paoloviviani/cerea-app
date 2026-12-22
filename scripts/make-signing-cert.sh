@@ -74,34 +74,58 @@ security_stdin() { /usr/bin/security -i >/dev/null; }
 search_list() { /usr/bin/security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"[[:space:]]*$//'; }
 
 set_search_list() { # "add" or "drop" this keychain, keeping the others
-  local others=() line
+  local others=() line list
+  # Read first: writing back what a failed or empty answer left would drop the user's keychains.
+  list=$(search_list) || die "could not read your keychain search list: it was not changed"
+  [ -n "$list" ] || die "your keychain search list came back empty: it was not changed"
   while IFS= read -r line; do
     [ -n "$line" ] && [ "$line" != "$KEYCHAIN" ] && others[${#others[@]}]=$line
-  done <<LIST
-$(search_list)
-LIST
+  done <<<"$list"
   if [ "$1" = add ]; then others[${#others[@]}]=$KEYCHAIN; fi
   # An empty list would hide the login keychain, so it is never written.
   [ ${#others[@]} -gt 0 ] || return 0
   /usr/bin/security list-keychains -d user -s "${others[@]}"
 }
 
-remove() {
+untrust() {
   if [ -f "$DIR/trusted" ]; then
     /usr/bin/security remove-trusted-cert "$DIR/cert.pem" || echo "Remove '$NAME' by hand in Keychain Access, under Certificates."
   fi
-  if [ -f "$KEYCHAIN" ]; then
-    set_search_list drop
-    /usr/bin/security delete-keychain "$KEYCHAIN" || true
-  fi
-  if [ -f "$DIR/cereatrial.signing" ]; then
-    rm -f "$DIR/key.pem" "$DIR/key-password" "$DIR/keychain-password" "$DIR/cert.pem" \
-      "$DIR/identity" "$DIR/trusted" "$DIR/cereatrial.signing"
-    rmdir "$DIR" 2>/dev/null || true
-    echo "The trial signing certificate and its keychain are removed."
-  else
+}
+
+delete_keychain() {
+  [ -f "$KEYCHAIN" ] || return 0
+  set_search_list drop
+  /usr/bin/security delete-keychain "$KEYCHAIN" || echo "The keychain could not be deleted." >&2
+}
+
+# The temporary copies of the key and passwords, whatever ended the run.
+remove_temporaries() { rm -rf "$DIR"/tmp.* "$DIR"/probe.*; }
+
+remove() {
+  if [ ! -f "$DIR/cereatrial.signing" ]; then
+    if [ -d "$DIR" ] && [ -n "$(ls -A "$DIR")" ]; then
+      echo "Left $DIR alone, which was not made by this script. In it:"
+      ls -A "$DIR"
+      return 1
+    fi
     echo "Nothing to remove."
+    return 0
   fi
+  untrust
+  delete_keychain
+  remove_temporaries
+  rm -f "$DIR/key.pem" "$DIR/key-password" "$DIR/keychain-password" "$DIR/cert.pem" "$DIR/identity" "$DIR/trusted"
+  local left
+  left=$(ls -A "$DIR" | grep -vx cereatrial.signing || true)
+  if [ -n "$left" ]; then
+    echo "Not all removed. Left in $DIR:"
+    echo "$left"
+    return 1
+  fi
+  rm -f "$DIR/cereatrial.signing"
+  rmdir "$DIR"
+  echo "The trial signing certificate and its keychain are removed."
 }
 
 create() {
@@ -117,7 +141,13 @@ create() {
   mkdir -p "$DIR"
   chmod 700 "$DIR"
   : >"$DIR/cereatrial.signing"
-
+  trap remove_temporaries EXIT
+  trap 'exit 130' HUP INT TERM
+  # What an interrupted run left is made again from the start. `identity` is written last.
+  remove_temporaries
+  untrust
+  delete_keychain
+  rm -f "$KEYCHAIN" "$DIR/key.pem" "$DIR/cert.pem" "$DIR/identity" "$DIR/trusted"
   "$OPENSSL" rand -hex 24 >"$DIR/key-password"
   "$OPENSSL" rand -hex 24 >"$DIR/keychain-password"
   local tmp
@@ -159,7 +189,8 @@ COMMANDS
   rm -rf "$tmp"
   [ -f "$KEYCHAIN" ] || die "the keychain was not made"
   set_search_list add
-  "$OPENSSL" x509 -in "$DIR/cert.pem" -noout -fingerprint -sha1 | sed -e 's/.*=//' -e 's/://g' >"$DIR/identity"
+  local identity
+  identity=$("$OPENSSL" x509 -in "$DIR/cert.pem" -noout -fingerprint -sha1 | sed -e 's/.*=//' -e 's/://g')
 
   if [ "$TRUST" = yes ]; then
     echo "This adds the certificate '$NAME' to YOUR trust settings, for code signing only."
@@ -179,13 +210,14 @@ COMMANDS
   local probe
   probe=$(mktemp "$DIR/probe.XXXXXX")
   cp /usr/bin/true "$probe"
-  if /usr/bin/codesign --force --sign "$(cat "$DIR/identity")" --keychain "$KEYCHAIN" "$probe" 2>"$probe.log"; then
+  if /usr/bin/codesign --force --sign "$identity" --keychain "$KEYCHAIN" "$probe" 2>"$probe.log"; then
     if [ -f "$DIR/trusted" ]; then
       echo "codesign signs with the trusted certificate."
     else
       echo "codesign signs with the certificate without it being trusted."
     fi
     rm -f "$probe" "$probe.log"
+    echo "$identity" >"$DIR/identity"
   else
     cat "$probe.log" >&2
     rm -f "$probe" "$probe.log"

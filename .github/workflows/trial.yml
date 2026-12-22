@@ -28,7 +28,7 @@ jobs:
   trial:
     # GitHub often has no Apple silicon runner to give (docs/trial.md).
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v5
@@ -44,9 +44,24 @@ jobs:
       - name: Core tests
         timeout-minutes: 10
         run: swift test --package-path Core
+      - name: Script tests
+        timeout-minutes: 5
+        run: bash scripts/test-trial-scripts.sh
       - name: Build, sign both ways and run the unattended checks
-        timeout-minutes: 30
+        timeout-minutes: 40
         run: bash scripts/trial-ci.sh "$RUNNER_TEMP/trial"
+      # The core tests again, against the galopin and Node the build made.
+      - name: Core tests with a real galopin
+        if: always()
+        timeout-minutes: 10
+        run: |
+          . scripts/trial-host.sh
+          arch=$(host_arch)
+          galopin="$RUNNER_TEMP/trial/galopin-$arch"
+          if [ ! -x "$galopin" ]; then echo "galopin was not built."; exit 0; fi
+          node="$RUNNER_TEMP/trial/node-$([ "$arch" = x86_64 ] && echo x64 || echo arm64)/bin"
+          CEREA_GALOPIN_BIN="$galopin" CEREA_NPX=1 PATH="$node:$PATH" \
+            swift test --package-path Core --filter GalopinRealTests
       - name: Report
         if: always()
         run: |
@@ -64,7 +79,7 @@ jobs:
           out="$RUNNER_TEMP/session"
           mkdir -p "$out/scripts" "$out/docs" "$out/report"
           cp "$RUNNER_TEMP"/trial/zips/*.zip "$out/" 2>/dev/null || true
-          cp scripts/make-signing-cert.sh scripts/trial-keychain.sh scripts/trial-session.sh "$out/scripts/"
+          cp scripts/make-signing-cert.sh scripts/trial-host.sh scripts/trial-keychain.sh scripts/trial-session.sh "$out/scripts/"
           cp docs/trial.md "$out/docs/"
           cp "$RUNNER_TEMP"/trial/report/report.* "$out/report/" 2>/dev/null || true
       - uses: actions/upload-artifact@v4

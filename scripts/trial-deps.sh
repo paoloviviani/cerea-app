@@ -53,6 +53,9 @@ babel-standalone-7.29.21 https://registry.npmjs.org/@babel/standalone/-/standalo
 LIST
 }
 
+# Node's and Go's name for a processor as macOS names it.
+node_arch() { if [ "$1" = x86_64 ]; then echo x64; else echo "$1"; fi; }
+
 # The official Node, trimmed like Cerea's desktop app trims it, with the record the app checks its copy against.
 fetch_node() { # <arm64|x64> <work>
   local arch=$1 work=$2 sha out="$2/node-$1" p
@@ -78,15 +81,16 @@ fetch_xcodegen() { # <work>; sets XCODEGEN
 }
 
 # galopin from the public repository at the pinned tag; the commit is checked too.
-build_galopin() { # <work>
-  local work=$1 src="$1/cerea-source" go arch sha
+build_galopin() { # <work> <arm64|x86_64>...: makes <work>/galopin-<arch>
+  local work=$1 src="$1/cerea-source" go arch sha target
+  shift
   rm -rf "$src"
   git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$GALOPIN_TAG" "$GALOPIN_REPO" "$src" || die "could not clone $GALOPIN_REPO"
   [ "$(git -C "$src" rev-parse HEAD)" = "$GALOPIN_COMMIT" ] || die "$GALOPIN_TAG is not the commit this trial pins"
   go=$(command -v go || true)
   # The module needs Go 1.24 or newer.
   if [ -z "$go" ] || ! GOTOOLCHAIN=local "$go" env GOVERSION | grep -Eq '^go1\.(2[4-9]|[3-9][0-9])'; then
-    case $(uname -m) in arm64) arch=arm64 ;; *) arch=x64 ;; esac
+    arch=$(node_arch "$(host_arch)")
     eval "sha=\$GO_SHA_$arch"
     mkdir -p "$work/downloads"
     fetch "https://go.dev/dl/go$GO_VERSION.darwin-$([ "$arch" = x64 ] && echo amd64 || echo arm64).tar.gz" "$sha" \
@@ -95,6 +99,9 @@ build_galopin() { # <work>
     tar -xzf "$work/downloads/go.tar.gz" -C "$work"
     go="$work/go/bin/go"
   fi
-  (cd "$src/agent" && GOTOOLCHAIN=local CGO_ENABLED=0 "$go" build -trimpath \
-    -ldflags="-s -w -X main.agentVersion=$GALOPIN_VERSION" -o "$work/galopin" .)
+  for arch in "$@"; do
+    target=$([ "$arch" = x86_64 ] && echo amd64 || echo arm64)
+    (cd "$src/agent" && GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=darwin GOARCH="$target" "$go" build -trimpath \
+      -ldflags="-s -w -X main.agentVersion=$GALOPIN_VERSION" -o "$work/galopin-$arch" .)
+  done
 }
