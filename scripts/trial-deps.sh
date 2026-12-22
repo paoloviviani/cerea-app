@@ -81,7 +81,7 @@ fetch_xcodegen() { # <work>; sets XCODEGEN
 build_galopin() { # <work>
   local work=$1 src="$1/cerea-source" go arch sha
   rm -rf "$src"
-  git clone --quiet --depth 1 --branch "$GALOPIN_TAG" "$GALOPIN_REPO" "$src" || die "could not clone $GALOPIN_REPO"
+  git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$GALOPIN_TAG" "$GALOPIN_REPO" "$src" || die "could not clone $GALOPIN_REPO"
   [ "$(git -C "$src" rev-parse HEAD)" = "$GALOPIN_COMMIT" ] || die "$GALOPIN_TAG is not the commit this trial pins"
   go=$(command -v go || true)
   # The module needs Go 1.24 or newer.

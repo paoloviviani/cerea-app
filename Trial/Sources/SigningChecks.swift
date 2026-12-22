@@ -46,10 +46,11 @@ enum SigningChecks {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: family]
     }
 
-    /// Makes every would-be keychain dialog an error. `kSecUseAuthenticationUI` and `LAContext` are
-    /// for the data-protection keychain; an app with no Team ID uses the file-based login keychain,
-    /// where `SecKeychainSetUserInteractionAllowed` is what suppresses the dialog (TN3137,
-    /// https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains).
+    /// Makes every would-be keychain dialog an error. An app with no Team ID gets the file-based
+    /// login keychain (TN3137, https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains).
+    /// The `LAContext` and `kSecUseAuthenticationUI` settings are what the data-protection keychain
+    /// understands; for the file-based one `SecKeychainSetUserInteractionAllowed(false)` is the call
+    /// that should suppress its dialog. That was not tried on a Mac: a 20 s watchdog covers it.
     private static func forbidPrompts(_ q: inout [CFString: Any]) {
         _ = SecKeychainSetUserInteractionAllowed(false)
         let context = LAContext()

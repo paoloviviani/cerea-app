@@ -1,4 +1,5 @@
-#if !os(Windows)
+// Only the trial and the tests listen; the iOS and Catalyst apps do not need it.
+#if os(macOS) || os(Linux)
 import Foundation
 #if canImport(Darwin)
 import Darwin

@@ -127,7 +127,7 @@ if [ -n "$ZIPS" ]; then
       [ -f "$zip" ] || die "missing $zip"
       mkdir -p "$APPS/$family/$number"
       /usr/bin/ditto -x -k "$zip" "$APPS/$family/$number"
-      # So that the scripted checks can start them; you try the first opening yourself in step 1.
+      # So that the scripted checks can start them; you try the first opening yourself in step 2.
       xattr -dr com.apple.quarantine "$APPS/$family/$number" 2>/dev/null || true
     done
   done
@@ -141,12 +141,12 @@ else
   ZIPS="$WORK/zips"
 fi
 
-say "Step 2 first (1 minute, nothing to do): the signatures and the keychain."
+say "Step 1 (1 minute, nothing to do): the signatures and the keychain."
 rm -rf "$REPORT"
 quit_trial
 signing_checks "$APPS" "$INSTALL" "$REPORT"
 
-say "Step 1 (2 minutes): opening an app that Apple has not checked, as users would."
+say "Step 2 (2 minutes): opening an app that Apple has not checked, as users would."
 if xattr -p com.apple.quarantine "$ZIPS/CereaTrial-cert-1.zip" >/dev/null 2>&1; then
   echo "In the Finder window that opens: double-click CereaTrial-cert-1.zip, then double-click the CereaTrial"
   echo "that appears. If macOS blocks it: System Settings, Privacy & Security, 'Open Anyway'. Then quit it."
@@ -167,6 +167,8 @@ fi
 
 say "Step 3 (about 6 minutes): the checks that run by themselves."
 echo "Windows open and scroll. Leave the Mac alone, plugged in, until the terminal speaks again."
+echo "If macOS asks to let CereaTrial (or Terminal) accept connections or find devices on your network, allow it:"
+echo "the checks listen on this Mac only."
 wait_key "Press Return to start. "
 "$(trial_binary)" --auto "$REPORT" || echo "Some checks failed: they are in the report. The session goes on."
 
