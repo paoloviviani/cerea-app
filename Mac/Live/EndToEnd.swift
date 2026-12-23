@@ -142,7 +142,7 @@ private struct Walk {
         await pause(0.8)
         try picture("21-editing")
         store.editText = "Question number 3, asked better"
-        try await answer(["content": ["A better answer."], "finishReason": "stop"])
+        try await answer(["content": ["A better answer."], "finishReason": "stop"], in: main)
         store.actions.edit(question.id, store.editText)
         store.editing = nil
         try await wait("the edit got its reply") { replyText.contains("A better answer.") && idle }
@@ -150,7 +150,7 @@ private struct Walk {
         try picture("22-edited")
 
         guard let reply = store.lastReply else { throw Failure(description: "no reply to try again") }
-        try await answer(["content": ["A second try."], "finishReason": "stop"])
+        try await answer(["content": ["A second try."], "finishReason": "stop"], in: main)
         store.actions.retry(reply)
         try await wait("try again wrote another version") {
             idle && replyText.contains("A second try.") && store.transcript.messages.last?.branch?.count == 2
@@ -265,10 +265,11 @@ private struct Walk {
         try picture("41-after-sign-out")
     }
 
-    private func answer(_ scenario: [String: Any]) async throws {
+    /// What the model answers next: in `chat` when it has a script of its own, as seeded ones do.
+    private func answer(_ scenario: [String: Any], in chat: String = "default") async throws {
         var scenario = scenario
         scenario["nonStreamContent"] = "A walk through the app"
-        try await ask("scenario", ["key": "default", "scenario": scenario])
+        try await ask("scenario", ["key": chat, "scenario": scenario])
     }
 
     private var replyText: String {

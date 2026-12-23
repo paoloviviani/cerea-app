@@ -157,6 +157,7 @@ struct MessageView: View {
             IconButton(symbol: "chevron.left", label: L("Previous version"), size: 10) { actions.showBranch(message.id, -1) }
                 .disabled(branch.index <= 1)
             Text(L("\(branch.index) of \(branch.count)")).textFont(11).monospacedDigit().foregroundStyle(Color.inkMuted)
+                .fixedSize()
             IconButton(symbol: "chevron.right", label: L("Next version"), size: 10) { actions.showBranch(message.id, 1) }
                 .disabled(branch.index >= branch.count)
         }
