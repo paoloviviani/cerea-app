@@ -98,8 +98,9 @@ private struct Walk {
     /// WebKit draws it on request. Returns the pictures that came out blank.
     private func openedPage(_ round: Int) async throws -> [String] {
         let name = round == 1 ? "11-artifact-open" : "11-artifact-open-\(round)"
-        // First, three seconds in and with nothing asked of the page: a capture like this came out blank
-        // in most runs, and tells a page that isn't drawn from one that is only asked about too soon.
+        // First, three seconds in and with nothing asked of the page. The first web view of a run can take
+        // longer than that to start (didStartProvisionalNavigation after 4.6 s), which is what made these
+        // captures blank: the sheet shows progress meanwhile.
         await pause(3)
         let sinceOpen = SealedWebView.latest
         try picture("\(name)-early", sheet: true)

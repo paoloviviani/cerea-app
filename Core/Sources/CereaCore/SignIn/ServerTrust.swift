@@ -14,8 +14,10 @@ public final class ServerTrust: @unchecked Sendable {
     public enum Fault: Equatable, Sendable {
         case unknownIssuer, expired, notYetValid, otherName, other
 
-        /// From the code of the error `SecTrustEvaluateWithError` gives (Security's `errSec…`).
-        public init(code: Int) {
+        /// From the code of the error `SecTrustEvaluateWithError` gives (Security's `errSec…`). macOS
+        /// gives "expired" for a certificate that isn't valid yet too: its first day tells them apart.
+        public init(code: Int, notBefore: Date? = nil, now: Date = Date()) {
+            if code == -67818, let notBefore, notBefore > now { self = .notYetValid; return }
             switch code {
             case -67843: self = .unknownIssuer   // errSecNotTrusted
             case -25318: self = .unknownIssuer   // errSecCreateChainFailed
@@ -120,6 +122,40 @@ public final class ServerTrust: @unchecked Sendable {
         return decision
     }
 
+    /// The first moment a certificate (DER) is valid. Security has no call for it on every system the
+    /// app runs on.
+    static func notBefore(der: Data) -> Date? {
+        var rest = [UInt8](der)[...]
+        /// The next element: its tag and what is in it.
+        func next(_ from: inout ArraySlice<UInt8>) -> (tag: UInt8, body: ArraySlice<UInt8>)? {
+            guard let tag = from.popFirst(), var length = from.popFirst().map(Int.init) else { return nil }
+            if length >= 0x80 {
+                let count = length - 0x80
+                guard (1...3).contains(count), from.count >= count else { return nil }
+                length = from.prefix(count).reduce(0) { $0 << 8 | Int($1) }
+                from = from.dropFirst(count)
+            }
+            guard from.count >= length else { return nil }
+            let body = from.prefix(length)
+            from = from.dropFirst(length)
+            return (tag, body)
+        }
+        guard var certificate = next(&rest)?.body, var signed = next(&certificate)?.body,
+              var field = next(&signed) else { return nil }
+        // The version, when written, comes before the serial number.
+        if field.tag == 0xa0 { guard let serial = next(&signed) else { return nil }; field = serial }
+        // Signature algorithm, issuer, validity.
+        guard next(&signed) != nil, next(&signed) != nil, var validity = next(&signed)?.body,
+              let time = next(&validity), var text = String(bytes: time.body, encoding: .ascii) else { return nil }
+        // UTCTime has two digits for the year, 1950 to 2049.
+        if time.tag == 0x17, let year = Int(text.prefix(2)) { text = (year < 50 ? "20" : "19") + text }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "UTC")
+        format.dateFormat = "yyyyMMddHHmmss'Z'"
+        return format.date(from: text)
+    }
+
     /// "AB:CD:…" in two lines of sixteen.
     public static func shown(_ fingerprint: String) -> String {
         let pairs = stride(from: 0, to: fingerprint.count, by: 2).map { i in
@@ -142,7 +178,8 @@ public final class ServerTrust: @unchecked Sendable {
             return done(.cancelAuthenticationChallenge, nil)
         }
         let fingerprint = Digest256.hex(of: SecCertificateCopyData(leaf) as Data)
-        let fault = error.map { Fault(code: CFErrorGetCode($0)) } ?? .other
+        let first = notBefore(der: SecCertificateCopyData(leaf) as Data)
+        let fault = error.map { Fault(code: CFErrorGetCode($0), notBefore: first) } ?? .other
         switch store.evaluate(host: space.host, port: space.port, systemAccepts: false, fingerprint: fingerprint, fault: fault) {
         case .pinned: done(.useCredential, URLCredential(trust: server))
         default: done(.cancelAuthenticationChallenge, nil)
