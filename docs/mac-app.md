@@ -33,3 +33,6 @@ as the `mac-pictures` artifact. The app's own drawing (`cacheDisplay`) is not us
 sidebar. Menus and context menus are not pictured; "more contrast" shows the app's colours, not the system controls'.
 The CI Mac's icon service sometimes stops answering, which hangs any alert: Settings is pictured before the delete
 question, and a run that sticks there still passes, without `29-delete`.
+
+Known gap: in the pictures, a chat at its end with large text does not stay there when the window is made much
+smaller (`02-markdown-large-text-light-min`). To try on a real Mac before changing `ScrollFollower` further.
