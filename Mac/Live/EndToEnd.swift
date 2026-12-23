@@ -263,10 +263,12 @@ private struct Walk {
                                                keyCode: code) else { return }
             NSApp.sendEvent(event)
         }
+        print("e2e: probe full keyboard access \(NSApp.isFullKeyboardAccessEnabled) key \(window.isKeyWindow) active \(NSApp.isActive)")
         window.makeFirstResponder(nil)
         for tab in 1...40 {
             press(48, "\t")
             await pause(0.2)
+            print("e2e: probe tab \(tab) responder \(window.firstResponder.map { String(describing: type(of: $0)) } ?? "-")")
             press(125, "\u{F701}", [.numericPad, .function])
             await pause(0.2)
             if let chosen = store.answers[ask]?.chosen[field] {

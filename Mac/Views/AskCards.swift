@@ -407,7 +407,9 @@ struct QuestionCard: View {
                         }
                     }
                     // Arrows choose within the group, as in the system's own.
+                    .onChange(of: radio) { _, new in print("e2e: probe focus \(new ?? [])") }
                     .onMoveCommand { direction in
+                        print("e2e: probe move \(direction) at \(radio ?? [])")
                         guard let at = radio, at.first == field.id, let option = at.last,
                               let next = AnswerRules.neighbour(of: option, in: all.map(\.value),
                                                                forward: direction == .down || direction == .right)
