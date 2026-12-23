@@ -25,6 +25,14 @@ final class MessageTreeTests: XCTestCase {
         XCTAssertEqual(tree.defaultLeaf(), "a3")
     }
 
+    /// u1 was answered twice (a1, then a2); the user went back to a1 and wrote on.
+    func testTheDefaultIsFromTheNewestMessageWhetherOrNotTheStartIsLoaded() {
+        let all = [m("u1", nil, ["a1", "a2"], at: 0), m("a1", "u1", ["u2"], at: 1), m("a2", "u1", at: 2),
+                   m("u2", "a1", ["b2"], at: 3), m("b2", "u2", at: 4)]
+        XCTAssertEqual(MessageTree(all).defaultLeaf(), "b2")
+        XCTAssertEqual(MessageTree(Array(all.dropFirst())).defaultLeaf(), "b2")
+    }
+
     func testPathSiblingsAndSwitching() {
         let tree = MessageTree(all)
         XCTAssertEqual(tree.path(to: "b1").messages.map(\.id), ["root", "u1", "a2", "u2", "b1"])
