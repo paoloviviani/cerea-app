@@ -40,9 +40,8 @@ final class Account {
     var closedAsks: Set<String> = []
     private var approvalRetry: Task<Void, Never>?
     private var approvalFailures = 0
-    /// Counters for the order of sends, changes and opened chats.
+    /// Counters for the order of sends and opened chats.
     var sends = 0
-    var changesMade = 0
     var uses = 0
     /// Downloads under way, by file version.
     var downloading: [String: Task<Bool, Never>] = [:]

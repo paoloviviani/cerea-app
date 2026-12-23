@@ -43,6 +43,8 @@ public struct LiveCertificate: Equatable, Sendable {
     public var fingerprint: String
     /// The one trusted before, when this is another.
     public var previous: String? = nil
+    /// Why the system refused it.
+    public var fault = ServerTrust.Fault.other
 }
 
 public enum LiveConnection: Equatable, Sendable { case online, connecting, offline }
@@ -110,6 +112,8 @@ public struct LiveMessage: Identifiable, Equatable, Sendable {
     public var branchIndex: Int? = nil
     public var branchCount = 0
     public var streaming = false
+    /// "Try Again" on it is not taken now: a reply is being written.
+    public var retryBlocked = false
 
     public init(id: String, role: Role, blocks: [LiveBlock]) {
         self.id = id; self.role = role; self.blocks = blocks
@@ -181,6 +185,16 @@ public struct LiveArtifact: Identifiable, Equatable, Sendable {
     public var language: String? = nil
     public var content: String
     public var complete = true
+}
+
+extension LiveBlock {
+    var offersRetry: Bool {
+        switch self {
+        case .failure(_, let canRetry): canRetry
+        case .notSent: true
+        default: false
+        }
+    }
 }
 
 public enum LiveAnswer: Equatable, Sendable { case allowed, denied, answered, cancelled }

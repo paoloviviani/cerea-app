@@ -1,3 +1,4 @@
+import CereaCore
 import SwiftUI
 
 private struct Centred<Content: View>: View {
@@ -18,6 +19,16 @@ private struct Centred<Content: View>: View {
 private struct Mark: View {
     var body: some View {
         Image("Mountain").resizable().scaledToFit().frame(width: 128, height: 42).accessibilityHidden(true)
+    }
+}
+
+private func faultText(_ c: CertificateState) -> String {
+    switch c.fault {
+    case .unknownIssuer: L("Your Mac doesn't know who issued the certificate of \(c.host).")
+    case .expired: L("The certificate of \(c.host) has expired.")
+    case .notYetValid: L("The certificate of \(c.host) isn't valid yet. Check the date on this Mac.")
+    case .otherName: L("The certificate of \(c.host) is for another name.")
+    case .other: L("Your Mac doesn't trust the certificate of \(c.host).")
     }
 }
 
@@ -108,7 +119,7 @@ struct SetupView: View {
             .textFont(20, .semibold).accessibilityAddTraits(.isHeader)
         Text(c.changed
              ? L("\(c.host) now shows a different certificate from the one you trusted. Continue only if you know why.")
-             : L("Your Mac doesn't know who issued the certificate of \(c.host). Continue only if the fingerprint matches your server's."))
+             : faultText(c) + " " + L("Continue only if the fingerprint matches your server's."))
             .textFont(13).foregroundStyle(c.changed ? Color.ink : Color.inkMuted).multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
         if let previous = c.previous {

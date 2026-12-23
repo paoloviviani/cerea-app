@@ -6,7 +6,13 @@ import WebKit
 struct ArtifactCard: View {
     let artifact: ArtifactState
     let open: () -> Void
-    @State private var shown = false
+    private var fold = Fold("shown")
+    private var shown: Bool { fold.isOpen() }
+
+    init(artifact: ArtifactState, open: @escaping () -> Void) {
+        self.artifact = artifact
+        self.open = open
+    }
 
     private var page: Bool { artifact.kind == "html" }
 
@@ -23,7 +29,7 @@ struct ArtifactCard: View {
                 if page {
                     Button(L("Open"), action: open).disabled(!artifact.complete)
                 } else {
-                    Button(shown ? L("Hide") : L("Show")) { shown.toggle() }
+                    Button(shown ? L("Hide") : L("Show")) { fold.set(!shown) }
                 }
             }
             if shown && !page {

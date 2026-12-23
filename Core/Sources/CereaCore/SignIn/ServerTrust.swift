@@ -10,6 +10,23 @@ import Security
 /// trusted without the user saying so. Every `URLSession` of the client asks here, before any token
 /// is sent (the check is part of the handshake).
 public final class ServerTrust: @unchecked Sendable {
+    /// Why the system refused the certificate.
+    public enum Fault: Equatable, Sendable {
+        case unknownIssuer, expired, notYetValid, otherName, other
+
+        /// From the code of the error `SecTrustEvaluateWithError` gives (Security's `errSec…`).
+        public init(code: Int) {
+            switch code {
+            case -67843: self = .unknownIssuer   // errSecNotTrusted
+            case -25318: self = .unknownIssuer   // errSecCreateChainFailed
+            case -67818: self = .expired         // errSecCertificateExpired
+            case -67819: self = .notYetValid     // errSecCertificateNotValidYet
+            case -67602: self = .otherName       // errSecHostNameMismatch
+            default: self = .other
+            }
+        }
+    }
+
     public struct Refusal: Equatable, Sendable {
         public var host: String
         public var port: Int
@@ -17,6 +34,7 @@ public final class ServerTrust: @unchecked Sendable {
         public var fingerprint: String
         /// The one trusted before, when this is another.
         public var previous: String?
+        public var fault = Fault.other
     }
 
     public enum Decision: Equatable, Sendable {
@@ -88,12 +106,12 @@ public final class ServerTrust: @unchecked Sendable {
 
     /// Whether to let the connection go on; a refusal is noted and told.
     @discardableResult
-    public func evaluate(host: String, port: Int, systemAccepts: Bool, fingerprint: String) -> Decision {
+    public func evaluate(host: String, port: Int, systemAccepts: Bool, fingerprint: String, fault: Fault = .other) -> Decision {
         let pinned = pin(host: host, port: port)
         let decision = Self.decide(systemAccepts: systemAccepts, shown: fingerprint, pinned: pinned)
         guard decision == .unknown || decision == .changed else { return decision }
         let refusal = Refusal(host: host, port: port, fingerprint: fingerprint,
-                              previous: decision == .changed ? pinned : nil)
+                              previous: decision == .changed ? pinned : nil, fault: fault)
         lock.lock()
         refusals[Self.key(host, port)] = refusal
         let told = observer
@@ -124,7 +142,8 @@ public final class ServerTrust: @unchecked Sendable {
             return done(.cancelAuthenticationChallenge, nil)
         }
         let fingerprint = Digest256.hex(of: SecCertificateCopyData(leaf) as Data)
-        switch store.evaluate(host: space.host, port: space.port, systemAccepts: false, fingerprint: fingerprint) {
+        let fault = error.map { Fault(code: CFErrorGetCode($0)) } ?? .other
+        switch store.evaluate(host: space.host, port: space.port, systemAccepts: false, fingerprint: fingerprint, fault: fault) {
         case .pinned: done(.useCredential, URLCredential(trust: server))
         default: done(.cancelAuthenticationChallenge, nil)
         }

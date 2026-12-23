@@ -98,12 +98,20 @@ private struct Walk {
     /// WebKit draws it on request. Returns the pictures that came out blank.
     private func openedPage(_ round: Int) async throws -> [String] {
         let name = round == 1 ? "11-artifact-open" : "11-artifact-open-\(round)"
+        // First, three seconds in and with nothing asked of the page: a capture like this came out blank
+        // in most runs, and tells a page that isn't drawn from one that is only asked about too soon.
+        await pause(3)
+        let sinceOpen = SealedWebView.latest
+        try picture("\(name)-early", sheet: true)
+        print("e2e: page \(round): after 3 s, loaded \(sinceOpen?.progress == .loaded), "
+            + "window visible \(sinceOpen?.webView.window?.occlusionState.contains(.visible) == true), "
+            + "window picture \(String(format: "%.4f", inkOfPicture("\(name)-early"))) dark")
         var sealed: SealedWebView?
         func log() { for event in sealed?.events ?? [] { print("e2e: page \(round): \(event)") } }
         do {
             try await wait("the sealed page has loaded", 30) {
-                sealed = window?.attachedSheet == nil ? nil : SealedWebView.latest
-                return sealed?.progress == .loaded
+                sealed = SealedWebView.latest
+                return sealed?.progress == .loaded && sealed?.webView.window === window?.attachedSheet
             }
         } catch {
             log()
@@ -154,15 +162,18 @@ private struct Walk {
         // A second for the window server to have what WebKit drew.
         await pause(1)
         try picture(name, sheet: true)
-        let shot = NSImage(contentsOf: folder.appendingPathComponent("\(name).png"))?
-            .cgImage(forProposedRect: nil, context: nil, hints: nil)
         var blank: [String] = []
-        for (which, picture, below) in [("webkit", drawn, 0.0), ("window", shot, 0.1)] as [(String, CGImage?, Double)] {
-            let ink = picture.map { Self.ink($0, below: below) } ?? 0
+        for (which, ink) in [("webkit", Self.ink(drawn, below: 0)), ("window", inkOfPicture(name))] {
             print("e2e: page \(round): \(which) picture, \(String(format: "%.4f", ink)) of its points are dark")
             if ink < 0.002 { blank.append("\(which) \(round)") }
         }
         return blank
+    }
+
+    /// The dark points of a picture of the sheet, under its title.
+    private func inkOfPicture(_ name: String) -> Double {
+        NSImage(contentsOf: folder.appendingPathComponent("\(name).png"))?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil).map { Self.ink($0, below: 0.1) } ?? 0
     }
 
     /// The share of dark points in a picture, leaving out its top `below` (the sheet's title).
@@ -613,6 +624,18 @@ private struct Walk {
         await pause(1)
         try picture("13-not-sent")
         try await ask("up")
+        // While another reply is written, what was not sent can't be tried again.
+        try await wait("back online", 90) { store.connection == .online }
+        try await answer(["content": (0..<20).map { "more-\($0) " }, "chunkDelayMs": 300, "finishReason": "stop"])
+        send("Something else first")
+        try await wait("Try Again waits for the reply") {
+            store.composer.streaming && replyText.contains("more-2")
+                && store.transcript.messages.contains { $0.retryBlocked && $0.role == .user }
+        }
+        await pause(0.5)
+        try picture("13b-not-sent-while-replying")
+        try await wait("that reply is finished") { !store.composer.streaming && replyText.contains("more-19") }
+        try check("then it is offered", !store.transcript.messages.contains { $0.retryBlocked })
         try await answer(["content": ["Back again."], "finishReason": "stop"])
         if let unsent = store.transcript.messages.last(where: { $0.role == .user }) { store.actions.retry(unsent.id) }
         try await wait("try again sends it", 90) { replyText.contains("Back again.") && !store.composer.streaming }

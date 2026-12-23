@@ -264,14 +264,17 @@ enum PictureRunner {
     }
 
     /// Scrolls the transcript (the widest scroll view that can move) to a fraction of its height.
+    /// As a user's hand on the trackpad does, or the transcript goes straight back to its end.
     private static func scroll(_ window: NSWindow, to fraction: CGFloat) {
         guard let content = window.contentView else { return }
         let candidates = scrollViews(in: content).filter { ($0.documentView?.frame.height ?? 0) > $0.frame.height + 1 }
         guard let target = candidates.max(by: { $0.frame.width < $1.frame.width }), let document = target.documentView else { return }
         let top = -target.contentInsets.top
         let y = max(top, (document.frame.height - target.contentView.bounds.height) * fraction)
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: target)
         target.contentView.scroll(to: NSPoint(x: 0, y: fraction == 0 ? top : y))
         target.reflectScrolledClipView(target.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: target)
     }
 
     static func capture(_ window: NSWindow, to folder: URL, name: String) throws {

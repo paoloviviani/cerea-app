@@ -219,6 +219,49 @@ private struct Deadline<Content: View>: View {
     }
 }
 
+/// A radio button or checkbox with an outline that shows. The system's own are nearly the colour of
+/// the card while empty, and look switched off.
+private struct MarkStyle: ToggleStyle {
+    var round = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration, round: round)
+    }
+
+    private struct Face: View {
+        let configuration: Configuration
+        let round: Bool
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.textScale) private var scale
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: round ? 100 : 4, style: .continuous)
+            let on = configuration.isOn
+            Button { configuration.isOn.toggle() } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    ZStack {
+                        shape.fill(on ? Color.brandSolid : Color.surface)
+                        // At least 3:1 on the card, light and dark.
+                        shape.strokeBorder(on ? Color.brandSolid : Color.inkFaint, lineWidth: 1.5)
+                        if on && round { Circle().fill(Color.onSolid).padding(4.5 * scale) }
+                        if on && !round {
+                            Image(systemName: "checkmark").textFont(9, .bold).foregroundStyle(Color.onSolid)
+                        }
+                    }
+                    .frame(width: 15 * scale, height: 15 * scale)
+                    .alignmentGuide(.firstTextBaseline) { $0.height - 3 }
+                    .accessibilityHidden(true)
+                    configuration.label
+                }
+                .contentShape(Rectangle())
+                .opacity(enabled ? 1 : 0.5)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(on ? .isSelected : [])
+        }
+    }
+}
+
 struct ApprovalCard: View {
     let approval: ApprovalState
     let actions: MacActions
@@ -343,20 +386,30 @@ struct QuestionCard: View {
                     .accessibilityLabel(field.label)
             case .toggle:
                 Toggle(L("Yes"), isOn: checked(field, "true", multiple: false)).textFont(13)
+                    .toggleStyle(MarkStyle())
             case .choice(let options, let multiple, let other):
                 let all = options + (other.map { [OptionState(value: otherTag, label: $0)] } ?? [])
                 if multiple {
                     ForEach(all, id: \.value) { option in
                         Toggle(isOn: checked(field, option.value, multiple: true)) { optionText(option) }
-                            .toggleStyle(.checkbox)
+                            .toggleStyle(MarkStyle())
                     }
                 } else {
-                    Picker(field.label, selection: Binding(
-                        get: { chosen(field).first ?? "" }, set: { draft.chosen[field.id] = [$0] })) {
-                        ForEach(all, id: \.value) { optionText($0).tag($0.value) }
+                    let choice = Binding(get: { chosen(field).first ?? "" }, set: { draft.chosen[field.id] = [$0] })
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(all, id: \.value) { option in
+                            Toggle(isOn: Binding(get: { choice.wrappedValue == option.value },
+                                                 set: { _ in choice.wrappedValue = option.value })) { optionText(option) }
+                                .toggleStyle(MarkStyle(round: true))
+                        }
                     }
-                    .pickerStyle(.radioGroup)
-                    .labelsHidden()
+                    // VoiceOver has the system's own radio group.
+                    .accessibilityRepresentation {
+                        Picker(field.label, selection: choice) {
+                            ForEach(all, id: \.value) { optionText($0).tag($0.value) }
+                        }
+                        .pickerStyle(.radioGroup)
+                    }
                 }
                 if chosen(field).contains(otherTag) {
                     TextField(other ?? "", text: text(field)).textFieldStyle(.roundedBorder).textFont(13)

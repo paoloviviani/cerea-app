@@ -14,6 +14,7 @@ struct MacRootView: View {
             case .signedIn: MainWindow(store: store)
             }
         }
+        .environment(store)
         .environment(\.textScale, (TextSize(rawValue: textSize) ?? .normal).scale)
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
         .tint(.brand)
@@ -41,7 +42,7 @@ private struct MainWindow: View {
         }
         .environment(\.showArtifact) { store.shownArtifact = $0 }
         .sheet(item: $store.shownArtifact) { artifact in
-            ArtifactSheet(artifact: artifact) { store.shownArtifact = nil }
+            ArtifactSheet(artifact: artifact) { store.shownArtifact = nil }.environment(store)
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {

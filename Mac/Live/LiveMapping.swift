@@ -19,7 +19,7 @@ struct LiveMapping {
     private func certificate(_ certificate: LiveCertificate) -> CertificateState {
         CertificateState(host: certificate.port == 443 ? certificate.host : "\(certificate.host):\(certificate.port)",
                          fingerprint: ServerTrust.shown(certificate.fingerprint), changed: certificate.previous != nil,
-                         previous: certificate.previous.map(ServerTrust.shown))
+                         previous: certificate.previous.map(ServerTrust.shown), fault: certificate.fault)
     }
 
     private func problem(_ problem: LiveSetupProblem) -> SetupProblem {
@@ -100,6 +100,7 @@ struct LiveMapping {
         out.model = message.model
         out.branch = message.branch.map { BranchState(index: $0.index, count: $0.count) }
         out.streaming = message.streaming
+        out.retryBlocked = message.retryBlocked
         return out
     }
 

@@ -76,8 +76,8 @@ extension Account {
         if var next = chat.conversation { shown(&next); chat.conversation = next }
         changed()
         let previous = chat.changing
-        changesMade += 1
-        let number = changesMade
+        chat.changes += 1
+        let number = chat.changes
         chat.changing = Task { [weak self] () -> Bool in
             _ = await previous?.value
             guard let self else { return false }
@@ -90,7 +90,7 @@ extension Account {
             case nil: return false
             }
             // A later change waits on this one, so only the last clears it.
-            if changesMade == number { chat.changing = nil }
+            if chat.changes == number { chat.changing = nil }
             changed()
             return done
         }

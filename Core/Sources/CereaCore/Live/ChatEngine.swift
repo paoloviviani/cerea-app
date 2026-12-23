@@ -70,7 +70,7 @@ public final class ChatEngine {
     var signInTask: Task<Void, Never>?
     /// Counts sign-outs, so that a sign-in finishing late does not undo one.
     private var signOuts = 0
-    /// "Change Server" was chosen: the next address asks about its certificate anew.
+    /// "Change Server" was chosen, and no other sign-in has been made since.
     private var changingServer = false
     /// A certificate the user turned down, not asked about again until a reload.
     private var dismissedCertificate: String?
@@ -146,9 +146,18 @@ public final class ChatEngine {
             env.preferences.set(nil, forKey: Key.account)
             env.preferences.set(nil, forKey: Key.model)
             env.preferences.set(old, forKey: Key.leaving)
-            Task { await finishSignOut(old) }
+            let leftByChoice = changingServer
+            Task {
+                await finishSignOut(old)
+                // Signed out there: the trust in it has done its work. A sign-out to be tried again keeps it.
+                if leftByChoice, env.preferences.string(Key.leaving) != old, let at = Self.place(old),
+                   env.preferences.string(Key.server).flatMap(Self.place).map({ $0 != at }) ?? false {
+                    forgetTrust(at)
+                }
+            }
             wipe()
         }
+        changingServer = false
         if account?.session !== session {
             account?.close()
             account = Account(session: session, engine: self)
@@ -180,10 +189,12 @@ public final class ChatEngine {
     // MARK: Signing in
 
     public func submitServer(_ typed: String) {
-        if changingServer, let server = env.preferences.string(Key.server), let at = Self.place(server) {
-            try? trust.forget(host: at.host, port: at.port)
+        // The same host and port again: its certificate is asked about anew. Another address keeps the
+        // old trust: a mistyped one changes nothing, and signing out of the old server needs it.
+        if changingServer, let old = env.preferences.string(Key.server).flatMap(Self.place),
+           let new = (try? SignInDiscovery.serverAddress(typed)).flatMap({ Self.place($0.absoluteString) }), new == old {
+            forgetTrust(old)
         }
-        changingServer = false
         dismissedCertificate = nil
         signIn(typed, replacingAccount: false, renewing: nil)
     }
@@ -251,7 +262,11 @@ public final class ChatEngine {
                     setup.certificate = Self.certificate(refusal)
                 } else {
                     var found = Self.setupProblem(error)
-                    if found == .unreachable, let better = await env.diagnose(typed) { found = better }
+                    // The system's check knows nothing of a certificate the user trusts: with one for
+                    // this server it would call a server that is down untrusted.
+                    let trusted = session.flatMap { Self.place($0.server.absoluteString) }
+                        .map { trust.pin(host: $0.host, port: $0.port) != nil } ?? false
+                    if found == .unreachable, !trusted, let better = await env.diagnose(typed) { found = better }
                     // Cancelled while asking: it stays cancelled.
                     if Task.isCancelled { return }
                     setup.problem = found
@@ -290,13 +305,18 @@ public final class ChatEngine {
 
     var trust: ServerTrust { ServerTrust.shared(directory: tokens.directory) }
 
-    private static func place(_ server: String) -> (host: String, port: Int)? {
+    private static func place(_ server: String) -> Place? {
         guard let url = URL(string: server), let host = url.host else { return nil }
-        return (host, url.port ?? (url.scheme == "http" ? 80 : 443))
+        return Place(host: host.lowercased(), port: url.port ?? (url.scheme == "http" ? 80 : 443))
     }
 
+    private struct Place: Equatable { var host: String; var port: Int }
+
+    private func forgetTrust(_ at: Place) { try? trust.forget(host: at.host, port: at.port) }
+
     private static func certificate(_ refusal: ServerTrust.Refusal) -> LiveCertificate {
-        LiveCertificate(host: refusal.host, port: refusal.port, fingerprint: refusal.fingerprint, previous: refusal.previous)
+        LiveCertificate(host: refusal.host, port: refusal.port, fingerprint: refusal.fingerprint, previous: refusal.previous,
+                        fault: refusal.fault)
     }
 
     private func watch(_ session: SignInSession) {

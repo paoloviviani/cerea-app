@@ -63,7 +63,9 @@ struct MessageView: View {
             }
             // "Not sent", under the words it is about.
             ForEach(blocks, id: \.key) { item in
-                if case .failure(let failure) = item.block { FailureView(failure: failure) { actions.retry(message.id) } }
+                if case .failure(let failure) = item.block {
+                    FailureView(failure: failure, blocked: message.retryBlocked) { actions.retry(message.id) }
+                }
             }
         }
     }
@@ -103,7 +105,9 @@ struct MessageView: View {
     private var reply: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(blocks, id: \.key) { item in
-                BlockView(block: item.block, messageID: message.id, streaming: message.streaming, store: store)
+                BlockView(block: item.block, messageID: message.id, streaming: message.streaming,
+                          retryBlocked: message.retryBlocked, store: store)
+                    .foldPlace(message.id + "/" + item.key)
             }
             if message.streaming, waitingForText {
                 HStack(spacing: 6) {

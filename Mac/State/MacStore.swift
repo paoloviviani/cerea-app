@@ -114,6 +114,7 @@ final class MacStore {
     var editing: String? = nil
     var editText = ""
     var answers: [String: AnswerDraft] = [:]
+    var folds = Folds()
     var openProjects: Set<String> = []
     @ObservationIgnored private var revealedProject: String?
     var columns = NavigationSplitViewVisibility.automatic

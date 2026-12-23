@@ -1,5 +1,22 @@
 import Foundation
 
+/// Messages that will not change, as built before. A reply that is written redraws the chat many
+/// times a second, and building every message of a long chat each time takes tens of milliseconds.
+final class TranscriptCache {
+    struct Entry {
+        var message: Message
+        /// The artifacts as they were before this message and after it.
+        var before: [String: String], after: [String: String]
+        var live: LiveMessage
+    }
+    fileprivate var entries: [String: Entry] = [:]
+    fileprivate var names: [String: String] = [:]
+    fileprivate var answers: [String] = []
+    /// The messages built, not taken from here, for the tests.
+    private(set) var built: [String] = []
+    fileprivate func note(_ id: String) { built.append(id) }
+}
+
 /// Turns a branch of a chat into what is shown. Pure: everything it needs comes in.
 struct TranscriptBuilder {
     var modelNames: [String: String] = [:]
@@ -16,40 +33,71 @@ struct TranscriptBuilder {
     /// Thumbnails by version id.
     var thumbnail: (String) -> Data? = { _ in nil }
     var conversationID = ""
+    /// A reply of the chat is being written: nothing can be tried again meanwhile.
+    var replying = false
+    var cache: TranscriptCache?
 
     func messages(tree: MessageTree, path: [Message]) -> [LiveMessage] {
         var artifacts: [String: String] = [:]
         var out: [LiveMessage] = []
         let shown = path.filter { $0.role.known != .system }
         let placed = placeAsks(shown)
-        for message in shown {
-            let user = message.role.known == .user
-            var blocks: [LiveBlock] = []
-            if user {
-                for edit in message.artifactEdits { artifacts[edit.identifier] = edit.content }
-                attachments(message.files, into: &blocks)
-                let text = message.parts.filter { $0.type.known == .text }.map(\.text).joined(separator: "\n\n")
-                if !text.isEmpty { blocks.append(.markdown(text)) }
-            } else {
-                for edit in message.artifactEdits where edit.beforeAssistant == true { artifacts[edit.identifier] = edit.content }
-                reply(message, asks: placed[message.id] ?? [], artifacts: &artifacts, into: &blocks)
-                for edit in message.artifactEdits where edit.beforeAssistant != true { artifacts[edit.identifier] = edit.content }
+        if let cache {
+            let answers = answered.map { "\($0.0.id) \($0.1)" }
+            if cache.names != modelNames || cache.answers != answers {
+                cache.entries = [:]
+                cache.names = modelNames
+                cache.answers = answers
             }
-            if let problem = unsent[message.id] { blocks.append(.notSent(problem)) }
-            var live = LiveMessage(id: message.id, role: user ? .user : .assistant, blocks: blocks)
-            live.time = parseDate(message.createdAt)
-            if !user {
-                let model = message.stats?.model ?? message.route?.model
-                    ?? message.updates.last { $0.turnStats != nil }?.turnStats?.stats.model
-                live.model = model.map { modelNames[$0] ?? $0 }
-                live.streaming = message.isUnfinished
+        }
+        for message in shown {
+            // Only what nothing outside the message can still change.
+            let settled = !message.isUnfinished && placed[message.id] == nil && unsent[message.id] == nil
+            var live: LiveMessage
+            if settled, let held = cache?.entries[message.id], held.message == message, held.before == artifacts {
+                live = held.live
+                artifacts = held.after
+            } else {
+                let before = artifacts
+                live = build(message, asks: placed[message.id] ?? [], artifacts: &artifacts)
+                cache?.note(message.id)
+                // A picture's thumbnail comes later, and can be let go again.
+                let pictures = live.blocks.contains { if case .images = $0 { true } else { false } }
+                cache?.entries[message.id] = settled && !pictures
+                    ? .init(message: message, before: before, after: artifacts, live: live) : nil
             }
             if let position = tree.position(of: message.id), position.count > 1 {
                 (live.branchIndex, live.branchCount) = (position.index, position.count)
             }
+            if replying, live.blocks.contains(where: \.offersRetry) { live.retryBlocked = true }
             out.append(live)
         }
         return out
+    }
+
+    private func build(_ message: Message, asks: [Approval], artifacts: inout [String: String]) -> LiveMessage {
+        let user = message.role.known == .user
+        var blocks: [LiveBlock] = []
+        if user {
+            for edit in message.artifactEdits { artifacts[edit.identifier] = edit.content }
+            attachments(message.files, into: &blocks)
+            let text = message.parts.filter { $0.type.known == .text }.map(\.text).joined(separator: "\n\n")
+            if !text.isEmpty { blocks.append(.markdown(text)) }
+        } else {
+            for edit in message.artifactEdits where edit.beforeAssistant == true { artifacts[edit.identifier] = edit.content }
+            reply(message, asks: asks, artifacts: &artifacts, into: &blocks)
+            for edit in message.artifactEdits where edit.beforeAssistant != true { artifacts[edit.identifier] = edit.content }
+        }
+        if let problem = unsent[message.id] { blocks.append(.notSent(problem)) }
+        var live = LiveMessage(id: message.id, role: user ? .user : .assistant, blocks: blocks)
+        live.time = parseDate(message.createdAt)
+        if !user {
+            let model = message.stats?.model ?? message.route?.model
+                ?? message.updates.last { $0.turnStats != nil }?.turnStats?.stats.model
+            live.model = model.map { modelNames[$0] ?? $0 }
+            live.streaming = message.isUnfinished
+        }
+        return live
     }
 
     /// Each open ask goes to the message it names, or to the last reply when it names none here.

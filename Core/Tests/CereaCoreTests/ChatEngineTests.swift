@@ -40,6 +40,8 @@ final class FakeChats: @unchecked Sendable {
     private var holds: [String: Hold] = [:]
     /// Answers to images, failing this many first.
     var imageFailures = 0
+    /// Changes of a conversation to refuse, counted when they arrive.
+    var patchFailures = 0
     private(set) var log: [String] = []
     private(set) var posts: [String] = []
     private(set) var stops: [String] = []
@@ -136,7 +138,9 @@ final class FakeChats: @unchecked Sendable {
             guard let chat = locked({ chats.first { $0.id == path[1] } }) else { return problem(404, "not_found") }
             return .json(json(conversation(chat.id, chat.title)))
         case ("PATCH", 2, "conversations"):
+            let fail = locked { let fail = patchFailures > 0; if fail { patchFailures -= 1 }; return fail }
             wait("patch")
+            if fail { return problem(500, "internal") }
             return .json(json(locked {
                 let i = chats.firstIndex { $0.id == path[1] }!
                 if let title = body["title"] as? String { chats[i].title = title }

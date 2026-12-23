@@ -152,6 +152,7 @@ final class LiveDriver {
     private func forget() {
         store.drafts = Drafts()
         store.answers = [:]
+        store.folds = Folds()
         store.selection = nil
         store.search = ""
     }
@@ -165,6 +166,7 @@ final class LiveDriver {
         if !state.accountKey.isEmpty, state.accountKey != store.drafts.account {
             if store.drafts.claim(state.accountKey) {
                 store.answers = [:]
+                store.folds = Folds()
                 store.selection = nil
                 store.search = ""
             }

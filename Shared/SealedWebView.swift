@@ -197,6 +197,9 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     func load(_ url: URL) { webView.load(URLRequest(url: url)) }
 
     func close() {
+        #if DEBUG
+        if Self.latest === self { Self.latest = nil }
+        #endif
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         webView.navigationDelegate = nil

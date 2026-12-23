@@ -12,6 +12,8 @@ final class Chat {
     let created = Date()
 
     var tree = MessageTree()
+    /// What is built of it for the screen.
+    let built = TranscriptCache()
     var conversation: Conversation?
     /// Older messages not read yet.
     var cursor: String?
@@ -40,6 +42,8 @@ final class Chat {
     var moves = 0
     /// A change of model or effort on its way.
     var changing: Task<Bool, Never>?
+    /// How many were asked for: only the last one clears `changing`.
+    var changes = 0
     /// Deleted while it was being made: delete it on the server once it is there.
     var deleted = false
     /// A name the user gave before it existed.
@@ -191,12 +195,14 @@ extension Account {
     private func apply(_ page: Page<Message>, to chat: Chat) {
         var messages = page.items
         // What a follower is reading is newer than what the list had.
-        for (i, message) in messages.enumerated() where chat.followers[message.id] != nil {
-            if let held = chat.tree[message.id] {
-                messages[i].parts = held.parts
-                messages[i].updates = held.updates
-                messages[i].status = held.status
-            }
+        // So is what was shown of one that is followed no longer: a Stop and the next follower go on from there.
+        for (i, message) in messages.enumerated() {
+            guard let held = chat.tree[message.id], chat.followers[message.id] != nil
+                    || (message.isUnfinished && held.eventNumber ?? 0 > message.eventNumber ?? 0) else { continue }
+            messages[i].parts = held.parts
+            messages[i].updates = held.updates
+            messages[i].status = held.status
+            messages[i].eventNumber = held.eventNumber
         }
         // One being followed that this page does not have yet stays.
         for id in chat.followers.keys where !messages.contains(where: { $0.id == id }) {

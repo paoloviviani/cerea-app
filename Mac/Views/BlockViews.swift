@@ -7,6 +7,7 @@ struct BlockView: View {
     let block: BlockState
     let messageID: String
     let streaming: Bool
+    var retryBlocked = false
     @Bindable var store: MacStore
     @Environment(\.showArtifact) private var show
 
@@ -28,7 +29,7 @@ struct BlockView: View {
             QuestionCard(question: question, actions: actions,
                          draft: Binding(get: { store.answers[question.id] ?? AnswerDraft() },
                                         set: { store.answers[question.id] = $0 }))
-        case .failure(let failure): FailureView(failure: failure) { actions.retry(messageID) }
+        case .failure(let failure): FailureView(failure: failure, blocked: retryBlocked) { actions.retry(messageID) }
         case .stopped:
             Label(L("Stopped"), systemImage: "stop.circle").textFont(12).foregroundStyle(Color.inkFaint)
         case .compaction(let running):
@@ -45,19 +46,26 @@ struct BlockView: View {
 
 /// A quiet line that opens to show more.
 struct FoldRow<Header: View, Content: View>: View {
-    var startsOpen = false
-    var opens = true
-    @ViewBuilder var label: Header
-    @ViewBuilder var content: Content
-    @State private var toggled: Bool? = nil
+    var startsOpen: Bool
+    var opens: Bool
+    var label: Header
+    var content: Content
+    private var fold = Fold("fold")
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var open: Bool { toggled ?? startsOpen }
+    private var open: Bool { fold.isOpen(startsOpen) }
+
+    init(startsOpen: Bool = false, opens: Bool = true, @ViewBuilder label: () -> Header, @ViewBuilder content: () -> Content) {
+        self.startsOpen = startsOpen
+        self.opens = opens
+        self.label = label()
+        self.content = content()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { toggled = !open }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { fold.set(!open) }
             } label: {
                 HStack(spacing: 6) {
                     label
@@ -134,8 +142,8 @@ struct ToolRow: View {
             }
         } content: {
             VStack(alignment: .leading, spacing: 8) {
-                if let arguments = tool.arguments { MonoBox(title: L("Arguments"), text: arguments) }
-                if let result = tool.result { MonoBox(title: L("Result"), text: result) }
+                if let arguments = tool.arguments { MonoBox(title: L("Arguments"), text: arguments).foldPlace("arguments") }
+                if let result = tool.result { MonoBox(title: L("Result"), text: result).foldPlace("result") }
             }
         }
     }
@@ -146,11 +154,17 @@ struct MonoBox: View {
     let title: String
     let text: String
     /// Long results fold after this many lines or many characters; approvals pass nil and show everything.
-    var lines: Int? = 14
-    @State private var all = false
+    var lines: Int?
+    private var fold = Fold("all")
+
+    init(title: String, text: String, lines: Int? = 14) {
+        self.title = title
+        self.text = text
+        self.lines = lines
+    }
 
     var body: some View {
-        let short = all ? nil : lines.flatMap { FoldedText.preview(text, lines: $0) }
+        let short = fold.isOpen() ? nil : lines.flatMap { FoldedText.preview(text, lines: $0) }
         let folded = short != nil
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -166,7 +180,7 @@ struct MonoBox: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10).padding(.bottom, 8)
             if folded {
-                Button(L("Show All")) { all = true }
+                Button(L("Show All")) { fold.set(true) }
                     .buttonStyle(.link).textFont(11).padding(.horizontal, 10).padding(.bottom, 8)
             }
         }
@@ -369,12 +383,14 @@ private func stateWord(_ state: RunState) -> String {
 
 struct SubAgentView: View {
     let agent: SubAgentState
-    @State private var toggled: Bool? = nil
-    private var open: Bool { toggled ?? agent.startsOpen }
+    private var fold = Fold("agent")
+    private var open: Bool { fold.isOpen(agent.startsOpen) }
+
+    init(agent: SubAgentState) { self.agent = agent }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { toggled = !open } label: {
+            Button { fold.set(!open) } label: {
                 HStack(spacing: 8) {
                     RunIcon(state: agent.state, idle: "person.2").textFont(12).frame(width: 16)
                     Text(verbatim: agent.title).textFont(13, .medium).lineLimit(1).truncationMode(.tail)
@@ -391,7 +407,7 @@ struct SubAgentView: View {
             if open {
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(agent.steps) { ToolRow(tool: $0) }
+                    ForEach(agent.steps) { ToolRow(tool: $0).foldPlace($0.id) }
                     if let report = agent.report { MarkdownText(text: report, size: 13).padding(.top, 4) }
                     if agent.steps.isEmpty && agent.report == nil {
                         Text(agent.state == .running ? L("Working…") : L("No steps to show."))
@@ -430,6 +446,8 @@ struct TaskView: View {
 
 struct FailureView: View {
     let failure: FailureState
+    /// A reply is being written: nothing is tried again until it is done.
+    var blocked = false
     let retry: () -> Void
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -441,6 +459,7 @@ struct FailureView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if failure.canRetry {
                     Button(L("Try Again"), action: retry).buttonStyle(AppButtonStyle()).padding(.top, 6)
+                        .disabled(blocked)
                 }
             }
         }

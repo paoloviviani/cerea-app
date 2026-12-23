@@ -34,6 +34,7 @@ struct CertificateState: Equatable {
     var changed: Bool
     /// The one trusted before, when it changed.
     var previous: String? = nil
+    var fault = ServerTrust.Fault.unknownIssuer
 }
 
 enum Connection: Equatable { case online, connecting, offline }
@@ -96,6 +97,8 @@ struct MessageState: Identifiable, Equatable {
     var model: String? = nil
     var branch: BranchState? = nil
     var streaming = false
+    /// "Try Again" on it is not taken now: a reply is being written.
+    var retryBlocked = false
 
     /// The written text, without reasoning, tools and cards: what "Copy" takes.
     var text: String {

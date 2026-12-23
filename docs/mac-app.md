@@ -14,10 +14,13 @@ subject.
 - `Shared/SealedWebView.swift` shows HTML artifacts (and is what the trial app tests).
 - A self-signed certificate: the system's check runs first; only when it fails is the user shown the
   SHA-256 fingerprint. Trust is for that certificate at that host and port, kept in `certificates.json`
-  (0600, beside the tokens); another certificate there is refused. "Change Server…" removes it
+  (0600, beside the tokens); another certificate there is refused. The screen says why the system refused it.
+  "Change Server…" removes it at once when the new address has the same host and port, and otherwise once
+  the old server is signed out of
   (`SignIn/ServerTrust.swift`, used by every `URLSession` that talks to the server).
 - Sign-out and another account remove downloaded files, pasted pictures and delivered notifications.
-- A page from the assistant is not opened when this macOS lacks a layer of the sealed view.
+- A page from the assistant is not opened when this macOS lacks a layer of the sealed view. It shows
+  progress until it has loaded, and says so if it can't.
 - Not done: dictation, schedules, agent sessions, terminals, maths.
 
 ## End to end
@@ -60,4 +63,5 @@ question, and a run that sticks there still passes, without `29-delete`.
 - What an approval shows is plain text through `PlainText.visible`: no Markdown, nothing cut.
 - The transcript stops following only on a user's scroll (`StickToBottom`); content that grows while no
   reply is written, such as an opened fold, stays put.
-- What is typed or chosen lives in `MacStore`, not in rows of a lazy list.
+- What is typed, chosen or unfolded lives in `MacStore`, not in rows of a lazy list.
+- What is built for a finished message is kept (`TranscriptCache`): only what changes is built again.

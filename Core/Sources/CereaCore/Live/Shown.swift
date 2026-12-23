@@ -48,6 +48,8 @@ extension Account {
         }
         var builder = TranscriptBuilder()
         builder.conversationID = chat.id
+        builder.cache = chat.built
+        builder.replying = streaming
         builder.modelNames = Dictionary((models.map { ($0.id, $0.name) } + customModels.map { ("custom:" + $0.id, $0.name) }),
                                         uniquingKeysWith: { a, _ in a })
         builder.approvals = approvals.filter { $0.conversationId == chat.id }
