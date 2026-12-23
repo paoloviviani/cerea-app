@@ -54,9 +54,9 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
             UNUserNotificationCenter.current().delegate = self
             // Turned off in System Settings since it was asked.
             if notificationSettings.replies || notificationSettings.approvals {
-                UNUserNotificationCenter.current().getNotificationSettings { settings in
+                UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
                     let blocked = settings.authorizationStatus == .denied
-                    Task { @MainActor in store.notifications.blocked = blocked }
+                    Task { @MainActor in self?.store?.notifications.blocked = blocked }
                 }
             }
         }
