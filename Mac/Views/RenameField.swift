@@ -33,19 +33,25 @@ struct RenameField: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(done: done) }
 
     final class Field: NSTextField {
-        private var asked = false
+        /// One run of asking for each time the row comes into a window: SwiftUI can take it out and
+        /// put it back while the sidebar opens.
+        private var asking = 0
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard window != nil, !asked else { return }
-            asked = true
-            DispatchQueue.main.async { [weak self] in self?.take(tries: 25, held: 0) }
+            asking += 1
+            guard window != nil else { return }
+            #if DEBUG
+            print("rename: the field is in the window")
+            #endif
+            let run = asking
+            DispatchQueue.main.async { [weak self] in self?.take(run, tries: 25, held: 0) }
         }
 
         /// A sidebar that was hidden can refuse, or drop the keyboard again as it slides in: this
         /// asks until the field has kept it for a second.
-        private func take(tries: Int, held: Int) {
-            guard tries > 0, held < 5, let window else { return }
+        private func take(_ run: Int, tries: Int, held: Int) {
+            guard run == asking, tries > 0, held < 5, let window else { return }
             let has = currentEditor() != nil
             if !has {
                 let taken = window.makeFirstResponder(self)
@@ -54,7 +60,7 @@ struct RenameField: NSViewRepresentable {
                 #endif
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-                self?.take(tries: tries - 1, held: has ? held + 1 : 0)
+                self?.take(run, tries: tries - 1, held: has ? held + 1 : 0)
             }
         }
     }
