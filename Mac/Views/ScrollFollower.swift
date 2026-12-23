@@ -99,7 +99,11 @@ struct ScrollFollower: NSViewRepresentable {
         private func moved(again: Bool = false) {
             guard !moving, let now = measure() else { return }
             if let new = enclosingScrollView?.contentView.bounds.size, new != size {
-                if size != .zero { settleUntil = Date().addingTimeInterval(0.5) }
+                if size != .zero {
+                    settleUntil = Date().addingTimeInterval(0.5)
+                    // One more look once the layout has settled: it may have stopped short.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in self?.moved(again: true) }
+                }
                 size = new
             }
             if let target = stick.observe(offset: now.offset, content: now.content, viewport: now.viewport,

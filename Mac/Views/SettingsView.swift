@@ -27,9 +27,9 @@ struct MacSettingsView: View {
             }
             Section {
                 HStack {
-                    Button(L("Change Server…")) { store.actions.changeServer() }
+                    Button(L("Change Server…")) { store.actions.changeServer() }.tint(.brand)
                     Spacer()
-                    Button(L("Sign Out")) { store.actions.signOut() }
+                    Button(L("Sign Out")) { store.actions.signOut() }.tint(.brand)
                 }
             }
         }
@@ -64,7 +64,7 @@ struct MacSettingsView: View {
                     HStack {
                         Label(L("Notifications are off for Cerea."), systemImage: "bell.slash")
                         Spacer()
-                        Button(L("Open System Settings")) { store.actions.openSystemNotifications() }
+                        Button(L("Open System Settings")) { store.actions.openSystemNotifications() }.tint(.brand)
                     }
                 }
             }
@@ -81,13 +81,9 @@ struct MacSettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Read from the bundle: asking the system's icon service waited for ever on the CI Mac.
-    private static let icon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
-        .flatMap(NSImage.init(contentsOf:)) ?? NSImage()
-
     private var about: some View {
         VStack(spacing: 8) {
-            Image(nsImage: Self.icon).resizable().frame(width: 72, height: 72).accessibilityHidden(true)
+            Image("Mountain").resizable().scaledToFit().frame(width: 128, height: 42).accessibilityHidden(true)
             Text(verbatim: "Cerea").font(.title2.weight(.semibold))
             Text(L("Version \(store.about.version)")).foregroundStyle(.secondary).textSelection(.enabled)
             Link(L("Source code and updates"), destination: store.about.project)

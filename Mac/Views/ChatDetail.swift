@@ -57,7 +57,7 @@ struct ChatDetail: View {
                     Divider()
                     Button(L("Delete…"), role: .destructive) { store.confirmingDelete = store.selection }
                 } label: {
-                    Label(L("Chat actions"), systemImage: "ellipsis.circle")
+                    Label(L("Chat actions"), systemImage: "ellipsis")
                 }
                 .menuIndicator(.hidden)
                 .tint(.ink)

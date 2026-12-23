@@ -31,3 +31,5 @@ contrast, larger text) and quits. They are what the window server shows of the a
 needed), at the screen's scale: the Mac job adds a 2x virtual display (`scripts/retina-display.m`) and uploads them
 as the `mac-pictures` artifact. The app's own drawing (`cacheDisplay`) is not used: on macOS 26 it loses the glass
 sidebar. Menus and context menus are not pictured; "more contrast" shows the app's colours, not the system controls'.
+The CI Mac's icon service sometimes stops answering, which hangs any alert: Settings is pictured before the delete
+question, and a run that sticks there still passes, without `29-delete`.
