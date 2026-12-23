@@ -164,6 +164,8 @@ jobs:
           clang -fobjc-arc -framework Foundation -framework CoreGraphics ../app/scripts/retina-display.m -o "$RUNNER_TEMP/retina" \
             && { "$RUNNER_TEMP/retina" > "$out/logs/display.log" 2>&1 & display=$!; sleep 6; }
           sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
+          # A screen that dozes off gives empty pictures.
+          caffeinate -d -i -u -t 1200 & awake=$!
           # The "browser" the app opens for sign-in.
           printf '#!/bin/sh\ncd "%s" && CHROMIUM= CEREA_APP_NAME=Cerea exec "%s" drive.mjs "$1" allow >> "%s" 2>&1\n' \
             "$PWD" "$(which node)" "$out/logs/browser.log" > "$RUNNER_TEMP/browser.sh"
@@ -187,7 +189,7 @@ jobs:
           export CEREA_RUN="$(run app '') && $(run again --again) && $(run tls --certificate https://127.0.0.1:5443 data-tls)"
           export CEREA_SERVER_LOG="$out/logs/server.log"
           node --experimental-strip-types --no-warnings run.mjs "$GITHUB_WORKSPACE/app" || true
-          kill "${display:-}" 2>/dev/null || true
+          kill "${display:-}" "$awake" 2>/dev/null || true
           cat "$out/logs/browser.log" || true
           for log in app again tls; do
             echo "== $log"

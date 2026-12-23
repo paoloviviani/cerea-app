@@ -278,13 +278,25 @@ enum PictureRunner {
         // Activation can be refused while the machine settles: ask again rather than picture an idle window.
         if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
         window.displayIfNeeded()
-        guard let image = windowImage(window.windowNumber),
+        var found = windowImage(window.windowNumber)
+        // The window server now and then hands back nothing but transparency: asked again.
+        for _ in 0..<10 where found.map(isBlank) ?? true {
+            window.orderFrontRegardless()
+            window.display()
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+            found = windowImage(window.windowNumber)
+        }
+        guard let image = found, !isBlank(image),
               let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
             throw Failure(what: "no picture for \(name)")
         }
         try png.write(to: folder.appendingPathComponent("\(name).png"))
         lastPicture = Date()
         print("\(name) \(image.width)x\(image.height)\(NSApp.isActive ? "" : " (app not active)")")
+    }
+
+    private static func isBlank(_ image: CGImage) -> Bool {
+        NSBitmapImageRep(cgImage: image).colorAt(x: image.width / 2, y: image.height / 2)?.alphaComponent == 0
     }
 
     /// What the window server shows of one of our windows. The call is gone from the SDK but still
