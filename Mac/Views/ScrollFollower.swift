@@ -68,6 +68,8 @@ struct ScrollFollower: NSViewRepresentable {
                 })
             }
             moved()
+            // A long chat is still being laid out when it opens.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.moved() }
         }
 
         /// How far down, and how tall, counting the insets the toolbar adds.
@@ -90,9 +92,11 @@ struct ScrollFollower: NSViewRepresentable {
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
             scroll.reflectScrolledClipView(clip)
             moving = false
+            if let now = measure() { stick.moved(to: now.offset) }
         }
 
-        private func moved() {
+        /// `again` is the second look after a scroll: what changed during it sent no word.
+        private func moved(again: Bool = false) {
             guard !moving, let now = measure() else { return }
             if let new = enclosingScrollView?.contentView.bounds.size, new != size {
                 if size != .zero { settleUntil = Date().addingTimeInterval(0.5) }
@@ -101,6 +105,7 @@ struct ScrollFollower: NSViewRepresentable {
             if let target = stick.observe(offset: now.offset, content: now.content, viewport: now.viewport,
                                           byUser: userScrolling, settling: Date() < settleUntil) {
                 scroll(to: target)
+                if !again { DispatchQueue.main.async { [weak self] in self?.moved(again: true) } }
             }
             offer()
         }

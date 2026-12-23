@@ -34,15 +34,19 @@ public struct StickToBottom: Equatable, Sendable {
         lastMaxOffset = maxOffset
         showsJump = !following && distance > max(slack, viewport * 0.25)
         guard following, !byUser, distance > 0.5 else { return nil }
-        lastOffset = maxOffset
         return maxOffset
+    }
+
+    /// Where a scroll this asked for really ended: a view still laying out can stop it short, and
+    /// that must not look like the user going up.
+    public mutating func moved(to offset: Double) {
+        lastOffset = offset
     }
 
     /// The user asked for the latest, or sent a message.
     public mutating func jump() -> Double {
         following = true
         showsJump = false
-        lastOffset = lastMaxOffset
         return lastMaxOffset
     }
 }

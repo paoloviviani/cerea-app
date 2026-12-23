@@ -78,6 +78,15 @@ final class StickToBottomTests: XCTestCase {
         XCTAssertTrue(s.following)
     }
 
+    func testAScrollThatStopsShortIsNotTheUserGoingUp() {
+        var s = StickToBottom()
+        _ = s.observe(offset: 500, content: 1000, viewport: 500)
+        XCTAssertEqual(s.observe(offset: 500, content: 1400, viewport: 500), 900)
+        s.moved(to: 640)
+        XCTAssertEqual(s.observe(offset: 640, content: 1400, viewport: 500), 900)
+        XCTAssertTrue(s.following)
+    }
+
     func testAResizeIsNotAScroll() {
         var s = StickToBottom()
         _ = s.observe(offset: 500, content: 1000, viewport: 500)

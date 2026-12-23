@@ -85,6 +85,10 @@ enum PictureRunner {
         guard let folder, let store, let driver else { exit(2) }
         setvbuf(stdout, nil, _IOLBF, 0)
         watch()
+        // An alert asks the system's icon service for the app's icon, and on the CI Mac that can wait for ever.
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let icon = NSImage(contentsOf: url) {
+            NSApp.applicationIconImage = icon
+        }
         Task { @MainActor in
             do {
                 try await run(folder: folder, store: store, driver: driver)
@@ -157,17 +161,6 @@ enum PictureRunner {
                     try capture(window, to: folder, name: "\(shot.name)-\(look)\(label)")
                 }
             }
-            // The delete question is a sheet, a window of its own: picture it over the window.
-            driver.reset()
-            resize(window, to: large)
-            store.select("markdown")
-            await pause(0.5)
-            store.confirmingDelete = "markdown"
-            await pause(1.2)
-            if let sheet = window.attachedSheet { try capture(sheet, to: folder, name: "29-delete-\(look)") }
-            else { print("no sheet for the delete question") }
-            store.confirmingDelete = nil
-            await pause(0.8)
         }
 
         // Variations: more contrast, larger text.
@@ -195,6 +188,22 @@ enum PictureRunner {
         }
         Palette.forceHighContrast = false
         defaults.removeObject(forKey: "textSize")
+
+        // Alerts and the Settings window last: they are what has hung the CI Mac, and by now the rest is safe.
+        for (look, appearance) in looks {
+            NSApp.appearance = NSAppearance(named: appearance)
+            // The delete question is a sheet, a window of its own: picture it over the window.
+            driver.reset()
+            resize(window, to: large)
+            store.select("markdown")
+            await pause(0.5)
+            store.confirmingDelete = "markdown"
+            await pause(1.2)
+            if let sheet = window.attachedSheet { try capture(sheet, to: folder, name: "29-delete-\(look)") }
+            else { print("no sheet for the delete question") }
+            store.confirmingDelete = nil
+            await pause(0.8)
+        }
 
         // Settings last, in the real Settings window.
         print("opening settings")
