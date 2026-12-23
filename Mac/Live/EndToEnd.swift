@@ -314,6 +314,7 @@ private struct Walk {
             store.selection != nil && store.transcript.chat == store.selection && !store.transcript.messages.isEmpty
         }
         try await wait("what was typed is still there") { store.drafts[store.selection] == "Not sent yet" }
+        try await wait("the keyboard is in the composer", 10) { window?.firstResponder is ComposerTextView.TextView }
         await pause(1.5)
         try picture("40-relaunched")
         store.actions.signOut()

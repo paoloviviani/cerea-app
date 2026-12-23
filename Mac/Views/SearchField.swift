@@ -15,6 +15,9 @@ struct SearchField: NSViewRepresentable {
         field.sendsSearchStringImmediately = true
         field.setAccessibilityLabel(placeholder)
         context.coordinator.focus = focus
+        // A new window hands the keyboard to its first field: here that is the composer's to take.
+        field.refusesFirstResponder = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak field] in field?.refusesFirstResponder = false }
         return field
     }
 
