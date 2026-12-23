@@ -72,15 +72,6 @@ final class CereaClientTests: APITestCase {
         XCTAssertFalse("\(String(describing: error))".contains("SECRET"))
     }
 
-    func testSendingIsNotAvailableYet() async throws {
-        let sender: MessageSender = UnavailableSender()
-        let message = OutgoingMessage(conversationID: "c", text: "hi")
-        XCTAssertNotEqual(message.messageID, message.replyID)
-        let error = await failure { try await sender.send(message) }
-        XCTAssertEqual(error as? SendingUnavailable, SendingUnavailable())
-        XCTAssertTrue(fake.requests.filter { $0.route.contains("conversations") }.isEmpty)
-    }
-
     // MARK: Downloads
 
     /// A version of `content`, served with ranges, an ETag and `If-Range` as the server does.

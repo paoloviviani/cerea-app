@@ -7,8 +7,8 @@ public enum ErrorCode: String, Sendable {
          precondition_failed, already_answered, no_longer_waiting, limit_reached, body_too_large,
          file_too_large, unsupported_media_type, unsupported_file_type, range_not_satisfiable, rate_limited,
          `internal`, upstream_error, unavailable, gateway_unavailable, upstream_timeout, settings_too_large
-    /// Of sending (ADR 0169, section 7), not in the contract yet.
-    case reply_running
+    /// Of sending (ADR 0169, section 7).
+    case reply_running, send_mismatch, id_in_use
     /// The app's own: an answer it could not read.
     case bad_response
 }
