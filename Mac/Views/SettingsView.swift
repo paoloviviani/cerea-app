@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-// Each tab has a set height: a grouped form is a scroll view and has no height of its own.
 struct MacSettingsView: View {
     @Bindable var store: MacStore
     @AppStorage("appearance") private var appearance = "system"
@@ -35,7 +34,7 @@ struct MacSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 270)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var look: some View {
@@ -55,7 +54,7 @@ struct MacSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 190)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var notifications: some View {
@@ -79,12 +78,16 @@ struct MacSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: store.notifications.blocked ? 310 : 250)
+        .fixedSize(horizontal: false, vertical: true)
     }
+
+    /// Read from the bundle: asking the system's icon service waited for ever on the CI Mac.
+    private static let icon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+        .flatMap(NSImage.init(contentsOf:)) ?? NSImage()
 
     private var about: some View {
         VStack(spacing: 8) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72).accessibilityHidden(true)
+            Image(nsImage: Self.icon).resizable().frame(width: 72, height: 72).accessibilityHidden(true)
             Text(verbatim: "Cerea").font(.title2.weight(.semibold))
             Text(L("Version \(store.about.version)")).foregroundStyle(.secondary).textSelection(.enabled)
             Link(L("Source code and updates"), destination: store.about.project)
@@ -92,6 +95,5 @@ struct MacSettingsView: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity)
-        .frame(height: 250)
     }
 }
