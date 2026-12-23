@@ -258,7 +258,8 @@ final class SenderTests: APITestCase {
         do {
             _ = try await sender.send(OutgoingMessage(conversationID: "c1", text: "hi"))
             XCTFail("lost")
-        } catch { XCTAssertEqual(error as? SignInError, .unavailable(retryAfter: nil)) }
+        // Linux reports the cut answer as no answer, Apple's URLSession as one it can't read.
+        } catch { XCTAssertTrue(APISender.repeatable(error) != nil, "\(error)") }
         XCTAssertEqual(chats.posts.count, 4)
     }
 

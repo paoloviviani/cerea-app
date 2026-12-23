@@ -204,11 +204,13 @@ try {
 	await until(`${MOCK_OPENAI_ORIGIN}/__control/health`);
 	oidc = await startMockOidc(0, { browser: { sub: "core-1", name: "Core Tester", email: "core@example.org" } });
 	const database = `api-real-${Date.now()}`;
+	// The port the database took: another one when the usual port is still busy.
+	const mongo = output.join("").match(/\[e2e-db\] listening on (mongodb:\/\/\S+?)\/?\s/)?.[1] ?? E2E_MONGO_URL;
 	serve = () =>
 		(app = start(process.execPath, ["server.js"], {
 			...process.env, ...env,
 			HOST: "127.0.0.1", PORT: String(APP_PORT), PUBLIC_ORIGIN: origin, ORIGIN: origin,
-			MONGODB_URL: E2E_MONGO_URL, MONGODB_DB_NAME: database,
+			MONGODB_URL: mongo, MONGODB_DB_NAME: database,
 			COOKIE_NAME: "api-real",
 			OPENID_CLIENT_ID: "cerea-e2e", OPENID_CLIENT_SECRET: "cerea-e2e-secret",
 			OPENID_PROVIDER_URL: oidc.issuer, OPENID_SCOPES: "openid profile email", OPENID_NAME_CLAIM: "name",

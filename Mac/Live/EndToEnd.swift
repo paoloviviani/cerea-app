@@ -164,7 +164,7 @@ private struct Walk {
         store.select(nil)
         let question: [String: Any] = ["questions": [["question": "Which colour?", "header": "Colour", "multiSelect": false,
                                                       "options": [["label": "Blue", "description": "Like the sea"],
-                                                                  ["label": "Green", "description": "Like a field"]]]]]]
+                                                                  ["label": "Green", "description": "Like a field"]]]]]
         let arguments = String(decoding: try JSONSerialization.data(withJSONObject: question), as: UTF8.self)
         try await answer(["content": [], "toolCalls": [["id": "call-1", "name": "ask_user_question", "arguments": arguments]],
                           "finishReason": "tool_calls"])
