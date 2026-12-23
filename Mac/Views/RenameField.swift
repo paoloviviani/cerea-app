@@ -39,11 +39,14 @@ struct RenameField: NSViewRepresentable {
             super.viewDidMoveToWindow()
             guard window != nil, !asked else { return }
             asked = true
-            for delay in [0.0, 0.4] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                    if let self, currentEditor() == nil { window?.makeFirstResponder(self) }
-                }
-            }
+            DispatchQueue.main.async { [weak self] in self?.take(tries: 20) }
+        }
+
+        /// A sidebar that was hidden can refuse for a while.
+        private func take(tries: Int) {
+            guard tries > 0, let window, currentEditor() == nil else { return }
+            window.makeFirstResponder(self)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.take(tries: tries - 1) }
         }
     }
 
