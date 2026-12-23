@@ -25,7 +25,7 @@ class LiveFixCase: EngineTestCase {
     func replied() async { await until { !$0.composer.streaming && Self.texts($0).last == "Hello world." } }
 
     /// Holds the next call of this kind and waits for it to arrive after `start`.
-    func held(_ kind: String, _ start: () -> Void) async -> DispatchSemaphore {
+    func held(_ kind: String, _ start: @escaping () -> Void) async -> DispatchSemaphore {
         var gate: DispatchSemaphore!
         await withCheckedContinuation { (arrived: CheckedContinuation<Void, Never>) in
             gate = chats.hold(kind) { arrived.resume() }
@@ -42,7 +42,7 @@ class LiveFixCase: EngineTestCase {
     }
 
     /// For what changes no state when it happens.
-    func eventually(_ check: () -> Bool, each: () -> Void = {}) async {
+    func eventually(_ check: @escaping () -> Bool, each: @escaping () -> Void = {}) async {
         while !check() {
             each()
             try? await Task.sleep(nanoseconds: 5_000_000)
