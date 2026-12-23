@@ -2,6 +2,7 @@
 import AppKit
 import CereaCore
 import SwiftUI
+import WebKit
 
 /// Debug builds only, for runs against a test server:
 /// `--server <address>` connects to it, `--browser <program>` gets the sign-in address in place of
@@ -91,6 +92,91 @@ private struct Walk {
     func picture(_ name: String, sheet: Bool = false) throws {
         guard let window else { throw Failure(description: "no window") }
         try PictureRunner.capture(sheet ? window.attachedSheet ?? window : window, to: folder, name: name)
+    }
+
+    /// Asks the open page what it shows, and pictures it twice: as the window server has it, and as
+    /// WebKit draws it on request. Returns the pictures that came out blank.
+    private func openedPage(_ round: Int) async throws -> [String] {
+        let name = round == 1 ? "11-artifact-open" : "11-artifact-open-\(round)"
+        var sealed: SealedWebView?
+        func log() { for event in sealed?.events ?? [] { print("e2e: page \(round): \(event)") } }
+        do {
+            try await wait("the sealed page has loaded", 30) {
+                sealed = window?.attachedSheet == nil ? nil : SealedWebView.latest
+                return sealed?.progress == .loaded
+            }
+        } catch {
+            log()
+            throw error
+        }
+        guard let sealed else { throw Failure(description: "no sealed view") }
+        let view = sealed.webView!
+
+        let script = """
+            const frame = await Promise.race([
+              new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => ok('drawn')))),
+              new Promise(ok => setTimeout(() => ok('no frame in 5 s'), 5000))]);
+            const box = document.querySelector('h1').getBoundingClientRect();
+            return JSON.stringify({text: document.body.innerText, window: [innerWidth, innerHeight],
+              heading: [box.x, box.y, box.width, box.height], visibility: document.visibilityState, frame: frame});
+            """
+        var said: String?
+        view.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
+            switch result {
+            case .success(let value): said = "\(value)"
+            case .failure(let error): said = "error: \(error)"
+            }
+        }
+        try await wait("the page says what it shows", 15) { said != nil }
+        let answer = said ?? ""
+        log()
+        print("e2e: page \(round): \(answer)")
+        print("e2e: page \(round): view \(view.frame) in \(view.superview?.bounds ?? .zero), hidden \(view.isHiddenOrHasHiddenAncestor), "
+            + "window visible \(view.window?.occlusionState.contains(.visible) == true)")
+        for expected in ["A page from the assistant", "Script ran in the sealed view", "\"visibility\":\"visible\"", "\"frame\":\"drawn\""] {
+            try check("the page answered with \(expected)", answer.contains(expected))
+        }
+        try check("the page has a size", view.bounds.width > 300 && view.bounds.height > 200)
+
+        var image: NSImage?
+        var problem: String?
+        view.takeSnapshot(with: nil) { taken, error in
+            image = taken
+            problem = error.map { "\($0)" }
+        }
+        try await wait("WebKit's own picture of the page", 15) { image != nil || problem != nil }
+        guard let drawn = image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let png = NSBitmapImageRep(cgImage: drawn).representation(using: .png, properties: [:]) else {
+            throw Failure(description: "no snapshot: \(problem ?? "empty")")
+        }
+        try png.write(to: folder.appendingPathComponent("\(name)-webkit.png"))
+
+        // A second for the window server to have what WebKit drew.
+        await pause(1)
+        try picture(name, sheet: true)
+        let shot = NSImage(contentsOf: folder.appendingPathComponent("\(name).png"))?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil)
+        var blank: [String] = []
+        for (which, picture, below) in [("webkit", drawn, 0.0), ("window", shot, 0.1)] as [(String, CGImage?, Double)] {
+            let ink = picture.map { Self.ink($0, below: below) } ?? 0
+            print("e2e: page \(round): \(which) picture, \(String(format: "%.4f", ink)) of its points are dark")
+            if ink < 0.002 { blank.append("\(which) \(round)") }
+        }
+        return blank
+    }
+
+    /// The share of dark points in a picture, leaving out its top `below` (the sheet's title).
+    private static func ink(_ image: CGImage, below: Double) -> Double {
+        let picture = NSBitmapImageRep(cgImage: image)
+        var dark = 0, all = 0
+        for y in stride(from: Int(Double(picture.pixelsHigh) * below), to: picture.pixelsHigh, by: 3) {
+            for x in stride(from: 0, to: picture.pixelsWide, by: 3) {
+                guard let color = picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                all += 1
+                if color.alphaComponent > 0.5, color.redComponent < 0.5, color.greenComponent < 0.5 { dark += 1 }
+            }
+        }
+        return all == 0 ? 0 : Double(dark) / Double(all)
     }
 
     /// The window in light and dark, then small with large text, and back.
@@ -502,11 +588,16 @@ private struct Walk {
             }
             await pause(1)
             try picture("10-artifact-card")
-            store.shownArtifact = made
-            await pause(3)
-            try picture("11-artifact-open", sheet: true)
-            store.shownArtifact = nil
-            await pause(1)
+            // Several times: a page that is drawn only now and then would get by once.
+            var blank: [String] = []
+            for round in 1...4 {
+                store.shownArtifact = made
+                blank += try await openedPage(round)
+                store.shownArtifact = nil
+                try await wait("the sheet is closed") { window?.attachedSheet == nil }
+                await pause(0.5)
+            }
+            try check("the page was drawn every time, not: \(blank)", blank.isEmpty)
         } else {
             print("e2e: no artifact model, artifact not walked")
         }

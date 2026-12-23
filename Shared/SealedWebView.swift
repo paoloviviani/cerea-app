@@ -32,6 +32,24 @@ struct SealedLayers: OptionSet {
 final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     static let pageURL = URL(string: "\(SealedPolicy.scheme)://page/index.html")!
 
+    /// Where the page's own load stands: `failed` if it did not arrive, `stopped` if the process
+    /// that draws it ended.
+    enum Progress: Equatable { case loading, loaded, failed, stopped }
+    private(set) var progress = Progress.loading { didSet { progressChanged?(progress) } }
+    var progressChanged: (@MainActor (Progress) -> Void)?
+    /// What happened, with the seconds since the load was asked for.
+    private(set) var events: [String] = []
+    private var asked = Date()
+    private var first: WKNavigation?
+    #if DEBUG
+    /// For the end-to-end walk, which asks the page about itself.
+    static weak var latest: SealedWebView?
+    #endif
+
+    private func note(_ what: String) {
+        events.append(String(format: "+%.3f s %@", Date().timeIntervalSince(asked), what))
+    }
+
     /// Whether this macOS has the (private) switch that turns peer connections off.
     static var hasWebRTCSwitch: Bool {
         WKPreferences().responds(to: NSSelectorFromString("_setPeerConnectionEnabled:"))
@@ -144,6 +162,9 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         webView.allowsBackForwardNavigationGestures = false
         webView.allowsLinkPreview = false
         view.webView = webView
+        #if DEBUG
+        latest = view
+        #endif
         return view
     }
 
@@ -164,10 +185,12 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     /// Sealed, the page comes from the scheme handler. The control gets it as a plain string with no
     /// base address, so that nothing about its origin stands between it and the listener.
     func load() {
+        asked = Date()
+        note("load, view \(webView.frame.size)")
         if isSealed {
-            webView.load(URLRequest(url: Self.pageURL))
+            first = webView.load(URLRequest(url: Self.pageURL))
         } else {
-            webView.loadHTMLString(String(decoding: files["/index.html"]?.data ?? Data(), as: UTF8.self), baseURL: nil)
+            first = webView.loadHTMLString(String(decoding: files["/index.html"]?.data ?? Data(), as: UTF8.self), baseURL: nil)
         }
     }
 
@@ -220,6 +243,7 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         urlSchemeTask.didReceive(response)
         urlSchemeTask.didReceive(file.data)
         urlSchemeTask.didFinish()
+        note("served \(url.path), \(file.data.count) bytes")
     }
 
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
@@ -251,9 +275,34 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         !isSealed || navigationResponse.canShowMIMEType ? .allow : .cancel
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished = true }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finished = true }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finished = true }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { note("didStartProvisionalNavigation") }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { note("didCommit") }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        finished = true
+        note("didFinish")
+        if navigation === first { progress = .loaded }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        fail("didFail", navigation, error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        fail("didFailProvisionalNavigation", navigation, error)
+    }
+
+    private func fail(_ what: String, _ navigation: WKNavigation?, _ error: Error) {
+        finished = true
+        note("\(what): \(error)")
+        // A navigation the page tried and was refused is not a failure of the page.
+        if navigation === first { progress = .failed }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        note("webViewWebContentProcessDidTerminate")
+        progress = .stopped
+    }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {

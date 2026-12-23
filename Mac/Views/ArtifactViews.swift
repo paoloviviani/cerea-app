@@ -43,9 +43,18 @@ struct ArtifactSheet: View {
     let artifact: ArtifactState
     let close: () -> Void
     @State private var failed = false
+    @State private var progress = SealedWebView.Progress.loading
 
     private var refused: Bool {
         failed || !SealedPolicy.canSeal(webRTCSwitch: SealedWebView.hasWebRTCSwitch, hostList: SealedWebView.hasHostList)
+    }
+
+    private var problem: String? {
+        switch progress {
+        case .failed: L("This page didn't load.")
+        case .stopped: L("This page stopped working. Close it and open it again.")
+        default: nil
+        }
     }
 
     var body: some View {
@@ -63,7 +72,16 @@ struct ArtifactSheet: View {
                     .textFont(13).foregroundStyle(Color.inkMuted).multilineTextAlignment(.center)
                     .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                SealedPage(html: artifact.content) { failed = true }
+                ZStack {
+                    SealedPage(html: artifact.content, progress: { progress = $0 }) { failed = true }
+                    if let problem {
+                        Label(problem, systemImage: "exclamationmark.triangle")
+                            .textFont(13).foregroundStyle(Color.inkMuted).multilineTextAlignment(.center)
+                            .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.page)
+                    } else if progress == .loading {
+                        ProgressView(L("Opening…")).controlSize(.small)
+                    }
+                }
             }
         }
         .frame(minWidth: 640, idealWidth: 860, minHeight: 440, idealHeight: 620)
@@ -72,7 +90,11 @@ struct ArtifactSheet: View {
 
 private struct SealedPage: NSViewRepresentable {
     let html: String
+    let progress: @MainActor (SealedWebView.Progress) -> Void
     let failed: @MainActor () -> Void
+
+    /// A page that has not loaded by then is said not to have.
+    private static let limit = Duration.seconds(20)
 
     @MainActor final class Holder {
         var sealed: SealedWebView?
@@ -89,10 +111,13 @@ private struct SealedPage: NSViewRepresentable {
                                                            layers: .sealed) else { return failed() }
             guard !holder.closed else { return }
             holder.sealed = view
+            view.progressChanged = progress
             view.webView.frame = container.bounds
             view.webView.autoresizingMask = [.width, .height]
             container.addSubview(view.webView)
             view.load()
+            try? await Task.sleep(for: Self.limit)
+            if !holder.closed, view.progress == .loading { progress(.failed) }
         }
         return container
     }
