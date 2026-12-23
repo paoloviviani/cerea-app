@@ -39,7 +39,10 @@ enum Palette {
     static let inkMuted = token(0x454545, 0xb0b0b0, high: (0x1f1f1f, 0xe5e5e5))
     static let inkFaint = token(0x6b6b6b, 0x8f8f8f, high: (0x383838, 0xc7c7c7))
     static let accent = token(0x1d4ed8, 0x60a5fa, high: (0x1e3a8a, 0x93c5fd))
-    static let accentSolid = token(0x2563eb, 0x2563eb, high: (0x1e40af, 0x1d4ed8))
+    // With more contrast it moves away from the page: darker in light, lighter in dark.
+    static let accentSolid = token(0x2563eb, 0x2563eb, high: (0x1e40af, 0x93c5fd))
+    /// What is written on the solid blue.
+    static let onSolid = token(0xffffff, 0xffffff, high: (0xffffff, 0x000000))
     static let ok = token(0x15803d, 0x4ade80, high: (0x14532d, 0x86efac))
     static let warn = token(0xb45309, 0xfbbf24, high: (0x78350f, 0xfde68a))
     static let warnSubtle = token(0xfef3c7, 0x3a2503)
@@ -67,6 +70,7 @@ extension Color {
     static let inkFaint = Color(nsColor: Palette.inkFaint)
     static let brand = Color(nsColor: Palette.accent)
     static let brandSolid = Color(nsColor: Palette.accentSolid)
+    static let onSolid = Color(nsColor: Palette.onSolid)
     static let ok = Color(nsColor: Palette.ok)
     static let warn = Color(nsColor: Palette.warn)
     static let warnSubtle = Color(nsColor: Palette.warnSubtle)
@@ -183,7 +187,8 @@ struct IconButton: View {
 
 /// A status dot that breathes while something runs, and holds still with Reduce Motion.
 struct LiveDot: View {
-    var color: Color = .brandSolid
+    // The text blue: it stands out on a selected row in both looks.
+    var color: Color = .brand
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dim = false
     var body: some View {
@@ -193,5 +198,38 @@ struct LiveDot: View {
                 guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.9).repeatForever()) { dim = true }
             }
+    }
+}
+
+/// A button with words that grows with the text size, which the system's buttons do not.
+struct AppButtonStyle: ButtonStyle {
+    enum Kind { case primary, plain, deny }
+    var kind = Kind.plain
+    var wide = false
+
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, kind: kind, wide: wide) }
+
+    private struct Face: View {
+        let configuration: Configuration
+        let kind: Kind
+        let wide: Bool
+        @State private var over = false
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+            let primary = kind == .primary && enabled
+            configuration.label
+                .textFont(13, .medium)
+                .foregroundStyle(!enabled ? Color.inkFaint : primary ? .onSolid : kind == .deny ? .danger : .ink)
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .frame(maxWidth: wide ? .infinity : nil)
+                .background(primary ? Color.brandSolid : Color.surface, in: shape)
+                .background(Color.surface, in: shape)
+                .overlay(shape.fill(configuration.isPressed ? Color.selectedFill : over && enabled ? Color.hoverFill : .clear))
+                .overlay(shape.strokeBorder(primary ? Color.clear : Color.lineStrong.opacity(0.6)))
+                .contentShape(shape)
+                .onHover { over = $0 }
+        }
     }
 }

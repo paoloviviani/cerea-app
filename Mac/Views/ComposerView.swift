@@ -16,9 +16,8 @@ struct ComposerView: View {
             if !state.attachments.isEmpty {
                 Flow(spacing: 8) {
                     ForEach(state.attachments) { a in
-                        FileChip(name: a.name, detail: a.detail, thumbnail: a.thumbnail, problem: a.failed) {
-                            store.actions.removeAttachment(a.id)
-                        }
+                        FileChip(name: a.name, detail: a.detail, thumbnail: a.thumbnail, problem: a.failed,
+                                 remove: { store.actions.removeAttachment(a.id) }, key: a.id)
                     }
                 }
             }
@@ -27,8 +26,10 @@ struct ComposerView: View {
                     Text(L("Ask anything")).textFont(14).foregroundStyle(Color.inkFaint)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
-                ComposerTextView(text: text, height: $height, fontSize: (14 * scale).rounded(), focus: store.focusComposer,
-                                 onSend: { store.send() }, onFiles: { store.actions.attach($0) },
+                ComposerTextView(text: text, height: $height, fontSize: (14 * scale).rounded(),
+                                 chat: store.selection ?? "", focus: store.focusComposer, served: store.servedComposerFocus,
+                                 onFocus: { store.servedComposerFocus = $0 },
+                                 onSend: { store.send() }, onFiles: { store.attach($0) },
                                  onPicture: { store.actions.attachData($0, $1) })
                     .frame(height: min(max(height, 17 * scale), 180))
             }

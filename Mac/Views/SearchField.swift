@@ -24,6 +24,10 @@ struct SearchField: NSViewRepresentable {
         if context.coordinator.focus != focus {
             context.coordinator.focus = focus
             DispatchQueue.main.async { field.window?.makeFirstResponder(field) }
+            // A sidebar that was hidden is still sliding in.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                if field.currentEditor() == nil { field.window?.makeFirstResponder(field) }
+            }
         }
     }
 

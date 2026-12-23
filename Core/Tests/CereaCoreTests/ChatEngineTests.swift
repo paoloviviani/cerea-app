@@ -515,11 +515,66 @@ final class ChatEngineTests: XCTestCase {
                                                 .choice(options: [LiveOption(value: "v1", label: "One")], multiple: true, other: "Other"),
                                                 .toggle])
         engine.answer("ask1", action: "1", values: ["n": ["7"], "c": ["v1", "mine"], "b": ["true"]])
-        await until { !$0.transcript.messages.contains { $0.blocks.contains { if case .ask = $0 { return true } else { return false } } } }
+        await until { state in
+            state.transcript.messages.last?.blocks.contains { if case .ask(let done) = $0 { return done.status == .answered(.answered) } else { return false } } == true
+        }
         XCTAssertEqual(chats.answers.count, 1)
         let sent = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: Data(chats.answers[0].dropFirst("ask1 ".count).utf8)))
         XCTAssertEqual(sent, .object(["action": .string("accept"), "content": .object([
             "b": .bool(true), "c": .array([.string("v1"), .string("mine")]), "n": .int(7), "scope": .string("once")])]))
+    }
+
+    func testAttachmentsStayWithTheirChat() async throws {
+        await signIn()
+        engine.open("a")
+        await until { $0.transcript.messages.count == 2 }
+        let file = URL(fileURLWithPath: dir + "/for-a.txt")
+        try Data("only for a".utf8).write(to: file)
+        engine.attach([(file, "text/plain")])
+        XCTAssertEqual(engine.state.composer.attachments.map(\.name), ["for-a.txt"])
+        engine.open("b")
+        XCTAssertEqual(engine.state.composer.attachments, [])
+        engine.send("to b")
+        await until { !$0.composer.streaming && Self.texts($0).last == "Hello world." }
+        XCTAssertFalse(chats.posts[0].contains("attachments"), chats.posts[0])
+        XCTAssertFalse(engine.state.transcript.messages.contains { $0.blocks.contains { if case .files = $0 { return true } else { return false } } })
+        engine.open(nil)
+        XCTAssertEqual(engine.state.composer.attachments, [])
+        engine.open("a")
+        XCTAssertEqual(engine.state.composer.attachments.map(\.name), ["for-a.txt"])
+        XCTAssertEqual(engine.state.transcript.chatID, "a")
+    }
+
+    func testAnAnsweredApprovalKeepsWhatWasAsked() async throws {
+        chats.approvals = [[
+            "id": "ask2", "conversationId": "a", "messageId": "a-a0", "kind": "tool", "createdAt": "2026-12-22T10:00:00.000Z",
+            "title": "Run a command?", "tool": "bash", "argumentsText": "ls", "notes": [], "facts": [], "risks": [], "fields": [],
+            "actions": [["label": "Deny", "action": "decline"], ["label": "Allow", "action": "accept"]],
+        ]]
+        await signIn()
+        engine.open("a")
+        await until { $0.transcript.messages.last?.blocks.contains { if case .ask = $0 { return true } else { return false } } == true }
+        engine.answer("ask2", action: "0", values: [:])
+        // Locked at once: a second press sends nothing.
+        engine.answer("ask2", action: "1", values: [:])
+        await until { state in
+            state.transcript.messages.last?.blocks.contains { if case .ask(let ask) = $0 { return ask.status == .answered(.denied) } else { return false } } == true
+        }
+        guard case .ask(let card) = engine.state.transcript.messages.last!.blocks.last! else { return XCTFail("the card") }
+        XCTAssertEqual([card.title, card.arguments], ["Run a command?", "ls"])
+        XCTAssertEqual(chats.answers.count, 1)
+    }
+
+    func testLeavingTheAddressScreen() async throws {
+        await signIn()
+        engine.changeServer()
+        if case .setup(let setup) = engine.state.phase { XCTAssertTrue(setup.canReturn) } else { XCTFail("set up") }
+        engine.cancelSetup()
+        XCTAssertEqual(engine.state.phase, .signedIn)
+        engine.signOut()
+        engine.submitServer("chat.invalid.example")
+        engine.cancelSetup()
+        XCTAssertEqual(engine.state.phase, .setup(LiveSetup(address: "chat.invalid.example")))
     }
 
     func testDeleteTheOpenChat() async throws {

@@ -62,6 +62,8 @@ struct CodeBlockView: View {
     let language: String
     var title: String? = nil
     let code: String
+    /// Still being written: not coloured yet.
+    var plain = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -74,7 +76,7 @@ struct CodeBlockView: View {
             .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
             Divider()
             SidewaysScroll(behind: .sunken) {
-                Text(highlighted).textFont(12, design: .monospaced).lineSpacing(3)
+                Text(plain ? AttributedString(code) : highlighted).textFont(12, design: .monospaced).lineSpacing(3)
                     .textSelection(.enabled)
                     .fixedSize()
                     .padding(12)

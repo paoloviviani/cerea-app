@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import Foundation
 
@@ -114,3 +115,4 @@ enum Samples {
         return NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import Foundation
 
@@ -309,3 +310,4 @@ extension Samples {
         return TranscriptState(messages: out, hasEarlier: true)
     }
 }
+#endif

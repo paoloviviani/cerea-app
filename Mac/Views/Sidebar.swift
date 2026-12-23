@@ -3,7 +3,8 @@ import SwiftUI
 
 struct SidebarView: View {
     @Bindable var store: MacStore
-    @State private var openProjects: Set<String> = []
+    /// The list has the keyboard: arrows, Return and Delete act on the selected chat.
+    @FocusState private var listFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,17 +27,11 @@ struct SidebarView: View {
             SidebarMessage(title: L("Chats couldn't be loaded"), button: L("Try Again")) { store.actions.reload() }
         case .loaded:
             if store.sidebar.chats.isEmpty && store.sidebar.projects.isEmpty {
-                SidebarMessage(title: L("No chats yet"), button: L("New Chat")) { store.select(nil) }
+                SidebarMessage(title: L("No chats yet"), button: L("New Chat")) { store.newChat() }
             } else {
                 list
             }
         }
-    }
-
-    private var found: [ChatRowState] {
-        // The server searches every chat; until it answers, the ones listed here.
-        store.sidebar.results ?? store.sidebar.chats.filter { $0.title.localizedStandardContains(store.search) }
-            .sorted { ($0.updated ?? .distantPast) > ($1.updated ?? .distantPast) }
     }
 
     private var list: some View {
@@ -44,11 +39,13 @@ struct SidebarView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     if !store.search.isEmpty {
-                        if found.isEmpty {
+                        if store.found.isEmpty {
                             Text(L("No chats match “\(store.search)”")).textFont(12).foregroundStyle(Color.inkFaint)
                                 .frame(maxWidth: .infinity).padding(.top, 24).padding(.horizontal, 8)
                         }
-                        ForEach(found) { ChatRow(store: store, chat: $0, subtitle: projectName($0.projectID)) }
+                        ForEach(store.found) { chat in
+                            ChatRow(store: store, chat: chat, subtitle: projectName(chat.projectID)) { listFocused = true }
+                        }
                     } else {
                         if !store.sidebar.projects.isEmpty {
                             SectionHeading(title: L("Projects"))
@@ -56,7 +53,7 @@ struct SidebarView: View {
                         }
                         ForEach(groups, id: \.bucket) { group in
                             SectionHeading(title: heading(group.bucket))
-                            ForEach(group.items) { ChatRow(store: store, chat: $0) }
+                            ForEach(group.items) { ChatRow(store: store, chat: $0) { listFocused = true } }
                         }
                         if store.sidebar.hasMore {
                             // Coming into view asks for the next page.
@@ -70,17 +67,21 @@ struct SidebarView: View {
                 .padding(.horizontal, 10).padding(.bottom, 12)
             }
             .focusable()
+            .focused($listFocused)
             .focusEffectDisabled()
+            // A row asked to be renamed may be out of sight.
+            .onChange(of: store.renaming) { _, id in if let id { proxy.scrollTo(id) } }
+            .onAppear { if let id = store.renaming { proxy.scrollTo(id) } }
             .onMoveCommand { direction in
                 if direction == .down { store.step(1) } else if direction == .up { store.step(-1) }
                 if let id = store.selection { proxy.scrollTo(id) }
             }
             .onKeyPress(.return) {
                 guard store.renaming == nil, let id = store.selection else { return .ignored }
-                store.renaming = id
+                store.startRename(id)
                 return .handled
             }
-            .onDeleteCommand { store.confirmingDelete = store.selection }
+            .onDeleteCommand { if store.renaming == nil { store.confirmingDelete = store.selection } }
         }
     }
 
@@ -107,9 +108,9 @@ struct SidebarView: View {
 
     @ViewBuilder private func project(_ project: ProjectState) -> some View {
         let chats = store.sidebar.chats.filter { $0.projectID == project.id }
-        let open = openProjects.contains(project.id) || chats.contains { $0.id == store.selection }
+        let open = store.openProjects.contains(project.id)
         Button {
-            if openProjects.contains(project.id) { openProjects.remove(project.id) } else { openProjects.insert(project.id) }
+            if open { store.openProjects.remove(project.id) } else { store.openProjects.insert(project.id) }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right").textFont(9, .semibold).foregroundStyle(Color.inkFaint)
@@ -125,7 +126,7 @@ struct SidebarView: View {
         .buttonStyle(RowButtonStyle(selected: false))
         .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
         if open {
-            ForEach(chats) { ChatRow(store: store, chat: $0, indent: 22) }
+            ForEach(chats) { ChatRow(store: store, chat: $0, indent: 22) { listFocused = true } }
         }
     }
 }
@@ -190,6 +191,7 @@ private struct ChatRow: View {
     let chat: ChatRowState
     var subtitle: String? = nil
     var indent: CGFloat = 0
+    let focusList: () -> Void
     @State private var over = false
     @State private var title = ""
     @FocusState private var editing: Bool
@@ -217,12 +219,15 @@ private struct ChatRow: View {
     }
 
     private var row: some View {
-        Button { store.select(chat.id) } label: {
+        Button { store.select(chat.id); focusList() } label: {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(chat.title).textFont(13, selected ? .medium : .regular).lineLimit(1).truncationMode(.tail)
                         .foregroundStyle(Color.ink)
-                    if let subtitle { Text(subtitle).textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1) }
+                    // The faint grey is too weak on the selected fill.
+                    if let subtitle {
+                        Text(subtitle).textFont(11).foregroundStyle(selected ? Color.inkMuted : Color.inkFaint).lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 2)
                 if over {
@@ -253,8 +258,22 @@ private struct ChatRow: View {
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
-    @ViewBuilder private var menu: some View {
-        Button(L("Rename")) { store.renaming = chat.id }
+    private var menu: some View { ChatMenu(store: store, chat: chat) }
+
+    private func commit() {
+        let new = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.renaming = nil
+        if !new.isEmpty, new != chat.title { store.actions.rename(chat.id, new) }
+    }
+}
+
+/// What can be done with a chat, in the sidebar and in the toolbar.
+struct ChatMenu: View {
+    let store: MacStore
+    let chat: ChatRowState
+
+    var body: some View {
+        Button(L("Rename")) { store.startRename(chat.id) }
         if !store.sidebar.projects.isEmpty {
             Menu(L("Move to Project")) {
                 ForEach(store.sidebar.projects) { p in
@@ -268,12 +287,6 @@ private struct ChatRow: View {
         }
         Divider()
         Button(L("Delete…"), role: .destructive) { store.confirmingDelete = chat.id }
-    }
-
-    private func commit() {
-        let new = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        store.renaming = nil
-        if !new.isEmpty, new != chat.title { store.actions.rename(chat.id, new) }
     }
 }
 

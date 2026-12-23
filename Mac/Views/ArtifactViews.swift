@@ -32,7 +32,7 @@ struct ArtifactCard: View {
             }
         }
         .padding(12)
-        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .card(radius: Radius.md)
         .accessibilityElement(children: .contain)
     }

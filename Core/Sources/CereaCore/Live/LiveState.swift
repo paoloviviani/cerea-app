@@ -13,6 +13,8 @@ public struct LiveSetup: Equatable, Sendable {
     public var address = ""
     public var checking = false
     public var problem: LiveSetupProblem? = nil
+    /// An account is signed in: the screen can be left again.
+    public var canReturn = false
     public init(address: String = "", checking: Bool = false, problem: LiveSetupProblem? = nil) {
         self.address = address; self.checking = checking; self.problem = problem
     }
@@ -72,6 +74,10 @@ public struct LiveTranscript: Equatable, Sendable {
     public var phase: LiveTranscriptPhase = .ready
     public var messages: [LiveMessage] = []
     public var hasEarlier = false
+    public var loadingEarlier = false
+    public var earlierFailed = false
+    /// The chat these are of; nil for a new one.
+    public var chatID: String? = nil
 }
 
 public struct LiveMessage: Identifiable, Equatable, Sendable {

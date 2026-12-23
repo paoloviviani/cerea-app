@@ -77,14 +77,21 @@ struct SetupView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large).tint(.brandSolid)
+                .buttonStyle(AppButtonStyle(kind: .primary, wide: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(setup.checking || address.allSatisfy(\.isWhitespace))
+                if setup.checking || setup.canReturn {
+                    Button(L("Cancel")) { store.actions.cancelSetup() }
+                        .buttonStyle(AppButtonStyle())
+                        .keyboardShortcut(.cancelAction)
+                }
             }
         }
         .navigationTitle("Cerea")
         .onAppear { address = setup.address; focused = true }
         .onChange(of: setup.address) { _, new in address = new }
+        // Back to the address once it is refused or given up.
+        .onChange(of: setup.checking) { _, checking in if !checking { DispatchQueue.main.async { focused = true } } }
     }
 
     private func go() {
@@ -100,14 +107,22 @@ struct SetupView: View {
         Text(c.changed
              ? L("\(c.host) now shows a different certificate from the one you trusted. Continue only if you know why.")
              : L("Your Mac doesn't know who issued the certificate of \(c.host). Continue only if the fingerprint matches your server's."))
-            .textFont(13).foregroundStyle(Color.inkMuted).multilineTextAlignment(.center)
+            .textFont(13).foregroundStyle(c.changed ? Color.ink : Color.inkMuted).multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
-        MonoBox(title: L("SHA-256 fingerprint"), text: c.fingerprint, lines: nil)
-        HStack {
-            Button(L("Cancel")) { store.actions.cancelSetup() }.keyboardShortcut(.cancelAction)
-            Button(L("Trust This Certificate")) { store.actions.trustCertificate() }
+        if let previous = c.previous {
+            MonoBox(title: L("Trusted before (SHA-256)"), text: previous, lines: nil)
+            MonoBox(title: L("Shown now (SHA-256)"), text: c.fingerprint, lines: nil)
+                .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(Color.danger, lineWidth: 2))
+        } else {
+            MonoBox(title: L("SHA-256 fingerprint"), text: c.fingerprint, lines: nil)
         }
-        .controlSize(.large).padding(.top, 6)
+        HStack {
+            Button(L("Cancel")) { store.actions.cancelSetup() }
+                .buttonStyle(AppButtonStyle()).keyboardShortcut(.cancelAction)
+            Button(c.changed ? L("Trust the New Certificate") : L("Trust This Certificate")) { store.actions.trustCertificate() }
+                .buttonStyle(AppButtonStyle(kind: c.changed ? .deny : .plain))
+        }
+        .padding(.top, 6)
     }
 }
 

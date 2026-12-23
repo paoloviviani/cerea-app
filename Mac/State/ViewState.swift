@@ -17,6 +17,8 @@ struct SetupState: Equatable {
     var problem: SetupProblem? = nil
     /// Set when the server's certificate must be trusted first.
     var certificate: CertificateState? = nil
+    /// An account is signed in: the screen can be left.
+    var canReturn = false
 }
 
 enum SetupProblem: Equatable {
@@ -29,6 +31,8 @@ struct CertificateState: Equatable {
     var host: String
     var fingerprint: String
     var changed: Bool
+    /// The one trusted before, when it changed.
+    var previous: String? = nil
 }
 
 enum Connection: Equatable { case online, connecting, offline }
@@ -76,6 +80,10 @@ struct TranscriptState: Equatable {
     var messages: [MessageState] = []
     /// Older messages that are not loaded yet.
     var hasEarlier = false
+    var loadingEarlier = false
+    var earlierFailed = false
+    /// The chat these are of; nil for a new one.
+    var chat: String? = nil
 }
 
 struct MessageState: Identifiable, Equatable {
@@ -117,6 +125,19 @@ enum BlockState: Equatable {
     case failure(FailureState)
     /// A quiet line such as "Stopped".
     case stopped
+
+    /// What keeps a block's view its own while blocks come and go around it.
+    func key(_ index: Int) -> String {
+        switch self {
+        case .tool(let tool): "tool/" + tool.id
+        case .subAgent(let agent): "agent/" + agent.id
+        case .task(let task): "task/" + task.id
+        case .approval(let ask): "ask/" + ask.id
+        case .question(let ask): "ask/" + ask.id
+        case .artifact(let artifact): "artifact/" + artifact.id
+        default: "at/\(index)"
+        }
+    }
 }
 
 struct ReasoningState: Equatable {
@@ -210,7 +231,7 @@ struct ActionState: Identifiable, Equatable {
 }
 
 /// What became of an ask.
-enum AskStatus: Equatable { case open, sending, answered(String), expired }
+enum AskStatus: Equatable { case open, sending, answered(String, denied: Bool = false), expired }
 
 struct ApprovalState: Identifiable, Equatable {
     var id: String

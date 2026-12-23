@@ -33,6 +33,9 @@ final class Account {
     var approvalsRefreshing = false
     var approvalsAgain = false
     var answering: Set<String> = []
+    /// Asks answered in this run, so their cards keep what was asked.
+    var answered: [String: Approval] = [:]
+    var answers: [String: LiveAnswer] = [:]
     var feed = FeedState()
 
     var chats: [String: Chat] = [:]

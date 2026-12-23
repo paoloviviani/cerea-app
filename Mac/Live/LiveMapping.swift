@@ -9,7 +9,8 @@ struct LiveMapping {
     func phase(_ phase: LivePhase) -> Phase {
         switch phase {
         case .setup(let setup):
-            .setup(SetupState(address: setup.address, checking: setup.checking, problem: setup.problem.map(problem)))
+            .setup(SetupState(address: setup.address, checking: setup.checking, problem: setup.problem.map(problem),
+                              canReturn: setup.canReturn))
         case .signingIn(let server): .signingIn(server: server)
         case .signedIn: .signedIn
         }
@@ -77,6 +78,9 @@ struct LiveMapping {
         case .ready: .ready
         }
         out.hasEarlier = transcript.hasEarlier
+        out.loadingEarlier = transcript.loadingEarlier
+        out.earlierFailed = transcript.earlierFailed
+        out.chat = transcript.chatID
         out.messages = transcript.messages.map { message($0) }
         return out
     }
@@ -154,7 +158,7 @@ struct LiveMapping {
         case .open: .open
         case .sending: .sending
         case .answered(.allowed): .answered(L("Allowed"))
-        case .answered(.denied): .answered(L("Denied"))
+        case .answered(.denied): .answered(L("Denied"), denied: true)
         case .answered(.answered): .answered(L("Answered"))
         case .answered(.cancelled): .answered(L("Cancelled"))
         case .expired: .expired

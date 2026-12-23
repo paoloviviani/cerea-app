@@ -41,6 +41,7 @@ extension Account {
 
     private func transcript(_ chat: Chat) -> LiveTranscript {
         var out = LiveTranscript()
+        out.chatID = chat.id
         if !chat.loaded, chat.tree.count == 0 {
             out.phase = chat.failed ? .failed : .loading
             return out
@@ -51,12 +52,17 @@ extension Account {
                                         uniquingKeysWith: { a, _ in a })
         builder.approvals = approvals.filter { $0.conversationId == chat.id }
         builder.answering = answering
+        builder.answered = answered.values.filter { $0.conversationId == chat.id }.compactMap { ask in
+            answers[ask.id].map { (ask, $0) }
+        }.sorted { $0.0.id < $1.0.id }
         for send in chat.pending.values { if let problem = send.problem { builder.unsent[send.message.messageID] = problem } }
         let thumbnails = thumbnails
         builder.thumbnail = { thumbnails[$0] }
         let path = chat.path
         out.messages = builder.messages(tree: chat.tree, path: path)
         out.hasEarlier = chat.cursor != nil && !(chat.leaf.map { chat.tree.path(to: $0).complete } ?? true)
+        out.loadingEarlier = chat.loadingEarlier
+        out.earlierFailed = chat.earlierFailed
         fetchThumbnails(out.messages)
         return out
     }

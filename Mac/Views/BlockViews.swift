@@ -1,15 +1,20 @@
 import AppKit
+import CereaCore
+import ImageIO
 import SwiftUI
 
 struct BlockView: View {
     let block: BlockState
     let messageID: String
-    let actions: MacActions
+    let streaming: Bool
+    @Bindable var store: MacStore
     @Environment(\.showArtifact) private var show
+
+    private var actions: MacActions { store.actions }
 
     var body: some View {
         switch block {
-        case .markdown(let text): MarkdownText(text: text)
+        case .markdown(let text): MarkdownText(text: text, streaming: streaming)
         case .reasoning(let reasoning): ReasoningView(state: reasoning)
         case .tool(let tool): ToolRow(tool: tool)
         case .sources(let sources): SourcesView(sources: sources)
@@ -19,7 +24,10 @@ struct BlockView: View {
         case .subAgent(let agent): SubAgentView(agent: agent)
         case .task(let task): TaskView(task: task)
         case .approval(let approval): ApprovalCard(approval: approval, actions: actions)
-        case .question(let question): QuestionCard(question: question, actions: actions)
+        case .question(let question):
+            QuestionCard(question: question, actions: actions,
+                         draft: Binding(get: { store.answers[question.id] ?? AnswerDraft() },
+                                        set: { store.answers[question.id] = $0 }))
         case .failure(let failure): FailureView(failure: failure) { actions.retry(messageID) }
         case .stopped:
             Label(L("Stopped"), systemImage: "stop.circle").textFont(12).foregroundStyle(Color.inkFaint)
@@ -129,13 +137,13 @@ struct ToolRow: View {
 struct MonoBox: View {
     let title: String
     let text: String
-    /// Long results fold after this many lines; approvals pass nil and show everything.
+    /// Long results fold after this many lines or many characters; approvals pass nil and show everything.
     var lines: Int? = 14
     @State private var all = false
 
     var body: some View {
-        let parts = text.split(separator: "\n", omittingEmptySubsequences: false)
-        let folded = !all && lines.map { parts.count > $0 } == true
+        let short = all ? nil : lines.flatMap { FoldedText.preview(text, lines: $0) }
+        let folded = short != nil
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(title).textFont(11, .medium).foregroundStyle(Color.inkFaint)
@@ -143,14 +151,14 @@ struct MonoBox: View {
                 CopyButton(text: text, label: L("Copy"))
             }
             .padding(.leading, 10).padding(.trailing, 4).padding(.top, 2)
-            Text(verbatim: folded ? parts.prefix(lines ?? 0).joined(separator: "\n") : text)
+            Text(verbatim: short ?? text)
                 .textFont(11, design: .monospaced).lineSpacing(2)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10).padding(.bottom, 8)
             if folded {
-                Button(L("Show All \(parts.count) Lines")) { all = true }
+                Button(L("Show All")) { all = true }
                     .buttonStyle(.link).textFont(11).padding(.horizontal, 10).padding(.bottom, 8)
             }
         }
@@ -184,6 +192,47 @@ struct SourcesView: View {
     }
 }
 
+/// A picture decoded once, off the main thread, and kept by its id.
+struct CachedImage<Placeholder: View>: View {
+    let id: String
+    let data: Data?
+    var fill = true
+    @ViewBuilder let placeholder: Placeholder
+    @State private var picture: NSImage?
+
+    private static var cache: NSCache<NSString, NSImage> { PictureCache.shared }
+
+    var body: some View {
+        Group {
+            if let picture = picture ?? Self.cache.object(forKey: id as NSString) {
+                Image(nsImage: picture).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
+            } else {
+                placeholder
+            }
+        }
+        .task(id: data == nil ? "" : id) {
+            guard let data, Self.cache.object(forKey: id as NSString) == nil else { return }
+            let decoded = await Task.detached { () -> CGImage? in
+                let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 720,
+                               kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary
+                return CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
+            }.value
+            guard let decoded else { return }
+            let image = NSImage(cgImage: decoded, size: NSSize(width: decoded.width, height: decoded.height))
+            Self.cache.setObject(image, forKey: id as NSString)
+            picture = image
+        }
+    }
+}
+
+enum PictureCache {
+    nonisolated(unsafe) static let shared: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 200
+        return cache
+    }()
+}
+
 struct ImagesView: View {
     let images: [ImageState]
     let actions: MacActions
@@ -191,22 +240,27 @@ struct ImagesView: View {
     var body: some View {
         Flow(spacing: 8) {
             ForEach(images) { image in
-                Group {
-                    if let data = image.data, let picture = NSImage(data: data) {
-                        Image(nsImage: picture).resizable().scaledToFill().frame(width: 180, height: 124)
-                    } else {
-                        Image(systemName: "photo").textFont(22).foregroundStyle(Color.inkFaint).frame(width: 180, height: 124)
-                    }
+                CachedImage(id: image.id, data: image.data) {
+                    Image(systemName: "photo").textFont(22).foregroundStyle(Color.inkFaint)
                 }
+                .frame(width: 180, height: 124)
                 .background(Color.sunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(Color.line))
                 .help(image.name)
                 .contentShape(Rectangle())
                 .onTapGesture { if image.available { actions.openFile(image.id) } }
+                .overlay(alignment: .bottomTrailing) {
+                    if image.available {
+                        IconButton(symbol: "arrow.down.circle", label: L("Save \(image.name)"), size: 13) { actions.saveFile(image.id) }
+                            .background(Color.surface.opacity(0.9), in: RoundedRectangle(cornerRadius: Radius.sm))
+                            .padding(5)
+                    }
+                }
                 .contextMenu { FileMenu(id: image.id, actions: actions).disabled(!image.available) }
                 .accessibilityAction { if image.available { actions.openFile(image.id) } }
                 .accessibilityElement()
+                .accessibilityAction(named: L("Save File…")) { if image.available { actions.saveFile(image.id) } }
                 .accessibilityLabel(image.name)
                 .accessibilityAddTraits(.isImage)
             }
@@ -221,12 +275,16 @@ struct FileChip: View {
     var thumbnail: Data? = nil
     var problem: String? = nil
     var remove: (() -> Void)? = nil
+    var save: (() -> Void)? = nil
+    /// What the thumbnail is kept by.
+    var key: String? = nil
+    @Environment(\.textScale) private var scale
 
     var body: some View {
         HStack(spacing: 8) {
             Group {
-                if let thumbnail, let picture = NSImage(data: thumbnail) {
-                    Image(nsImage: picture).resizable().scaledToFill()
+                if let thumbnail {
+                    CachedImage(id: key ?? "chip/" + name + "/\(thumbnail.count)", data: thumbnail) { Color.clear }
                 } else {
                     Image(systemName: problem == nil ? symbol : "exclamationmark.triangle")
                         .textFont(14).foregroundStyle(problem == nil ? Color.inkMuted : Color.danger)
@@ -237,16 +295,23 @@ struct FileChip: View {
             .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: name).textFont(12, .medium).lineLimit(1).truncationMode(.middle)
-                Text(verbatim: problem ?? detail).textFont(10)
-                    .foregroundStyle(problem == nil ? Color.inkFaint : Color.danger).lineLimit(1)
+                // A problem is read whole, on as many lines as it takes.
+                if let problem {
+                    Text(verbatim: problem).textFont(10).foregroundStyle(Color.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 190 * scale, alignment: .leading)
+                } else {
+                    Text(verbatim: detail).textFont(10).foregroundStyle(Color.inkFaint).lineLimit(1)
+                }
             }
-            .frame(maxWidth: 190, alignment: .leading)
+            .frame(maxWidth: 190 * scale, alignment: .leading)
             .fixedSize(horizontal: true, vertical: false)
+            if let save { IconButton(symbol: "arrow.down.circle", label: L("Save \(name)"), size: 12, action: save) }
             if let remove {
                 IconButton(symbol: "xmark", label: L("Remove \(name)"), size: 9, action: remove)
             }
         }
-        .padding(.vertical, 5).padding(.leading, 5).padding(.trailing, remove == nil ? 11 : 3)
+        .padding(.vertical, 5).padding(.leading, 5).padding(.trailing, remove == nil && save == nil ? 11 : 3)
         .card(radius: 10)
         .help(name)
     }
@@ -269,9 +334,14 @@ struct FilesView: View {
         Flow(spacing: 8, alignment: alignment) {
             ForEach(files) { file in
                 if file.available {
-                    Button { actions.openFile(file.id) } label: { FileChip(name: file.name, detail: file.detail) }
-                        .buttonStyle(.plain)
+                    FileChip(name: file.name, detail: file.detail, save: { actions.saveFile(file.id) })
+                        .contentShape(Rectangle())
+                        .onTapGesture { actions.openFile(file.id) }
                         .contextMenu { FileMenu(id: file.id, actions: actions) }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { actions.openFile(file.id) }
+                        .accessibilityAction(named: L("Save File…")) { actions.saveFile(file.id) }
                 } else {
                     FileChip(name: file.name, detail: file.detail)
                 }
@@ -315,12 +385,17 @@ struct SubAgentView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(agent.steps) { ToolRow(tool: $0) }
                     if let report = agent.report { MarkdownText(text: report, size: 13).padding(.top, 4) }
+                    if agent.steps.isEmpty && agent.report == nil {
+                        Text(agent.state == .running ? L("Working…") : L("No steps to show."))
+                            .textFont(12).foregroundStyle(Color.inkFaint)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
             }
         }
         .card(radius: Radius.md)
-        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -339,8 +414,8 @@ struct TaskView: View {
             Text(stateWord(task.state)).textFont(11).foregroundStyle(Color.inkFaint).fixedSize()
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .card(radius: Radius.md)
-        .frame(maxWidth: 560, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
@@ -357,12 +432,12 @@ struct FailureView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 if failure.canRetry {
-                    Button(L("Try Again"), action: retry).padding(.top, 6)
+                    Button(L("Try Again"), action: retry).buttonStyle(AppButtonStyle()).padding(.top, 6)
                 }
             }
         }
         .padding(12)
-        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .card(radius: Radius.md, fill: .dangerSubtle, stroke: .danger.opacity(0.3))
     }
 }

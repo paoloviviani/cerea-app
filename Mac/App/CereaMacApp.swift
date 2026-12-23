@@ -6,11 +6,16 @@ struct CereaMacApp: App {
     @NSApplicationDelegateAdaptor(MacDelegate.self) private var delegate
     @State private var store: MacStore
     /// Sample data, only for `--pictures`.
+    #if DEBUG
     private let sample: SampleDriver?
+    #endif
     private let live: LiveDriver?
+    @AppStorage("menuBarIcon") private var menuBarIcon = true
 
     init() {
         let store = MacStore()
+        // Test hooks are in debug builds only.
+        #if DEBUG
         if PictureRunner.folder != nil {
             let driver = SampleDriver(store: store)
             sample = driver
@@ -19,12 +24,11 @@ struct CereaMacApp: App {
             PictureRunner.driver = driver
         } else {
             sample = nil
-            #if DEBUG
             live = EndToEnd.driver(store: store)
-            #else
-            live = LiveDriver(store: store, system: LiveSystem())
-            #endif
         }
+        #else
+        live = LiveDriver(store: store, system: LiveSystem())
+        #endif
         _store = State(initialValue: store)
     }
 
@@ -32,7 +36,9 @@ struct CereaMacApp: App {
         Window("Cerea", id: MacDelegate.mainWindow) {
             MacRootView(store: store)
                 .frame(minWidth: 760, minHeight: 520)
+                #if DEBUG
                 .background(PictureHooks())
+                #endif
                 .background(WindowOpener())
         }
         .defaultSize(width: 1180, height: 780)
@@ -41,7 +47,7 @@ struct CereaMacApp: App {
         Settings {
             MacSettingsView(store: store)
         }
-        MenuBarExtra("Cerea", systemImage: "bubble.left.and.bubble.right") {
+        MenuBarExtra("Cerea", systemImage: "bubble.left.and.bubble.right", isInserted: $menuBarIcon) {
             StatusMenu(store: store)
         }
     }
@@ -53,7 +59,9 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     // Closing the window leaves the app in the menu bar.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
         if PictureRunner.folder != nil { PictureRunner.start() }
+        #endif
     }
 }
 
@@ -73,7 +81,7 @@ struct StatusMenu: View {
         Text(verbatim: "\(store.account.name) · \(store.account.server)")
         Divider()
         Button(L("Open Cerea")) { openWindow(id: MacDelegate.mainWindow); NSApp.activate() }
-        Button(L("New Chat")) { openWindow(id: MacDelegate.mainWindow); NSApp.activate(); store.select(nil) }
+        Button(L("New Chat")) { openWindow(id: MacDelegate.mainWindow); NSApp.activate(); store.newChat() }
         Divider()
         Button(L("Quit Cerea")) { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
@@ -91,16 +99,15 @@ struct MacCommands: Commands {
         then()
     }
 
-    private var lastReply: MessageState? { store.transcript.messages.last { $0.role == .assistant } }
 
     var body: some Commands {
         SidebarCommands()
         CommandGroup(replacing: .newItem) {
-            Button(L("New Chat")) { show { store.select(nil) } }.keyboardShortcut("n").disabled(!signedIn)
+            Button(L("New Chat")) { show { store.newChat() } }.keyboardShortcut("n").disabled(!signedIn)
             Button(L("Attach Files…")) { show { pickFiles(store) } }.keyboardShortcut("o").disabled(!signedIn)
         }
         CommandGroup(after: .textEditing) {
-            Button(L("Search Chats")) { show { store.focusSearch += 1 } }.keyboardShortcut("f").disabled(!signedIn)
+            Button(L("Search Chats")) { show { store.showSearch() } }.keyboardShortcut("f").disabled(!signedIn)
         }
         CommandGroup(before: .toolbar) {
             Button(L("Reload")) { store.actions.reload() }.keyboardShortcut("r").disabled(!signedIn)
@@ -113,21 +120,22 @@ struct MacCommands: Commands {
         CommandMenu(L("Chat")) {
             Button(L("Write a Message")) { show { store.focusComposer += 1 } }.keyboardShortcut("l").disabled(!signedIn)
             Button(L("Stop Reply")) { store.actions.stop() }.keyboardShortcut(".").disabled(!store.composer.streaming)
-            Button(L("Try Again")) { if let m = lastReply { store.actions.retry(m.id) } }
-                .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(lastReply == nil || store.composer.streaming)
+            Button(L("Try Again")) { if let id = store.lastReply { store.actions.retry(id) } }
+                .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(store.lastReply == nil || !store.canRevise)
             Button(L("Copy Last Reply")) {
-                copyToPasteboard(lastReply?.text ?? "")
+                copyToPasteboard(store.transcript.messages.last { $0.role == .assistant }?.text ?? "")
             }
-            .keyboardShortcut("c", modifiers: [.command, .shift]).disabled(lastReply == nil)
+            .keyboardShortcut("c", modifiers: [.command, .shift]).disabled(!store.lastReplyHasText)
             Divider()
             Button(L("Previous Chat")) { show { store.step(-1) } }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option]).disabled(!signedIn)
             Button(L("Next Chat")) { show { store.step(1) } }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option]).disabled(!signedIn)
             Divider()
-            Button(L("Rename…")) { show { store.renaming = store.selection } }.disabled(store.selection == nil)
+            Button(L("Rename…")) { show { store.startRename(store.selection) } }
+                .disabled(!signedIn || store.selection == nil)
             Button(L("Delete Chat…")) { show { store.confirmingDelete = store.selection } }
-                .keyboardShortcut(.delete, modifiers: [.command, .shift]).disabled(store.selection == nil)
+                .keyboardShortcut(.delete, modifiers: [.command, .shift]).disabled(!signedIn || store.selection == nil)
         }
     }
 }

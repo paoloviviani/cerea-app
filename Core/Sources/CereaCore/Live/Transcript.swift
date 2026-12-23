@@ -7,6 +7,8 @@ struct TranscriptBuilder {
     var approvals: [Approval] = []
     /// Asks whose answer is on its way.
     var answering: Set<String> = []
+    /// Asks answered here, with what became of them.
+    var answered: [(Approval, LiveAnswer)] = []
     /// Messages not sent, with why.
     var unsent: [String: LiveProblem] = [:]
     /// Thumbnails by version id.
@@ -152,11 +154,15 @@ struct TranscriptBuilder {
                 guard let ask = update.elicitation, let id = ask.request?.elicitationId ?? ask.elicitationId,
                       !asks.contains(where: { $0.id == id }), placed.insert("ask/" + id).inserted else { return }
                 // Answered before: what was asked and what became of it. An open one is the card.
+                if let card = done(id) { blocks.append(.ask(card)); return }
                 let all = updates.compactMap(\.elicitation).filter { ($0.request?.elicitationId ?? $0.elicitationId) == id }
                 guard let action = all.compactMap(\.action).last else { return }
                 let request = all.compactMap(\.request).first
                 var card = LiveAsk(id: id, title: request?.message ?? request?.toolApproval?.tool ?? "")
                 card.tool = request?.toolApproval?.tool
+                card.server = request?.server
+                card.arguments = request?.toolApproval?.args.map { Self.pretty(.object($0)) }
+                card.url = request?.url
                 card.status = .answered(action == "accept" ? (request?.toolApproval == nil ? .answered : .allowed)
                                         : action == "decline" ? .denied : .cancelled)
                 blocks.append(.ask(card))
@@ -182,9 +188,31 @@ struct TranscriptBuilder {
 
         let produced = made.filter { file in !file.name.isEmpty }
         attachments(produced, into: &blocks)
+        // Answered, and the reply does not record it yet.
+        for (ask, _) in answered where ask.messageId == message.id && !placed.contains("ask/" + ask.id) {
+            if let card = done(ask.id) { blocks.append(.ask(card)) }
+        }
         for ask in asks { blocks.append(.ask(live(ask))) }
+        hideAsking(&blocks)
         if message.status?.known == .failed { blocks.append(.failure(reason: failure ?? "", canRetry: true)) }
         if message.status?.known == .stopped { blocks.append(.stopped) }
+    }
+
+    private func done(_ id: String) -> LiveAsk? {
+        guard let (ask, answer) = answered.first(where: { $0.0.id == id }) else { return nil }
+        var card = live(ask)
+        card.status = .answered(answer)
+        return card
+    }
+
+    /// A question's card stands for the call that asked it: the call's row is its raw JSON.
+    private func hideAsking(_ blocks: inout [LiveBlock]) {
+        var cards = blocks.filter { if case .ask = $0 { return true }; return false }.count
+        for i in blocks.indices.reversed() where cards > 0 {
+            guard case .tool(let tool) = blocks[i], tool.name == "ask_user_question", tool.state != .failed else { continue }
+            blocks.remove(at: i)
+            cards -= 1
+        }
     }
 
     /// The same card as it now is, where it first appeared.

@@ -29,13 +29,14 @@ private struct MainWindow: View {
     @Bindable var store: MacStore
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $store.columns) {
             SidebarView(store: store)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 264, max: 380)
         } detail: {
             ChatDetail(store: store)
                 .overlay(alignment: .top) {
-                    if let notice = store.notice { NoticeBar(notice: notice) { store.actions.dismissNotice() } }
+                    if let hint = store.hint { NoticeBar(text: hint) { store.hint = nil } }
+                    else if let notice = store.notice { NoticeBar(text: notice.text) { store.actions.dismissNotice() } }
                 }
         }
         .environment(\.showArtifact) { store.shownArtifact = $0 }
@@ -44,7 +45,7 @@ private struct MainWindow: View {
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button { store.select(nil) } label: { Label(L("New Chat"), systemImage: "square.and.pencil") }
+                Button { store.newChat() } label: { Label(L("New Chat"), systemImage: "square.and.pencil") }
                     .help(L("New Chat (⌘N)"))
             }
         }
@@ -54,18 +55,18 @@ private struct MainWindow: View {
                             presenting: store.confirmingDelete) { id in
             Button(L("Delete"), role: .destructive) { store.actions.delete(id) }
         } message: { id in
-            Text(L("“\(store.sidebar.chats.first { $0.id == id }?.title ?? "")” is deleted on all your devices."))
+            Text(L("“\(store.sidebar.chats.first { $0.id == id }?.title ?? "")” will be deleted on all your devices."))
         }
     }
 }
 
 private struct NoticeBar: View {
-    let notice: NoticeState
+    let text: String
     let close: () -> Void
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color.danger)
-            Text(verbatim: notice.text).textFont(12).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: text).textFont(12).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             IconButton(symbol: "xmark", label: L("Dismiss"), size: 9, action: close)
         }
         .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 6)
@@ -86,7 +87,14 @@ func pickFiles(_ store: MacStore) {
     panel.allowsMultipleSelection = true
     panel.canChooseDirectories = false
     panel.prompt = L("Attach")
-    let done: (NSApplication.ModalResponse) -> Void = { if $0 == .OK { store.actions.attach(panel.urls) } }
-    if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: done) }
+    // The chat it was asked for, on the chat window even from Settings.
+    let chat = store.selection
+    let done: (NSApplication.ModalResponse) -> Void = { response in
+        guard response == .OK else { return }
+        if store.selection != chat { store.select(chat) }
+        store.attach(panel.urls)
+    }
+    let window = NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(MacDelegate.mainWindow) == true && $0.isVisible }
+    if let window { panel.beginSheetModal(for: window, completionHandler: done) }
     else { panel.begin(completionHandler: done) }
 }

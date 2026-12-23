@@ -6,7 +6,12 @@ struct ComposerTextView: NSViewRepresentable {
     @Binding var text: String
     @Binding var height: CGFloat
     var fontSize: CGFloat
+    /// Whose text this is: one chat's edits are never undone into another's.
+    var chat: String
+    /// A new request to take the keyboard, when it is larger than the last one answered.
     var focus: Int
+    var served: Int
+    var onFocus: (Int) -> Void
     var onSend: () -> Void
     var onFiles: ([URL]) -> Void
     var onPicture: (Data, String) -> Void
@@ -32,12 +37,19 @@ struct ComposerTextView: NSViewRepresentable {
         view.textColor = Palette.ink
         view.insertionPointColor = Palette.ink
         view.setAccessibilityLabel(L("Message"))
+        // What is typed is what is sent.
+        view.isAutomaticQuoteSubstitutionEnabled = false
+        view.isAutomaticDashSubstitutionEnabled = false
+        view.isAutomaticTextReplacementEnabled = false
         view.onResize = { [weak coordinator = context.coordinator] in coordinator?.measure() }
         context.coordinator.view = view
-        context.coordinator.focus = focus
+        context.coordinator.chat = chat
         scroll.documentView = view
-        // A new chat is ready to type in.
-        DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
+        // Ready to type in, unless something else has the keyboard (the sidebar, the search).
+        DispatchQueue.main.async {
+            guard let window = view.window, window.firstResponder == nil || window.firstResponder === window else { return }
+            window.makeFirstResponder(view)
+        }
         return scroll
     }
 
@@ -50,13 +62,20 @@ struct ComposerTextView: NSViewRepresentable {
         if view.font?.pointSize != fontSize {
             view.font = .systemFont(ofSize: fontSize)
         }
+        let other = coordinator.chat != chat
+        coordinator.chat = chat
         if view.string != text {
             view.string = text
             view.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+            coordinator.undo.removeAllActions()
+        } else if other {
+            coordinator.undo.removeAllActions()
         }
-        if coordinator.focus != focus {
-            coordinator.focus = focus
-            DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
+        if focus > served {
+            DispatchQueue.main.async {
+                view.window?.makeFirstResponder(view)
+                onFocus(focus)
+            }
         }
         DispatchQueue.main.async { coordinator.measure() }
     }
@@ -67,8 +86,12 @@ struct ComposerTextView: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: ComposerTextView
         weak var view: TextView?
-        var focus = 0
+        var chat = ""
+        /// The field's own, emptied whenever its text is replaced.
+        let undo = UndoManager()
         init(_ parent: ComposerTextView) { self.parent = parent }
+
+        func undoManager(for view: NSTextView) -> UndoManager? { undo }
 
         func textDidChange(_ notification: Notification) {
             guard let view else { return }

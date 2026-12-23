@@ -43,21 +43,52 @@ final class StickToBottomTests: XCTestCase {
     func testScrollingUpStopsFollowing() {
         var s = StickToBottom()
         _ = s.observe(offset: 500, content: 1000, viewport: 500)
-        XCTAssertNil(s.observe(offset: 200, content: 1000, viewport: 500))
+        XCTAssertNil(s.observe(offset: 200, content: 1000, viewport: 500, byUser: true))
         XCTAssertFalse(s.following)
         XCTAssertTrue(s.showsJump)
         XCTAssertNil(s.observe(offset: 200, content: 2000, viewport: 500))
         // Back at the bottom, it follows again.
-        XCTAssertNil(s.observe(offset: 1490, content: 2000, viewport: 500).flatMap { $0 == 1500 ? nil : $0 })
+        XCTAssertNil(s.observe(offset: 1490, content: 2000, viewport: 500, byUser: true))
         XCTAssertTrue(s.following)
     }
 
-    func testASmallScrollUpHidesTheButton() {
+    func testASmallScrollUpIsNotPulledBackAndHidesTheButton() {
         var s = StickToBottom()
         _ = s.observe(offset: 500, content: 1000, viewport: 500)
-        _ = s.observe(offset: 440, content: 1000, viewport: 500)
+        // One arrow key or wheel step, inside the slack.
+        XCTAssertNil(s.observe(offset: 490, content: 1000, viewport: 500, byUser: true))
+        XCTAssertNil(s.observe(offset: 490, content: 1100, viewport: 500))
         XCTAssertFalse(s.following)
         XCTAssertFalse(s.showsJump)
+    }
+
+    func testLargeTextAndAShrinkingWindowStaysAtTheEnd() {
+        var s = StickToBottom()
+        _ = s.observe(offset: 500, content: 1000, viewport: 500)
+        // Narrower and shorter: longer content, and the layout moved the view up.
+        XCTAssertEqual(s.observe(offset: 450, content: 1600, viewport: 350), 1250)
+        XCTAssertEqual(s.observe(offset: 300, content: 1600, viewport: 350), 1250)
+        XCTAssertTrue(s.following)
+    }
+
+    func testOpeningAFoldLeavesTheViewWhereItIs() {
+        var s = StickToBottom()
+        _ = s.observe(offset: 500, content: 1000, viewport: 500)
+        XCTAssertNil(s.observe(offset: 500, content: 1300, viewport: 500, grows: false))
+        XCTAssertFalse(s.following)
+        XCTAssertTrue(s.showsJump)
+        // Scrolled back to the end, it follows again.
+        XCTAssertNil(s.observe(offset: 800, content: 1300, viewport: 500, byUser: true))
+        XCTAssertTrue(s.following)
+    }
+
+    func testATallAskShowsItsTopFirst() {
+        var s = StickToBottom()
+        _ = s.observe(offset: 1500, content: 2000, viewport: 500)
+        XCTAssertNil(s.reveal(top: 1700, height: 300, content: 2000, viewport: 500))
+        XCTAssertTrue(s.following)
+        XCTAssertEqual(s.reveal(top: 1200, height: 800, content: 2000, viewport: 500), 1192)
+        XCTAssertFalse(s.following)
     }
 
     func testShrinkingContentIsNotAScroll() {
@@ -67,14 +98,6 @@ final class StickToBottomTests: XCTestCase {
         XCTAssertTrue(s.following)
         // A taller window moves the end up too.
         XCTAssertNil(s.observe(offset: 400, content: 1200, viewport: 800))
-        XCTAssertTrue(s.following)
-    }
-
-    func testTheLayoutSettlingAfterAResizeIsNotAScroll() {
-        var s = StickToBottom()
-        _ = s.observe(offset: 500, content: 1000, viewport: 500)
-        // The layout moves the view up with the sizes as they were.
-        XCTAssertEqual(s.observe(offset: 300, content: 1000, viewport: 500, settling: true), 500)
         XCTAssertTrue(s.following)
     }
 
@@ -113,7 +136,7 @@ final class StickToBottomTests: XCTestCase {
     func testJump() {
         var s = StickToBottom()
         _ = s.observe(offset: 500, content: 1000, viewport: 500)
-        _ = s.observe(offset: 0, content: 1000, viewport: 500)
+        _ = s.observe(offset: 0, content: 1000, viewport: 500, byUser: true)
         XCTAssertEqual(s.jump(), 500)
         XCTAssertTrue(s.following)
         XCTAssertFalse(s.showsJump)
@@ -128,10 +151,106 @@ final class DraftsTests: XCTestCase {
         XCTAssertEqual(d["a"], "hello ")
         XCTAssertEqual(d[nil], "new")
         XCTAssertEqual(d["b"], "")
+        // Blank text is what the field shows: it stays until it is deleted.
         d["a"] = " \n"
+        XCTAssertEqual(d["a"], " \n")
+        d["a"] = ""
         XCTAssertEqual(d.count, 1)
         let back = try JSONDecoder().decode(Drafts.self, from: JSONEncoder().encode(d))
         XCTAssertEqual(back, d)
+    }
+}
+
+final class DraftOwnerTests: XCTestCase {
+    func testAnotherAccountsDraftsAreDropped() throws {
+        var d = Drafts()
+        d["a"] = "typed before signing in was kept"
+        XCTAssertFalse(d.claim("server\none"))
+        var back = try JSONDecoder().decode(Drafts.self, from: JSONEncoder().encode(d))
+        XCTAssertFalse(back.claim("server\none"))
+        XCTAssertEqual(back.count, 1)
+        XCTAssertTrue(back.claim("server\ntwo"))
+        XCTAssertEqual(back.count, 0)
+    }
+
+    func testAStarterDoesNotReplaceTypedText() {
+        var d = Drafts()
+        d.offer("Help me plan ", for: nil)
+        XCTAssertEqual(d[nil], "Help me plan ")
+        d[nil] = "my own words"
+        d.offer("Draft ", for: nil)
+        XCTAssertEqual(d[nil], "my own words")
+    }
+}
+
+final class PlainTextTests: XCTestCase {
+    func testControlsAndInvisibleCharactersAreWrittenOut() {
+        XCTAssertEqual(PlainText.visible("rm -rf \u{202E}fdp.exe"), "rm -rf ⟨U+202E⟩fdp.exe")
+        XCTAssertEqual(PlainText.visible("a\u{200B}b\u{FEFF}c\u{AD}d"), "a⟨U+200B⟩b⟨U+FEFF⟩c⟨U+00AD⟩d")
+        XCTAssertEqual(PlainText.visible("\u{2066}x\u{2069}\u{200F}\u{061C}"), "⟨U+2066⟩x⟨U+2069⟩⟨U+200F⟩⟨U+061C⟩")
+        XCTAssertEqual(PlainText.visible("x\u{0}y\u{1B}[31m\u{2028}z\u{E0041}\u{3164}\u{2800}"),
+                       "x⟨U+0000⟩y⟨U+001B⟩[31m⟨U+2028⟩z⟨U+E0041⟩⟨U+3164⟩⟨U+2800⟩")
+        XCTAssertEqual(PlainText.visible("one\r\ntwo\rthree\tend"), "one\ntwo⟨U+000D⟩three\tend")
+    }
+
+    func testMarkdownAndOrdinaryTextStayAsWritten() {
+        let text = "```sh\ncat a\\ b\n```\n[link](https://x.org/a) مرحبا é 日本　語 👨‍👩‍👧 ❤️ 👍🏽"
+        XCTAssertEqual(PlainText.visible(text), text)
+        // A joiner outside an emoji is shown.
+        XCTAssertEqual(PlainText.visible("pay\u{200D}pal 1\u{200D}2"), "pay⟨U+200D⟩pal 1⟨U+200D⟩2")
+    }
+}
+
+final class FoldedTextTests: XCTestCase {
+    func testByLinesAndByCharacters() {
+        XCTAssertNil(FoldedText.preview("a\nb", lines: 3, characters: 10))
+        XCTAssertEqual(FoldedText.preview("a\nb\nc\nd", lines: 2, characters: 100), "a\nb")
+        XCTAssertEqual(FoldedText.preview(String(repeating: "x", count: 50), lines: 3, characters: 10), "xxxxxxxxxx")
+        XCTAssertNil(FoldedText.preview("abc", lines: 3, characters: 3))
+    }
+
+    func testCountdown() {
+        XCTAssertEqual(Countdown.clock(245), "4:05")
+        XCTAssertEqual(Countdown.clock(3723), "1:02:03")
+        XCTAssertEqual(Countdown.clock(0.2), "0:01")
+        XCTAssertEqual(Countdown.clock(-5), "0:00")
+    }
+
+    func testAttachables() {
+        let file = URL(fileURLWithPath: "/a/b.txt"), folder = URL(fileURLWithPath: "/a/c")
+        let link = URL(string: "https://x.org")!
+        XCTAssertEqual(Attachables.sort([file, folder, link]) { $0 == folder },
+                       Attachables.Sorted(files: [file], folders: [folder], links: [link]))
+    }
+
+    func testAnOpenCodeBlock() {
+        XCTAssertTrue(MarkdownBlock.endsInCode("text\n```swift\nlet a"))
+        XCTAssertFalse(MarkdownBlock.endsInCode("```\nx\n```\nafter"))
+        XCTAssertFalse(MarkdownBlock.endsInCode("$$\n```\n$$"))
+    }
+}
+
+final class ChatOrderTests: XCTestCase {
+    func testAsTheSidebarShowsThem() {
+        let now = ISO8601DateFormatter().date(from: "2026-03-15T09:00:00Z")!
+        func chat(_ id: String, _ project: String?, _ hoursAgo: Double) -> ChatOrder.Chat {
+            .init(id: id, project: project, updated: now.addingTimeInterval(-hoursAgo * 3600))
+        }
+        let chats = [chat("old", nil, 100), chat("p1", "p", 1), chat("new", nil, 1), chat("q1", "q", 2)]
+        XCTAssertEqual(ChatOrder.shown(projects: ["p", "q"], open: ["p"], chats: chats, found: nil, now: now), ["p1", "new", "old"])
+        XCTAssertEqual(ChatOrder.shown(projects: ["p", "q"], open: [], chats: chats, found: nil, now: now), ["new", "old"])
+        XCTAssertEqual(ChatOrder.shown(projects: ["p"], open: [], chats: chats, found: ["q1", "old"], now: now), ["q1", "old"])
+        XCTAssertEqual(ChatOrder.step(["a", "b"], from: "a", by: 1), "b")
+        XCTAssertEqual(ChatOrder.step(["a", "b"], from: "b", by: 1), "b")
+        XCTAssertEqual(ChatOrder.step(["a", "b"], from: "gone", by: -1), "b")
+        XCTAssertNil(ChatOrder.step([], from: nil, by: 1))
+    }
+}
+
+final class AnswerOtherTests: XCTestCase {
+    func testAnEmptySomethingElseIsNotSent() {
+        XCTAssertFalse(AnswerRules.complete(required: ["a"], values: ["a": ["x", ""]], others: [" "]))
+        XCTAssertTrue(AnswerRules.complete(required: ["a"], values: ["a": ["x", "mine"]], others: ["mine"]))
     }
 }
 
@@ -195,3 +314,30 @@ final class MarkdownGroupTests: XCTestCase {
         ])
     }
 }
+
+#if os(macOS) || os(Linux)
+final class AskingRowTests: XCTestCase {
+    func testAQuestionsCardStandsForItsToolRow() throws {
+        let message = try JSONDecoder().decode(Message.self, from: Data("""
+        {"id":"r","role":"assistant","status":"awaiting_input","parts":[],"files":[],"children":[],"updates":[
+          {"type":"tool","subtype":"call","id":"u1","afterPart":0,"tool":{"uuid":"t1","call":{"name":"ask_user_question","parameters":{}}}},
+          {"type":"tool","subtype":"call","id":"u2","afterPart":0,"tool":{"uuid":"t2","call":{"name":"search","parameters":{}}}}]}
+        """.utf8))
+        let ask = try JSONDecoder().decode(Approval.self, from: Data("""
+        {"id":"q","conversationId":"c","messageId":"r","kind":"question","title":"Which?","notes":[],"facts":[],"risks":[],
+         "fields":[{"name":"a","kind":"string","required":true}],"actions":[{"label":"Answer","action":"accept"}]}
+        """.utf8))
+        func names(_ asks: [Approval]) -> [String] {
+            var builder = TranscriptBuilder()
+            builder.approvals = asks
+            return builder.messages(tree: MessageTree([message]), path: [message])[0].blocks.compactMap {
+                if case .tool(let tool) = $0 { return tool.name }
+                return nil
+            }
+        }
+        XCTAssertEqual(names([ask]), ["search"])
+        // With no card, the call is all there is to show.
+        XCTAssertEqual(names([]), ["ask_user_question", "search"])
+    }
+}
+#endif

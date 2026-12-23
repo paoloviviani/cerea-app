@@ -254,9 +254,12 @@ public final class ChatEngine {
         changed()
     }
 
+    /// Leaves the address screen, or gives up on an address being checked.
     public func cancelSetup() {
         stopSignIn()
-        if account != nil { phase = .signedIn } else { phase = .setup(LiveSetup()) }
+        if account != nil { phase = .signedIn }
+        else if case .setup(let setup) = phase { phase = .setup(LiveSetup(address: setup.address)) }
+        else { phase = .setup(LiveSetup()) }
         changed()
     }
 
@@ -383,6 +386,10 @@ public final class ChatEngine {
     public var state: LiveState {
         var out = LiveState()
         out.phase = phase
+        if case .setup(var setup) = phase {
+            setup.canReturn = account != nil
+            out.phase = .setup(setup)
+        }
         out.account = accountInfo
         out.connection = !networkUp || !reached ? .offline : feedLost ? .connecting : .online
         out.notice = notice

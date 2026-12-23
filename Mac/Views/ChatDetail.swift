@@ -6,7 +6,11 @@ struct ChatDetail: View {
     @State private var dropping = false
 
     private var title: String { store.selection == nil ? L("New Chat") : store.selectedRow?.title ?? "Cerea" }
-    private var isNew: Bool { store.selection == nil && store.transcript.messages.isEmpty && store.transcript.phase == .ready }
+    /// Only the chat that is selected is ever shown.
+    private var phase: TranscriptPhase {
+        store.transcript.chat == store.selection ? store.transcript.phase : .loading
+    }
+    private var isNew: Bool { store.selection == nil && store.transcript.messages.isEmpty && phase == .ready }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -14,7 +18,7 @@ struct ChatDetail: View {
             if isNew {
                 NewChatView(store: store)
             } else {
-                switch store.transcript.phase {
+                switch phase {
                 case .loading:
                     ProgressView(L("Loading the chat…")).controlSize(.small).textFont(12)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -24,12 +28,11 @@ struct ChatDetail: View {
                         store.actions.open(store.selection)
                     }
                 case .ready:
-                    TranscriptView(chat: store.selection, state: store.transcript, toBottom: store.toBottom,
-                                   editing: $store.editing, hovered: store.hovered, actions: store.actions)
+                    TranscriptView(store: store)
                         // A new view per chat: folds and scroll position do not carry over.
                         .id(store.selection.map { store.renamedChats[$0] ?? $0 })
                 }
-                if store.transcript.phase == .ready {
+                if phase == .ready {
                     ComposerView(store: store)
                         .frame(maxWidth: Metrics.column)
                         .padding(.horizontal, Metrics.gutter).padding(.bottom, 14).padding(.top, 4)
@@ -40,28 +43,20 @@ struct ChatDetail: View {
         .background(Color.page)
         .overlay { if dropping || store.dropTargeted { DropTarget() } }
         .dropDestination(for: URL.self) { urls, _ in
-            let files = urls.filter(\.isFileURL)
-            if !files.isEmpty { store.actions.attach(files) }
-            return !files.isEmpty
+            store.attach(urls)
+            return true
         } isTargeted: { dropping = $0 }
         .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    Button(L("Rename")) { store.renaming = store.selection }
-                    if let id = store.selection, !store.sidebar.projects.isEmpty {
-                        Menu(L("Move to Project")) {
-                            ForEach(store.sidebar.projects) { p in Button(p.name) { store.actions.move(id, p.id) } }
-                        }
-                    }
-                    Divider()
-                    Button(L("Delete…"), role: .destructive) { store.confirmingDelete = store.selection }
+                    if let row = store.selectedRow { ChatMenu(store: store, chat: row) }
                 } label: {
                     Label(L("Chat actions"), systemImage: "ellipsis")
                 }
                 .menuIndicator(.hidden)
                 .tint(.ink)
-                .disabled(store.selection == nil)
+                .disabled(store.selectedRow == nil)
                 .help(L("Chat actions"))
             }
         }
@@ -91,8 +86,8 @@ struct ConnectionBanner: View {
                 Text(L("Connecting…"))
             } else {
                 Image(systemName: "wifi.slash").foregroundStyle(Color.warn)
-                Text(L("Offline. You see what was already loaded."))
-                Button(L("Try Again")) { store.actions.reload() }.controlSize(.small)
+                Text(L("You're offline. Showing what was already loaded."))
+                Button(L("Try Again")) { store.actions.reload() }.buttonStyle(AppButtonStyle())
             }
         }
         .textFont(12)
@@ -134,7 +129,7 @@ private struct NewChatView: View {
                 Flow(spacing: 4, alignment: .center) {
                     ForEach(store.starters) { s in
                         Button {
-                            store.drafts[nil] = s.prompt
+                            store.drafts.offer(s.prompt, for: nil)
                             store.focusComposer += 1
                         } label: {
                             Label(s.title, systemImage: s.symbol).textFont(13).padding(.horizontal, 10).padding(.vertical, 6)

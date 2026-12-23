@@ -26,6 +26,7 @@ final class Chat {
     var refreshing = false
     var again = false
     var loadingEarlier = false
+    var earlierFailed = false
 
     /// Sends not accepted yet, by reply id.
     var pending: [String: PendingSend] = [:]
@@ -222,6 +223,8 @@ extension Account {
     func loadEarlier() {
         guard let chat = openID.flatMap({ chats[$0] }), let cursor = chat.cursor, !chat.loadingEarlier else { return }
         chat.loadingEarlier = true
+        chat.earlierFailed = false
+        changed()
         Task { [weak self] in
             guard let self else { return }
             switch await attempt({ try await self.client.messages(conversation: chat.id, cursor: cursor, limit: 100) }) {
@@ -230,7 +233,7 @@ extension Account {
                 chat.cursor = page.nextCursor
             case .failure(let error):
                 if (error as? APIError)?.code.known == .invalid_cursor { chat.loaded = false; chat.cursor = nil; refresh(chat) }
-                else { _ = engine.problem(error) }
+                else { _ = engine.problem(error); chat.earlierFailed = true }
             case nil: return
             }
             chat.loadingEarlier = false

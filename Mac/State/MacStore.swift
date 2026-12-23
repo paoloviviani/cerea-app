@@ -1,6 +1,7 @@
 import CereaCore
 import Foundation
 import Observation
+import SwiftUI
 
 /// What the screens ask for. An adapter fills these; the views only call them.
 struct MacActions {
@@ -38,7 +39,7 @@ struct MacActions {
     var selectModel: (String) -> Void = { _ in }
     var selectEffort: (String) -> Void = { _ in }
     var toggleConnector: (String) -> Void = { _ in }
-    var attach: ([URL]) -> Void = { _ in }
+    var attach: ([URL]) -> Void = { _ in }              // files only
     var attachData: (Data, String) -> Void = { _, _ in } // pasted picture, file name
     var removeAttachment: (String) -> Void = { _ in }
     var dictate: () -> Void = {}
@@ -47,20 +48,32 @@ struct MacActions {
     var openSystemNotifications: () -> Void = {}
 }
 
+/// What is chosen and typed in a question, by field id.
+struct AnswerDraft: Equatable {
+    var chosen: [String: Set<String>] = [:]
+    var typed: [String: String] = [:]
+}
+
 /// The state of the window, observed by the views.
 @Observable
 final class MacStore {
     var phase: Phase = .signedIn
     var connection: Connection = .online
     var account = AccountState(name: "", server: "")
-    var sidebar = SidebarState()
-    var transcript = TranscriptState()
+    var sidebar = SidebarState() {
+        didSet { if oldValue.chats != sidebar.chats { revealSelection() } }
+    }
+    var transcript = TranscriptState() {
+        didSet { summarize() }
+    }
     var composer = ComposerState()
     var starters: [StarterState] = []
     var notifications = NotificationSettings() {
         didSet { if notifications != oldValue { actions.notificationsChanged() } }
     }
     var notice: NoticeState? = nil
+    /// A message of the window's own, such as why a dropped folder was not attached.
+    var hint: String? = nil
     var shownArtifact: ArtifactState? = nil
     /// A new chat gets its id from the server after it starts: the views keep their state.
     var renamedChats: [String: String] = [:]
@@ -72,6 +85,9 @@ final class MacStore {
             if oldValue != selection {
                 editing = nil
                 shownArtifact = nil
+                hint = nil
+                revealedProject = nil
+                revealSelection()
                 if persists { UserDefaults.standard.set(selection, forKey: "selectedChat") }
             }
         }
@@ -87,11 +103,24 @@ final class MacStore {
     /// The chat whose title is being edited in the sidebar.
     var renaming: String? = nil
     var confirmingDelete: String? = nil
-    /// The user message being edited in place.
+    /// The user message being edited in place, and its new words. Here, not in the row, which may
+    /// be thrown away while scrolled out of sight.
     var editing: String? = nil
+    var editText = ""
+    var answers: [String: AnswerDraft] = [:]
+    var openProjects: Set<String> = []
+    @ObservationIgnored private var revealedProject: String?
+    var columns = NavigationSplitViewVisibility.automatic
+
+    /// Kept apart from the transcript, so that the menu bar does not follow every word of a reply.
+    private(set) var lastReply: String?
+    private(set) var lastReplyHasText = false
+    private(set) var hasOpenAsk = false
 
     // Counters the views watch, so a menu command can reach them.
     var focusComposer = 0
+    /// The last request the composer answered: one made before it appeared is still due.
+    @ObservationIgnored var servedComposerFocus = 0
     var focusSearch = 0
     var toBottom = 0
 
@@ -106,6 +135,18 @@ final class MacStore {
 
     var selectedRow: ChatRowState? { sidebar.chats.first { $0.id == selection } }
 
+    private func summarize() {
+        let reply = transcript.messages.last { $0.role == .assistant }
+        if lastReply != reply?.id { lastReply = reply?.id }
+        let text = reply.map { !$0.text.isEmpty } ?? false
+        if lastReplyHasText != text { lastReplyHasText = text }
+        let asking = transcript.messages.contains { $0.blocks.contains { $0.openAsk != nil } }
+        if hasOpenAsk != asking { hasOpenAsk = asking }
+    }
+
+    /// Try Again and Edit: not while a reply is written, something waits for an answer, or offline.
+    var canRevise: Bool { connection == .online && !composer.streaming && !hasOpenAsk }
+
     func restore() {
         persists = false
         if let data = UserDefaults.standard.data(forKey: "drafts"), let saved = try? JSONDecoder().decode(Drafts.self, from: data) {
@@ -113,7 +154,8 @@ final class MacStore {
         }
         let last = UserDefaults.standard.string(forKey: "selectedChat")
         persists = true
-        guard let last else { return }
+        // A chat that was still being made when the app quit is not there.
+        guard let last, !last.hasPrefix("new-") else { return }
         // With a server, the list isn't there yet: the adapter opens it once it is signed in.
         if sidebar.phase == .loading { selection = last }
         else if sidebar.chats.contains(where: { $0.id == last }) { select(last) }
@@ -122,23 +164,54 @@ final class MacStore {
     func select(_ id: String?) {
         selection = id
         actions.open(id)
+    }
+
+    func newChat() {
+        select(nil)
         focusComposer += 1
     }
 
-    /// The chats as the sidebar lists them without a search: projects first, then by day.
+    /// The chat on screen is listed: its project is opened once, and can be closed again.
+    private func revealSelection() {
+        guard let project = selectedRow?.projectID, project != revealedProject else { return }
+        revealedProject = project
+        openProjects.insert(project)
+    }
+
+    /// The server's answer to the search, or the chats listed here until it comes.
+    var found: [ChatRowState] {
+        sidebar.results ?? sidebar.chats.filter { $0.title.localizedStandardContains(search) }
+            .sorted { ($0.updated ?? .distantPast) > ($1.updated ?? .distantPast) }
+    }
+
+    /// The chats as the sidebar shows them now.
     var chatOrder: [String] {
-        let loose = sidebar.chats.filter { $0.projectID == nil }
-        return DayBucket.group(loose, date: \.updated).flatMap { $0.items.map(\.id) }
+        ChatOrder.shown(projects: sidebar.projects.map(\.id), open: openProjects,
+                        chats: sidebar.chats.map { .init(id: $0.id, project: $0.projectID, updated: $0.updated) },
+                        found: search.isEmpty ? nil : found.map(\.id))
     }
 
     func step(_ by: Int) {
-        let order = chatOrder
-        guard !order.isEmpty else { return }
-        guard let selection, let i = order.firstIndex(of: selection) else {
-            select(by > 0 ? order.first : order.last)
-            return
-        }
-        select(order[min(max(i + by, 0), order.count - 1)])
+        if let next = ChatOrder.step(chatOrder, from: selection, by: by) { select(next) }
+    }
+
+    /// Edits the title in the sidebar, showing the row first.
+    func startRename(_ id: String?) {
+        guard let id else { return }
+        columns = .all
+        if !search.isEmpty, !found.contains(where: { $0.id == id }) { search = "" }
+        if let project = sidebar.chats.first(where: { $0.id == id })?.projectID { openProjects.insert(project) }
+        renaming = id
+    }
+
+    func showSearch() {
+        columns = .all
+        focusSearch += 1
+    }
+
+    func startEdit(_ message: MessageState) {
+        editText = message.text
+        editing = message.id
     }
 
     func send() {
@@ -153,6 +226,28 @@ final class MacStore {
     var canSend: Bool {
         connection == .online && !composer.streaming && composer.attachments.allSatisfy { $0.failed == nil && !$0.uploading }
             && (!drafts[selection].allSatisfy(\.isWhitespace) || !composer.attachments.isEmpty)
+    }
+
+    /// Files are attached; folders and links are said to be left out.
+    func attach(_ urls: [URL]) {
+        let sorted = Attachables.sort(urls) { url in
+            var folder: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url.path, isDirectory: &folder) && folder.boolValue
+        }
+        if !sorted.files.isEmpty { actions.attach(sorted.files) }
+        if !sorted.folders.isEmpty { hint = L("Folders can't be attached. Choose the files in them.") }
+        else if !sorted.links.isEmpty { hint = L("Only files can be attached. Paste a link into your message instead.") }
+    }
+}
+
+extension BlockState {
+    /// An approval or question that waits for the user.
+    var openAsk: String? {
+        switch self {
+        case .approval(let ask) where ask.status == .open || ask.status == .sending: ask.id
+        case .question(let ask) where ask.status == .open || ask.status == .sending: ask.id
+        default: nil
+        }
     }
 }
 

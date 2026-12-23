@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import CereaCore
 import Foundation
@@ -32,6 +33,10 @@ final class SampleDriver {
         store.search = ""
         store.renaming = nil
         store.editing = nil
+        store.answers = [:]
+        store.openProjects = []
+        store.hint = nil
+        store.columns = .automatic
         store.hovered = nil
         store.dropTargeted = false
         store.settingsTab = .general
@@ -42,7 +47,9 @@ final class SampleDriver {
 
     private func show(_ id: String?) {
         guard let id else { store.transcript = TranscriptState(); store.composer.streaming = false; return }
-        store.transcript = transcripts[id] ?? Samples.transcript(id)
+        var shown = transcripts[id] ?? Samples.transcript(id)
+        shown.chat = id
+        store.transcript = shown
         store.composer.streaming = store.transcript.messages.last?.streaming == true
     }
 
@@ -105,7 +112,7 @@ final class SampleDriver {
                 store.sidebar.chats.insert(ChatRowState(id: id, title: String(text.prefix(60)), updated: Date()), at: 0)
                 transcripts[id] = TranscriptState()
                 store.selection = id
-                store.transcript = TranscriptState()
+                store.transcript = TranscriptState(chat: id)
             }
             let files = store.composer.attachments.map { FileState(id: $0.id, name: $0.name, detail: $0.detail) }
             store.composer.attachments = []
@@ -196,3 +203,4 @@ final class SampleDriver {
         store.actions = actions
     }
 }
+#endif

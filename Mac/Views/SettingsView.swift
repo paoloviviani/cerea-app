@@ -5,6 +5,7 @@ struct MacSettingsView: View {
     @Bindable var store: MacStore
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage("textSize") private var textSize = TextSize.normal.rawValue
+    @AppStorage("menuBarIcon") private var menuBarIcon = true
 
     var body: some View {
         TabView(selection: $store.settingsTab) {
@@ -49,6 +50,7 @@ struct MacSettingsView: View {
                 Picker(L("Text size"), selection: $textSize) {
                     ForEach(TextSize.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
+                Toggle(L("Show Cerea in the menu bar"), isOn: $menuBarIcon)
             } footer: {
                 Text(L("Contrast and motion follow System Settings, under Accessibility."))
             }
@@ -70,7 +72,7 @@ struct MacSettingsView: View {
             }
             Section(L("Notify me when")) {
                 Toggle(L("A reply is ready"), isOn: $store.notifications.replies)
-                Toggle(L("Something waits for my approval or answer"), isOn: $store.notifications.approvals)
+                Toggle(L("Something waits for your approval"), isOn: $store.notifications.approvals)
                 if store.notifications.hasSessions {
                     Toggle(L("An agent session finishes"), isOn: $store.notifications.sessions)
                 }

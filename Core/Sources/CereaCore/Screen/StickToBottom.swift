@@ -1,7 +1,8 @@
 import Foundation
 
-/// Whether a transcript follows new text. It follows while the user is at the bottom, stops when they
-/// scroll up, and starts again when they come back. Text growing below never counts as scrolling.
+/// Whether a transcript follows new text. It follows while the user is at the bottom, stops only when
+/// a user moves it up (or content that is not being written makes it longer, such as a fold they
+/// opened), and starts again when they come back.
 public struct StickToBottom: Equatable, Sendable {
     public private(set) var following = true
     /// Whether to offer "Jump to latest".
@@ -17,19 +18,25 @@ public struct StickToBottom: Equatable, Sendable {
 
     /// The view moved, or its content or size changed. `offset` is how far down it is scrolled.
     /// Returns the offset to scroll to, when the view has to be moved to keep following.
-    /// `byUser` says the user is scrolling right now; then nothing is moved under their hand.
-    /// `settling` says the window was just resized and the view is still being laid out again.
-    public mutating func observe(offset: Double, content: Double, viewport: Double, byUser: Bool = false, settling: Bool = false) -> Double? {
-        // When the sizes changed and nobody is scrolling, the view moved because of them.
-        let resized = settling || abs(content - lastContent) > 0.5 || abs(viewport - lastViewport) > 0.5
+    /// `byUser` says a user is moving it (trackpad, wheel, key, scroller, VoiceOver); then nothing is
+    /// moved under their hand. `grows` says longer content is new text to follow (a reply being
+    /// written, a message just sent, a chat just opened, a window or text size that changed).
+    public mutating func observe(offset: Double, content: Double, viewport: Double, byUser: Bool = false, grows: Bool = true) -> Double? {
+        let longer = lastContent >= 0 && content > lastContent + 0.5 && abs(viewport - lastViewport) <= 0.5
         lastContent = content
         lastViewport = viewport
         let maxOffset = max(0, content - viewport)
         let distance = maxOffset - offset
-        // Up, and not only because the content or window got smaller under it.
-        let movedUp = (byUser || !resized) && offset < lastOffset - 0.5 && offset < min(lastOffset, maxOffset) - 0.5
-        if movedUp && distance > slack { following = false }
-        else if distance <= slack && !(byUser && offset < lastOffset) { following = true }
+        if byUser {
+            // Any move up, however small; not one that only follows content getting shorter.
+            if offset < lastOffset - 0.5 && offset < min(lastOffset, maxOffset) - 0.5 { following = false }
+            else if offset > lastOffset + 0.5 && distance <= slack { following = true }
+            else if distance <= 0.5 { following = true }
+        } else if distance <= 0.5 {
+            following = true
+        } else if longer && !grows {
+            following = false
+        }
         lastOffset = offset
         lastMaxOffset = maxOffset
         showsJump = !following && distance > max(slack, viewport * 0.25)
@@ -48,5 +55,17 @@ public struct StickToBottom: Equatable, Sendable {
         following = true
         showsJump = false
         return lastMaxOffset
+    }
+
+    /// Stay where the view is (earlier messages are being added above).
+    public mutating func hold() { following = false }
+
+    /// Something that needs the user, `top` down the content and `height` tall. One taller than the
+    /// view shows its top first: returns where to scroll, or nil to leave the view as it is.
+    public mutating func reveal(top: Double, height: Double, content: Double, viewport: Double) -> Double? {
+        guard height + 16 > viewport else { return nil }
+        following = false
+        showsJump = false
+        return max(0, min(top - 8, content - viewport))
     }
 }

@@ -5,13 +5,17 @@ struct MarkdownText: View {
     let text: String
     var size: CGFloat = 14
     var color: Color = .ink
+    /// Still being written.
+    var streaming = false
     @Environment(\.textScale) private var scale
 
     var body: some View {
-        let groups = MarkdownGroup.group(MarkdownBlock.parse(text))
+        let groups = MarkdownCache.groups(text, growing: streaming)
+        // A code block is coloured when it closes.
+        let open = streaming && MarkdownBlock.endsInCode(text)
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-                view(for: group, first: index == 0)
+                view(for: group, first: index == 0, open: open && index == groups.count - 1)
             }
         }
         .foregroundStyle(color)
@@ -22,12 +26,14 @@ struct MarkdownText: View {
     }
 
     private func paragraph(_ s: String) -> some View {
-        Text(inline(s)).textFont(size).lineSpacing(4)
+        let text = inline(s)
+        return Text(text).textFont(size).lineSpacing(4)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
+            .linkHelp(text)
     }
 
-    @ViewBuilder private func view(for group: MarkdownGroup, first: Bool) -> some View {
+    @ViewBuilder private func view(for group: MarkdownGroup, first: Bool, open: Bool) -> some View {
         switch group {
         case .list(let items):
             VStack(alignment: .leading, spacing: 5) {
@@ -51,7 +57,7 @@ struct MarkdownText: View {
                     .padding(.top, first ? 0 : 8)
                     .accessibilityAddTraits(.isHeader)
                     .directed(by: s)
-            case .code(let language, let code): CodeBlockView(language: language, code: code)
+            case .code(let language, let code): CodeBlockView(language: language, code: code, plain: open)
             case .math(let source): CodeBlockView(language: "", title: L("Maths (source)"), code: source)
             case .table(let rows): TableView(rows: rows, size: size)
             case .rule: Divider().padding(.vertical, 4)
@@ -95,8 +101,46 @@ extension View {
     }
 }
 
+/// Parsed once: finished text is not read again when the reply below it grows.
+@MainActor
+enum MarkdownCache {
+    private final class Box<T>: NSObject { let value: T; init(_ value: T) { self.value = value } }
+    private static let blocks = NSCache<NSString, Box<[MarkdownGroup]>>()
+
+    static func groups(_ text: String, growing: Bool) -> [MarkdownGroup] {
+        if let found = blocks.object(forKey: text as NSString) { return found.value }
+        let parsed = MarkdownGroup.group(MarkdownBlock.parse(text))
+        // Each step of a growing text is not worth keeping.
+        if !growing {
+            blocks.countLimit = 500
+            blocks.setObject(Box(parsed), forKey: text as NSString)
+        }
+        return parsed
+    }
+}
+
+extension View {
+    /// The addresses behind a paragraph's links, on hover.
+    @ViewBuilder func linkHelp(_ text: AttributedString) -> some View {
+        let links = text.runs.compactMap { $0.link?.absoluteString }
+        if links.isEmpty { self }
+        else { help(links.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: "\n")) }
+    }
+}
+
 enum InlineMarkdown {
-    static func attributed(_ s: String, codeSize: CGFloat) -> AttributedString {
+    @MainActor private static var made: [String: AttributedString] = [:]
+
+    @MainActor static func attributed(_ s: String, codeSize: CGFloat) -> AttributedString {
+        let key = "\(codeSize) " + s
+        if let found = made[key] { return found }
+        let out = parse(s, codeSize: codeSize)
+        if made.count > 600 { made = [:] }
+        made[key] = out
+        return out
+    }
+
+    private static func parse(_ s: String, codeSize: CGFloat) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                               failurePolicy: .returnPartiallyParsedIfPossible)
         guard var out = try? AttributedString(markdown: s, options: options) else { return AttributedString(s) }

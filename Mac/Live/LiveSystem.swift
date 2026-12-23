@@ -50,7 +50,16 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
 
     func start(engine: ChatEngine, store: MacStore) {
         self.store = store
-        if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
+        if Bundle.main.bundleIdentifier != nil {
+            UNUserNotificationCenter.current().delegate = self
+            // Turned off in System Settings since it was asked.
+            if notificationSettings.replies || notificationSettings.approvals {
+                UNUserNotificationCenter.current().getNotificationSettings { settings in
+                    let blocked = settings.authorizationStatus == .denied
+                    Task { @MainActor in store.notifications.blocked = blocked }
+                }
+            }
+        }
         let center = NotificationCenter.default
         func watch(_ center: NotificationCenter, _ name: Notification.Name, _ act: @escaping @MainActor () -> Void) {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
@@ -102,9 +111,9 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: Files
 
-    /// Each file with its type; folders are left out.
+    /// Each file with its type.
     func typed(_ urls: [URL]) -> [(url: URL, type: String)] {
-        urls.filter { !$0.hasDirectoryPath }.map {
+        urls.map {
             ($0, UTType(filenameExtension: $0.pathExtension)?.preferredMIMEType ?? "application/octet-stream")
         }
     }

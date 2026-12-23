@@ -9,11 +9,14 @@ final class LiveDriver {
     private let store: MacStore
     private let system: LiveSystem
     private var files: [String: LiveFile] = [:]
-    /// The account whose drafts the store holds.
-    private var draftsAccount: String { get { system.preferences.string("draftsAccount") ?? "" }
-                                        set { system.preferences.set(newValue, forKey: "draftsAccount") } }
     private var restored = false
     private var applying = false
+    /// When the screens were last redrawn, and whether a redraw is waiting.
+    private var drawn = ContinuousClock.now
+    private var due = false
+    /// What has been said aloud: the chat that was replying, and the asks announced.
+    private var replying: String??
+    private var announced: Set<String> = []
 
     init(store: MacStore, system: LiveSystem) {
         self.store = store
@@ -36,9 +39,22 @@ final class LiveDriver {
         connect()
         store.restore()
         system.start(engine: engine, store: store)
-        engine.onChange = { [weak self] in self?.apply() }
+        engine.onChange = { [weak self] in self?.changed() }
         apply()
         engine.start()
+    }
+
+    /// A reply grows many times a second: the screens follow it at most every 80 ms.
+    private func changed() {
+        guard !due else { return }
+        let wait = Duration.milliseconds(80) - (ContinuousClock.now - drawn)
+        guard store.composer.streaming, wait > .zero else { return apply() }
+        due = true
+        Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            self?.due = false
+            self?.apply()
+        }
     }
 
     private func connect() {
@@ -67,7 +83,6 @@ final class LiveDriver {
             engine.delete(id)
         }
         actions.reload = { engine.reload() }
-        actions.loadEarlier = { engine.loadEarlier() }
         actions.loadMoreChats = { engine.loadMoreChats() }
         actions.search = { engine.search($0) }
         actions.dismissNotice = { engine.dismissNotice() }
@@ -80,10 +95,15 @@ final class LiveDriver {
         actions.retry = { engine.retry($0) }
         actions.edit = { engine.edit($0, $1) }
         actions.showBranch = { engine.showBranch($0, $1) }
-        actions.answer = { engine.answer($0, action: $1, values: $2) }
+        actions.answer = { [weak self] id, action, values in
+            engine.answer(id, action: action, values: values)
+            // At once: the buttons lock.
+            self?.apply()
+        }
         actions.selectModel = { engine.selectModel($0) }
         actions.selectEffort = { engine.selectEffort($0) }
         actions.toggleConnector = { engine.toggleConnector($0) }
+        actions.loadEarlier = { [weak self] in engine.loadEarlier(); self?.apply() }
         actions.attach = { [system] in engine.attach(system.typed($0)) }
         actions.attachData = { [system] data, name in
             if let url = system.temporaryFile(data, name: name) { engine.attach(system.typed([url]), temporary: true) }
@@ -113,19 +133,23 @@ final class LiveDriver {
     /// Signing out: nothing typed stays on this Mac.
     private func forget() {
         store.drafts = Drafts()
+        store.answers = [:]
         store.selection = nil
         store.search = ""
-        draftsAccount = ""
     }
 
     private func apply() {
         applying = true
         defer { applying = false }
+        drawn = .now
         let state = engine.state
 
-        if !state.accountKey.isEmpty, state.accountKey != draftsAccount {
-            if !draftsAccount.isEmpty { forget() }
-            draftsAccount = state.accountKey
+        if !state.accountKey.isEmpty, state.accountKey != store.drafts.account {
+            if store.drafts.claim(state.accountKey) {
+                store.answers = [:]
+                store.selection = nil
+                store.search = ""
+            }
         }
 
         var mapping = LiveMapping()
@@ -158,6 +182,22 @@ final class LiveDriver {
         if store.phase != phase { store.phase = phase }
         let notice = state.notice.map { NoticeState(id: $0.id, text: LiveMapping.words($0)) }
         if store.notice != notice { store.notice = notice }
+        announce(transcript)
+    }
+
+    /// VoiceOver hears that a reply is finished and that something waits.
+    private func announce(_ transcript: TranscriptState) {
+        guard transcript.chat == store.selection else { return }
+        let streaming = store.composer.streaming
+        if !streaming, replying == .some(store.selection) { say(L("Reply finished")) }
+        replying = streaming ? .some(store.selection) : nil
+        let asks = transcript.messages.flatMap { $0.blocks.compactMap(\.openAsk) }
+        if asks.contains(where: { announced.insert($0).inserted }) { say(L("Something waits for your approval")) }
+    }
+
+    private func say(_ words: String) {
+        NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     /// The engine changed which chat is shown: a new chat got its id, or the open one is gone.

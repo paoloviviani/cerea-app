@@ -416,6 +416,9 @@ extension Account {
             }) {
             case .success:
                 approvals.removeAll { $0.id == id }
+                answered[id] = ask
+                answers[id] = answer.action != "accept" ? (answer.action == "decline" ? .denied : .cancelled)
+                    : ask.kind.known == .tool || ask.kind.known == .browser ? .allowed : .answered
             case .failure(let error):
                 let problem = engine.problem(error)
                 if problem == .alreadyAnswered || problem == .gone { approvals.removeAll { $0.id == id } }

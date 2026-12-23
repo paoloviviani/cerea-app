@@ -2,13 +2,19 @@ import AppKit
 import CereaCore
 import SwiftUI
 
+/// What an approval shows is never read as Markdown, never cut, and hides no character.
+private func plain(_ text: String) -> String { PlainText.visible(text) }
+
 /// The frame of an approval or a question: who asks, and what became of it.
-private struct AskFrame<Content: View>: View {
+private struct AskFrame<Content: View, Details: View>: View {
+    let id: String
     let symbol: String
     let title: String
     let askedBy: String?
     let status: AskStatus
     @ViewBuilder var content: Content
+    /// What was asked, for an answered one.
+    @ViewBuilder var details: Details
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -16,42 +22,57 @@ private struct AskFrame<Content: View>: View {
                 Image(systemName: symbol).textFont(13).foregroundStyle(open ? Color.warn : Color.inkFaint)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: title).textFont(14, .semibold)
+                    Text(verbatim: plain(title)).textFont(14, .semibold)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     if let askedBy {
-                        Text(verbatim: askedBy).textFont(11, .medium).foregroundStyle(Color.warn)
+                        Text(verbatim: plain(askedBy)).textFont(11, .medium).foregroundStyle(Color.warn)
                             .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(Color.warnSubtle, in: Capsule())
+                            .background(Color.warnSubtle, in: RoundedRectangle(cornerRadius: Radius.sm))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
             switch status {
             case .open, .sending: content.disabled(status == .sending)
-            case .answered(let how): Label(how, systemImage: "checkmark.circle").textFont(12).foregroundStyle(Color.inkMuted)
-            case .expired: Label(L("No longer waiting"), systemImage: "clock").textFont(12).foregroundStyle(Color.inkMuted)
+            case .answered(let how, let denied):
+                outcome(how, symbol: denied ? "xmark.circle" : "checkmark.circle", color: denied ? .danger : .inkMuted)
+            case .expired: outcome(L("No longer waiting"), symbol: "clock", color: .inkMuted)
             }
         }
         .padding(16)
-        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .card()
         // The one thing that needs the user is marked down its side.
         .overlay(alignment: .leading) {
             if open { Capsule().fill(Color.warn).frame(width: 3).padding(.vertical, 12) }
         }
+        .background { if open { AskAnchor(id: id) } }
         .accessibilityElement(children: .contain)
     }
 
     private var open: Bool { status == .open || status == .sending }
+
+    @ViewBuilder private func outcome(_ how: String, symbol: String, color: Color) -> some View {
+        Label(how, systemImage: symbol).textFont(12, .medium).foregroundStyle(color)
+        FoldRow {
+            Text(L("Details")).textFont(12)
+        } content: {
+            VStack(alignment: .leading, spacing: 10) { details }
+        }
+    }
 }
 
 private struct ActionButtons: View {
     let actions: [ActionState]
     var sending: Bool
     var allowed: Bool = true
+    /// A question's "Skip" is not a refusal: only an approval's is marked as one.
+    var refusing = true
     let choose: (ActionState) -> Void
+    /// Pressed once; the card says the rest.
+    @State private var pressed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -60,23 +81,25 @@ private struct ActionButtons: View {
                 VStack(alignment: .leading, spacing: 8) { buttons }
             }
             ForEach(actions.filter { $0.help != nil }) { action in
-                Text(L("\(action.label): \(action.help ?? "")")).textFont(11).foregroundStyle(Color.inkFaint)
+                Text(verbatim: plain(L("\(action.label): \(action.help ?? "")"))).textFont(11).foregroundStyle(Color.inkFaint)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .controlSize(.large)
+        .disabled(pressed)
+        // An answer that did not get through opens the card again.
+        .onChange(of: sending) { _, now in if !now { pressed = false } }
     }
 
     @ViewBuilder private var buttons: some View {
         ForEach(actions) { action in
-            switch action.role {
-            case .deny:
-                Button(role: .destructive) { choose(action) } label: { Text(verbatim: action.label).foregroundStyle(Color.danger) }
-            case .allow:
-                Button(action.label) { choose(action) }.disabled(!allowed)
-            case .primary:
-                Button(action.label) { choose(action) }.buttonStyle(.borderedProminent).tint(.brandSolid).disabled(!allowed)
-            }
+            Button {
+                pressed = true
+                choose(action)
+                Task { try? await Task.sleep(for: .seconds(2)); if !sending { pressed = false } }
+            } label: { Text(verbatim: plain(action.label)) }
+                .buttonStyle(AppButtonStyle(kind: action.role == .primary ? .primary
+                                            : action.role == .deny && refusing ? .deny : .plain))
+                .disabled(action.role != .deny && !allowed)
         }
     }
 }
@@ -84,7 +107,7 @@ private struct ActionButtons: View {
 private struct LinkText: View {
     let url: String
     var body: some View {
-        Text(verbatim: url).textFont(12, design: .monospaced)
+        Text(verbatim: plain(url)).textFont(12, design: .monospaced)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .environment(\.layoutDirection, .leftToRight)
@@ -100,51 +123,99 @@ private struct AskDetails: View {
     let picture: Data?
     let risks: [String]
     let arguments: String?
-    let expires: Date?
+    @State private var large = false
 
     var body: some View {
-                ForEach(notes, id: \.self) { note in
-                    Label {
-                        Text(verbatim: note).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    } icon: { Image(systemName: "info.circle") }
-                    .textFont(12).foregroundStyle(Color.inkMuted)
-                }
-                if let message = message { MarkdownText(text: message, size: 13) }
-                if !facts.isEmpty {
-                    Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 4) {
-                        ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
-                            GridRow {
-                                Text(verbatim: fact.label).textFont(12).foregroundStyle(Color.inkFaint)
-                                Text(verbatim: fact.value).textFont(12).textSelection(.enabled)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
+        ForEach(notes, id: \.self) { note in
+            Label {
+                Text(verbatim: plain(note)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            } icon: { Image(systemName: "info.circle") }
+            .textFont(12).foregroundStyle(Color.inkMuted)
+        }
+        if let message {
+            Text(verbatim: plain(message)).textFont(13).lineSpacing(3)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .directed(by: message)
+        }
+        if !facts.isEmpty {
+            Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 4) {
+                ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+                    GridRow {
+                        Text(verbatim: plain(fact.label)).textFont(12).foregroundStyle(Color.inkFaint)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(verbatim: plain(fact.value)).textFont(12).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                if let url = url { LinkText(url: url) }
-                if let data = picture, let image = NSImage(data: data) {
-                    Image(nsImage: image).resizable().scaledToFit()
-                        .frame(maxHeight: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: Radius.md))
-                        .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(Color.line))
-                        .accessibilityLabel(L("Picture of the page"))
+            }
+        }
+        if let url { LinkText(url: url) }
+        if let data = picture, let image = NSImage(data: data) {
+            Button { large = true } label: {
+                Image(nsImage: image).resizable().scaledToFit()
+                    .frame(maxHeight: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.md))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(Color.line))
+            }
+            .buttonStyle(.plain)
+            .help(L("Show larger"))
+            .accessibilityLabel(L("Picture of the page"))
+            .sheet(isPresented: $large) { PictureSheet(image: image) { large = false } }
+        }
+        if !risks.isEmpty {
+            Flow(spacing: 6) {
+                ForEach(risks, id: \.self) { risk in
+                    Label(plain(risk), systemImage: "exclamationmark.triangle")
+                        .textFont(11, .medium).foregroundStyle(Color.warn)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.warnSubtle, in: Capsule())
                 }
-                if !risks.isEmpty {
-                    Flow(spacing: 6) {
-                        ForEach(risks, id: \.self) { risk in
-                            Label(risk, systemImage: "exclamationmark.triangle")
-                                .textFont(11, .medium).foregroundStyle(Color.warn)
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(Color.warnSubtle, in: Capsule())
-                        }
-                    }
+            }
+        }
+        if let arguments { MonoBox(title: L("Arguments"), text: plain(arguments), lines: nil) }
+    }
+}
+
+private struct PictureSheet: View {
+    let image: NSImage
+    let close: () -> Void
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(L("Picture of the page")).textFont(13, .semibold)
+                Spacer()
+                Button(L("Done"), action: close).keyboardShortcut(.cancelAction)
+            }
+            .padding(12)
+            Divider()
+            ScrollView([.horizontal, .vertical]) {
+                Image(nsImage: image).resizable().scaledToFit().frame(minWidth: 620, maxWidth: max(620, image.size.width))
+            }
+        }
+        .frame(minWidth: 640, idealWidth: 920, minHeight: 440, idealHeight: 640)
+    }
+}
+
+/// The deadline, counted down; past it the buttons do nothing.
+private struct Deadline<Content: View>: View {
+    let expires: Date?
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View {
+        if let expires {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let left = expires.timeIntervalSince(context.date)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(left > 0 ? L("Denied automatically in \(Countdown.clock(left))") : L("Time is up."))
+                        .textFont(11).monospacedDigit().foregroundStyle(Color.inkFaint)
+                    content(left <= 0)
                 }
-                if let arguments = arguments { MonoBox(title: L("Arguments"), text: arguments, lines: nil) }
-                if let expires = expires {
-                    Text(L("Denied automatically \(expires.formatted(.relative(presentation: .numeric)))"))
-                        .textFont(11).foregroundStyle(Color.inkFaint)
-                }
+            }
+        } else {
+            content(false)
+        }
     }
 }
 
@@ -152,39 +223,56 @@ struct ApprovalCard: View {
     let approval: ApprovalState
     let actions: MacActions
 
+    private var details: AskDetails {
+        AskDetails(notes: approval.notes, message: approval.message, facts: approval.facts, url: approval.url,
+                   picture: approval.picture, risks: approval.risks, arguments: approval.arguments)
+    }
+
     var body: some View {
-        AskFrame(symbol: "hand.raised.fill", title: approval.title, askedBy: approval.askedBy, status: approval.status) {
+        AskFrame(id: approval.id, symbol: "hand.raised.fill", title: approval.title, askedBy: approval.askedBy,
+                 status: approval.status) {
             VStack(alignment: .leading, spacing: 10) {
-                AskDetails(notes: approval.notes, message: approval.message, facts: approval.facts, url: approval.url,
-                           picture: approval.picture, risks: approval.risks, arguments: approval.arguments,
-                           expires: approval.expires)
-                ActionButtons(actions: approval.actions, sending: approval.status == .sending) {
-                    actions.answer(approval.id, $0.id, [:])
+                details
+                Deadline(expires: approval.expires) { over in
+                    ActionButtons(actions: approval.actions, sending: approval.status == .sending) {
+                        actions.answer(approval.id, $0.id, [:])
+                    }
+                    .disabled(over)
                 }
             }
-        }
+        } details: { details }
     }
 }
 
 struct QuestionCard: View {
     let question: QuestionState
     let actions: MacActions
-    /// What is chosen, and what is typed, by field id.
-    @State private var chosen: [String: Set<String>] = [:]
-    @State private var typed: [String: String] = [:]
+    /// Chosen and typed here, but kept by the window: rows out of sight are thrown away.
+    @Binding var draft: AnswerDraft
 
     private let otherTag = "\u{0}other"
+
+    private func chosen(_ field: FieldState) -> Set<String> {
+        draft.chosen[field.id] ?? (field.initial.isEmpty ? [] : field.kind == .toggle
+                                   ? (field.initial.first == "true" ? ["true"] : []) : Set(field.initial))
+    }
+
+    private func typed(_ field: FieldState) -> String {
+        if let text = draft.typed[field.id] { return text }
+        if case .text = field.kind { return field.initial.first ?? "" }
+        return ""
+    }
 
     private var values: [String: [String]] {
         var out: [String: [String]] = [:]
         for field in question.fields {
             switch field.kind {
-            case .text: out[field.id] = [typed[field.id] ?? ""]
-            case .toggle: out[field.id] = [chosen[field.id]?.isEmpty == false ? "true" : "false"]
+            case .text: out[field.id] = [typed(field)]
+            case .toggle: out[field.id] = [chosen(field).isEmpty ? "false" : "true"]
             case .choice(let options, _, _):
-                let set = chosen[field.id] ?? []
+                let set = chosen(field)
                 var list = options.map(\.value).filter(set.contains)
-                if set.contains(otherTag) { list.append(typed[field.id] ?? "") }
+                if set.contains(otherTag) { list.append(typed(field)) }
                 out[field.id] = list
             }
         }
@@ -192,84 +280,86 @@ struct QuestionCard: View {
     }
 
     private var complete: Bool {
-        AnswerRules.complete(required: question.fields.filter(\.required).map(\.id), values: values)
+        AnswerRules.complete(required: question.fields.filter(\.required).map(\.id), values: values,
+                             others: question.fields.filter { chosen($0).contains(otherTag) }.map(typed))
+    }
+
+    private var details: AskDetails {
+        AskDetails(notes: question.notes, message: question.message, facts: question.facts, url: question.url,
+                   picture: question.picture, risks: question.risks, arguments: question.arguments)
     }
 
     var body: some View {
-        AskFrame(symbol: "questionmark.bubble.fill", title: question.title, askedBy: question.askedBy, status: question.status) {
+        AskFrame(id: question.id, symbol: "questionmark.bubble.fill", title: question.title, askedBy: question.askedBy,
+                 status: question.status) {
             VStack(alignment: .leading, spacing: 12) {
-                AskDetails(notes: question.notes, message: question.message, facts: question.facts, url: question.url,
-                           picture: question.picture, risks: question.risks, arguments: question.arguments,
-                           expires: question.expires)
+                details
                 ForEach(question.fields) { field($0) }
-                    .onAppear(perform: fillIn)
-                ActionButtons(actions: question.actions, sending: question.status == .sending, allowed: complete) {
-                    actions.answer(question.id, $0.id, $0.role == .deny ? [:] : values)
+                Deadline(expires: question.expires) { over in
+                    ActionButtons(actions: question.actions, sending: question.status == .sending, allowed: complete,
+                                  refusing: false) {
+                        actions.answer(question.id, $0.id, $0.role == .deny ? [:] : values)
+                    }
+                    .disabled(over)
                 }
             }
-        }
+        } details: { details }
     }
 
-    private func text(_ id: String) -> Binding<String> {
-        Binding(get: { typed[id] ?? "" }, set: { typed[id] = $0 })
+    private func text(_ field: FieldState) -> Binding<String> {
+        Binding(get: { typed(field) }, set: { draft.typed[field.id] = $0 })
     }
 
-    private func checked(_ id: String, _ option: String, multiple: Bool) -> Binding<Bool> {
-        Binding(get: { chosen[id]?.contains(option) == true }, set: { on in
-            if !multiple { chosen[id] = on ? [option] : [] }
-            else if on { chosen[id, default: []].insert(option) }
-            else { chosen[id]?.remove(option) }
+    private func checked(_ field: FieldState, _ option: String, multiple: Bool) -> Binding<Bool> {
+        Binding(get: { chosen(field).contains(option) }, set: { on in
+            var set = chosen(field)
+            if !multiple { set = on ? [option] : [] }
+            else if on { set.insert(option) }
+            else { set.remove(option) }
+            draft.chosen[field.id] = set
         })
     }
 
     private func optionText(_ option: OptionState) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: option.label).textFont(13)
-            if let help = option.help { Text(verbatim: help).textFont(11).foregroundStyle(Color.inkFaint) }
-        }
-    }
-
-    /// The values the server suggests, shown filled in.
-    private func fillIn() {
-        for field in question.fields where !field.initial.isEmpty && chosen[field.id] == nil && typed[field.id] == nil {
-            switch field.kind {
-            case .text: typed[field.id] = field.initial.first
-            case .toggle: chosen[field.id] = field.initial.first == "true" ? ["true"] : []
-            case .choice: chosen[field.id] = Set(field.initial)
+            Text(verbatim: plain(option.label)).textFont(13)
+            if let help = option.help {
+                Text(verbatim: plain(help)).textFont(11).foregroundStyle(Color.inkFaint)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     @ViewBuilder private func field(_ field: FieldState) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: field.label).textFont(12, .semibold).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: plain(field.label)).textFont(12, .semibold).fixedSize(horizontal: false, vertical: true)
             if let help = field.help {
-                Text(verbatim: help).textFont(11).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: plain(help)).textFont(11).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
             }
             switch field.kind {
             case .text(let placeholder):
-                TextField(placeholder, text: text(field.id), axis: .vertical)
+                TextField(placeholder, text: text(field), axis: .vertical)
                     .textFieldStyle(.roundedBorder).textFont(13).lineLimit(1...4)
                     .accessibilityLabel(field.label)
             case .toggle:
-                Toggle(L("Yes"), isOn: checked(field.id, "true", multiple: false)).textFont(13)
+                Toggle(L("Yes"), isOn: checked(field, "true", multiple: false)).textFont(13)
             case .choice(let options, let multiple, let other):
                 let all = options + (other.map { [OptionState(value: otherTag, label: $0)] } ?? [])
                 if multiple {
                     ForEach(all, id: \.value) { option in
-                        Toggle(isOn: checked(field.id, option.value, multiple: true)) { optionText(option) }
+                        Toggle(isOn: checked(field, option.value, multiple: true)) { optionText(option) }
                             .toggleStyle(.checkbox)
                     }
                 } else {
                     Picker(field.label, selection: Binding(
-                        get: { chosen[field.id]?.first ?? "" }, set: { chosen[field.id] = [$0] })) {
+                        get: { chosen(field).first ?? "" }, set: { draft.chosen[field.id] = [$0] })) {
                         ForEach(all, id: \.value) { optionText($0).tag($0.value) }
                     }
                     .pickerStyle(.radioGroup)
                     .labelsHidden()
                 }
-                if chosen[field.id]?.contains(otherTag) == true {
-                    TextField(other ?? "", text: text(field.id)).textFieldStyle(.roundedBorder).textFont(13)
+                if chosen(field).contains(otherTag) {
+                    TextField(other ?? "", text: text(field)).textFieldStyle(.roundedBorder).textFont(13)
                 }
             }
         }

@@ -3,13 +3,15 @@ import SwiftUI
 struct MessageView: View {
     let message: MessageState
     let isLast: Bool
-    @Binding var editing: String?
-    var forceActions = false
-    let actions: MacActions
+    @Bindable var store: MacStore
     @State private var over = false
-    @State private var editText = ""
+    /// A footer button has the keyboard.
+    @FocusState private var focus: String?
+    @FocusState private var editorFocused: Bool
 
     private var text: String { message.text }
+    private var actions: MacActions { store.actions }
+    private var editing: Bool { store.editing == message.id }
 
     var body: some View {
         Group {
@@ -20,20 +22,26 @@ struct MessageView: View {
         .contextMenu { menu }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(message.role == .user ? L("You") : L("Assistant"))
+        // The footer's buttons, also while they are hidden.
+        .accessibilityActions { menu }
     }
 
     // MARK: User
 
+    private var blocks: [(key: String, block: BlockState)] {
+        message.blocks.enumerated().map { ($0.element.key($0.offset), $0.element) }
+    }
+
     private var user: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            ForEach(Array(message.blocks.enumerated()), id: \.offset) { _, block in
-                switch block {
+            ForEach(blocks, id: \.key) { item in
+                switch item.block {
                 case .images(let images): ImagesView(images: images, actions: actions).frame(maxWidth: 420, alignment: .trailing)
                 case .files(let files): FilesView(files: files, alignment: .trailing, actions: actions)
                 default: EmptyView()
                 }
             }
-            if editing == message.id {
+            if editing {
                 editor
             } else if !text.isEmpty {
                 Text(verbatim: text).textFont(14).lineSpacing(4)
@@ -45,8 +53,8 @@ struct MessageView: View {
                     .padding(.leading, 96)
             }
             // "Not sent", under the words it is about.
-            ForEach(Array(message.blocks.enumerated()), id: \.offset) { _, block in
-                if case .failure(let failure) = block { FailureView(failure: failure) { actions.retry(message.id) } }
+            ForEach(blocks, id: \.key) { item in
+                if case .failure(let failure) = item.block { FailureView(failure: failure) { actions.retry(message.id) } }
             }
             footer(alignment: .trailing)
         }
@@ -55,30 +63,32 @@ struct MessageView: View {
 
     private var editor: some View {
         VStack(alignment: .trailing, spacing: 8) {
-            TextField(L("Message"), text: $editText, axis: .vertical)
+            TextField(L("Message"), text: $store.editText, axis: .vertical)
                 .textFieldStyle(.plain).textFont(14).lineLimit(1...12)
                 .padding(12)
                 .card(stroke: .brandSolid)
-                .onExitCommand { editing = nil }
+                .focused($editorFocused)
+                .onExitCommand { store.editing = nil }
+                .onAppear { DispatchQueue.main.async { editorFocused = true } }
             HStack {
-                Button(L("Cancel")) { editing = nil }
-                Button(L("Send")) { actions.edit(message.id, editText); editing = nil }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.brandSolid)
+                Text(L("⌘Return sends")).textFont(11).foregroundStyle(Color.inkFaint)
+                Spacer()
+                Button(L("Cancel")) { store.editing = nil }.buttonStyle(AppButtonStyle())
+                Button(L("Send")) { actions.edit(message.id, store.editText); store.editing = nil }
+                    .buttonStyle(AppButtonStyle(kind: .primary))
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(editText.allSatisfy(\.isWhitespace))
+                    .disabled(store.editText.allSatisfy(\.isWhitespace) || !store.canRevise)
             }
         }
         .padding(.leading, 96)
-        .onAppear { editText = text }
     }
 
     // MARK: Assistant
 
     private var assistant: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(message.blocks.enumerated()), id: \.offset) { _, block in
-                BlockView(block: block, messageID: message.id, actions: actions)
+            ForEach(blocks, id: \.key) { item in
+                BlockView(block: item.block, messageID: message.id, streaming: message.streaming, store: store)
             }
             if message.streaming, waitingForText {
                 HStack(spacing: 6) {
@@ -91,34 +101,43 @@ struct MessageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Nothing on screen says that more is coming.
     private var waitingForText: Bool {
         switch message.blocks.last {
-        case .markdown, .reasoning, .tool, .subAgent, .approval, .question: false
+        case .markdown, .reasoning: false
+        case .tool(let tool): tool.state == .done || tool.state == .failed
+        case .subAgent(let agent): agent.state == .done || agent.state == .failed
+        case .approval(let ask): ask.status != .open && ask.status != .sending
+        case .question(let ask): ask.status != .open && ask.status != .sending
         default: true
         }
     }
 
     // MARK: Actions
 
-    private var visible: Bool { over || forceActions || (isLast && message.role == .assistant) }
+    private var visible: Bool { over || focus != nil || store.hovered == message.id || (isLast && message.role == .assistant) }
 
     private func footer(alignment: HorizontalAlignment) -> some View {
         HStack(spacing: 2) {
             if alignment == .trailing { time }
             if let branch = message.branch { branchControl(branch) }
             Group {
-                CopyButton(text: text, label: L("Copy message"))
+                if !text.isEmpty { CopyButton(text: text, label: L("Copy message")).focused($focus, equals: "copy") }
                 if message.role == .user {
-                    IconButton(symbol: "pencil", label: L("Edit message"), size: 11) { editing = message.id }
+                    IconButton(symbol: "pencil", label: L("Edit message"), size: 11) { store.startEdit(message) }
+                        .focused($focus, equals: "edit")
+                        .disabled(!store.canRevise)
                 } else {
                     IconButton(symbol: "arrow.clockwise", label: L("Try again"), size: 11) { actions.retry(message.id) }
+                        .focused($focus, equals: "retry")
+                        .disabled(!store.canRevise)
                 }
             }
             // Kept in place when hidden, so nothing moves under the pointer.
             .opacity(visible ? 1 : 0)
             if alignment == .leading { time }
         }
-        .frame(height: 24)
+        .frame(minHeight: 24)
         .padding(.leading, alignment == .leading ? -6 : 0)
     }
 
@@ -146,11 +165,11 @@ struct MessageView: View {
     }
 
     @ViewBuilder private var menu: some View {
-        Button(L("Copy Message")) { copyToPasteboard(text) }
+        if !text.isEmpty { Button(L("Copy Message")) { copyToPasteboard(text) } }
         if message.role == .user {
-            Button(L("Edit Message")) { editing = message.id }
+            Button(L("Edit Message")) { store.startEdit(message) }.disabled(!store.canRevise)
         } else {
-            Button(L("Try Again")) { actions.retry(message.id) }
+            Button(L("Try Again")) { actions.retry(message.id) }.disabled(!store.canRevise)
         }
     }
 }

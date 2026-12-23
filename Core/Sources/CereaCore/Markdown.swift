@@ -12,6 +12,17 @@ public enum MarkdownBlock: Equatable, Sendable {
     case table([[String]])
     case rule
 
+    /// Whether the text ends inside a code block that is not closed yet.
+    public static func endsInCode(_ text: String) -> Bool {
+        var open = false, math = false
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if math { if line == "$$" { math = false }; continue }
+            if line.hasPrefix("```") { open.toggle() } else if !open && line == "$$" { math = true }
+        }
+        return open
+    }
+
     public static func parse(_ text: String) -> [MarkdownBlock] {
         var out: [MarkdownBlock] = []
         var para: [String] = []
