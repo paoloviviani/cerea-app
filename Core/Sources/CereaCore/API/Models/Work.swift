@@ -90,6 +90,10 @@ public struct BackgroundTask: Decodable, Hashable, Sendable, Identifiable {
     public var createdAt: String?
     public var updatedAt: String?
     public var finishedAt: String?
+    /// The user archived it. Lists still return it.
+    public var archived: Bool?
+    /// The sub-agent it was before it moved to the background.
+    public var movedFrom: String?
 }
 
 public struct SubAgent: Decodable, Hashable, Sendable, Identifiable {
@@ -102,6 +106,7 @@ public struct SubAgent: Decodable, Hashable, Sendable, Identifiable {
     public var truncated: Bool?
     public var createdAt: String?
     public var updatedAt: String?
+    public var archived: Bool?
     public var id: String { uuid }
 }
 
@@ -128,4 +133,46 @@ public struct TaskDetail: Decodable, Sendable {
 public struct SubAgentDetail: Decodable, Sendable {
     public var subAgent: SubAgent
     public var transcript: Page<TranscriptEntry>
+    /// Nothing is newer than the `since` asked with.
+    public var unchanged: Bool?
 }
+
+/// What the app's run of the reply's code gave (`codeExecution`, subtype `request`, no `runner`).
+public struct CodeRunAnswer: Encodable, Equatable, Sendable {
+    public struct Timeout: Encodable, Equatable, Sendable {
+        public var seconds: Int
+        public var mountedFiles: [String]
+        public init(seconds: Int, mountedFiles: [String] = []) {
+            self.seconds = seconds; self.mountedFiles = mountedFiles
+        }
+    }
+    /// A file the run saved that is not uploaded.
+    public struct NotSent: Encodable, Equatable, Sendable {
+        public var name: String
+        public var size: Int
+        public init(name: String, size: Int) { self.name = name; self.size = size }
+    }
+    public var ok: Bool
+    public var stdout: String
+    public var stderr: String
+    public var result: String?
+    public var error: String?
+    public var timeout: Timeout?
+    /// Finished uploads made with the purpose `code_output`.
+    public var uploads: [String]
+    public var notSent: [NotSent]
+
+    public init(ok: Bool, stdout: String = "", stderr: String = "", result: String? = nil, error: String? = nil,
+                timeout: Timeout? = nil, uploads: [String] = [], notSent: [NotSent] = []) {
+        self.ok = ok; self.stdout = stdout; self.stderr = stderr; self.result = result; self.error = error
+        self.timeout = timeout; self.uploads = uploads; self.notSent = notSent
+    }
+}
+
+public struct CodeRunAnswered: Decodable, Hashable, Sendable {
+    /// The reply that goes on.
+    public var messageId: String
+}
+
+/// What stopping and waking answer: an empty object.
+public struct Acknowledged: Decodable, Hashable, Sendable {}

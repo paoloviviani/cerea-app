@@ -234,6 +234,29 @@ public struct AgentSessionUpdate: Decodable, Hashable, Sendable {
     public var wake: String?
 }
 
+/// An artifact as far as it is written.
+public struct ArtifactDraftUpdate: Decodable, Hashable, Sendable {
+    public var toolCallId: String
+    public var command: String?
+    public var identifier: String?
+    public var artifactType: String?
+    public var title: String?
+    public var content: String
+    public var contentComplete: Bool?
+    /// Only the start of a very long text is here.
+    public var truncated: Bool?
+}
+
+public enum DraftKind: String, Sendable { case artifactDraft, toolDraft }
+
+/// The `draft` event: the whole of one item so far. One replaces the one of the same type and id.
+public struct ReplyDraft: Decodable, Hashable, Sendable {
+    public var type: Open<DraftKind>
+    public var id: String
+    @Soft public var artifactDraft: ArtifactDraftUpdate?
+    @Soft public var toolDraft: ToolDraftUpdate?
+}
+
 public struct ToolDraftUpdate: Decodable, Hashable, Sendable {
     public var toolCallId: String
     public var name: String

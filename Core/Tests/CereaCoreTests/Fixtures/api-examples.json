@@ -1,6 +1,7 @@
 {
  "BackgroundTask": {
   "full": {
+   "archived": true,
    "blocked": [
     "s"
    ],
@@ -8,6 +9,7 @@
    "createdAt": "s",
    "finishedAt": "s",
    "id": "s",
+   "movedFrom": "s",
    "progress": {
     "activity": "s",
     "steps": 7
@@ -69,6 +71,7 @@
     }
    ],
    "lastActivityAt": "s",
+   "leftProject": true,
    "model": "s",
    "projectId": "s",
    "projectName": "s",
@@ -313,322 +316,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
-   },
-   "backgroundTask": {
-    "automatic": true,
-    "callId": "s",
-    "followUp": true,
-    "state": "running",
-    "summary": "s",
-    "taskId": "s",
-    "text": "s",
+    "toolCallId": "s",
     "truncated": true
-   },
-   "browse": {
-    "activity": "s",
-    "driving": true,
-    "finalUrl": "s",
-    "goal": "s",
-    "leftOpen": "s",
-    "model": "s",
-    "pageChanged": true,
-    "status": "running",
-    "steps": [
-     {
-      "action": "s",
-      "id": 7.5,
-      "note": "s",
-      "page": "s",
-      "state": "s"
-     }
-    ],
-    "stopDetail": "s",
-    "stopNote": "s",
-    "stoppedReason": "s",
-    "truncated": true,
-    "uuid": "s",
-    "vision": true,
-    "waitingOn": "s",
-    "where": {
-     "kind": "s",
-     "name": "s"
-    }
-   },
-   "codeExecution": {
-    "code": "s",
-    "executionId": "s",
-    "expiresAt": 7.5,
-    "files": [
-     {
-      "fileId": "s",
-      "name": "s",
-      "prompt": "s",
-      "revisedPrompt": "s",
-      "size": 7.5,
-      "uploaded": true,
-      "versionId": "s"
-     }
-    ],
-    "outcome": {
-     "error": "s",
-     "ok": true,
-     "result": "s",
-     "stderr": "s",
-     "stdout": "s",
-     "timeout": {
-      "mountedFiles": [
-       "s"
-      ],
-      "seconds": 7.5
-     }
-    },
-    "runKey": "s",
-    "runner": "server",
-    "toolUuid": "s",
-    "truncated": true
-   },
-   "elicitation": {
-    "action": "accept",
-    "content": {
-     "k": "v"
-    },
-    "elicitationId": "s",
-    "expiresAt": 7.5,
-    "note": "s",
-    "request": {
-     "browse": {
-      "k": "v"
-     },
-     "childSessionId": "s",
-     "childTitle": "s",
-     "elicitationId": "s",
-     "fields": [
-      {
-       "k": "v"
-      }
-     ],
-     "helper": {
-      "kind": "s",
-      "title": "s"
-     },
-     "message": "s",
-     "mode": "form",
-     "permissionClass": "s",
-     "readOnly": true,
-     "reviewNote": "s",
-     "reviewing": true,
-     "secretValue": {
-      "file": "s",
-      "key": "s"
-     },
-     "server": "s",
-     "source": "s",
-     "toolApproval": {
-      "args": {
-       "k": "v"
-      },
-      "tool": "s"
-     },
-     "url": "s"
-    },
-    "resolution": "user",
-    "toolUuid": "s",
-    "truncated": true
-   },
-   "file": {
-    "fileId": "s",
-    "mime": "s",
-    "name": "s",
-    "versionId": "s",
-    "withheld": {
-     "pipeline": "s",
-     "rule": "s"
-    }
-   },
-   "finalAnswer": {
-    "interrupted": true
-   },
-   "id": "s",
-   "memory": {
-    "action": "remembered",
-    "documentId": "s",
-    "knowledgeBaseId": "s",
-    "knowledgeBaseName": "s",
-    "memoryId": "s",
-    "projectId": "s",
-    "scope": "s",
-    "source": "s",
-    "text": "s",
-    "uuid": "s"
-   },
-   "plan": {
-    "explanation": "s",
-    "goal": "s",
-    "steps": [
-     {
-      "label": "s",
-      "priority": "s",
-      "status": "pending",
-      "step": "s"
-     }
-    ],
-    "uuid": "s",
-    "version": 7.5
-   },
-   "reasoning": {
-    "status": "s"
-   },
-   "routerMetadata": {
-    "model": "s",
-    "provider": "s",
-    "route": "s"
-   },
-   "status": {
-    "message": "s",
-    "status": "started",
-    "statusCode": 7.5
-   },
-   "subAgent": {
-    "activity": "s",
-    "model": "s",
-    "preset": "s",
-    "status": "running",
-    "steps": [
-     {
-      "label": "s",
-      "outcome": "s",
-      "tool": "s"
-     }
-    ],
-    "title": "s",
-    "truncated": true,
-    "uuid": "s"
-   },
-   "subtype": "call",
-   "title": {
-    "source": "model",
-    "title": "s"
-   },
-   "tool": {
-    "call": {
-     "name": "s",
-     "parameters": {
-      "k": "v"
-     }
-    },
-    "eta": 7.5,
-    "message": "s",
-    "parentUuid": "s",
-    "progress": 7.5,
-    "readOnlyNoAsk": true,
-    "result": {
-     "call": {
-      "name": "s",
-      "parameters": {
-       "k": "v"
-      }
-     },
-     "display": true,
-     "message": "s",
-     "outputs": [
-      {
-       "k": "v"
-      }
-     ],
-     "status": "success"
-    },
-    "total": 7.5,
-    "truncated": true,
-    "uuid": "s"
-   },
-   "toolDraft": {
-    "bytes": 7.5,
-    "name": "s",
-    "toolCallId": "s"
-   },
-   "turnState": {
-    "error": "s",
-    "reason": "s",
-    "retry": {
-     "attempt": 7.5,
-     "message": "s",
-     "next": 7.5
-    },
-    "serverNow": 7.5,
-    "state": "running",
-    "until": 7.5
-   },
-   "turnStats": {
-    "stats": {
-     "at": 7.5,
-     "cachedInputTokens": 7.5,
-     "cost": "s",
-     "costCurrency": "s",
-     "costSource": "gateway",
-     "firstTokenMs": 7.5,
-     "inputTokens": 7.5,
-     "model": "s",
-     "outputTokens": 7.5,
-     "reasoningTokens": 7.5,
-     "redaction": {
-      "applied": true,
-      "blocked": true,
-      "entities": [
-       {
-        "count": 7.5,
-        "mode": "s",
-        "rule": {
-         "id": "s",
-         "name": "s",
-         "owner": "s"
-        },
-        "sources": [
-         "s"
-        ],
-        "type": "s"
-       }
-      ]
-     },
-     "stoppedAt": "rounds",
-     "subAgentCalls": 7.5,
-     "subAgentInputTokens": 7.5,
-     "subAgentOutputTokens": 7.5,
-     "subAgentReasoningTokens": 7.5,
-     "tokensPerSecond": 7.5
-    }
-   },
-   "type": "status"
-  },
-  "minimal": {
-   "afterPart": 7,
-   "id": "s",
-   "type": "status"
-  }
- },
- "Event_streamMessageEvents_artifactDraft": {
-  "full": {
-   "afterPart": 7,
-   "agentSession": {
-    "action": "started",
-    "deviceId": "s",
-    "labels": {
-     "device": "s",
-     "workspace": "s"
-    },
-    "sessionId": "s",
-    "title": "s",
-    "wake": "needs-access",
-    "workspaceId": "s"
-   },
-   "artifactDraft": {
-    "artifactType": "s",
-    "command": "s",
-    "content": "s",
-    "contentComplete": true,
-    "identifier": "s",
-    "title": "s",
-    "toolCallId": "s"
    },
    "backgroundTask": {
     "automatic": true,
@@ -943,7 +632,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -1258,7 +948,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -1573,7 +1264,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -1866,6 +1558,31 @@
    "type": "status"
   }
  },
+ "Event_streamMessageEvents_draft": {
+  "full": {
+   "artifactDraft": {
+    "artifactType": "s",
+    "command": "s",
+    "content": "s",
+    "contentComplete": true,
+    "identifier": "s",
+    "title": "s",
+    "toolCallId": "s",
+    "truncated": true
+   },
+   "id": "s",
+   "toolDraft": {
+    "bytes": 7.5,
+    "name": "s",
+    "toolCallId": "s"
+   },
+   "type": "artifactDraft"
+  },
+  "minimal": {
+   "id": "s",
+   "type": "artifactDraft"
+  }
+ },
  "Event_streamMessageEvents_elicitation": {
   "full": {
    "afterPart": 7,
@@ -1888,7 +1605,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -2215,7 +1933,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -2530,7 +2249,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -2845,7 +2565,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -3215,7 +2936,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -3530,7 +3252,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -3845,7 +3568,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -4160,7 +3884,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -4475,7 +4200,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -4790,7 +4516,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -5105,322 +4832,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
-   },
-   "backgroundTask": {
-    "automatic": true,
-    "callId": "s",
-    "followUp": true,
-    "state": "running",
-    "summary": "s",
-    "taskId": "s",
-    "text": "s",
+    "toolCallId": "s",
     "truncated": true
-   },
-   "browse": {
-    "activity": "s",
-    "driving": true,
-    "finalUrl": "s",
-    "goal": "s",
-    "leftOpen": "s",
-    "model": "s",
-    "pageChanged": true,
-    "status": "running",
-    "steps": [
-     {
-      "action": "s",
-      "id": 7.5,
-      "note": "s",
-      "page": "s",
-      "state": "s"
-     }
-    ],
-    "stopDetail": "s",
-    "stopNote": "s",
-    "stoppedReason": "s",
-    "truncated": true,
-    "uuid": "s",
-    "vision": true,
-    "waitingOn": "s",
-    "where": {
-     "kind": "s",
-     "name": "s"
-    }
-   },
-   "codeExecution": {
-    "code": "s",
-    "executionId": "s",
-    "expiresAt": 7.5,
-    "files": [
-     {
-      "fileId": "s",
-      "name": "s",
-      "prompt": "s",
-      "revisedPrompt": "s",
-      "size": 7.5,
-      "uploaded": true,
-      "versionId": "s"
-     }
-    ],
-    "outcome": {
-     "error": "s",
-     "ok": true,
-     "result": "s",
-     "stderr": "s",
-     "stdout": "s",
-     "timeout": {
-      "mountedFiles": [
-       "s"
-      ],
-      "seconds": 7.5
-     }
-    },
-    "runKey": "s",
-    "runner": "server",
-    "toolUuid": "s",
-    "truncated": true
-   },
-   "elicitation": {
-    "action": "accept",
-    "content": {
-     "k": "v"
-    },
-    "elicitationId": "s",
-    "expiresAt": 7.5,
-    "note": "s",
-    "request": {
-     "browse": {
-      "k": "v"
-     },
-     "childSessionId": "s",
-     "childTitle": "s",
-     "elicitationId": "s",
-     "fields": [
-      {
-       "k": "v"
-      }
-     ],
-     "helper": {
-      "kind": "s",
-      "title": "s"
-     },
-     "message": "s",
-     "mode": "form",
-     "permissionClass": "s",
-     "readOnly": true,
-     "reviewNote": "s",
-     "reviewing": true,
-     "secretValue": {
-      "file": "s",
-      "key": "s"
-     },
-     "server": "s",
-     "source": "s",
-     "toolApproval": {
-      "args": {
-       "k": "v"
-      },
-      "tool": "s"
-     },
-     "url": "s"
-    },
-    "resolution": "user",
-    "toolUuid": "s",
-    "truncated": true
-   },
-   "file": {
-    "fileId": "s",
-    "mime": "s",
-    "name": "s",
-    "versionId": "s",
-    "withheld": {
-     "pipeline": "s",
-     "rule": "s"
-    }
-   },
-   "finalAnswer": {
-    "interrupted": true
-   },
-   "id": "s",
-   "memory": {
-    "action": "remembered",
-    "documentId": "s",
-    "knowledgeBaseId": "s",
-    "knowledgeBaseName": "s",
-    "memoryId": "s",
-    "projectId": "s",
-    "scope": "s",
-    "source": "s",
-    "text": "s",
-    "uuid": "s"
-   },
-   "plan": {
-    "explanation": "s",
-    "goal": "s",
-    "steps": [
-     {
-      "label": "s",
-      "priority": "s",
-      "status": "pending",
-      "step": "s"
-     }
-    ],
-    "uuid": "s",
-    "version": 7.5
-   },
-   "reasoning": {
-    "status": "s"
-   },
-   "routerMetadata": {
-    "model": "s",
-    "provider": "s",
-    "route": "s"
-   },
-   "status": {
-    "message": "s",
-    "status": "started",
-    "statusCode": 7.5
-   },
-   "subAgent": {
-    "activity": "s",
-    "model": "s",
-    "preset": "s",
-    "status": "running",
-    "steps": [
-     {
-      "label": "s",
-      "outcome": "s",
-      "tool": "s"
-     }
-    ],
-    "title": "s",
-    "truncated": true,
-    "uuid": "s"
-   },
-   "subtype": "call",
-   "title": {
-    "source": "model",
-    "title": "s"
-   },
-   "tool": {
-    "call": {
-     "name": "s",
-     "parameters": {
-      "k": "v"
-     }
-    },
-    "eta": 7.5,
-    "message": "s",
-    "parentUuid": "s",
-    "progress": 7.5,
-    "readOnlyNoAsk": true,
-    "result": {
-     "call": {
-      "name": "s",
-      "parameters": {
-       "k": "v"
-      }
-     },
-     "display": true,
-     "message": "s",
-     "outputs": [
-      {
-       "k": "v"
-      }
-     ],
-     "status": "success"
-    },
-    "total": 7.5,
-    "truncated": true,
-    "uuid": "s"
-   },
-   "toolDraft": {
-    "bytes": 7.5,
-    "name": "s",
-    "toolCallId": "s"
-   },
-   "turnState": {
-    "error": "s",
-    "reason": "s",
-    "retry": {
-     "attempt": 7.5,
-     "message": "s",
-     "next": 7.5
-    },
-    "serverNow": 7.5,
-    "state": "running",
-    "until": 7.5
-   },
-   "turnStats": {
-    "stats": {
-     "at": 7.5,
-     "cachedInputTokens": 7.5,
-     "cost": "s",
-     "costCurrency": "s",
-     "costSource": "gateway",
-     "firstTokenMs": 7.5,
-     "inputTokens": 7.5,
-     "model": "s",
-     "outputTokens": 7.5,
-     "reasoningTokens": 7.5,
-     "redaction": {
-      "applied": true,
-      "blocked": true,
-      "entities": [
-       {
-        "count": 7.5,
-        "mode": "s",
-        "rule": {
-         "id": "s",
-         "name": "s",
-         "owner": "s"
-        },
-        "sources": [
-         "s"
-        ],
-        "type": "s"
-       }
-      ]
-     },
-     "stoppedAt": "rounds",
-     "subAgentCalls": 7.5,
-     "subAgentInputTokens": 7.5,
-     "subAgentOutputTokens": 7.5,
-     "subAgentReasoningTokens": 7.5,
-     "tokensPerSecond": 7.5
-    }
-   },
-   "type": "status"
-  },
-  "minimal": {
-   "afterPart": 7,
-   "id": "s",
-   "type": "status"
-  }
- },
- "Event_streamMessageEvents_toolDraft": {
-  "full": {
-   "afterPart": 7,
-   "agentSession": {
-    "action": "started",
-    "deviceId": "s",
-    "labels": {
-     "device": "s",
-     "workspace": "s"
-    },
-    "sessionId": "s",
-    "title": "s",
-    "wake": "needs-access",
-    "workspaceId": "s"
-   },
-   "artifactDraft": {
-    "artifactType": "s",
-    "command": "s",
-    "content": "s",
-    "contentComplete": true,
-    "identifier": "s",
-    "title": "s",
-    "toolCallId": "s"
    },
    "backgroundTask": {
     "automatic": true,
@@ -5735,7 +5148,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -6050,7 +5464,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -6762,7 +6177,8 @@
         "contentComplete": true,
         "identifier": "s",
         "title": "s",
-        "toolCallId": "s"
+        "toolCallId": "s",
+        "truncated": true
        },
        "backgroundTask": {
         "automatic": true,
@@ -7125,7 +6541,8 @@
       "contentComplete": true,
       "identifier": "s",
       "title": "s",
-      "toolCallId": "s"
+      "toolCallId": "s",
+      "truncated": true
      },
      "backgroundTask": {
       "automatic": true,
@@ -7428,6 +6845,7 @@
   "full": {
    "items": [
     {
+     "archived": true,
      "createdAt": "s",
      "kind": "delegate",
      "messageId": "s",
@@ -7461,6 +6879,7 @@
  "GET /api/v3/conversations/{id}/subagents/{uuid}": {
   "full": {
    "subAgent": {
+    "archived": true,
     "createdAt": "s",
     "kind": "delegate",
     "messageId": "s",
@@ -7487,7 +6906,8 @@
      }
     ],
     "nextCursor": "s"
-   }
+   },
+   "unchanged": true
   },
   "minimal": {
    "subAgent": {
@@ -7515,6 +6935,7 @@
   "full": {
    "items": [
     {
+     "archived": true,
      "blocked": [
       "s"
      ],
@@ -7522,6 +6943,7 @@
      "createdAt": "s",
      "finishedAt": "s",
      "id": "s",
+     "movedFrom": "s",
      "progress": {
       "activity": "s",
       "steps": 7
@@ -7554,6 +6976,7 @@
    "error": "s",
    "result": "s",
    "task": {
+    "archived": true,
     "blocked": [
      "s"
     ],
@@ -7561,6 +6984,7 @@
     "createdAt": "s",
     "finishedAt": "s",
     "id": "s",
+    "movedFrom": "s",
     "progress": {
      "activity": "s",
      "steps": 7
@@ -7943,7 +7367,8 @@
       "contentComplete": true,
       "identifier": "s",
       "title": "s",
-      "toolCallId": "s"
+      "toolCallId": "s",
+      "truncated": true
      },
      "backgroundTask": {
       "automatic": true,
@@ -8268,6 +7693,22 @@
   },
   "minimal": {}
  },
+ "POST /api/v3/conversations/{id}/code-runs/{executionId}": {
+  "full": {
+   "messageId": "s"
+  },
+  "minimal": {
+   "messageId": "s"
+  }
+ },
+ "POST /api/v3/conversations/{id}/messages/{messageId}/stop": {
+  "full": {},
+  "minimal": {}
+ },
+ "POST /api/v3/conversations/{id}/messages/{messageId}/wake": {
+  "full": {},
+  "minimal": {}
+ },
  "POST /api/v3/conversations/{id}/title": {
   "full": {
    "title": "s"
@@ -8359,6 +7800,18 @@
    "status": "running"
   }
  },
+ "SentMessage": {
+  "full": {
+   "eventNumber": 7,
+   "messageId": "s",
+   "replyId": "s"
+  },
+  "minimal": {
+   "eventNumber": 7,
+   "messageId": "s",
+   "replyId": "s"
+  }
+ },
  "Settings": {
   "full": {
    "adminInstructions": "s",
@@ -8446,7 +7899,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "backgroundTask": {
     "automatic": true,
@@ -8808,7 +8262,8 @@
     "contentComplete": true,
     "identifier": "s",
     "title": "s",
-    "toolCallId": "s"
+    "toolCallId": "s",
+    "truncated": true
    },
    "id": "u",
    "type": "artifactDraft"

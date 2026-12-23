@@ -32,10 +32,11 @@ public struct OutgoingMessage: Equatable, Sendable {
 }
 
 /// The ids the server took: follow `replyID`, from after `eventNumber`.
-public struct SentMessage: Equatable, Sendable {
+public struct SentMessage: Decodable, Equatable, Sendable {
     public var messageID: String
     public var replyID: String
     public var eventNumber: Int
+    private enum CodingKeys: String, CodingKey { case messageID = "messageId", replyID = "replyId", eventNumber }
     public init(messageID: String, replyID: String, eventNumber: Int = 0) {
         self.messageID = messageID; self.replyID = replyID; self.eventNumber = eventNumber
     }

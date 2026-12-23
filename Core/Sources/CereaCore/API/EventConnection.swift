@@ -30,23 +30,24 @@ struct EventConnection: Sendable {
 
     private final class Heard: @unchecked Sendable {
         private let lock = NSLock()
-        private var time: Date
-        init(_ time: Date) { self.time = time }
-        var last: Date { lock.lock(); defer { lock.unlock() }; return time }
-        func mark(_ now: Date) { lock.lock(); time = now; lock.unlock() }
+        private var time: TimeInterval
+        init(_ time: TimeInterval) { self.time = time }
+        var last: TimeInterval { lock.lock(); defer { lock.unlock() }; return time }
+        func mark(_ now: TimeInterval) { lock.lock(); time = now; lock.unlock() }
     }
 
     /// `handle` answers false to stop. `lastEventID` is sent as `Last-Event-ID`.
     func run(_ call: CereaClient.Call, lastEventID: Int?,
              handle: @escaping @Sendable (ServerSentEvent) async -> Bool) async -> ConnectionEnd {
-        let heard = Heard(pacing.now())
+        let heard = Heard(pacing.uptime())
         return await withTaskGroup(of: ConnectionEnd.self) { group in
             group.addTask {
                 await read(call, lastEventID: lastEventID, heard: heard, handle: handle)
             }
             group.addTask {
                 while !Task.isCancelled {
-                    let left = heard.last.addingTimeInterval(Self.silence).timeIntervalSince(pacing.now())
+                    // Clamped, should an injected clock go back.
+                    let left = min(Self.silence, heard.last + Self.silence - pacing.uptime())
                     if left <= 0 { return .silent }
                     do { try await pacing.sleep(left) } catch { break }
                 }
@@ -75,11 +76,11 @@ struct EventConnection: Sendable {
                     return .unreachable(retryAfter: nil, error: SignInError.unavailable(retryAfter: nil))
                 }
                 if response.statusCode == 200 {
-                    heard.mark(pacing.now())
+                    heard.mark(pacing.uptime())
                     var reader = ServerSentEventReader()
                     do {
                         for try await chunk in body {
-                            heard.mark(pacing.now())
+                            heard.mark(pacing.uptime())
                             for byte in chunk {
                                 if let event = reader.feed(byte), await !handle(event) { return .done }
                             }
@@ -118,6 +119,8 @@ struct EventConnection: Sendable {
             }
         } catch let error as SignInError {
             if case .unavailable(let wait) = error { return .unreachable(retryAfter: wait, error: error) }
+            // The token file could not be read or written: it may be next time.
+            if case .storage = error { return .unreachable(retryAfter: nil, error: error) }
             return .refused(error)
         } catch let error as APIError {
             return .refused(error)

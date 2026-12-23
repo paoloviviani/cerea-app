@@ -35,6 +35,11 @@ final class APIContractTests: XCTestCase {
             "Message": Self.read(Message.self), "Part": Self.read(MessagePart.self), "PartStart": Self.read(MessagePart.self),
             "Update": Self.read(ReplyUpdate.self), "Upload": Self.read(Upload.self),
             "ReplyState": Self.read(ConversationReply.self),
+            "SentMessage": Self.read(SentMessage.self),
+            "Event_streamMessageEvents_draft": Self.read(ReplyDraft.self),
+            "POST /api/v3/conversations/{id}/code-runs/{executionId}": Self.read(CodeRunAnswered.self),
+            "POST /api/v3/conversations/{id}/messages/{messageId}/stop": Self.read(Acknowledged.self),
+            "POST /api/v3/conversations/{id}/messages/{messageId}/wake": Self.read(Acknowledged.self),
             "Problem": { data in APIError.from(status: 400, data: data, retryAfter: nil) },
             "GET /api/v3/me": Self.read(Me.self),
             "GET /api/v3/approvals": Self.read(Page<Approval>.self),
@@ -64,18 +69,25 @@ final class APIContractTests: XCTestCase {
             "Event_streamEvents_task": Self.read(FeedTask.self),
         ]
         // Every other stream event is an update.
-        for name in ["agentSession", "artifactDraft", "backgroundTask", "browse", "codeExecution", "elicitation", "file",
+        // Drafts are no longer events of their own, though a message can still hold one.
+        for name in ["artifactDraft", "toolDraft"] {
+            out["payload \(name)"] = Self.payloadShape(name)
+        }
+        for name in ["agentSession", "backgroundTask", "browse", "codeExecution", "elicitation", "file",
                      "finalAnswer", "memory", "plan", "reasoning", "routerMetadata", "status", "subAgent", "title", "tool",
-                     "toolDraft", "turnState", "turnStats"] {
+                     "turnState", "turnStats"] {
             out["Event_streamMessageEvents_\(name)"] = Self.read(ReplyUpdate.self)
-            out["payload \(name)"] = { data in
-                let update = try JSONDecoder().decode(ReplyUpdate.self, from: data)
-                XCTAssertNotNil(update.type.known, name)
-                // `artifactDraft` is left as JSON: the server does not send it yet.
-                return try XCTUnwrap(Self.payload(update), "the \(name) payload does not fit")
-            }
+            out["payload \(name)"] = Self.payloadShape(name)
         }
         return out
+    }
+
+    private static func payloadShape(_ name: String) -> (Data) throws -> Any {
+        { data in
+            let update = try JSONDecoder().decode(ReplyUpdate.self, from: data)
+            XCTAssertNotNil(update.type.known, name)
+            return try XCTUnwrap(payload(update), "the \(name) payload does not fit")
+        }
     }
 
     private struct FeedEventShape: Decodable { var conversationId: String; var change: Open<ConversationChange> }
@@ -118,7 +130,10 @@ final class APIContractTests: XCTestCase {
                 }
             }
             for (key, child) in object {
-                if let property = children[key] { missing(child, property, "\(path).\(key)", into: &found) }
+                // `SentMessage` spells `messageId` as `messageID`.
+                if let property = children[key] ?? children.first(where: { $0.key.lowercased() == key.lowercased() })?.value {
+                    missing(child, property, "\(path).\(key)", into: &found)
+                }
                 else { found.insert("\(path).\(key) has no property") }
             }
         default: break

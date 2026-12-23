@@ -35,6 +35,8 @@ public actor FeedFollower {
     private var state = FeedState()
     private var continuation: AsyncStream<FeedUpdate>.Continuation?
     private var heardSnapshot = false
+    /// The connection's, for the tests.
+    private(set) var transport: StreamTransport?
 
     public init(client: CereaClient, pacing: Pacing = .real) {
         self.client = client
@@ -55,16 +57,19 @@ public actor FeedFollower {
         guard continuation == nil else { return out.finish() }
         continuation = out
         let transport = StreamTransport()
+        self.transport = transport
         defer { transport.invalidate(); out.finish() }
         let connection = EventConnection(client: client, transport: transport, pacing: pacing)
         var failures = 0
         while !Task.isCancelled {
             heardSnapshot = false
+            let started = pacing.uptime()
             let end = await connection.run(CereaClient.Call(path: ["events"]), lastEventID: nil) { event in
                 await self.take(event)
             }
             if Task.isCancelled { return }
-            if heardSnapshot { failures = 0 }
+            // Only a connection that lasted starts the backoff over.
+            if pacing.uptime() - started >= 30 { failures = 0 }
             var wait: TimeInterval?
             var lost = true
             switch end {
@@ -80,7 +85,7 @@ public actor FeedFollower {
                 state.connected = false
                 emit(.disconnected)
             }
-            do { try await pacing.sleep(wait ?? pacing.backoff(failures)) } catch { return }
+            do { try await pacing.sleep(pacing.delay(asked: wait, attempt: failures)) } catch { return }
             failures += 1
         }
     }
@@ -89,7 +94,7 @@ public actor FeedFollower {
 
     private func take(_ event: ServerSentEvent) -> Bool {
         let data = Data(event.data.utf8)
-        func read<T: Decodable>(_ type: T.Type) -> T? { try? JSONDecoder().decode(T.self, from: data) }
+        func read<T: Decodable>(_ type: T.Type) -> T? { try? decodeJSON(T.self, from: data) }
         switch event.event {
         case "snapshot":
             guard let found = read(FeedSnapshot.self) else { return true }

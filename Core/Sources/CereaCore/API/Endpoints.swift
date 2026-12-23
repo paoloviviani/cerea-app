@@ -183,14 +183,45 @@ extension CereaClient {
         try await decode(Call(method: "POST", path: ["conversations", id, "tasks", task, "cancel"]))
     }
 
+    /// `conflict` while it is working.
+    public func setArchived(task: String, conversation id: String, _ archived: Bool) async throws -> BackgroundTask {
+        try await decode(Call(method: "PATCH", path: ["conversations", id, "tasks", task],
+                              body: try Self.json(["archived": .bool(archived)])))
+    }
+
+    /// With its transcript and result. `conflict` while it is working.
+    public func delete(task: String, conversation id: String) async throws {
+        try await perform(Call(method: "DELETE", path: ["conversations", id, "tasks", task]))
+    }
+
     public func subAgents(conversation id: String, cursor: String? = nil, limit: Int? = nil) async throws -> Page<SubAgent> {
         try await page(["conversations", id, "subagents"], cursor: cursor, limit: limit)
     }
 
     public func subAgent(conversation id: String, uuid: String, cursor: String? = nil,
-                         limit: Int? = nil) async throws -> SubAgentDetail {
+                         limit: Int? = nil, since: String? = nil) async throws -> SubAgentDetail {
         try await decode(Call(path: ["conversations", id, "subagents", uuid],
-                              query: [("cursor", cursor), ("limit", limit.map(String.init))]))
+                              query: [("cursor", cursor), ("limit", limit.map(String.init)), ("since", since)]))
+    }
+
+    /// `conflict` while it is working.
+    public func setArchived(subAgent uuid: String, conversation id: String, _ archived: Bool) async throws {
+        try await perform(Call(method: "PATCH", path: ["conversations", id, "subagents", uuid],
+                               body: try Self.json(["archived": .bool(archived)])))
+    }
+
+    public func delete(subAgent uuid: String, conversation id: String) async throws {
+        try await perform(Call(method: "DELETE", path: ["conversations", id, "subagents", uuid]))
+    }
+
+    // MARK: Code runs
+
+    /// Answers a run the reply asked this app for. The same answer again succeeds; another is
+    /// `already_answered`, and after the reply stopped waiting `no_longer_waiting`.
+    public func answer(codeRun executionID: String, conversation id: String,
+                       _ answer: CodeRunAnswer) async throws -> CodeRunAnswered {
+        try await decode(Call(method: "POST", path: ["conversations", id, "code-runs", executionID],
+                              body: try JSONEncoder().encode(answer)))
     }
 
     /// Lets the reply go on without waiting for this sub-agent.

@@ -61,6 +61,8 @@ public struct Conversation: Decodable, Hashable, Sendable, Identifiable {
     public var reasoningEffort: String?
     public var unread: Bool?
     public var archivedAt: String?
+    /// Only answering a change that archived it: it was taken out of its project.
+    public var leftProject: Bool?
     public var createdAt: String?
     public var updatedAt: String?
     public var lastActivityAt: String?

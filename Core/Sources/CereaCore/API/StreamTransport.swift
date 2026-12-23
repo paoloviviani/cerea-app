@@ -31,8 +31,13 @@ final class StreamTransport: NSObject, URLSessionDataDelegate, @unchecked Sendab
         session = URLSession(configuration: c, delegate: self, delegateQueue: nil)
     }
 
+    private(set) var isInvalidated = false
+
     /// The session holds its delegate until it is told to stop.
-    func invalidate() { session.invalidateAndCancel() }
+    func invalidate() {
+        isInvalidated = true
+        session.invalidateAndCancel()
+    }
 
     /// The head of the answer and its body. Cancelling the calling task, or dropping the body,
     /// ends the connection.
@@ -51,13 +56,23 @@ final class StreamTransport: NSObject, URLSessionDataDelegate, @unchecked Sendab
                 flights[task.taskIdentifier] = Flight(head: head, body: made)
                 lock.unlock()
                 task.resume()
-                // Cancelled in between: before `resume` it may not have taken.
-                if Task.isCancelled { task.cancel() }
+                // Cancelled before the flight was in: the task may have ended already, unheard.
+                if Task.isCancelled { abandon(task) }
             }
         } onCancel: {
             task.cancel()
         }
         return (response, body)
+    }
+
+    /// Ends a flight from this side. Whoever takes it out resumes its head, so it happens once.
+    private func abandon(_ task: URLSessionTask) {
+        task.cancel()
+        lock.lock()
+        let ended = flights.removeValue(forKey: task.taskIdentifier)
+        lock.unlock()
+        ended?.head?.resume(throwing: CancellationError())
+        ended?.body.finish(throwing: CancellationError())
     }
 
     private func flight<T>(_ task: URLSessionTask, _ change: (inout Flight) -> T) -> T? {

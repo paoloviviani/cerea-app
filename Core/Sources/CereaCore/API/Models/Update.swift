@@ -61,6 +61,6 @@ public struct ReplyUpdate: Decodable, Hashable, Sendable {
     public var backgroundTask: BackgroundTaskUpdate? { typed(.backgroundTask) }
     public var codeExecution: CodeExecutionUpdate? { typed(.codeExecution) }
     public var agentSession: AgentSessionUpdate? { typed(.agentSession) }
-    public var artifactDraft: JSONValue? { type == .artifactDraft ? payload : nil }
+    public var artifactDraft: ArtifactDraftUpdate? { typed(.artifactDraft) }
     public var toolDraft: ToolDraftUpdate? { typed(.toolDraft) }
 }
