@@ -281,6 +281,8 @@ final class SendFixTests: LiveFixCase {
         let gate = await held("messages") { self.engine.showBranch("a-a0", 1) }
         engine.send("I moved on")
         await replied()
+        // The reads that follow a reply are over: one ending later would drop the late page again.
+        await eventually { self.engine.account?.chats["a"]?.refreshing == false }
         gate.signal()
         await eventually { self.engine.account?.chats["a"]?.tree["a-other"] != nil }
         await roundTrip()
