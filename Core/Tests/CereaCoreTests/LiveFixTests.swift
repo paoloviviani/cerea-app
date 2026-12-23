@@ -282,6 +282,7 @@ final class SendFixTests: LiveFixCase {
         engine.send("I moved on")
         await replied()
         gate.signal()
+        await eventually { engine.account?.chats["a"]?.tree["a-other"] != nil }
         await roundTrip()
         XCTAssertEqual(texts, ["about apples", "Apples answer", "I moved on", "Hello world."])
     }
