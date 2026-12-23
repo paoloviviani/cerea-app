@@ -42,9 +42,13 @@ jobs:
           xcodebuild -version
           swift --version
           go version
+      # Two steps, so that a lost runner shows which of them it was in (it happened twice).
+      - name: Core build
+        timeout-minutes: 10
+        run: swift build --package-path Core --build-tests
       - name: Core tests
         timeout-minutes: 10
-        run: swift test --package-path Core
+        run: swift test --package-path Core --skip-build
       - name: Script tests
         timeout-minutes: 5
         run: bash scripts/test-trial-scripts.sh
