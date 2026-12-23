@@ -14,6 +14,9 @@ final class TestPacing: @unchecked Sendable {
 
     private let lock = NSLock()
     private var time = Date(timeIntervalSince1970: 2_000_000)
+    /// How far the wall clock has been set back; `uptime` does not see it.
+    private var back: TimeInterval = 0
+    private var reads = 0
     private var sleepers: [Sleeper] = []
     private var counter = 0
     private var cancelled: Set<Int> = []
@@ -26,12 +29,16 @@ final class TestPacing: @unchecked Sendable {
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
-    var now: Date { locked { time } }
+    var now: Date { locked { time - back } }
+    /// How often the time that only goes forward was read.
+    var uptimeReads: Int { locked { reads } }
+    func setClockBack(_ seconds: TimeInterval) { locked { back += seconds } }
     /// The sleeps that passed at once.
     var slept: [TimeInterval] { locked { naps } }
 
     var pacing: Pacing {
-        Pacing(now: { self.now }, sleep: { try await self.sleep($0) }, random: { 0.999 })
+        Pacing(now: { self.now }, sleep: { try await self.sleep($0) }, random: { 0.999 },
+               uptime: { self.locked { self.reads += 1; return self.time.timeIntervalSinceReferenceDate } })
     }
 
     private func sleep(_ seconds: TimeInterval) async throws {
@@ -124,6 +131,47 @@ class APITestCase: XCTestCase {
 
     func routes(_ handler: @escaping @Sendable (FakeCerea.Request) -> FakeCerea.Reply?) {
         fake.set { $0.routes = handler }
+    }
+}
+
+/// An event stream answer that `body` writes.
+func eventStream(_ body: @escaping @Sendable (FakeStream) -> Void) -> FakeCerea.Reply {
+    var reply = FakeCerea.Reply(headers: ["Content-Type: text/event-stream"])
+    reply.stream = body
+    return reply
+}
+
+/// The same, chunked, and gone before the last chunk: a connection lost in the middle.
+func brokenStream(_ text: String, after: @escaping @Sendable () -> Void = {}) -> FakeCerea.Reply {
+    var reply = eventStream { out in
+        out.write("\(String(text.utf8.count, radix: 16))\r\n\(text)\r\n")
+        after()
+        out.write("100\r\nhalf")
+    }
+    reply.headers.append("Transfer-Encoding: chunked")
+    return reply
+}
+
+/// One event of a reply's stream.
+func frame(_ event: String, _ data: String, id: Int? = nil) -> String {
+    (id.map { "id: \($0)\n" } ?? "") + "event: \(event)\ndata: \(data)\n\n"
+}
+
+func partStart(_ id: Int? = nil) -> String { frame("partStart", #"{"index":0,"part":{"type":"text","id":"p0"}}"#, id: id) }
+func delta(_ text: String, _ id: Int? = nil) -> String { frame("partDelta", #"{"id":"p0","text":"\#(text)"}"#, id: id) }
+func ending(_ status: String = "done") -> String { frame("end", #"{"status":"\#(status)"}"#) }
+
+extension APITestCase {
+    var tokenFile: String { dir + "/sign-in/tokens.json" }
+
+    /// Makes the token file one that is not opened (`SignInError.storage`), and back.
+    func breakTokenFile() throws {
+        try FileManager.default.moveItem(atPath: tokenFile, toPath: tokenFile + ".held")
+        try FileManager.default.createSymbolicLink(atPath: tokenFile, withDestinationPath: tokenFile + ".held")
+    }
+    func mendTokenFile() throws {
+        try FileManager.default.removeItem(atPath: tokenFile)
+        try FileManager.default.moveItem(atPath: tokenFile + ".held", toPath: tokenFile)
     }
 }
 

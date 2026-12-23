@@ -31,8 +31,16 @@ final class StreamTransport: NSObject, URLSessionDataDelegate, @unchecked Sendab
         session = URLSession(configuration: c, delegate: self, delegateQueue: nil)
     }
 
+    private(set) var isInvalidated = false
+    /// For the tests, set before any `open`: between the call and its flight, and after a task ended.
+    var beforeFlight: (@Sendable () -> Void)?
+    var taskEnded: (@Sendable () -> Void)?
+
     /// The session holds its delegate until it is told to stop.
-    func invalidate() { session.invalidateAndCancel() }
+    func invalidate() {
+        isInvalidated = true
+        session.invalidateAndCancel()
+    }
 
     /// The head of the answer and its body. Cancelling the calling task, or dropping the body,
     /// ends the connection.
@@ -47,17 +55,28 @@ final class StreamTransport: NSObject, URLSessionDataDelegate, @unchecked Sendab
         made.onTermination = { _ in task.cancel() }
         let response = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { head in
+                beforeFlight?()
                 lock.lock()
                 flights[task.taskIdentifier] = Flight(head: head, body: made)
                 lock.unlock()
                 task.resume()
-                // Cancelled in between: before `resume` it may not have taken.
-                if Task.isCancelled { task.cancel() }
+                // Cancelled before the flight was in: the task may have ended already, unheard.
+                if Task.isCancelled { abandon(task) }
             }
         } onCancel: {
             task.cancel()
         }
         return (response, body)
+    }
+
+    /// Ends a flight from this side. Whoever takes it out resumes its head, so it happens once.
+    private func abandon(_ task: URLSessionTask) {
+        task.cancel()
+        lock.lock()
+        let ended = flights.removeValue(forKey: task.taskIdentifier)
+        lock.unlock()
+        ended?.head?.resume(throwing: CancellationError())
+        ended?.body.finish(throwing: CancellationError())
     }
 
     private func flight<T>(_ task: URLSessionTask, _ change: (inout Flight) -> T) -> T? {
@@ -93,5 +112,6 @@ final class StreamTransport: NSObject, URLSessionDataDelegate, @unchecked Sendab
         // The error can quote the address, so it goes no further.
         ended?.head?.resume(throwing: Failed())
         ended?.body.finish(throwing: error == nil ? nil : Failed())
+        taskEnded?()
     }
 }

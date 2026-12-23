@@ -7,11 +7,13 @@ extension CereaClient {
     private static let tus = ["Tus-Resumable": "1.0.0"]
 
     /// Starts an upload and gives its id. Keep the id: an interrupted upload goes on with it.
-    public func createUpload(name: String, type: String, size: Int) async throws -> String {
+    /// `purpose` `code_output` is for a file a code run made, to answer that run with.
+    public func createUpload(name: String, type: String, size: Int, purpose: String? = nil) async throws -> String {
         func base64(_ text: String) -> String { Data(text.utf8).base64EncodedString() }
         var headers = Self.tus
         headers["Upload-Length"] = String(size)
         headers["Upload-Metadata"] = "filename \(base64(name)),filetype \(base64(type))"
+            + (purpose.map { ",purpose \(base64($0))" } ?? "")
         let (_, response) = try await perform(Call(method: "POST", path: ["uploads"], headers: headers))
         guard response.statusCode == 201, let location = response.value(forHTTPHeaderField: "Location"),
               let id = location.split(separator: "/").last, !id.isEmpty else {
@@ -55,7 +57,7 @@ extension CereaClient {
     /// goes on from there, up to `retries` times without any byte getting through. The upload stays
     /// on the server when this throws or is cancelled: call again with its id, or `cancelUpload` it.
     public func upload(file: URL, name: String, type: String, resuming id: String? = nil,
-                       pieceBytes: Int = 1 << 20, retries: Int = 5, pacing: Pacing = .real,
+                       pieceBytes: Int = 1 << 20, retries: Int = 5, pacing: Pacing = .real, purpose: String? = nil,
                        created: (@Sendable (String) -> Void)? = nil,
                        progress: (@Sendable (_ sent: Int, _ total: Int) -> Void)? = nil) async throws -> Upload {
         let handle = try FileHandle(forReadingFrom: file)
@@ -66,7 +68,7 @@ extension CereaClient {
         if let id {
             upload = id
         } else {
-            upload = try await createUpload(name: name, type: type, size: size)
+            upload = try await createUpload(name: name, type: type, size: size, purpose: purpose)
             created?(upload)
             offset = 0
         }
@@ -96,7 +98,7 @@ extension CereaClient {
                 offset = try await appendUpload(upload, offset: at, bytes: piece)
             } catch {
                 guard let wait = Self.resumable(error), failures < retries else { throw error }
-                try await pacing.sleep(wait ?? pacing.backoff(failures))
+                try await pacing.sleep(pacing.delay(asked: wait, attempt: failures))
                 failures += 1
                 offset = nil
             }

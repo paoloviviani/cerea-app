@@ -16,6 +16,8 @@ public struct Page<Item: Decodable & Sendable>: Decodable, Sendable {
 /// `SignInSession.send`; the endpoints are in extensions.
 public struct CereaClient: Sendable {
     public let session: SignInSession
+    /// Shared by the copies of this value, so by the followers of one client.
+    let replyStreams = StreamPlaces()
 
     public init(session: SignInSession) { self.session = session }
 
@@ -67,7 +69,7 @@ public struct CereaClient: Sendable {
     func decode<T: Decodable>(_ call: Call) async throws -> T {
         let (data, response) = try await perform(call)
         // A decoding error can quote what it read, so it is not passed on.
-        guard let value = try? JSONDecoder().decode(T.self, from: data) else {
+        guard let value = try? decodeJSON(T.self, from: data) else {
             throw APIError.unreadable(status: response.statusCode)
         }
         return value

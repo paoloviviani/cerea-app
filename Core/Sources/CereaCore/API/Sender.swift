@@ -22,7 +22,7 @@ public struct APISender: MessageSender {
                 return try await client.post(message, timeZone: timeZone)
             } catch {
                 guard attempt < attempts, let wait = Self.repeatable(error) else { throw error }
-                try await pacing.sleep(wait ?? pacing.backoff(attempt - 1))
+                try await pacing.sleep(pacing.delay(asked: wait, attempt: attempt - 1))
                 attempt += 1
             }
         }
@@ -62,10 +62,8 @@ extension CereaClient {
         // Keys in one order, so a repeat is the same bytes.
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        struct Answer: Decodable { var messageId: String; var replyId: String; var eventNumber: Int }
-        let answer: Answer = try await decode(Call(method: "POST", path: ["conversations", message.conversationID, "messages"],
-                                                   body: try encoder.encode(body)))
-        return SentMessage(messageID: answer.messageId, replyID: answer.replyId, eventNumber: answer.eventNumber)
+        return try await decode(Call(method: "POST", path: ["conversations", message.conversationID, "messages"],
+                                     body: try encoder.encode(body)))
     }
 
     /// Stops one reply; safe to repeat. With `lastEvent` the text is cut to what those events gave.

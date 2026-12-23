@@ -133,7 +133,8 @@ final class ReplyFollowerTests: APITestCase {
         let time = TestPacing()
         let states = await all(follower(nil, time))
         check(states.last)
-        let naps = time.slept.filter { $0 > 0.1 }
+        // Past the flushes and the replay hold.
+        let naps = time.slept.filter { $0 > 0.6 }
         XCTAssertEqual(naps.count, 3)
         XCTAssertEqual(naps.first, 17)
         XCTAssertEqual(naps[1], 1, accuracy: 0.01)

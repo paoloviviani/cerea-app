@@ -104,11 +104,10 @@ public struct MessageTree: Sendable, Equatable {
         return at
     }
 
-    /// The leaf the web shows by default: from the first message, always the newest child. With the
-    /// start not loaded yet, the newest message that nothing follows.
+    /// The leaf the web shows by default (`createMessagesPath`): from the newest message, down by
+    /// the newest child. The newest is on the newest page, so it holds with older pages unread.
     public func defaultLeaf() -> String? {
-        if let root = childIDs[""]?.last { return newestLeaf(under: root) }
-        return byID.values.filter { children(of: $0.id).isEmpty }
-            .max { ($0.createdAt ?? "", $0.id) < ($1.createdAt ?? "", $1.id) }?.id
+        byID.values.max { ($0.createdAt ?? "", $0.id) < ($1.createdAt ?? "", $1.id) }
+            .map { newestLeaf(under: $0.id) }
     }
 }

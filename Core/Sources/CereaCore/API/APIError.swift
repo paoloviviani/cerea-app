@@ -48,12 +48,15 @@ public struct APIError: Error, Equatable, Sendable, CustomStringConvertible, Cus
         struct Problem: Decodable {
             var code: String?, detail: String?, requestId: String?, fields: [String]?
         }
-        let p = try? JSONDecoder().decode(Problem.self, from: data)
+        let p = try? decodeJSON(Problem.self, from: data)
         let fallback: ErrorCode = switch status {
         case 401: .invalid_token
         case 403: .forbidden
         case 404: .not_found
         case 409: .conflict
+        case 410: .gone
+        case 413: .body_too_large
+        case 415: .unsupported_media_type
         case 429: .rate_limited
         case 502, 503, 504: .unavailable
         case 500...: .internal

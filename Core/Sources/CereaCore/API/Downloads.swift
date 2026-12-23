@@ -48,8 +48,9 @@ extension CereaClient {
         var changes = 0
         while true {
             try Task.checkCancellation()
+            // No `If-Range`: a changed file would come whole, and be read into memory. The `ETag`
+            // of each piece is compared instead.
             var headers = ["Range": "bytes=\(held)-\(held + pieceBytes - 1)"]
-            if held > 0, let etag { headers["If-Range"] = etag }
             if held == 0, let ifNoneMatch, files.fileExists(atPath: destination.path) { headers["If-None-Match"] = ifNoneMatch }
             let (data, response) = try await session.send(try await request(Call(path: ref.path, query: [("leafId", ref.leaf)],
                                                                                  headers: headers)))
@@ -57,7 +58,7 @@ extension CereaClient {
             case 304:
                 return ifNoneMatch
             case 200:
-                // The whole file: the first answer for an empty one, or the content changed.
+                // The whole file, as for an empty one.
                 try data.write(to: part)
                 etag = response.value(forHTTPHeaderField: "Etag")
                 progress?(data.count, data.count)
