@@ -130,6 +130,49 @@ private struct Walk {
 
     private var idle: Bool { !store.composer.streaming }
 
+    private var inSearch: Bool { (window?.firstResponder as? NSTextView)?.delegate is NSSearchField }
+
+    private var composerField: ComposerTextView.TextView? {
+        func find(_ view: NSView) -> ComposerTextView.TextView? {
+            view as? ComposerTextView.TextView ?? view.subviews.lazy.compactMap(find).first
+        }
+        return window?.contentView.flatMap(find)
+    }
+
+    private func check(_ what: String, _ holds: Bool) throws {
+        guard holds else { throw Failure(description: what) }
+        print("e2e: \(what)")
+    }
+
+    /// Where the keyboard goes, and that one chat's typing cannot be undone into another.
+    private func keyboard(_ main: String, _ other: String) async throws {
+        store.columns = .detailOnly
+        await pause(1)
+        store.showSearch()
+        try await wait("search reaches a hidden sidebar") { inSearch }
+        try await shown(other)
+        try check("choosing a chat leaves the keyboard in the search", inSearch)
+
+        store.columns = .detailOnly
+        await pause(1)
+        store.startRename(main)
+        try await wait("rename reaches a hidden sidebar") {
+            (window?.firstResponder as? NSTextView)?.delegate is NSTextField && !inSearch
+        }
+        await pause(0.5)
+        try picture("25b-rename-from-hidden-sidebar")
+        store.renaming = nil
+
+        store.newChat()
+        try await wait("a new chat takes the keyboard") { window?.firstResponder is ComposerTextView.TextView }
+        composerField?.insertText("typed in the new chat", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await wait("the typing is its draft") { store.drafts[nil] == "typed in the new chat" }
+        try check("it can be undone there", composerField?.undoManager?.canUndo == true)
+        try await shown(main)
+        try check("and not in another chat", composerField?.undoManager?.canUndo == false && store.drafts[main].isEmpty)
+        store.drafts[nil] = ""
+    }
+
     /// Edit, try again, the other version, rename, move, search, attach, delete and an approval.
     private func more(_ seed: [String: Any]) async throws {
         guard let main = seed["main"] as? String, let project = seed["project"] as? String,
@@ -193,6 +236,8 @@ private struct Walk {
         try picture("28-search")
         store.search = ""
 
+        try await keyboard(main, spare[0])
+
         store.newChat()
         let data = FileManager.default.temporaryDirectory.appendingPathComponent("cerea-e2e-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
@@ -205,6 +250,10 @@ private struct Walk {
         }
         await pause(1)
         try await looks("29-attached")
+        try await shown(main)
+        try check("another chat doesn't have the file", store.composer.attachments.isEmpty)
+        store.newChat()
+        try await wait("the file waits where it was attached") { store.composer.attachments.count == 1 }
         store.hint = nil
         try await answer(["content": ["I read the list."], "finishReason": "stop"])
         send("What is on the list?")
