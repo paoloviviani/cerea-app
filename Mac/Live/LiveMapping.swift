@@ -10,10 +10,16 @@ struct LiveMapping {
         switch phase {
         case .setup(let setup):
             .setup(SetupState(address: setup.address, checking: setup.checking, problem: setup.problem.map(problem),
-                              canReturn: setup.canReturn))
+                              certificate: setup.certificate.map(certificate), canReturn: setup.canReturn))
         case .signingIn(let server): .signingIn(server: server)
         case .signedIn: .signedIn
         }
+    }
+
+    private func certificate(_ certificate: LiveCertificate) -> CertificateState {
+        CertificateState(host: certificate.port == 443 ? certificate.host : "\(certificate.host):\(certificate.port)",
+                         fingerprint: ServerTrust.shown(certificate.fingerprint), changed: certificate.previous != nil,
+                         previous: certificate.previous.map(ServerTrust.shown))
     }
 
     private func problem(_ problem: LiveSetupProblem) -> SetupProblem {
@@ -31,6 +37,8 @@ struct LiveMapping {
         case .storage: .storage
         case .signInEnded: .signInEnded
         case .otherAccount: .otherAccount
+        case .removedHereOnly: .removedHereOnly
+        case .signOutFailed: .signOutFailed
         }
     }
 
@@ -124,6 +132,7 @@ struct LiveMapping {
         case .notSent(let problem):
             return .failure(FailureState(reason: Self.words(problem), canRetry: true, title: L("Not sent")))
         case .stopped: return .stopped
+        case .compaction(let running): return .compaction(running: running)
         }
     }
 
@@ -168,10 +177,11 @@ struct LiveMapping {
                         role: $0.role == .deny ? .deny : $0.role == .primary ? .primary : .allow)
         }
         let facts = ask.facts.compactMap { $0.count == 2 ? FactState(label: $0[0], value: $0[1]) : nil }
-        let by = ask.askedBy ?? ask.server ?? ask.tool
+        let by = ask.source
+        let risks = ask.risks.map { RiskState($0.label, warns: $0.warns) }
         if ask.fields.isEmpty {
             return .approval(ApprovalState(id: ask.id, title: ask.title, askedBy: by, notes: ask.notes, facts: facts,
-                                           risks: ask.risks, message: ask.message, arguments: ask.arguments, url: ask.url,
+                                           risks: risks, message: ask.message, arguments: ask.arguments, url: ask.url,
                                            picture: ask.picture, actions: actions, expires: ask.expires, status: status))
         }
         // The server may give one sentence as title, message and field help: it is shown once.
@@ -185,7 +195,7 @@ struct LiveMapping {
                                      fields: fields, actions: actions, status: status)
         question.notes = ask.notes
         question.facts = facts
-        question.risks = ask.risks
+        question.risks = risks
         question.arguments = ask.arguments
         question.expires = ask.expires
         question.picture = ask.picture
@@ -241,6 +251,8 @@ struct LiveMapping {
         case .gone: L("It is no longer there.")
         case .fileWithheld: L("The file is withheld.")
         case .alreadyAnswered: L("It was already answered.")
+        case .modelGone: L("This chat's model is gone. Choose another.")
+        case .chatChanged: L("The chat changed. Send it again.")
         case .server(let text): text
         case .other: L("Something went wrong.")
         }

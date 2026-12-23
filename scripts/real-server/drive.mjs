@@ -7,7 +7,8 @@ const [, , url, press = "allow"] = process.argv;
 const executablePath = process.env.CHROMIUM ?? "/opt/pw-browsers/chromium";
 const browser = await chromium.launch(executablePath ? { executablePath } : {});
 try {
-	const page = await browser.newPage();
+	// The test server's HTTPS way in has a self-signed certificate.
+	const page = await browser.newPage({ ignoreHTTPSErrors: url.startsWith("https://127.0.0.1:") });
 	await page.goto(url);
 	await page.getByRole("button", { name: "Sign in", exact: true }).click();
 	if (press === "back") {

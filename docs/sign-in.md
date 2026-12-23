@@ -51,6 +51,9 @@ What the app has to handle (`SignInError`):
 | `cancelled` | The user said no, or pressed "Back to the app" on a page saying the sign-in cannot be made recent enough or lasting. Not a failure. |
 
 `signOut()` says `removedHereOnly` when the server could not be told: show that.
+The tokens are moved aside before the server is told, so a quit in between does not leave the app
+signed in; calling `signOut()` again finishes it, which `ChatEngine.start()` does. It throws when the
+local removal failed: say that too.
 When signing out, the app cancels an open `LoopbackReturn` or web sign-in window.
 
 ## Choices

@@ -31,6 +31,14 @@ struct BlockView: View {
         case .failure(let failure): FailureView(failure: failure) { actions.retry(messageID) }
         case .stopped:
             Label(L("Stopped"), systemImage: "stop.circle").textFont(12).foregroundStyle(Color.inkFaint)
+        case .compaction(let running):
+            HStack(spacing: 6) {
+                if running { LiveDot(color: .inkFaint) }
+                // The web's words.
+                Text(running ? L("Summarizing earlier messages…") : L("Earlier messages were summarized for the assistant"))
+                    .textFont(12).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 }

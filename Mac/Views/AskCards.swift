@@ -121,7 +121,7 @@ private struct AskDetails: View {
     let facts: [FactState]
     let url: String?
     let picture: Data?
-    let risks: [String]
+    let risks: [RiskState]
     let arguments: String?
     @State private var large = false
 
@@ -166,11 +166,11 @@ private struct AskDetails: View {
         }
         if !risks.isEmpty {
             Flow(spacing: 6) {
-                ForEach(risks, id: \.self) { risk in
-                    Label(plain(risk), systemImage: "exclamationmark.triangle")
-                        .textFont(11, .medium).foregroundStyle(Color.warn)
+                ForEach(risks, id: \.label) { risk in
+                    Label(plain(risk.label), systemImage: risk.warns ? "exclamationmark.triangle" : "powerplug")
+                        .textFont(11, .medium).foregroundStyle(risk.warns ? Color.warn : Color.inkMuted)
                         .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Color.warnSubtle, in: Capsule())
+                        .background(risk.warns ? Color.warnSubtle : Color.sunken, in: Capsule())
                 }
             }
         }

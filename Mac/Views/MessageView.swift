@@ -32,7 +32,16 @@ struct MessageView: View {
         message.blocks.enumerated().map { ($0.element.key($0.offset), $0.element) }
     }
 
+    // One rhythm: the footer's row is all that lies between one message and the next.
     private var user: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            content
+            footer(alignment: .trailing)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private var content: some View {
         VStack(alignment: .trailing, spacing: 4) {
             ForEach(blocks, id: \.key) { item in
                 switch item.block {
@@ -56,9 +65,7 @@ struct MessageView: View {
             ForEach(blocks, id: \.key) { item in
                 if case .failure(let failure) = item.block { FailureView(failure: failure) { actions.retry(message.id) } }
             }
-            footer(alignment: .trailing)
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private var editor: some View {
@@ -74,7 +81,7 @@ struct MessageView: View {
                 Text(L("⌘Return sends")).textFont(11).foregroundStyle(Color.inkFaint)
                 Spacer()
                 Button(L("Cancel")) { store.editing = nil }.buttonStyle(AppButtonStyle())
-                Button(L("Send")) { actions.edit(message.id, store.editText); store.editing = nil }
+                Button(L("Send")) { if actions.edit(message.id, store.editText) { store.editing = nil } }
                     .buttonStyle(AppButtonStyle(kind: .primary))
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(store.editText.allSatisfy(\.isWhitespace) || !store.canRevise)
@@ -86,6 +93,14 @@ struct MessageView: View {
     // MARK: Assistant
 
     private var assistant: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            reply
+            if !message.streaming { footer(alignment: .leading) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var reply: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(blocks, id: \.key) { item in
                 BlockView(block: item.block, messageID: message.id, streaming: message.streaming, store: store)
@@ -96,9 +111,7 @@ struct MessageView: View {
                     Text(L("Writing…")).textFont(12).foregroundStyle(Color.inkFaint)
                 }
             }
-            if !message.streaming { footer(alignment: .leading) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Nothing on screen says that more is coming.

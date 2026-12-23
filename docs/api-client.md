@@ -70,7 +70,8 @@ is lost.
 
 `APISender` posts a message with ids the client chose and, when the answer is lost (no answer, one
 that can't be read, 502/503/504), posts the same bytes again: the server answers as the first time,
-so nothing is there twice. A refusal (4xx) is not repeated. Retry and edit make a new branch.
+so nothing is there twice. A refusal (4xx) is not repeated. Retry and edit make a new branch; an edit
+keeps the message's files (`files`).
 `stopReply` and `wakeReply` are beside it. Nothing this app can run itself is declared, so no code
 run is asked of it; `answer(codeRun:)` and uploads with the purpose `code_output` are there for when
 it is.
@@ -86,8 +87,7 @@ system.
 
 - Live dictation (not built in the server), project creation, sharing, knowledge bases, schedules,
   agents, terminals, editing files, creating custom models, deleting all conversations: no screen
-  needs them yet, or the API has none. Sending files a chat already has (`files`), `dictated` and
-  `location` on a send.
+  needs them yet, or the API has none. `dictated` and `location` on a send.
 - Persistence: nothing is cached on disk.
 - On iOS, suspending the app cuts the streams: the followers reconnect when it wakes, after at
   most 45 seconds of silence. Cancelling on background and starting again is quicker.

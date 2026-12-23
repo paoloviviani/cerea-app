@@ -42,6 +42,11 @@ struct ArtifactCard: View {
 struct ArtifactSheet: View {
     let artifact: ArtifactState
     let close: () -> Void
+    @State private var failed = false
+
+    private var refused: Bool {
+        failed || !SealedPolicy.canSeal(webRTCSwitch: SealedWebView.hasWebRTCSwitch, hostList: SealedWebView.hasHostList)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -52,7 +57,14 @@ struct ArtifactSheet: View {
             }
             .padding(12)
             Divider()
-            SealedPage(html: artifact.content)
+            if refused {
+                // Never an unsealed view in its place.
+                Label(L("This Mac can't open pages safely, so this one stays closed."), systemImage: "lock.shield")
+                    .textFont(13).foregroundStyle(Color.inkMuted).multilineTextAlignment(.center)
+                    .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                SealedPage(html: artifact.content) { failed = true }
+            }
         }
         .frame(minWidth: 640, idealWidth: 860, minHeight: 440, idealHeight: 620)
     }
@@ -60,6 +72,7 @@ struct ArtifactSheet: View {
 
 private struct SealedPage: NSViewRepresentable {
     let html: String
+    let failed: @MainActor () -> Void
 
     @MainActor final class Holder {
         var sealed: SealedWebView?
@@ -72,9 +85,9 @@ private struct SealedPage: NSViewRepresentable {
         let container = NSView()
         let holder = context.coordinator
         Task { @MainActor in
-            // With no view on failure, nothing is shown: never an unsealed one.
             guard let view = try? await SealedWebView.make(html: html, policy: SealedPolicy(kind: .artifact),
-                                                           layers: .sealed), !holder.closed else { return }
+                                                           layers: .sealed) else { return failed() }
+            guard !holder.closed else { return }
             holder.sealed = view
             view.webView.frame = container.bounds
             view.webView.autoresizingMask = [.width, .height]

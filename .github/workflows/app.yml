@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - run: swift test --package-path Core
 
   mac:
@@ -31,6 +33,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Toolchain
         run: |
           sw_vers
@@ -121,9 +125,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          persist-credentials: false
           path: app
       - uses: actions/checkout@v5
         with:
+          persist-credentials: false
           repository: paoloviviani/Cerea
           ref: ${{ env.SERVER_REF }}
           path: server
@@ -164,28 +170,32 @@ jobs:
           chmod +x "$RUNNER_TEMP/browser.sh"
           : > "$out/logs/app.log"
           : > "$out/logs/again.log"
+          : > "$out/logs/tls.log"
+          export CEREA_TLS=1
           export CHROMIUM=
-          # The app is run twice: the second time it starts signed in, as it was left.
+          # The app is run twice: the second time it starts signed in, as it was left. Then once more
+          # against the HTTPS way in, with its self-signed certificate.
           # A flag with no value goes last: before another, AppKit takes the other's value for a file
           # to open, and then shows no window.
           run() {
             echo "open -n -W --stdout '$out/logs/$1.log' --stderr '$out/logs/$1.log' \
               '$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app' --args \
-              --e2e '$out/pictures' --server http://127.0.0.1:5321 --control http://127.0.0.1:5323 \
-              --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/data' \
+              --e2e '$out/pictures' --server ${3:-http://127.0.0.1:5321} --control http://127.0.0.1:5323 \
+              --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/${4:-data}' \
               -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES $2"
           }
-          export CEREA_RUN="$(run app '') && $(run again --again)"
+          export CEREA_RUN="$(run app '') && $(run again --again) && $(run tls --certificate https://127.0.0.1:5443 data-tls)"
           export CEREA_SERVER_LOG="$out/logs/server.log"
           node --experimental-strip-types --no-warnings run.mjs "$GITHUB_WORKSPACE/app" || true
           kill "${display:-}" 2>/dev/null || true
           cat "$out/logs/browser.log" || true
-          for log in app again; do
+          for log in app again tls; do
             echo "== $log"
             grep -E '^e2e:' "$out/logs/$log.log" || tail -60 "$out/logs/$log.log"
           done
           grep -q '^e2e: first run done' "$out/logs/app.log"
           grep -q '^e2e: done' "$out/logs/again.log"
+          grep -q '^e2e: certificate run done' "$out/logs/tls.log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -194,10 +204,13 @@ jobs:
 
   # The app to try on a real Mac: one zip per processor, signed ad hoc (no developer account).
   package:
+    needs: core
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Build and zip
         run: |
           which xcodegen || brew install xcodegen

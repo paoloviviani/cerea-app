@@ -140,6 +140,7 @@ final class SampleDriver {
         }
         actions.edit = { [weak self] message, text in
             self?.change(message) { $0.blocks = [.markdown(text)]; $0.branch = BranchState(index: 2, count: 2) }
+            return true
         }
         actions.showBranch = { [weak self] message, step in
             self?.change(message) { m in

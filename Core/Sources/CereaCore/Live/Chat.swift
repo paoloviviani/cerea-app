@@ -56,6 +56,7 @@ final class Chat {
     func stopFollowing() {
         followers.values.forEach { $0.cancel() }
         followers = [:]
+        drafts = [:]
     }
 
     func cancel() {

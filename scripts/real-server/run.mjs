@@ -5,10 +5,13 @@
 //     node --experimental-strip-types --no-warnings run.mjs /path/to/cerea-app [swift test filter]
 //
 // The app under test sits behind a small TCP proxy, so that a test can cut every open connection.
+// A second server runs behind a TLS proxy with a self-signed certificate, which `swap` replaces.
 // A control address lets the Swift test seed data and start a reply through the web's own routes,
 // since API v3 cannot send yet. Only processes started here are stopped.
-import { writeFileSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { createServer as tlsServer } from "node:tls";
+import { execFileSync, spawn } from "node:child_process";
 import { createServer as httpServer } from "node:http";
 import { createConnection, createServer as tcpServer } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -51,6 +54,41 @@ const proxy = tcpServer((client) => {
 		a.on("close", () => (sockets.delete(a), b.destroy()));
 	}
 });
+
+// The HTTPS way in: its own server process, as its public address is another.
+const TLS_PORT = 5443;
+const TLS_APP_PORT = 5324;
+const tlsOrigin = `https://127.0.0.1:${TLS_PORT}`;
+const certificates = mkdtempSync(`${tmpdir()}/cerea-tls-`);
+const certificate = (name) => {
+	const [key, cert] = [`${certificates}/${name}.key`, `${certificates}/${name}.pem`];
+	execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", "/CN=127.0.0.1",
+		"-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", cert], { stdio: "ignore" });
+	return { key: readFileSync(key), cert: readFileSync(cert) };
+};
+const tlsSockets = new Set();
+let secure;
+/** A new server each time, so that no TLS session of the old certificate is resumed. */
+const listenSecure = async (name) => {
+	secure = tlsServer(certificate(name), (client) => {
+		const server = createConnection(TLS_APP_PORT, "127.0.0.1");
+		for (const [a, b] of [[client, server], [server, client]]) {
+			tlsSockets.add(a);
+			a.pipe(b);
+			a.on("error", () => b.destroy());
+			a.on("close", () => (tlsSockets.delete(a), b.destroy()));
+		}
+	});
+	// A client that turns the certificate down ends the handshake.
+	secure.on("tlsClientError", () => {});
+	await new Promise((r) => secure.listen(TLS_PORT, "127.0.0.1", r));
+};
+const closeSecure = async () => {
+	if (!secure?.listening) return;
+	const closed = new Promise((r) => secure.close(r));
+	for (const socket of tlsSockets) socket.destroy();
+	await closed;
+};
 
 let oidc, browser, control, web, app, serve;
 let mongoClient, db;
@@ -182,6 +220,12 @@ const actions = {
 		await scenario(key, value);
 		return {};
 	},
+	/** The TLS proxy comes back with another certificate. */
+	async swap() {
+		await closeSecure();
+		await listenSecure("second");
+		return {};
+	},
 	async release() {
 		await fetch(`${MOCK_OPENAI_ORIGIN}/__control/release`, { method: "POST" });
 		return {};
@@ -231,17 +275,23 @@ try {
 	const mongo = output.join("").match(/\[e2e-db\] listening on (mongodb:\/\/\S+?)\/?\s/)?.[1] ?? E2E_MONGO_URL;
 	mongoClient = await new MongoClient(mongo, { directConnection: true }).connect();
 	db = mongoClient.db(database);
-	serve = () =>
-		(app = start(process.execPath, ["server.js"], {
+	const server = (port, publicOrigin) =>
+		start(process.execPath, ["server.js"], {
 			...process.env, ...env,
-			HOST: "127.0.0.1", PORT: String(APP_PORT), PUBLIC_ORIGIN: origin, ORIGIN: origin,
+			HOST: "127.0.0.1", PORT: String(port), PUBLIC_ORIGIN: publicOrigin, ORIGIN: publicOrigin,
 			MONGODB_URL: mongo, MONGODB_DB_NAME: database,
 			COOKIE_NAME: "api-real",
 			OPENID_CLIENT_ID: "cerea-e2e", OPENID_CLIENT_SECRET: "cerea-e2e-secret",
 			OPENID_PROVIDER_URL: oidc.issuer, OPENID_SCOPES: "openid profile email", OPENID_NAME_CLAIM: "name",
 			CHAT_SECRET_KEY: "app-sign-in-e2e-secret-key",
-		}));
+		});
+	serve = () => (app = server(APP_PORT, origin));
 	serve();
+	if (process.env.CEREA_TLS) {
+		server(TLS_APP_PORT, tlsOrigin);
+		await listenSecure("first");
+		await until(`http://127.0.0.1:${TLS_APP_PORT}/healthcheck`);
+	}
 	await new Promise((r) => proxy.listen(5321, "127.0.0.1", r));
 	await until(`${origin}/healthcheck`);
 	console.log("run: Cerea is up at", origin);
@@ -296,6 +346,8 @@ try {
 	control?.close();
 	proxy.close();
 	for (const socket of sockets) socket.destroy();
+	await closeSecure();
+	rmSync(certificates, { recursive: true, force: true });
 	// Only what this script started.
 	for (const child of children.reverse()) {
 		if (child.exitCode !== null || child.signalCode !== null) continue;

@@ -3,9 +3,9 @@ import SwiftUI
 
 struct MacSettingsView: View {
     @Bindable var store: MacStore
-    @AppStorage("appearance") private var appearance = "system"
-    @AppStorage("textSize") private var textSize = TextSize.normal.rawValue
-    @AppStorage("menuBarIcon") private var menuBarIcon = true
+    @AppStorage("appearance", store: AppDefaults.current) private var appearance = "system"
+    @AppStorage("textSize", store: AppDefaults.current) private var textSize = TextSize.normal.rawValue
+    @AppStorage("menuBarIcon", store: AppDefaults.current) private var menuBarIcon = true
 
     var body: some View {
         TabView(selection: $store.settingsTab) {

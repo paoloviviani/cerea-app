@@ -10,7 +10,7 @@ struct CereaMacApp: App {
     private let sample: SampleDriver?
     #endif
     private let live: LiveDriver?
-    @AppStorage("menuBarIcon") private var menuBarIcon = true
+    @AppStorage("menuBarIcon", store: AppDefaults.current) private var menuBarIcon = true
 
     init() {
         let store = MacStore()
@@ -89,7 +89,7 @@ struct StatusMenu: View {
 
 struct MacCommands: Commands {
     let store: MacStore
-    @AppStorage("textSize") private var textSize = TextSize.normal.rawValue
+    @AppStorage("textSize", store: AppDefaults.current) private var textSize = TextSize.normal.rawValue
     @Environment(\.openWindow) private var openWindow
 
     private var signedIn: Bool { store.phase == .signedIn }

@@ -26,6 +26,16 @@ final class LiveDriver {
                                           preferences: system.preferences) { system.openBrowser($0) }
         environment.notify = { system.post($0) }
         environment.diagnose = { await LiveSystem.diagnose($0) }
+        environment.pasted = system.pasted
+        environment.quarantine = { try LiveSystem.quarantine($0) }
+        environment.forgetAccount = { system.forgetNotifications() }
+        environment.returnUnsent = { texts in
+            for unsent in texts { store.drafts.giveBack(unsent.text, to: unsent.chatID) }
+        }
+        environment.chatMade = { was, id in
+            store.drafts.moved(was, to: id)
+            store.renamedChats[id] = store.renamedChats[was] ?? was
+        }
         engine = ChatEngine(environment: environment)
 
         store.sidebar = SidebarState(phase: .loading)
@@ -40,6 +50,13 @@ final class LiveDriver {
         store.restore()
         system.start(engine: engine, store: store)
         engine.onChange = { [weak self] in self?.changed() }
+        // What is on its way or did not get through is kept for the next launch.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
+                                               queue: .main) { [engine] _ in
+            MainActor.assumeIsolated {
+                for unsent in engine.unsentTexts() { store.drafts.giveBack(unsent.text, to: unsent.chatID) }
+            }
+        }
         apply()
         engine.start()
     }
@@ -65,6 +82,7 @@ final class LiveDriver {
         actions.reopenSignIn = { engine.reopenSignIn() }
         actions.cancelSignIn = { engine.cancelSignIn() }
         actions.switchAccount = { engine.switchAccount() }
+        actions.trustCertificate = { engine.trustCertificate() }
         actions.changeServer = { engine.changeServer() }
         actions.signOut = { [weak self] in
             self?.forget()
@@ -202,11 +220,6 @@ final class LiveDriver {
 
     /// The engine changed which chat is shown: a new chat got its id, or the open one is gone.
     private func follow(_ id: String?) {
-        if let old = store.selection, let id, old.hasPrefix("new-") {
-            let typed = store.drafts[old]
-            if !typed.isEmpty { store.drafts[id] = typed; store.drafts.remove(old) }
-            store.renamedChats[id] = store.renamedChats[old] ?? old
-        }
         store.selection = id
     }
 

@@ -12,17 +12,21 @@ subject.
   one to one to view state and does what needs the Mac (browser, files, notifications, sleep, network).
   Sample data is used only for `--pictures`.
 - `Shared/SealedWebView.swift` shows HTML artifacts (and is what the trial app tests).
-- Not done: trusting a self-signed certificate. The screen is built (also for a changed certificate, with
-  both fingerprints) but nothing opens it: `SignInHTTP` and `StreamTransport` need a server-trust hook
-  first, so the app only says the Mac does not trust the certificate. Also not done: dictation,
-  schedules, agent sessions, terminals, maths.
+- A self-signed certificate: the system's check runs first; only when it fails is the user shown the
+  SHA-256 fingerprint. Trust is for that certificate at that host and port, kept in `certificates.json`
+  (0600, beside the tokens); another certificate there is refused. "Change Server…" removes it
+  (`SignIn/ServerTrust.swift`, used by every `URLSession` that talks to the server).
+- Sign-out and another account remove downloaded files, pasted pictures and delivered notifications.
+- A page from the assistant is not opened when this macOS lacks a layer of the sealed view.
+- Not done: dictation, schedules, agent sessions, terminals, maths.
 
 ## End to end
 The `e2e` job builds the app and Cerea's `main` on the Mac runner, starts it with its stand-ins
 (`scripts/real-server/run.mjs`) and runs the debug app with `--e2e` (see `Mac/Live/EndToEnd.swift`), which
 walks through it and pictures its window (artifact `e2e`): sign-in, streaming, failures, a question, an
 artifact, offline, edit, try again, versions, rename, projects, search, an attached file, delete, tool
-approvals, then a second launch that must start signed in on the same chat.
+approvals, then a second launch that must start signed in on the same chat, and a third against a
+self-signed HTTPS proxy (asked, trusted, a streaming reply, then the certificate is swapped and refused).
 The `package` job uploads `Cerea-arm64.zip` and `Cerea-x86_64.zip`, signed ad hoc: after unzipping,
 macOS asks to allow it in System Settings, Privacy & Security, the first time. Release builds have no
 test hooks: `--pictures`, `--e2e` and the sample data are in debug builds only.

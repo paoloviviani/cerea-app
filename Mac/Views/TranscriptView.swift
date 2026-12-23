@@ -33,9 +33,9 @@ struct TranscriptView: View {
                 // estimate can be blank: a chat of a usual length is laid out whole.
                 VStack(spacing: 0) {
                     if state.messages.count > 40 {
-                        LazyVStack(alignment: .leading, spacing: 8) { rows }
+                        LazyVStack(alignment: .leading, spacing: 0) { rows }
                     } else {
-                        VStack(alignment: .leading, spacing: 8) { rows }
+                        VStack(alignment: .leading, spacing: 0) { rows }
                     }
                 }
                 .frame(maxWidth: Metrics.column)

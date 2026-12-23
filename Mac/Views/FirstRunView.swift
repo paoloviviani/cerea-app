@@ -36,6 +36,8 @@ func setupText(_ problem: SetupProblem) -> String {
     case .storage: L("Your sign-in couldn't be kept on this Mac.")
     case .signInEnded: L("Your sign-in ended. Sign in again.")
     case .otherAccount: L("That is another account. Using it removes this account's drafts and kept chats.")
+    case .removedHereOnly: L("Signed out here. The server couldn't be told, so end this device's sign-in in Cerea on the web.")
+    case .signOutFailed: L("The sign-in couldn't be removed from this Mac. It will be tried again when Cerea starts.")
     }
 }
 

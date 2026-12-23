@@ -7,7 +7,7 @@ import SwiftUI
 /// `--server <address>` connects to it, `--browser <program>` gets the sign-in address in place of
 /// the browser, `--data <folder>` keeps everything there, and `--e2e <folder> --control <address>`
 /// walks through the app, pictures its window and quits, still signed in; `--again` is the second
-/// run, which starts from what the first one left.
+/// run, which starts from what the first one left; `--certificate` walks through a self-signed server.
 @MainActor
 enum EndToEnd {
     nonisolated static func value(_ name: String) -> String? {
@@ -20,10 +20,9 @@ enum EndToEnd {
         var preferences: DefaultsPreferences?
         let again = CommandLine.arguments.contains("--again")
         if value("--data") != nil, let defaults = UserDefaults(suiteName: "org.cerea.e2e") {
-            if !again {
-                defaults.removePersistentDomain(forName: "org.cerea.e2e")
-                for key in ["drafts", "selectedChat", "textSize"] { UserDefaults.standard.removeObject(forKey: key) }
-            }
+            if !again { defaults.removePersistentDomain(forName: "org.cerea.e2e") }
+            // The window's choices too: never the real app's.
+            AppDefaults.current = defaults
             preferences = DefaultsPreferences(defaults)
         }
         let system = LiveSystem(dataDirectory: value("--data"), browser: value("--browser"), preferences: preferences)
@@ -33,12 +32,15 @@ enum EndToEnd {
                 let walk = Walk(store: store, folder: URL(fileURLWithPath: folder, isDirectory: true),
                                 control: value("--control") ?? "")
                 do {
-                    if again {
+                    if CommandLine.arguments.contains("--certificate") {
+                        try await walk.certificate(server: server)
+                        print("e2e: certificate run done")
+                    } else if again {
                         try await walk.again()
                         print("e2e: done")
                     } else {
                         try await walk.run(server: server)
-                        UserDefaults.standard.synchronize()
+                        AppDefaults.current.synchronize()
                         print("e2e: first run done")
                     }
                     exit(0)
@@ -99,7 +101,7 @@ private struct Walk {
             await pause(0.8)
             try picture("\(name)-\(look)")
         }
-        UserDefaults.standard.set(TextSize.larger.rawValue, forKey: "textSize")
+        AppDefaults.current.set(TextSize.larger.rawValue, forKey: "textSize")
         window.setFrame(NSRect(x: 0, y: 40, width: 760, height: 552), display: true)
         for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
             NSApp.appearance = NSAppearance(named: appearance)
@@ -107,7 +109,7 @@ private struct Walk {
             try picture("\(name)-large-min-\(look)")
         }
         NSApp.appearance = nil
-        UserDefaults.standard.removeObject(forKey: "textSize")
+        AppDefaults.current.removeObject(forKey: "textSize")
         window.setFrame(NSRect(x: 0, y: 40, width: 1180, height: 760), display: true)
         await pause(0.8)
     }
@@ -186,6 +188,13 @@ private struct Walk {
         guard let main = seed["main"] as? String, let project = seed["project"] as? String,
               let spare = seed["spare"] as? [String], spare.count == 3 else { throw Failure(description: "no seeded ids") }
 
+        // A downloaded file is marked as from the internet (the attribute macOS reads).
+        let marked = FileManager.default.temporaryDirectory.appendingPathComponent("cerea-e2e-\(UUID().uuidString).txt")
+        try Data("x".utf8).write(to: marked)
+        try LiveSystem.quarantine(marked)
+        try check("a downloaded file is quarantined", getxattr(marked.path, "com.apple.quarantine", nil, 0, 0, 0) > 0)
+        try? FileManager.default.removeItem(at: marked)
+
         try await shown(main)
         try await looks("20-seeded-chat")
         guard let question = lastUser else { throw Failure(description: "no message to edit") }
@@ -194,7 +203,7 @@ private struct Walk {
         try picture("21-editing")
         store.editText = "Question number 3, asked better"
         try await answer(["content": ["A better answer."], "finishReason": "stop"], in: main)
-        store.actions.edit(question.id, store.editText)
+        try check("the edit was taken", store.actions.edit(question.id, store.editText))
         store.editing = nil
         try await wait("the edit got its reply") { replyText.contains("A better answer.") && idle }
         await pause(1.5)
@@ -300,6 +309,55 @@ private struct Walk {
             await pause(1.5)
             try picture(refuse ? "33-approval-denied" : "32-approval-allowed")
         }
+    }
+
+    /// A server with a certificate of its own: refused, trusted, used, then the certificate changes.
+    func certificate(server: String) async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSApp.setActivationPolicy(.regular)
+        await pause(2)
+        NSApp.activate(ignoringOtherApps: true)
+        window?.setFrame(NSRect(x: 0, y: 40, width: 1180, height: 760), display: true)
+        window?.makeKeyAndOrderFront(nil)
+
+        var asked: CertificateState? {
+            if case .setup(let setup) = store.phase { setup.certificate } else { nil }
+        }
+        store.actions.submitServer(server)
+        try await wait("an unknown certificate is asked about") { asked?.changed == false }
+        await pause(1)
+        try picture("50-certificate-unknown")
+        store.actions.cancelSetup()
+        try await wait("turned down, nothing is signed in") {
+            if case .setup(let setup) = store.phase { setup.certificate == nil } else { false }
+        }
+
+        store.actions.submitServer(server)
+        try await wait("asked again") { asked != nil }
+        store.actions.trustCertificate()
+        try await wait("trusted, and signed in through the browser step", 90) {
+            store.phase == .signedIn && store.sidebar.phase == .loaded && !store.sidebar.chats.isEmpty
+        }
+        store.select(nil)
+        let words = (0..<30).map { "word-\($0) " }
+        try await answer(["content": words, "chunkDelayMs": 150, "finishReason": "stop"])
+        send("Tell me something over HTTPS")
+        try await wait("a reply streams over the trusted connection") { store.composer.streaming && replyText.contains("word-3") }
+        try await wait("and finishes") { idle && replyText.contains("word-29") }
+        await pause(1)
+        try picture("51-certificate-trusted")
+
+        try await ask("swap")
+        try await wait("another certificate is refused", 90) { asked?.changed == true && asked?.previous != nil }
+        try check("the two fingerprints differ", asked?.previous != asked?.fingerprint)
+        await pause(1)
+        try picture("52-certificate-swapped")
+        store.actions.cancelSetup()
+        try await wait("turned down, the server can't be reached", 90) {
+            store.phase == .signedIn && store.connection != .online
+        }
+        store.actions.signOut()
+        try await wait("signed out") { if case .setup = store.phase { true } else { false } }
     }
 
     /// The second run: signed in, on the chat left open, with what was typed.
@@ -478,7 +536,7 @@ private struct Walk {
             store.drafts[main] = "Not sent yet"
             await pause(1)
             // Kept even if a check below stops the walk.
-            UserDefaults.standard.synchronize()
+            AppDefaults.current.synchronize()
             try await keyboard(main, spare)
             // The second run starts on this chat.
             try await shown(main)

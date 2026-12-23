@@ -3,6 +3,11 @@ import Foundation
 import Observation
 import SwiftUI
 
+/// Where the app keeps its choices: its own defaults, or a run's own in debug builds.
+enum AppDefaults {
+    nonisolated(unsafe) static var current = UserDefaults.standard
+}
+
 /// What the screens ask for. An adapter fills these; the views only call them.
 struct MacActions {
     var submitServer: (String) -> Void = { _ in }
@@ -31,7 +36,8 @@ struct MacActions {
     var send: (String) -> Bool = { _ in true }
     var stop: () -> Void = {}
     var retry: (String) -> Void = { _ in }              // message id
-    var edit: (String, String) -> Void = { _, _ in }    // message id, new text
+    /// False when it was not taken: the editor keeps the words.
+    var edit: (String, String) -> Bool = { _, _ in true } // message id, new text
     var showBranch: (String, Int) -> Void = { _, _ in } // message id, -1 or +1
     /// Ask id, action id, and the values of its fields.
     var answer: (String, String, [String: [String]]) -> Void = { _, _, _ in }
@@ -88,13 +94,13 @@ final class MacStore {
                 hint = nil
                 revealedProject = nil
                 revealSelection()
-                if persists { UserDefaults.standard.set(selection, forKey: "selectedChat") }
+                if persists { AppDefaults.current.set(selection, forKey: "selectedChat") }
             }
         }
     }
     var drafts = Drafts() {
         didSet {
-            if persists, drafts != oldValue { UserDefaults.standard.set(try? JSONEncoder().encode(drafts), forKey: "drafts") }
+            if persists, drafts != oldValue { AppDefaults.current.set(try? JSONEncoder().encode(drafts), forKey: "drafts") }
         }
     }
     var search = "" {
@@ -149,10 +155,10 @@ final class MacStore {
 
     func restore() {
         persists = false
-        if let data = UserDefaults.standard.data(forKey: "drafts"), let saved = try? JSONDecoder().decode(Drafts.self, from: data) {
+        if let data = AppDefaults.current.data(forKey: "drafts"), let saved = try? JSONDecoder().decode(Drafts.self, from: data) {
             drafts = saved
         }
-        let last = UserDefaults.standard.string(forKey: "selectedChat")
+        let last = AppDefaults.current.string(forKey: "selectedChat")
         persists = true
         // A chat that was still being made when the app quit is not there.
         guard let last, !last.hasPrefix("new-") else { return }

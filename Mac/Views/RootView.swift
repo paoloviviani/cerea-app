@@ -3,8 +3,8 @@ import UniformTypeIdentifiers
 
 struct MacRootView: View {
     @Bindable var store: MacStore
-    @AppStorage("textSize") private var textSize = TextSize.normal.rawValue
-    @AppStorage("appearance") private var appearance = "system"
+    @AppStorage("textSize", store: AppDefaults.current) private var textSize = TextSize.normal.rawValue
+    @AppStorage("appearance", store: AppDefaults.current) private var appearance = "system"
 
     var body: some View {
         Group {

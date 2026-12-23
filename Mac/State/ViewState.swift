@@ -25,6 +25,7 @@ enum SetupProblem: Equatable {
     case invalidAddress, unreachable, notCerea, needsUpdate, insecure
     case signInRefused, signInTimedOut
     case badCertificate, otherAddress, signInFailed, storage, signInEnded, otherAccount
+    case removedHereOnly, signOutFailed
 }
 
 struct CertificateState: Equatable {
@@ -125,6 +126,8 @@ enum BlockState: Equatable {
     case failure(FailureState)
     /// A quiet line such as "Stopped".
     case stopped
+    /// A quiet line: earlier messages are being summarised for the assistant, or were.
+    case compaction(running: Bool)
 
     /// What keeps a block's view its own while blocks come and go around it.
     func key(_ index: Int) -> String {
@@ -222,6 +225,15 @@ struct FactState: Equatable {
     var value: String
 }
 
+/// What an ask would do. Not every mark is a danger.
+struct RiskState: Equatable, ExpressibleByStringLiteral {
+    var label: String
+    var warns = true
+
+    init(_ label: String, warns: Bool = true) { self.label = label; self.warns = warns }
+    init(stringLiteral text: String) { self.init(text) }
+}
+
 struct ActionState: Identifiable, Equatable {
     enum Role: Equatable { case deny, allow, primary }
     var id: String
@@ -239,7 +251,7 @@ struct ApprovalState: Identifiable, Equatable {
     var askedBy: String? = nil
     var notes: [String] = []
     var facts: [FactState] = []
-    var risks: [String] = []
+    var risks: [RiskState] = []
     var message: String? = nil
     var arguments: String? = nil
     var url: String? = nil
@@ -283,7 +295,7 @@ struct QuestionState: Identifiable, Equatable {
     var status: AskStatus = .open
     var notes: [String] = []
     var facts: [FactState] = []
-    var risks: [String] = []
+    var risks: [RiskState] = []
     var arguments: String? = nil
     var expires: Date? = nil
     var picture: Data? = nil
