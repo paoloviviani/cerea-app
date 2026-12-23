@@ -34,6 +34,30 @@ struct CopyButton: View {
     }
 }
 
+/// Scrolls sideways, and fades the far edge while there is more that way: the Mac hides the
+/// scrollbar, and without a sign a wide table just looks cut off.
+struct SidewaysScroll<Content: View>: View {
+    let behind: Color
+    var fades = true
+    @ViewBuilder let content: Content
+    @State private var more = false
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            content.onGeometryChange(for: Bool.self) { proxy in
+                (proxy.bounds(of: .scrollView)?.maxX ?? .infinity) < proxy.size.width - 1
+            } action: { more = $0 }
+        }
+        .overlay(alignment: .trailing) {
+            if more && fades {
+                LinearGradient(colors: [behind.opacity(0), behind], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 36)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 struct CodeBlockView: View {
     let language: String
     var title: String? = nil
@@ -49,7 +73,7 @@ struct CodeBlockView: View {
             }
             .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
             Divider()
-            ScrollView(.horizontal) {
+            SidewaysScroll(behind: .sunken) {
                 Text(highlighted).textFont(12, design: .monospaced).lineSpacing(3)
                     .textSelection(.enabled)
                     .fixedSize()
@@ -91,7 +115,7 @@ struct TableView: View {
     var body: some View {
         let columns = rows.map(\.count).max() ?? 0
         let rightToLeft = TextDirection.isRightToLeft(rows.first?.joined() ?? "")
-        ScrollView(.horizontal) {
+        SidewaysScroll(behind: .page, fades: !rightToLeft) {
             Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                     if index > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
@@ -117,6 +141,6 @@ struct TableView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background { Rectangle().fill(head ? Color.sunken : Color.clear) }
+        .background { Rectangle().fill(head ? Color.bubble : Color.clear) }
     }
 }

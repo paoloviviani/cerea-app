@@ -60,6 +60,7 @@ struct MessageView: View {
                 Button(L("Cancel")) { editing = nil }
                 Button(L("Send")) { actions.edit(message.id, editText); editing = nil }
                     .buttonStyle(.borderedProminent)
+                    .tint(.brandSolid)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(editText.allSatisfy(\.isWhitespace))
             }

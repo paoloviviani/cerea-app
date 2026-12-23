@@ -68,7 +68,7 @@ struct SetupView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large)
+                .buttonStyle(.borderedProminent).controlSize(.large).tint(.brandSolid)
                 .keyboardShortcut(.defaultAction)
                 .disabled(setup.checking || address.allSatisfy(\.isWhitespace))
             }

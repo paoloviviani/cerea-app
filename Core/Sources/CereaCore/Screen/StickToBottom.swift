@@ -18,9 +18,10 @@ public struct StickToBottom: Equatable, Sendable {
     /// The view moved, or its content or size changed. `offset` is how far down it is scrolled.
     /// Returns the offset to scroll to, when the view has to be moved to keep following.
     /// `byUser` says the user is scrolling right now; then nothing is moved under their hand.
-    public mutating func observe(offset: Double, content: Double, viewport: Double, byUser: Bool = false) -> Double? {
+    /// `settling` says the window was just resized and the view is still being laid out again.
+    public mutating func observe(offset: Double, content: Double, viewport: Double, byUser: Bool = false, settling: Bool = false) -> Double? {
         // When the sizes changed and nobody is scrolling, the view moved because of them.
-        let resized = abs(content - lastContent) > 0.5 || abs(viewport - lastViewport) > 0.5
+        let resized = settling || abs(content - lastContent) > 0.5 || abs(viewport - lastViewport) > 0.5
         lastContent = content
         lastViewport = viewport
         let maxOffset = max(0, content - viewport)

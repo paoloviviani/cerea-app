@@ -30,6 +30,9 @@ struct ScrollFollower: NSViewRepresentable {
         private var observers: [NSObjectProtocol] = []
         private var moving = false
         private var userScrolling = false
+        private var size = CGSize.zero
+        /// A new window size is followed by the layout moving things about for a moment.
+        private var settleUntil = Date.distantPast
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -91,7 +94,12 @@ struct ScrollFollower: NSViewRepresentable {
 
         private func moved() {
             guard !moving, let now = measure() else { return }
-            if let target = stick.observe(offset: now.offset, content: now.content, viewport: now.viewport, byUser: userScrolling) {
+            if let new = enclosingScrollView?.contentView.bounds.size, new != size {
+                if size != .zero { settleUntil = Date().addingTimeInterval(0.5) }
+                size = new
+            }
+            if let target = stick.observe(offset: now.offset, content: now.content, viewport: now.viewport,
+                                          byUser: userScrolling, settling: Date() < settleUntil) {
                 scroll(to: target)
             }
             offer()

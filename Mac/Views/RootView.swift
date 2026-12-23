@@ -16,7 +16,7 @@ struct MacRootView: View {
         }
         .environment(\.textScale, (TextSize(rawValue: textSize) ?? .normal).scale)
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
-        .tint(.brandSolid)
+        .tint(.brand)
         .environment(\.openURL, OpenURLAction { url in
             // Only addresses a browser or mail client answers leave the app.
             if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") { store.actions.openLink(url) }

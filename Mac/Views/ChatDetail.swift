@@ -60,6 +60,7 @@ struct ChatDetail: View {
                     Label(L("Chat actions"), systemImage: "ellipsis.circle")
                 }
                 .menuIndicator(.hidden)
+                .tint(.ink)
                 .disabled(store.selection == nil)
                 .help(L("Chat actions"))
             }
@@ -70,7 +71,7 @@ struct ChatDetail: View {
 private struct DropTarget: View {
     var body: some View {
         ZStack {
-            Color.page.opacity(0.85)
+            Color.page.opacity(0.95)
             VStack(spacing: 10) {
                 Image(systemName: "paperclip").textFont(26)
                 Text(L("Drop files to attach")).textFont(15, .medium)

@@ -75,7 +75,7 @@ private struct ActionButtons: View {
             case .allow:
                 Button(action.label) { choose(action) }.disabled(!allowed)
             case .primary:
-                Button(action.label) { choose(action) }.buttonStyle(.borderedProminent).disabled(!allowed)
+                Button(action.label) { choose(action) }.buttonStyle(.borderedProminent).tint(.brandSolid).disabled(!allowed)
             }
         }
     }

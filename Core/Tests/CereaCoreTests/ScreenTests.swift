@@ -70,6 +70,14 @@ final class StickToBottomTests: XCTestCase {
         XCTAssertTrue(s.following)
     }
 
+    func testTheLayoutSettlingAfterAResizeIsNotAScroll() {
+        var s = StickToBottom()
+        _ = s.observe(offset: 500, content: 1000, viewport: 500)
+        // The layout moves the view up with the sizes as they were.
+        XCTAssertEqual(s.observe(offset: 300, content: 1000, viewport: 500, settling: true), 500)
+        XCTAssertTrue(s.following)
+    }
+
     func testAResizeIsNotAScroll() {
         var s = StickToBottom()
         _ = s.observe(offset: 500, content: 1000, viewport: 500)
