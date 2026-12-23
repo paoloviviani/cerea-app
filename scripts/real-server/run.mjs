@@ -7,6 +7,7 @@
 // The app under test sits behind a small TCP proxy, so that a test can cut every open connection.
 // A control address lets the Swift test seed data and start a reply through the web's own routes,
 // since API v3 cannot send yet. Only processes started here are stopped.
+import { writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createServer as httpServer } from "node:http";
 import { createConnection, createServer as tcpServer } from "node:net";
@@ -287,6 +288,8 @@ try {
 } catch (error) {
 	console.error(String(error), output.join("").slice(-3000));
 } finally {
+	// What the server and its helpers said, for a failed walk.
+	if (process.env.CEREA_SERVER_LOG) writeFileSync(process.env.CEREA_SERVER_LOG, output.join(""));
 	await Promise.race([Promise.all(replies), new Promise((r) => setTimeout(r, 20_000))]);
 	await browser?.close();
 	await mongoClient?.close();

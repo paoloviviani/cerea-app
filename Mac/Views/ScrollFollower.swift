@@ -11,6 +11,8 @@ struct ScrollFollower: NSViewRepresentable {
     var stamp: String
     /// Raised to keep the view where it is, as when earlier messages are added above.
     var hold: Int
+    /// The window has a new size and the view is following: the list is asked to show its end.
+    var onResized: () -> Void
     var onJumpOffer: (Bool) -> Void
 
     func makeNSView(context: Context) -> FollowerView {
@@ -19,11 +21,13 @@ struct ScrollFollower: NSViewRepresentable {
         view.stamp = stamp
         view.holds = hold
         view.live = live
+        view.onResized = onResized
         view.onJumpOffer = onJumpOffer
         return view
     }
 
     func updateNSView(_ view: FollowerView, context: Context) {
+        view.onResized = onResized
         view.onJumpOffer = onJumpOffer
         if view.holds != hold {
             view.holds = hold
@@ -41,6 +45,7 @@ struct ScrollFollower: NSViewRepresentable {
     }
 
     final class FollowerView: NSView {
+        var onResized: () -> Void = {}
         var onJumpOffer: (Bool) -> Void = { _ in }
         var jumps = 0
         var holds = 0
@@ -159,6 +164,10 @@ struct ScrollFollower: NSViewRepresentable {
                 if size != .zero {
                     expectGrowth(0.6)
                     // The layout can move things about long after a new window size.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                        // An offset alone can land among rows that are not laid out: a blank view.
+                        if let self, stick.following { expectGrowth(0.6); onResized() }
+                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in self?.moved() }
                 }
                 size = new

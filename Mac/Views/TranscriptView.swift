@@ -12,6 +12,8 @@ struct TranscriptView: View {
     @State private var holds = 0
     @Environment(\.textScale) private var scale
 
+    private static let end = "end"
+
     private var state: TranscriptState { store.transcript }
 
     /// What has arrived; a fold the user opens is not in it.
@@ -33,12 +35,13 @@ struct TranscriptView: View {
                         MessageView(message: message, isLast: message.id == state.messages.last?.id, store: store)
                             .id(message.id)
                     }
+                    Color.clear.frame(height: 1).id(Self.end)
                 }
                 .frame(maxWidth: Metrics.column)
                 .padding(.horizontal, Metrics.gutter).padding(.top, 20).padding(.bottom, 12)
                 .frame(maxWidth: .infinity)
                 .background(ScrollFollower(jump: jumps + store.toBottom, live: store.composer.streaming, stamp: stamp,
-                                           hold: holds) { offersJump = $0 })
+                                           hold: holds, onResized: { proxy.scrollTo(Self.end, anchor: .bottom) }) { offersJump = $0 })
             }
             .onChange(of: state.messages.first?.id) { _, first in
                 guard let kept = anchor, first != kept else { return }

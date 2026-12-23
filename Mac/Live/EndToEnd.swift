@@ -271,6 +271,8 @@ private struct Walk {
         let start = "{\"prompt\":\"Tidy the build folder\",\"deviceId\":\"ffffffffffffffffffffffff\",\"workspaceId\":\"w\"}"
         for (round, refuse) in [(1, false), (2, true)] {
             store.newChat()
+            // An earlier step picked another model: this one calls tools.
+            store.actions.selectModel("test-org/test-model")
             try await answer(["content": [], "toolCalls": [["id": "call-a\(round)", "name": "agent_start", "arguments": start]],
                               "finishReason": "tool_calls"])
             send("Start an agent, round \(round)")
