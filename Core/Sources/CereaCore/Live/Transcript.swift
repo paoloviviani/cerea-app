@@ -12,9 +12,11 @@ final class TranscriptCache {
     fileprivate var entries: [String: Entry] = [:]
     fileprivate var names: [String: String] = [:]
     fileprivate var answers: [String] = []
+    #if DEBUG
     /// The messages built, not taken from here, for the tests.
     private(set) var built: [String] = []
     fileprivate func note(_ id: String) { built.append(id) }
+    #endif
 }
 
 /// Turns a branch of a chat into what is shown. Pure: everything it needs comes in.
@@ -57,10 +59,14 @@ struct TranscriptBuilder {
             if settled, let held = cache?.entries[message.id], held.message == message, held.before == artifacts {
                 live = held.live
                 artifacts = held.after
+                // The same message as this one: comparing them next time is cheap.
+                cache?.entries[message.id]?.message = message
             } else {
                 let before = artifacts
                 live = build(message, asks: placed[message.id] ?? [], artifacts: &artifacts)
+                #if DEBUG
                 cache?.note(message.id)
+                #endif
                 // A picture's thumbnail comes later, and can be let go again.
                 let pictures = live.blocks.contains { if case .images = $0 { true } else { false } }
                 cache?.entries[message.id] = settled && !pictures
