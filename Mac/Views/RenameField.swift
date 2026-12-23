@@ -39,14 +39,23 @@ struct RenameField: NSViewRepresentable {
             super.viewDidMoveToWindow()
             guard window != nil, !asked else { return }
             asked = true
-            DispatchQueue.main.async { [weak self] in self?.take(tries: 20) }
+            DispatchQueue.main.async { [weak self] in self?.take(tries: 25, held: 0) }
         }
 
-        /// A sidebar that was hidden can refuse for a while.
-        private func take(tries: Int) {
-            guard tries > 0, let window, currentEditor() == nil else { return }
-            window.makeFirstResponder(self)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.take(tries: tries - 1) }
+        /// A sidebar that was hidden can refuse, or drop the keyboard again as it slides in: this
+        /// asks until the field has kept it for a second.
+        private func take(tries: Int, held: Int) {
+            guard tries > 0, held < 5, let window else { return }
+            let has = currentEditor() != nil
+            if !has {
+                let taken = window.makeFirstResponder(self)
+                #if DEBUG
+                print("rename: asked, \(taken ? "taken" : "refused"), hidden \(isHiddenOrHasHiddenAncestor), width \(Int(frame.width))")
+                #endif
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                self?.take(tries: tries - 1, held: has ? held + 1 : 0)
+            }
         }
     }
 

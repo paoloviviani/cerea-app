@@ -177,7 +177,7 @@ private struct Walk {
         try await wait("the typing is its draft") { store.drafts[nil] == "typed in the new chat" }
         try check("it can be undone there", composerField?.undoManager?.canUndo == true)
         try await shown(main)
-        try check("and not in another chat", composerField?.undoManager?.canUndo == false && store.drafts[main].isEmpty)
+        try check("and not in another chat", composerField?.undoManager?.canUndo == false && !store.drafts[main].contains("typed in the new chat"))
         store.drafts[nil] = ""
     }
 
@@ -300,10 +300,6 @@ private struct Walk {
             await pause(1.5)
             try picture(refuse ? "33-approval-denied" : "32-approval-allowed")
         }
-
-        try await keyboard(main, spare[0])
-        // The second run starts on this chat.
-        try await shown(main)
     }
 
     /// The second run: signed in, on the chat left open, with what was typed.
@@ -476,10 +472,15 @@ private struct Walk {
         try await more(seed)
 
         // Left open, with words not sent: the second run looks for both.
-        if let main = seed["main"] as? String {
+        if let main = seed["main"] as? String, let spare = (seed["spare"] as? [String])?.first {
             try await shown(main)
             store.drafts[main] = "Not sent yet"
             await pause(1)
+            // Kept even if a check below stops the walk.
+            UserDefaults.standard.synchronize()
+            try await keyboard(main, spare)
+            // The second run starts on this chat.
+            try await shown(main)
         }
     }
 }
