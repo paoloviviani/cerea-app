@@ -41,9 +41,6 @@ struct RenameField: NSViewRepresentable {
             super.viewDidMoveToWindow()
             asking += 1
             guard window != nil else { return }
-            #if DEBUG
-            print("rename: the field is in the window")
-            #endif
             let run = asking
             DispatchQueue.main.async { [weak self] in self?.take(run, tries: 25, held: 0) }
         }
@@ -54,10 +51,7 @@ struct RenameField: NSViewRepresentable {
             guard run == asking, tries > 0, held < 5, let window else { return }
             let has = currentEditor() != nil
             if !has {
-                let taken = window.makeFirstResponder(self)
-                #if DEBUG
-                print("rename: asked, \(taken ? "taken" : "refused"), hidden \(isHiddenOrHasHiddenAncestor), width \(Int(frame.width))")
-                #endif
+                window.makeFirstResponder(self)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
                 self?.take(run, tries: tries - 1, held: has ? held + 1 : 0)

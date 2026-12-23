@@ -166,12 +166,14 @@ jobs:
           : > "$out/logs/again.log"
           export CHROMIUM=
           # The app is run twice: the second time it starts signed in, as it was left.
+          # A flag with no value goes last: before another, AppKit takes the other's value for a file
+          # to open, and then shows no window.
           run() {
             echo "open -n -W --stdout '$out/logs/$1.log' --stderr '$out/logs/$1.log' \
               '$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app' --args \
               --e2e '$out/pictures' --server http://127.0.0.1:5321 --control http://127.0.0.1:5323 \
-              --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/data' $2 \
-              -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES"
+              --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/data' \
+              -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES $2"
           }
           export CEREA_RUN="$(run app '') && $(run again --again)"
           export CEREA_SERVER_LOG="$out/logs/server.log"

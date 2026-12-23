@@ -315,10 +315,6 @@ private struct Walk {
         }
         try await wait("what was typed is still there") { store.drafts[store.selection] == "Not sent yet" }
         await pause(1.5)
-        let windows = NSApp.windows.map {
-            "\(type(of: $0)) \($0.identifier?.rawValue ?? "-") \($0.isVisible ? "visible" : "hidden") \(Int($0.frame.width))x\(Int($0.frame.height))"
-        }
-        print("e2e: windows after the relaunch: \(windows.joined(separator: "; "))")
         try picture("40-relaunched")
         store.actions.signOut()
         try await wait("signed out again") { if case .setup = store.phase { true } else { false } }
