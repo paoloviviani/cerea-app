@@ -33,6 +33,7 @@ struct ScrollFollower: NSViewRepresentable {
         private var size = CGSize.zero
         /// A new window size is followed by the layout moving things about for a moment.
         private var settleUntil = Date.distantPast
+        private var followedBeforeResize = true
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -95,14 +96,20 @@ struct ScrollFollower: NSViewRepresentable {
             if let now = measure() { stick.moved(to: now.offset) }
         }
 
+        /// The layout can move the view long after a new window size: who was at the end goes back there.
+        private func settled() {
+            guard Date() >= settleUntil, followedBeforeResize, !userScrolling else { return }
+            jumpToEnd()
+        }
+
         /// `again` is the second look after a scroll: what changed during it sent no word.
         private func moved(again: Bool = false) {
             guard !moving, let now = measure() else { return }
             if let new = enclosingScrollView?.contentView.bounds.size, new != size {
                 if size != .zero {
+                    if Date() >= settleUntil { followedBeforeResize = stick.following }
                     settleUntil = Date().addingTimeInterval(0.5)
-                    // One more look once the layout has settled: it may have stopped short.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in self?.moved(again: true) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in self?.settled() }
                 }
                 size = new
             }
