@@ -44,7 +44,7 @@ enum EndToEnd {
                     exit(0)
                 } catch {
                     print("e2e: \(error)")
-                    try? walk.picture("99-where-it-stopped")
+                    try? walk.picture(CommandLine.arguments.contains("--again") ? "99-again-stopped" : "99-where-it-stopped")
                     exit(1)
                 }
             }
@@ -75,7 +75,15 @@ private struct Walk {
             await pause(0.1)
         }
         throw Failure(description: "waited \(Int(seconds)) s for: \(what); phase \(store.phase), "
-            + "connection \(store.connection), \(store.transcript.messages.count) messages")
+            + "connection \(store.connection), \(store.transcript.messages.count) messages, \(keyboardNow)")
+    }
+
+    /// Who has the keyboard, for a failure.
+    private var keyboardNow: String {
+        let responder = window?.firstResponder
+        let owner = (responder as? NSTextView)?.delegate
+        return "keyboard in \(responder.map { "\(type(of: $0))" } ?? "nothing") of \(owner.map { "\(type(of: $0))" } ?? "-"), "
+            + "renaming \(store.renaming ?? "none")"
     }
 
     func picture(_ name: String, sheet: Bool = false) throws {
@@ -236,8 +244,6 @@ private struct Walk {
         try picture("28-search")
         store.search = ""
 
-        try await keyboard(main, spare[0])
-
         store.newChat()
         let data = FileManager.default.temporaryDirectory.appendingPathComponent("cerea-e2e-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
@@ -294,6 +300,10 @@ private struct Walk {
             await pause(1.5)
             try picture(refuse ? "33-approval-denied" : "32-approval-allowed")
         }
+
+        try await keyboard(main, spare[0])
+        // The second run starts on this chat.
+        try await shown(main)
     }
 
     /// The second run: signed in, on the chat left open, with what was typed.
