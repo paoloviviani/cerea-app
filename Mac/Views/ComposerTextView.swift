@@ -45,11 +45,6 @@ struct ComposerTextView: NSViewRepresentable {
         context.coordinator.view = view
         context.coordinator.chat = chat
         scroll.documentView = view
-        // Ready to type in, unless something else has the keyboard (the sidebar, the search).
-        DispatchQueue.main.async {
-            guard let window = view.window, window.firstResponder == nil || window.firstResponder === window else { return }
-            window.makeFirstResponder(view)
-        }
         return scroll
     }
 
@@ -122,6 +117,18 @@ struct ComposerTextView: NSViewRepresentable {
         var onFiles: ([URL]) -> Void = { _ in }
         var onPicture: (Data, String) -> Void = { _, _ in }
         var onResize: () -> Void = {}
+
+        /// Ready to type in, unless something else has the keyboard (the sidebar, the search). Asked
+        /// again shortly after: the composer this one replaces may still hold it.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            for delay in [0, 0.4] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, let window, window.firstResponder == nil || window.firstResponder === window else { return }
+                    window.makeFirstResponder(self)
+                }
+            }
+        }
 
         override func setFrameSize(_ newSize: NSSize) {
             let width = frame.width

@@ -92,7 +92,7 @@ final class SendFixTests: LiveFixCase {
     func testEditingAMessageBeingSentIsRefused() async throws {
         await signIn()
         await openA()
-        let gate = await held("post") { engine.send("once") }
+        let gate = await held("post") { self.engine.send("once") }
         let id = engine.state.transcript.messages[2].id
         XCTAssertFalse(engine.edit(id, "twice"))
         gate.signal()
@@ -138,7 +138,7 @@ final class SendFixTests: LiveFixCase {
         await signIn()
         await openA()
         chats.refuse = (500, "internal")
-        let gate = await held("post") { engine.send("go") }
+        let gate = await held("post") { self.engine.send("go") }
         engine.stop()
         gate.signal()
         await until { $0.transcript.messages.last.map(notSent) == true }
@@ -156,7 +156,7 @@ final class SendFixTests: LiveFixCase {
         await openA()
         chats.lose = 10
         engine.send("stuck")
-        await eventually { chats.posts.count == 1 }
+        await eventually { self.chats.posts.count == 1 }
         engine.stop()
         await until { !$0.composer.streaming && $0.transcript.messages.last.map(notSent) == true }
         XCTAssertEqual(chats.posts.count, 1)
@@ -166,12 +166,12 @@ final class SendFixTests: LiveFixCase {
     func testAPageReadBeforeASendDoesNotTakeItAway() async throws {
         await signIn()
         await openA()
-        let gate = await held("messages") { engine.setActive(true) }
+        let gate = await held("messages") { self.engine.setActive(true) }
         engine.send("q2")
         await replied()
         states = []
         gate.signal()
-        await eventually { count("GET /conversations/a/messages") >= 3 }
+        await eventually { self.count("GET /conversations/a/messages") >= 3 }
         await roundTrip()
         for state in states + [engine.state] {
             XCTAssertEqual(Self.texts(state), ["about apples", "Apples answer", "q2", "Hello world."])
@@ -199,7 +199,7 @@ final class SendFixTests: LiveFixCase {
     func testASendWaitsForTheModelChange() async throws {
         await signIn()
         await openA()
-        let gate = await held("patch") { engine.selectModel("m1") }
+        let gate = await held("patch") { self.engine.selectModel("m1") }
         engine.send("with the new one")
         await roundTrip()
         XCTAssertEqual(chats.posts.count, 0)
@@ -248,11 +248,11 @@ final class SendFixTests: LiveFixCase {
     func testANewChatDeletedWhileItIsMadeIsDeletedOnTheServer() async throws {
         await signIn()
         engine.open(nil)
-        let gate = await held("create") { engine.send("never mind") }
+        let gate = await held("create") { self.engine.send("never mind") }
         engine.delete(engine.state.openID!)
         XCTAssertNil(engine.state.openID)
         gate.signal()
-        await eventually { count("DELETE /conversations/new1") == 1 }
+        await eventually { self.count("DELETE /conversations/new1") == 1 }
         XCTAssertEqual(chats.posts.count, 0)
     }
 
@@ -262,7 +262,7 @@ final class SendFixTests: LiveFixCase {
         make()
         await signIn()
         engine.open(nil)
-        let gate = await held("create") { engine.send("hello") }
+        let gate = await held("create") { self.engine.send("hello") }
         let was = engine.state.openID!
         engine.rename(was, "My name")
         gate.signal()
@@ -278,11 +278,11 @@ final class SendFixTests: LiveFixCase {
         await signIn()
         await openA()
         XCTAssertEqual(engine.state.transcript.messages.last?.branchCount, 2)
-        let gate = await held("messages") { engine.showBranch("a-a0", 1) }
+        let gate = await held("messages") { self.engine.showBranch("a-a0", 1) }
         engine.send("I moved on")
         await replied()
         gate.signal()
-        await eventually { engine.account?.chats["a"]?.tree["a-other"] != nil }
+        await eventually { self.engine.account?.chats["a"]?.tree["a-other"] != nil }
         await roundTrip()
         XCTAssertEqual(texts, ["about apples", "Apples answer", "I moved on", "Hello world."])
     }
@@ -357,7 +357,7 @@ final class SignInFixTests: LiveFixCase {
         make()
         if case .signedIn = engine.state.phase { XCTFail("still signed in") }
         engine.start()
-        await eventually { fake.requests("/auth/revoke").count == 2 && preferences.values["leaving"] == nil }
+        await eventually { self.fake.requests("/auth/revoke").count == 2 && self.preferences.values["leaving"] == nil }
         XCTAssertNil(try store.entry("leaving " + fake.issuer))
         gate.signal()
     }
@@ -402,7 +402,7 @@ final class SignInFixTests: LiveFixCase {
         await signIn()
         engine.open(nil)
         engine.account!.refreshApprovals(notify: "n")
-        await eventually { !notices.isEmpty }
+        await eventually { !self.notices.isEmpty }
         XCTAssertEqual(notices.first?.account, engine.accountKey)
         XCTAssertFalse(engine.accountKey.isEmpty)
     }
@@ -502,10 +502,10 @@ final class ChatFixTests: LiveFixCase {
         chats.imageFailures = 1
         await signIn()
         engine.open("p")
-        await eventually({ picture(engine.state)?.thumbnail != nil }, each: { engine.dismissNotice() })
+        await eventually({ self.picture(self.engine.state)?.thumbnail != nil }, each: { self.engine.dismissNotice() })
         engine.account!.thumbnails.removeAll()
         XCTAssertNil(picture(engine.state)?.thumbnail)
-        await eventually({ picture(engine.state)?.thumbnail != nil }, each: { engine.dismissNotice() })
+        await eventually({ self.picture(self.engine.state)?.thumbnail != nil }, each: { self.engine.dismissNotice() })
     }
 
     /// S8, and one download of a version at a time.
@@ -543,7 +543,7 @@ final class ChatFixTests: LiveFixCase {
         await roundTrip()
         XCTAssertEqual(fake.requests("/me").count, before, "asleep: nothing is opened")
         engine.resume()
-        await eventually { fake.requests("/me").count > before }
+        await eventually { self.fake.requests("/me").count > before }
     }
 
     func testAnAppInTheBackgroundDoesNotReadTheChat() async throws {
@@ -556,7 +556,7 @@ final class ChatFixTests: LiveFixCase {
         await roundTrip()
         XCTAssertEqual(count("GET /conversations/a"), before)
         engine.setActive(true)
-        await eventually { count("GET /conversations/a") > before }
+        await eventually { self.count("GET /conversations/a") > before }
     }
 
     func testOldChatsAreLetGoButNeverOneWithUnsentWork() async throws {
@@ -580,7 +580,7 @@ final class ChatFixTests: LiveFixCase {
         chats.approvalFailures = 3
         await signIn()
         await until { $0.sidebar.chats.first?.mark == .waiting }
-        await eventually { engine.account!.approvals.count == 1 }
+        await eventually { self.engine.account!.approvals.count == 1 }
     }
 
     func testAnAnsweredCardDoesNotOpenAgain() async throws {
@@ -592,7 +592,7 @@ final class ChatFixTests: LiveFixCase {
         await openA()
         await until { _ in self.engine.account!.approvals.count == 1 }
         engine.answer("s", action: "0", values: [:])
-        await eventually { chats.answers.count == 1 }
+        await eventually { self.chats.answers.count == 1 }
         // A list made before the answer comes late.
         chats.approvals = [ask]
         engine.account!.refreshApprovals()
