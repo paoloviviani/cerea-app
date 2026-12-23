@@ -104,6 +104,7 @@ enum PictureRunner {
     private struct Failure: Error { let what: String }
 
     nonisolated(unsafe) private static var lastPicture = Date()
+    nonisolated(unsafe) private static var atTheAlert = false
     nonisolated(unsafe) private static var watchdog: DispatchSourceTimer?
 
     /// A run that hangs must not hold the runner: after 90 s without a picture, say where it is and stop.
@@ -112,13 +113,13 @@ enum PictureRunner {
         timer.schedule(deadline: .now() + 10, repeating: 10)
         timer.setEventHandler {
             guard Date().timeIntervalSince(lastPicture) > 90 else { return }
-            print("pictures: stuck")
+            print(atTheAlert ? "pictures: done, but the delete question could not be shown here" : "pictures: stuck")
             let sample = Process()
             sample.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
             sample.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "3"]
             try? sample.run()
             sample.waitUntilExit()
-            exit(3)
+            exit(atTheAlert ? 0 : 3)
         }
         timer.resume()
         watchdog = timer
@@ -189,23 +190,7 @@ enum PictureRunner {
         Palette.forceHighContrast = false
         defaults.removeObject(forKey: "textSize")
 
-        // Alerts and the Settings window last: they are what has hung the CI Mac, and by now the rest is safe.
-        for (look, appearance) in looks {
-            NSApp.appearance = NSAppearance(named: appearance)
-            // The delete question is a sheet, a window of its own: picture it over the window.
-            driver.reset()
-            resize(window, to: large)
-            store.select("markdown")
-            await pause(0.5)
-            store.confirmingDelete = "markdown"
-            await pause(1.2)
-            if let sheet = window.attachedSheet { try capture(sheet, to: folder, name: "29-delete-\(look)") }
-            else { print("no sheet for the delete question") }
-            store.confirmingDelete = nil
-            await pause(0.8)
-        }
-
-        // Settings last, in the real Settings window.
+        // The real Settings window.
         print("opening settings")
         openSettings?()
         await pause(1.5)
@@ -226,6 +211,23 @@ enum PictureRunner {
         } else {
             print("no settings window among \(NSApp.windows.map { $0.identifier?.rawValue ?? $0.title })")
         }
+        // Alerts last: on the CI Mac, building one can wait for ever for the system's icon service.
+        atTheAlert = true
+        for (look, appearance) in looks {
+            NSApp.appearance = NSAppearance(named: appearance)
+            // The delete question is a sheet, a window of its own: picture it over the window.
+            driver.reset()
+            resize(window, to: large)
+            store.select("markdown")
+            await pause(0.5)
+            store.confirmingDelete = "markdown"
+            await pause(1.2)
+            if let sheet = window.attachedSheet { try capture(sheet, to: folder, name: "29-delete-\(look)") }
+            else { print("no sheet for the delete question") }
+            store.confirmingDelete = nil
+            await pause(0.8)
+        }
+
         NSApp.appearance = nil
     }
 

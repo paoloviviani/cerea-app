@@ -62,6 +62,8 @@ jobs:
           clang -fobjc-arc -framework Foundation -framework CoreGraphics scripts/retina-display.m -o "$RUNNER_TEMP/retina" \
             && { "$RUNNER_TEMP/retina" > logs/display.log 2>&1 & display=$!; sleep 6; }
           cat logs/display.log || true
+          # The runner's icon service can stop answering, which hangs any alert: start it afresh.
+          sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
           # Opened as a user would, so that the window is the active one. Scrollbars as with a trackpad.
           : > logs/pictures.log
           open -n -W --stdout "$PWD/logs/pictures.log" --stderr "$PWD/logs/pictures.log" "$app" --args \
