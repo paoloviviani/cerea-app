@@ -193,22 +193,14 @@ private struct ChatRow: View {
     var indent: CGFloat = 0
     let focusList: () -> Void
     @State private var over = false
-    @State private var title = ""
-    @FocusState private var editing: Bool
+    @Environment(\.textScale) private var scale
 
     private var selected: Bool { store.selection == chat.id }
 
     var body: some View {
         Group {
             if store.renaming == chat.id {
-                TextField(L("Title"), text: $title)
-                    .textFieldStyle(.roundedBorder)
-                    .textFont(13)
-                    .focused($editing)
-                    .onAppear { title = chat.title; editing = true }
-                    .onSubmit { commit() }
-                    .onExitCommand { store.renaming = nil }
-                    .onChange(of: editing) { _, now in if !now && store.renaming == chat.id { commit() } }
+                RenameField(title: chat.title, label: L("Title"), size: (13 * scale).rounded()) { commit($0) }
                     .padding(.leading, indent)
                     .frame(minHeight: 28)
             } else {
@@ -260,9 +252,10 @@ private struct ChatRow: View {
 
     private var menu: some View { ChatMenu(store: store, chat: chat) }
 
-    private func commit() {
-        let new = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func commit(_ title: String?) {
+        guard store.renaming == chat.id else { return }
         store.renaming = nil
+        let new = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !new.isEmpty, new != chat.title { store.actions.rename(chat.id, new) }
     }
 }

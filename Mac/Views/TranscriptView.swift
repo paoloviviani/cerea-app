@@ -29,13 +29,14 @@ struct TranscriptView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    if state.hasEarlier { earlier }
-                    ForEach(state.messages) { message in
-                        MessageView(message: message, isLast: message.id == state.messages.last?.id, store: store)
-                            .id(message.id)
+                // Rows laid out lazily only estimate their height, and a view at the end of an
+                // estimate can be blank: a chat of a usual length is laid out whole.
+                VStack(spacing: 0) {
+                    if state.messages.count > 40 {
+                        LazyVStack(alignment: .leading, spacing: 8) { rows }
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) { rows }
                     }
-                    Color.clear.frame(height: 1).id(Self.end)
                 }
                 .frame(maxWidth: Metrics.column)
                 .padding(.horizontal, Metrics.gutter).padding(.top, 20).padding(.bottom, 12)
@@ -66,6 +67,15 @@ struct TranscriptView: View {
             }
         }
         .accessibilityLabel(L("Transcript"))
+    }
+
+    @ViewBuilder private var rows: some View {
+        if state.hasEarlier { earlier }
+        ForEach(state.messages) { message in
+            MessageView(message: message, isLast: message.id == state.messages.last?.id, store: store)
+                .id(message.id)
+        }
+        Color.clear.frame(height: 1).id(Self.end)
     }
 
     private var earlier: some View {
