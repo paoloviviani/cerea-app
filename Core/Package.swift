@@ -8,6 +8,6 @@ let package = Package(
     products: [.library(name: "CereaCore", targets: ["CereaCore"])],
     targets: [
         .target(name: "CereaCore"),
-        .testTarget(name: "CereaCoreTests", dependencies: ["CereaCore"]),
+        .testTarget(name: "CereaCoreTests", dependencies: ["CereaCore"], exclude: ["Fixtures"]),
     ]
 )

@@ -215,6 +215,24 @@ public actor SignInSession {
         try await token(replacing: nil).access
     }
 
+    /// The request with the access token on it, for what cannot go through `send` (a stream). After
+    /// a 401, give the token that was refused and it is refreshed first.
+    func authorised(_ request: URLRequest, refused: String? = nil) async throws
+        -> (request: URLRequest, token: String, signInID: String) {
+        try checkOwn(request)
+        let used = try await token(replacing: refused)
+        var request = request
+        request.setValue("Bearer \(used.access)", forHTTPHeaderField: "Authorization")
+        return (request, used.access, used.signInID)
+    }
+
+    private func checkOwn(_ request: URLRequest) throws {
+        guard let url = request.url, url.user == nil, url.password == nil,
+              Server.origin(of: SignInDiscovery.canonical(url)) == Server.origin(of: server) else {
+            throw SignInError.unsafeAddress
+        }
+    }
+
     /// Sends a request to this server with the access token. A 401 refreshes and repeats it once;
     /// `reauth_required` is thrown. Other statuses are the caller's.
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -224,10 +242,7 @@ public actor SignInSession {
 
     /// `send`, also saying which sign-in the answer is to.
     private func authorisedSend(_ request: URLRequest) async throws -> (Data, HTTPURLResponse, signInID: String) {
-        guard let url = request.url, url.user == nil, url.password == nil,
-              Server.origin(of: SignInDiscovery.canonical(url)) == Server.origin(of: server) else {
-            throw SignInError.unsafeAddress
-        }
+        try checkOwn(request)
         var used = try await token(replacing: nil)
         var repeated = false
         while true {
@@ -242,7 +257,8 @@ public actor SignInSession {
                 try Task.checkCancellation()
                 throw SignInError.unavailable(retryAfter: nil)
             }
-            if (300..<400).contains(response.statusCode) { throw SignInError.serverRedirected }
+            // 304 is an answer to `If-None-Match`, not a redirect.
+            if (300..<400).contains(response.statusCode), response.statusCode != 304 { throw SignInError.serverRedirected }
             guard response.statusCode == 401 else { return (data, response, used.signInID) }
             if Self.problemCode(data) == "reauth_required" {
                 throw SignInError.reauthRequired(Reauthentication(maxAge: Self.maxAge(response), signInID: used.signInID))

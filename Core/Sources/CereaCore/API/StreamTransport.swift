@@ -1,0 +1,97 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// A response whose body arrives as it is sent. One delegate-based implementation for Apple systems
+/// and Linux, which has no `bytes(for:)`. As `SignInHTTP`: no cookies, cache or redirects.
+final class StreamTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    struct Failed: Error {}
+
+    private struct Flight {
+        var head: CheckedContinuation<HTTPURLResponse, Error>?
+        var body: AsyncThrowingStream<Data, Error>.Continuation
+    }
+
+    private let lock = NSLock()
+    private var flights: [Int: Flight] = [:]
+    private var session: URLSession!
+
+    override init() {
+        super.init()
+        let c = URLSessionConfiguration.ephemeral
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.httpCookieAcceptPolicy = .never
+        c.urlCache = nil
+        c.urlCredentialStorage = nil
+        // Silence is the follower's to notice.
+        c.timeoutIntervalForRequest = 3600
+        c.timeoutIntervalForResource = 3600
+        session = URLSession(configuration: c, delegate: self, delegateQueue: nil)
+    }
+
+    /// The session holds its delegate until it is told to stop.
+    func invalidate() { session.invalidateAndCancel() }
+
+    /// The head of the answer and its body. Cancelling the calling task, or dropping the body,
+    /// ends the connection.
+    func open(_ request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, Error>) {
+        try Task.checkCancellation()
+        var request = request
+        request.httpShouldHandleCookies = false
+        request.timeoutInterval = 3600
+        let task = session.dataTask(with: request)
+        var made: AsyncThrowingStream<Data, Error>.Continuation!
+        let body = AsyncThrowingStream<Data, Error> { made = $0 }
+        made.onTermination = { _ in task.cancel() }
+        let response = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { head in
+                lock.lock()
+                flights[task.taskIdentifier] = Flight(head: head, body: made)
+                lock.unlock()
+                task.resume()
+                // Cancelled in between: before `resume` it may not have taken.
+                if Task.isCancelled { task.cancel() }
+            }
+        } onCancel: {
+            task.cancel()
+        }
+        return (response, body)
+    }
+
+    private func flight<T>(_ task: URLSessionTask, _ change: (inout Flight) -> T) -> T? {
+        lock.lock(); defer { lock.unlock() }
+        guard flights[task.taskIdentifier] != nil else { return nil }
+        return change(&flights[task.taskIdentifier]!)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        let head = flight(dataTask) { flight in
+            defer { flight.head = nil }
+            return flight.head
+        } ?? nil
+        if let response = response as? HTTPURLResponse { head?.resume(returning: response) }
+        else { head?.resume(throwing: Failed()) }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        _ = flight(dataTask) { $0.body.yield(data) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        let ended = flights.removeValue(forKey: task.taskIdentifier)
+        lock.unlock()
+        // The error can quote the address, so it goes no further.
+        ended?.head?.resume(throwing: Failed())
+        ended?.body.finish(throwing: error == nil ? nil : Failed())
+    }
+}
