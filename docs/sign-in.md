@@ -95,7 +95,7 @@ When signing out, the app cancels an open `LoopbackReturn` or web sign-in window
 
 ## Not done yet
 
-- The app's screens, opening the browser, `ASWebAuthenticationSession`.
+- `ASWebAuthenticationSession`, for iOS.
 - On iOS, when the app starts using this, run the refresh under
   `ProcessInfo.performExpiringActivity`, so that suspending the app does not cut it off.
 - A server behind a sign-in portal: these requests do not pass it.

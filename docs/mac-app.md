@@ -1,8 +1,8 @@
-# Cerea for Mac: chat, first real version
+# The Mac app
 
-Decided by the owner: fully native (SwiftUI/AppKit), no web view except the sealed one for HTML artifacts and MCP
-apps; public API v3 only; no Apple account; polished. macOS 14+. The iPhone target must keep building but isn't the
-subject.
+Native (SwiftUI/AppKit), for chat. The only web view is the sealed one for HTML artifacts. It uses the public API v3
+(Cerea 0.97.0 or newer), needs macOS 14 or newer and no Apple developer account. The iPhone and iPad app is a
+separate target.
 
 ## How it fits together
 - `Core/` (CereaCore): no UI. API client, reply folding, sign-in. Tests on Linux.
