@@ -40,7 +40,8 @@ public struct StickToBottom: Equatable, Sendable {
         lastOffset = offset
         lastMaxOffset = maxOffset
         showsJump = !following && distance > max(slack, viewport * 0.25)
-        guard following, !byUser, distance > 0.5 else { return nil }
+        // Past the end too: rows measured shorter can leave the view over blank space.
+        guard following, !byUser, abs(distance) > 0.5 else { return nil }
         return maxOffset
     }
 

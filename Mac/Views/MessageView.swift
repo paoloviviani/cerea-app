@@ -127,7 +127,7 @@ struct MessageView: View {
                     IconButton(symbol: "pencil", label: L("Edit message"), size: 11) { store.startEdit(message) }
                         .focused($focus, equals: "edit")
                         .disabled(!store.canRevise)
-                } else {
+                } else if !message.blocks.contains(where: { $0.openAsk != nil }) {
                     IconButton(symbol: "arrow.clockwise", label: L("Try again"), size: 11) { actions.retry(message.id) }
                         .focused($focus, equals: "retry")
                         .disabled(!store.canRevise)

@@ -71,6 +71,16 @@ final class StickToBottomTests: XCTestCase {
         XCTAssertTrue(s.following)
     }
 
+    func testAViewLeftPastTheEndGoesBackToIt() {
+        var s = StickToBottom()
+        _ = s.observe(offset: 1500, content: 2000, viewport: 500)
+        // The rows measured again and came out shorter: the view is over nothing.
+        XCTAssertEqual(s.observe(offset: 1500, content: 1200, viewport: 400), 800)
+        XCTAssertTrue(s.following)
+        // Not while a user holds it there (the bounce at the end of a trackpad scroll).
+        XCTAssertNil(s.observe(offset: 850, content: 1200, viewport: 400, byUser: true))
+    }
+
     func testOpeningAFoldLeavesTheViewWhereItIs() {
         var s = StickToBottom()
         _ = s.observe(offset: 500, content: 1000, viewport: 500)
