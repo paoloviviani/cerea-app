@@ -8,7 +8,19 @@ subject.
 - `Core/` (CereaCore): no UI. API client, reply folding, sign-in. Tests on Linux.
 - `Mac/`: the new Mac app's screens. Views take plain value types ("view state", in Mac/State) and closures. They
   never see an API type. Sample data in Mac/Samples fills every screen without a server.
-- An adapter (next step, not now) maps CereaCore to view state.
+- `Core/Sources/CereaCore/Live/ChatEngine` holds the state of the app as plain values; `Mac/Live` maps it
+  one to one to view state and does what needs the Mac (browser, files, notifications, sleep, network).
+  Sample data is used only for `--pictures`.
+- `Shared/SealedWebView.swift` shows HTML artifacts (and is what the trial app tests).
+- Not done: trusting a self-signed certificate (the app says the Mac does not trust it), dictation,
+  schedules, agent sessions, terminals, maths.
+
+## End to end
+The `e2e` job builds the app and Cerea's `claude/api-send` on the Mac runner, starts it with its stand-ins
+(`scripts/real-server/run.mjs`) and runs the debug app with `--e2e` (see `Mac/Live/EndToEnd.swift`), which
+walks through it and pictures its window (artifact `e2e`). Change `SERVER_REF` once that branch is merged.
+The `package` job uploads `Cerea-arm64.zip` and `Cerea-x86_64.zip`, signed ad hoc: after unzipping,
+macOS asks to allow it in System Settings, Privacy & Security, the first time.
 
 ## Look
 Cerea's own design language on native controls: tokens in Cerea's src/styles/tokens.css and docs/dev/design-tokens.md

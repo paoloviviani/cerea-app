@@ -170,8 +170,15 @@ struct LiveMapping {
                                            risks: ask.risks, message: ask.message, arguments: ask.arguments, url: ask.url,
                                            picture: ask.picture, actions: actions, expires: ask.expires, status: status))
         }
-        var question = QuestionState(id: ask.id, title: ask.title, askedBy: by, message: ask.message, url: ask.url,
-                                     fields: ask.fields.map(field), actions: actions, status: status)
+        // The server may give one sentence as title, message and field help: it is shown once.
+        let fields = ask.fields.map(field).map { field in
+            var field = field
+            if field.help == ask.title || field.help == ask.message { field.help = nil }
+            return field
+        }
+        var question = QuestionState(id: ask.id, title: ask.title, askedBy: by,
+                                     message: ask.message == ask.title ? nil : ask.message, url: ask.url,
+                                     fields: fields, actions: actions, status: status)
         question.notes = ask.notes
         question.facts = facts
         question.risks = ask.risks

@@ -30,7 +30,6 @@ struct MessageView: View {
                 switch block {
                 case .images(let images): ImagesView(images: images, actions: actions).frame(maxWidth: 420, alignment: .trailing)
                 case .files(let files): FilesView(files: files, alignment: .trailing, actions: actions)
-                case .failure(let failure): FailureView(failure: failure) { actions.retry(message.id) }
                 default: EmptyView()
                 }
             }
@@ -44,6 +43,10 @@ struct MessageView: View {
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(Color.bubble, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
                     .padding(.leading, 96)
+            }
+            // "Not sent", under the words it is about.
+            ForEach(Array(message.blocks.enumerated()), id: \.offset) { _, block in
+                if case .failure(let failure) = block { FailureView(failure: failure) { actions.retry(message.id) } }
             }
             footer(alignment: .trailing)
         }

@@ -1,7 +1,7 @@
 # Signing in to Cerea's public API v3
 
-The code is in `Core/Sources/CereaCore/SignIn`. It follows Cerea's `docs/dev/app-sign-in.md`. The app
-does not use it yet: v3 has no chat, so the app keeps its cookie sign-in.
+The code is in `Core/Sources/CereaCore/SignIn`. It follows Cerea's `docs/dev/app-sign-in.md`. The Mac
+app signs in this way; the iPhone and iPad app keeps its cookie sign-in for now.
 
 ## How the app uses it
 

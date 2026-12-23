@@ -52,11 +52,22 @@ skips the ones between; it sends at most about 30 a second, the first text and t
 - **Approvals.** Show every field an `Approval` has and offer only its `actions`.
 - **Logs.** The client writes none. Do not print models: they hold titles and messages.
 
+## Sending
+
+`APISender` posts a message with ids the client chose and, when the answer is lost (no answer, one
+that can't be read, 502/503/504), posts the same bytes again: the server answers as the first time,
+so nothing is there twice. A refusal (4xx) is not repeated. Retry and edit make a new branch.
+`stopReply` and `wakeReply` are beside it. Nothing this app can run itself is declared.
+
+## The app on top of it
+
+`Live/ChatEngine` owns the sign-in, client, feed, open chat, followers and sends, and gives the
+screens a `LiveState` of plain values. It is platform-free and tested on Linux, against the fake
+server and (`LiveRealTests`) a real one. `Mac/Live` maps it to the screens and does what needs the
+system.
+
 ## What is missing
 
-- **Sending, stopping, retrying a reply.** The server has no route yet. A screen takes a
-  `MessageSender`; `UnavailableSender` throws `SendingUnavailable`. `OutgoingMessage` holds the
-  client's ids, to be kept over retries. Nothing else of the route is assumed.
 - Live dictation (not built in the server), project creation, sharing, knowledge bases, schedules,
   agents, terminals, editing files, creating custom models, deleting all conversations: no screen
   needs them yet, or the API has none.
@@ -71,7 +82,7 @@ time moved by the tests, and decodes an example of every response of the contrac
 (`scripts/gen-api-fixtures.py path/to/openapi-v3.json` remakes the fixtures).
 
 Against a real Cerea: build a checkout of it (`npm ci && npm run build`), copy
-`scripts/real-server/*.mjs` to its root and run there
+`scripts/real-server/*.mjs` to its root and run there (add `LiveRealTests` at the end for the engine)
 `node --experimental-strip-types --no-warnings run.mjs /path/to/cerea-app`. It uses that checkout's
 e2e stand-ins (database, model, sign-in provider), seeds chats through the web's routes and runs
 `APIRealTests`. `CHROMIUM` and `SWIFT` say where those are.
