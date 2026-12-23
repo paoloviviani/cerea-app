@@ -88,7 +88,7 @@ public final class TokenStore: Sendable {
 
     private func prepare() throws {
         do {
-            try StableCopy.ensurePrivateDirectory(directory)
+            try PrivateDirectory.ensure(directory)
         } catch {
             throw SignInError.storage("its directory is not private")
         }

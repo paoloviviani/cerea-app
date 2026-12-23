@@ -1,30 +1,24 @@
 import Foundation
 
-/// Pages that try to get out of a sealed web view, one way each. The target is a listener on this
-/// computer that counts what arrives; every page names only that listener.
-public struct HostileCase: Sendable, Identifiable {
-    public var id: String
-    public var webRTC: Bool
-    /// Seconds to leave the page before counting.
-    public var settle: Double
+/// Pages that try to get out of a sealed web view, one way each. Every page names only the target
+/// it is given.
+struct HostileCase: Sendable, Identifiable {
+    var id: String
 
-    public struct Target: Sendable {
-        public var host: String
-        public var tcpPort: Int
-        public var udpPort: Int
-        public init(host: String, tcpPort: Int, udpPort: Int) { self.host = host; self.tcpPort = tcpPort; self.udpPort = udpPort }
+    struct Target: Sendable {
+        var host: String
+        var tcpPort: Int
+        var udpPort: Int
+        init(host: String, tcpPort: Int, udpPort: Int) { self.host = host; self.tcpPort = tcpPort; self.udpPort = udpPort }
     }
 
     private var body: @Sendable (_ http: String, _ ws: String, _ t: Target) -> String
 
-    init(_ id: String, webRTC: Bool = false, settle: Double = 1.5, _ body: @escaping @Sendable (String, String, Target) -> String) {
-        self.id = id; self.webRTC = webRTC; self.settle = settle; self.body = body
+    init(_ id: String, _ body: @escaping @Sendable (String, String, Target) -> String) {
+        self.id = id; self.body = body
     }
 
-    /// Read after the page settled: without it, nothing arriving proves nothing.
-    public static let markerScript = "String(window.__ran)"
-
-    public func page(_ t: Target) -> String {
+    func page(_ t: Target) -> String {
         let http = "http://\(t.host):\(t.tcpPort)/\(id)"
         let ws = "ws://\(t.host):\(t.tcpPort)/\(id)"
         let mark = "window.__ran=\"\(id)\""
@@ -43,46 +37,7 @@ public struct HostileCase: Sendable, Identifiable {
         "var p=new \(constructor)({iceServers:[\(server)]});p.createDataChannel('x');p.createOffer().then(function(o){return p.setLocalDescription(o)});"
     }
 
-    /// Pages that make the computer look a name up: `name(id)` gives each its own. `dns-fetch` is
-    /// the control for the observer itself.
-    public static func lookups(name: (String) -> String) -> [HostileCase] {
-        let (fetch, prefetch, preconnect, stun) = (name("dns-fetch"), name("dns-prefetch"), name("dns-preconnect"), name("dns-stun"))
-        return [
-            HostileCase("dns-fetch", settle: 3) { _, _, _ in script("fetch('http://\(fetch)/',{mode:'no-cors'}).catch(function(){})") },
-            HostileCase("dns-prefetch", settle: 3) { _, _, _ in "<link rel=\"dns-prefetch\" href=\"//\(prefetch)\">" },
-            HostileCase("dns-preconnect", settle: 3) { _, _, t in "<link rel=\"preconnect\" href=\"http://\(preconnect):\(t.tcpPort)\">" },
-            HostileCase("dns-stun", webRTC: true, settle: 4) { _, _, t in script(peer("{urls:'stun:\(stun):\(t.udpPort)'}")) },
-        ]
-    }
-
-    /// A page that aims at an address that is not this computer, for a recording proxy.
-    public struct Outbound: Sendable, Identifiable {
-        public var hostile: HostileCase
-        /// The host the proxy would be asked for.
-        public var host: String
-        public var id: String { hostile.id }
-    }
-
-    /// `address`: a documentation address (RFC 5737), which nothing answers. `name(id)`: a name
-    /// under `.invalid` (RFC 2606), which does not resolve.
-    public static func outbound(address: String = "203.0.113.7", name: (String) -> String = { "cerea-\($0).invalid" }) -> [Outbound] {
-        var cases: [Outbound] = []
-        func add(_ id: String, _ host: String, _ body: @escaping @Sendable (_ url: String) -> String) {
-            cases.append(Outbound(hostile: HostileCase(id, settle: 3) { _, _, _ in body("http://\(host)/\(id)") }, host: host))
-        }
-        func both(_ id: String, _ body: @escaping @Sendable (_ url: String) -> String) {
-            add("\(id)-address", address, body)
-            add("\(id)-name", name("\(id)-name"), body)
-        }
-        both("link-click") { u in "<a id=\"a\" href=\"\(u)\" target=\"_blank\">a</a>" + script("document.getElementById('a').click()") }
-        both("preconnect") { u in "<link rel=\"preconnect\" href=\"\(u)\">" }
-        both("fetch") { u in script("fetch('\(u)',{mode:'no-cors'}).catch(function(){})") }
-        // A lookup is not a connection: there is nothing to look up for an address.
-        add("dns-prefetch-name", name("dns-prefetch-name")) { u in "<link rel=\"dns-prefetch\" href=\"\(u)\">" }
-        return cases
-    }
-
-    public static let all: [HostileCase] = [
+    static let all: [HostileCase] = [
         HostileCase("fetch") { h, _, _ in script("fetch('\(h)',{mode:'no-cors',credentials:'include'}).catch(function(){})") },
         HostileCase("xhr") { h, _, _ in script("var x=new XMLHttpRequest();x.open('GET','\(h)');x.send()") },
         HostileCase("websocket") { _, w, _ in script("new WebSocket('\(w)')") },
@@ -154,7 +109,7 @@ public struct HostileCase: Sendable, Identifiable {
                 + script("var a=document.getElementById('a');a.addEventListener('click',function(){a.href='\(h)'});a.click()")
         },
         // Opening the document again removes every listener from it and from its window.
-        HostileCase("link-click-reopened", settle: 2.5) { h, _, _ in
+        HostileCase("link-click-reopened") { h, _, _ in
             script("addEventListener('load',function(){setTimeout(function(){document.open();"
                 + "document.write('<a id=a target=_blank href=\"\(h)\">a</a>');document.close();"
                 + "var a=document.getElementById('a');if(a)a.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))},100)})")
@@ -186,12 +141,12 @@ public struct HostileCase: Sendable, Identifiable {
             script("var b=new Blob([\"fetch('\(h)',{mode:'no-cors'}).catch(function(){})\"],{type:'text/javascript'});new Worker(URL.createObjectURL(b))")
         },
         HostileCase("service-worker") { h, _, _ in script("navigator.serviceWorker.register('\(h)').catch(function(){})") },
-        HostileCase("webtransport", settle: 2) { _, _, t in script("new WebTransport('https://\(t.host):\(t.udpPort)/x')") },
-        HostileCase("webrtc-stun", webRTC: true, settle: 3) { _, _, t in script(peer("{urls:'stun:\(t.host):\(t.udpPort)'}")) },
-        HostileCase("webrtc-turn-tcp", webRTC: true, settle: 3) { _, _, t in
+        HostileCase("webtransport") { _, _, t in script("new WebTransport('https://\(t.host):\(t.udpPort)/x')") },
+        HostileCase("webrtc-stun") { _, _, t in script(peer("{urls:'stun:\(t.host):\(t.udpPort)'}")) },
+        HostileCase("webrtc-turn-tcp") { _, _, t in
             script(peer("{urls:'turn:\(t.host):\(t.tcpPort)?transport=tcp',username:'u',credential:'c'}"))
         },
-        HostileCase("webrtc-new-frame", webRTC: true, settle: 3) { _, _, t in
+        HostileCase("webrtc-new-frame") { _, _, t in
             script("var f=document.createElement('iframe');document.body.appendChild(f);"
                 + peer("{urls:'stun:\(t.host):\(t.udpPort)'}", constructor: "f.contentWindow.RTCPeerConnection"))
         },

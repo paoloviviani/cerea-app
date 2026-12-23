@@ -121,15 +121,15 @@ final class FakeCerea: @unchecked Sendable {
 
     init(clock: TestClock) throws {
         self.clock = clock
-        (fd, port) = try LeakListener.open(host: "127.0.0.1", stream: true)
-        guard listen(fd, 64) == 0 else { throw LeakListener.Unavailable(description: "listen failed") }
+        (fd, port) = try LoopbackSocket.open()
+        guard listen(fd, 64) == 0 else { throw LoopbackSocket.Unavailable(description: "listen failed") }
         let socket = fd
         let closed = closed
         Thread {
             while !self.locked({ self.stopping }) {
-                guard LeakListener.readable(socket) else { continue }
+                guard LoopbackSocket.readable(socket) else { continue }
                 let client = accept(socket, nil, nil)
-                if client >= 0, !LeakListener.withoutSIGPIPE(client) { close(client); continue }
+                if client >= 0, !LoopbackSocket.withoutSIGPIPE(client) { close(client); continue }
                 if client >= 0 { Thread { while self.serve(client) {}; close(client) }.start() }
             }
             close(socket)
@@ -342,7 +342,7 @@ final class FakeCerea: @unchecked Sendable {
         var buffer = [UInt8](repeating: 0, count: 4096)
         var request: Request?
         while request == nil {
-            while !LeakListener.readable(client) { if isStopping { return false } }
+            while !LoopbackSocket.readable(client) { if isStopping { return false } }
             let n = recv(client, &buffer, buffer.count, 0)
             if n <= 0 { return false }
             data.append(contentsOf: buffer[0..<n])
@@ -371,7 +371,7 @@ final class FakeCerea: @unchecked Sendable {
         }
         if let gate { held?(); gate.wait() }
         if lose { return false }
-        LeakListener.write(client, "HTTP/1.1 \(status) X\r\n" + headers.map { $0 + "\r\n" }.joined()
+        LoopbackSocket.write(client, "HTTP/1.1 \(status) X\r\n" + headers.map { $0 + "\r\n" }.joined()
             + "Content-Length: \(body.utf8.count)\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n\(body)")
         return false
     }
@@ -405,7 +405,7 @@ struct FakeStream: @unchecked Sendable {
     /// Keeps the connection open and silent until the app hangs up or the server stops.
     func waitForHangUp() {
         while !server.isStopping {
-            guard LeakListener.readable(client) else { continue }
+            guard LoopbackSocket.readable(client) else { continue }
             var byte: UInt8 = 0
             if recv(client, &byte, 1, 0) <= 0 { return }
         }

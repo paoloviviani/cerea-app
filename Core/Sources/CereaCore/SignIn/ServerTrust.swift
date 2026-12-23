@@ -65,7 +65,7 @@ public final class ServerTrust: @unchecked Sendable {
     /// One per directory, so that everyone sees a pin at once.
     public static func shared(directory: String) -> ServerTrust {
         registry.lock.lock(); defer { registry.lock.unlock() }
-        let key = GalopinHome.resolve(directory)
+        let key = PrivateDirectory.resolve(directory)
         if let held = registry.all[key] { return held }
         let made = ServerTrust(directory: directory)
         registry.all[key] = made

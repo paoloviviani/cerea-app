@@ -16,7 +16,7 @@ final class StreamTransportTests: XCTestCase {
     func testNoCancelLeavesACallerWaiting() async throws {
         let watchdog = Watchdog(name)
         defer { watchdog.stop() }
-        let (fd, port) = try LeakListener.open(host: "127.0.0.1", stream: true)
+        let (fd, port) = try LoopbackSocket.open()
         defer { close(fd) }
         XCTAssertEqual(listen(fd, 8), 0)
         let request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/")!)
@@ -47,7 +47,7 @@ final class StreamTransportTests: XCTestCase {
     func testACancelWhoseEndCameBeforeTheFlightIsStillHeard() async throws {
         let watchdog = Watchdog(name, seconds: 20)
         defer { watchdog.stop() }
-        let (fd, port) = try LeakListener.open(host: "127.0.0.1", stream: true)
+        let (fd, port) = try LoopbackSocket.open()
         defer { close(fd) }
         XCTAssertEqual(listen(fd, 8), 0)
         let request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/")!)

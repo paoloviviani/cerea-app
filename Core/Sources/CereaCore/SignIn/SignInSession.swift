@@ -66,7 +66,7 @@ public actor SignInSession {
     public static func shared(server: URL, store: TokenStore) throws -> SignInSession {
         let address = try SignInDiscovery.serverAddress(server.absoluteString)
         // Resolved the same before and after the directory exists.
-        let directory = GalopinHome.resolve(store.directory)
+        let directory = PrivateDirectory.resolve(store.directory)
         let key = "\(directory)\n\(address.absoluteString)"
         registry.lock.lock(); defer { registry.lock.unlock() }
         if let session = registry.sessions[key] { return session }

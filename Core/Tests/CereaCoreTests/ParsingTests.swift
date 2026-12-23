@@ -96,6 +96,13 @@ final class TextTests: XCTestCase {
         XCTAssertEqual(ReplyParts.split("  "), [])
     }
 
+    func testMarkdownKinds() {
+        XCTAssertEqual(MarkdownBlock.parse("# T\n\ntext\nmore\n\n$$\na=1\n$$\n```py\n$$\n```\n> q\n---"),
+                       [.heading(1, "T"), .paragraph("text\nmore"), .math("a=1"), .code(language: "py", text: "$$"), .quote("q"), .rule])
+        XCTAssertEqual(MarkdownBlock.parse("$$\nx"), [.math("x")])
+        XCTAssertEqual(MarkdownBlock.parse("```\nx"), [.code(language: "", text: "x")])
+    }
+
     func testMarkdownBlocks() {
         let text = "# T\nfirst\nsecond\n\n- a\n  2. b\n> q\n---\n|h|i|\n|--|--|\n|1|2|\n```swift\n  x\n```"
         XCTAssertEqual(MarkdownBlock.parse(text), [

@@ -1,5 +1,5 @@
-// The one-shot listener on 127.0.0.1 that the browser is sent back to. macOS and Linux only: the iOS
-// and Catalyst apps use a private scheme (`SignInReturn(url:redirectURI:)`).
+// The one-shot listener on 127.0.0.1 that the browser is sent back to. macOS and Linux only: an iOS
+// app would use a private scheme (`SignInReturn(url:redirectURI:)`).
 #if os(macOS) || os(Linux)
 import Foundation
 #if canImport(Darwin)
@@ -28,12 +28,12 @@ public final class LoopbackReturn: Redacted, @unchecked Sendable {
     /// Listens at once, on a random port. Nothing is accepted until `expect` gives the state. It
     /// ends by itself after `timeout`.
     public convenience init(timeout: TimeInterval = 300, requestTimeout: TimeInterval = 5) throws {
-        try self.init(timeout: timeout, requestTimeout: requestTimeout, prepare: { LeakListener.withoutSIGPIPE($0) })
+        try self.init(timeout: timeout, requestTimeout: requestTimeout, prepare: { LoopbackSocket.withoutSIGPIPE($0) })
     }
 
     init(timeout: TimeInterval, requestTimeout: TimeInterval, prepare: @escaping @Sendable (Int32) -> Bool) throws {
         self.prepare = prepare
-        let (socket, port) = try LeakListener.open(host: "127.0.0.1", stream: true)
+        let (socket, port) = try LoopbackSocket.open()
         guard listen(socket, 16) == 0 else {
             close(socket)
             throw SignInError.unavailable(retryAfter: nil)
@@ -86,7 +86,7 @@ public final class LoopbackReturn: Redacted, @unchecked Sendable {
     private func accepting(_ socket: Int32, until deadline: Date) {
         while !over {
             if Date() >= deadline { finish(.failure(.timedOut)); break }
-            guard LeakListener.readable(socket) else { continue }
+            guard LoopbackSocket.readable(socket) else { continue }
             let client = accept(socket, nil, nil)
             if client < 0 { continue }
             // At once, while the peer is still there.
@@ -113,7 +113,7 @@ public final class LoopbackReturn: Redacted, @unchecked Sendable {
         var buffer = [UInt8](repeating: 0, count: 4096)
         while head.range(of: Data("\r\n\r\n".utf8)) == nil {
             if Date() >= deadline || head.count >= Self.requestBytes || over { return nil }
-            guard LeakListener.readable(client) else { continue }
+            guard LoopbackSocket.readable(client) else { continue }
             let n = recv(client, &buffer, buffer.count, 0)
             if n <= 0 { return nil }
             head.append(contentsOf: buffer[0..<n])
@@ -143,7 +143,7 @@ public final class LoopbackReturn: Redacted, @unchecked Sendable {
     /// A fixed page: nothing of the request is ever shown.
     private func answer(_ client: Int32, _ status: String, _ text: String) {
         let body = "<!doctype html><meta charset=\"utf-8\"><title>Cerea</title><p>\(text)</p>"
-        LeakListener.write(client, "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\n"
+        LoopbackSocket.write(client, "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\n"
             + "Content-Length: \(body.utf8.count)\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"
             + "Content-Security-Policy: default-src 'none'\r\nConnection: close\r\n\r\n\(body)")
     }

@@ -41,7 +41,7 @@ public struct MCPAppBridge: Sendable {
         case "ui/initialize":
             return .reply(Self.result(id, [
                 "protocolVersion": "2026-01-26",
-                "hostInfo": ["name": "CereaTrial", "version": "1"],
+                "hostInfo": ["name": "Cerea", "version": "1"],
                 "hostCapabilities": ["serverTools": [String: Any]()],
                 "hostContext": ["displayMode": "inline"],
             ]))

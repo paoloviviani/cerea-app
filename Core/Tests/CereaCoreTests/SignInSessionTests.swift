@@ -894,10 +894,6 @@ final class SignInSessionTests: XCTestCase {
         defer { listener.cancel() }
         listener.expect(state: "right")
         XCTAssertEqual(get(listener.redirectURI, "/callback?state=right&code=c"), "")
-
-        let counting = try LeakListener(host: "127.0.0.1", refusing: false, prepare: { _ in false })
-        defer { counting.stop() }
-        XCTAssertEqual(get("http://127.0.0.1:\(counting.tcpPort)/", "/"), "")
     }
 
     func testTheListenerTakesTheCookiesOfAllOfLoopback() async throws {
@@ -1481,8 +1477,8 @@ final class SignInSessionTests: XCTestCase {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
         guard connected == 0 else { return "no connection" }
-        guard LeakListener.withoutSIGPIPE(fd) else { return "" }
-        LeakListener.write(fd, request)
+        guard LoopbackSocket.withoutSIGPIPE(fd) else { return "" }
+        LoopbackSocket.write(fd, request)
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
         while true {

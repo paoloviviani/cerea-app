@@ -1,8 +1,11 @@
 name: app
 
 on:
+  pull_request:
+    branches: [main]
   push:
-    branches: ["claude/**", main]
+    # The last one only while the Mac app is offered.
+    branches: [main, claude/mac-app-chat]
   workflow_dispatch:
     inputs:
       runner:

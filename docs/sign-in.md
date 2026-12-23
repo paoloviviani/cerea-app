@@ -31,7 +31,7 @@ let me = try await session.me()
 let (data, response) = try await session.send(request)    // adds the token, refreshes, repeats once on 401
 ```
 
-iOS and Catalyst have no listener: use a private scheme with a dot (`org.example.app:/callback`), open
+An iOS app has no listener: use a private scheme with a dot (`org.example.app:/callback`), open
 `attempt.url` with `ASWebAuthenticationSession`, and read the address it returns with
 `SignInReturn(url:redirectURI:)`.
 

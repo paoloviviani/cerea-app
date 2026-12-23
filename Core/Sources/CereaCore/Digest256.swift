@@ -4,7 +4,7 @@ import CryptoKit
 #endif
 
 /// SHA-256 as lowercase hex. CryptoKit where it exists; a plain implementation where it does not
-/// (Linux, so the tests of the copy checks run there too).
+/// (Linux, so the tests run there too).
 public enum Digest256 {
     public static func hex(of data: Data) -> String {
         #if canImport(CryptoKit)

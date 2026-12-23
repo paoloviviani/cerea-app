@@ -116,7 +116,7 @@ final class ReplyFollowerFaultTests: APITestCase {
     // MARK: Redirects and hosts
 
     func testARedirectIsNotFollowedAndTheTokenGoesNowhereElse() async throws {
-        let (fd, port) = try LeakListener.open(host: "127.0.0.1", stream: true)
+        let (fd, port) = try LoopbackSocket.open()
         defer { close(fd) }
         XCTAssertEqual(listen(fd, 8), 0)
         let connections = Counter()
@@ -132,7 +132,7 @@ final class ReplyFollowerFaultTests: APITestCase {
             let states = await all(follower(TestPacing()))
             XCTAssertEqual(states.last?.phase, .failed(FollowFailure(SignInError.serverRedirected)), target)
             XCTAssertEqual(connections.value - before, 1, target)
-            XCTAssertFalse(LeakListener.readable(fd), "something connected to the other host")
+            XCTAssertFalse(LoopbackSocket.readable(fd), "something connected to the other host")
         }
         XCTAssertTrue(fake.requests("/elsewhere").isEmpty)
     }

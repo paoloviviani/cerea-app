@@ -122,8 +122,7 @@ private struct SealedPage: NSViewRepresentable {
             progress(.failed)
         }
         Task { @MainActor in
-            guard let view = try? await SealedWebView.make(html: html, policy: SealedPolicy(kind: .artifact),
-                                                           layers: .sealed) else { return failed() }
+            guard let view = try? await SealedWebView.make(html: html, policy: SealedPolicy(kind: .artifact)) else { return failed() }
             guard !holder.closed, !holder.expired else { return view.close() }
             holder.sealed = view
             view.progressChanged = progress
