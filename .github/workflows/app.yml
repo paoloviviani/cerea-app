@@ -184,7 +184,7 @@ jobs:
               '$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app' --args \
               --e2e '$out/pictures' --server ${3:-http://127.0.0.1:5321} --control http://127.0.0.1:5323 \
               --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/${4:-data}' \
-              -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES $2"
+              -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES -AppleKeyboardUIMode 3 $2"
           }
           export CEREA_RUN="$(run app '') && $(run again --again) && $(run tls --certificate https://127.0.0.1:5443 data-tls)"
           export CEREA_SERVER_LOG="$out/logs/server.log"

@@ -13,11 +13,9 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
-    # The names and addresses of this distribution, in this one place.
+    CURRENT_PROJECT_VERSION: "2"
+    # The bundle ids of this distribution start with this.
     CEREA_BUNDLE_PREFIX: org.cerea.app
-    CEREA_REPOSITORY_URL: https://github.com/paoloviviani/cerea-app
-    CEREA_UPDATE_URL: https://github.com/paoloviviani/cerea-app/releases
 packages:
   CereaCore:
     path: Core

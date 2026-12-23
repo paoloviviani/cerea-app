@@ -105,6 +105,8 @@ private struct SealedPage: NSViewRepresentable {
     @MainActor final class Holder {
         var sealed: SealedWebView?
         var closed = false
+        /// Given up on before there was a view.
+        var expired = false
     }
 
     func makeCoordinator() -> Holder { Holder() }
@@ -112,18 +114,23 @@ private struct SealedPage: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
         let holder = context.coordinator
+        // Counted from here: making the view can be what never ends.
+        Task { @MainActor in
+            try? await Task.sleep(for: Self.limit)
+            guard !holder.closed, holder.sealed?.progress ?? .loading == .loading else { return }
+            holder.expired = holder.sealed == nil
+            progress(.failed)
+        }
         Task { @MainActor in
             guard let view = try? await SealedWebView.make(html: html, policy: SealedPolicy(kind: .artifact),
                                                            layers: .sealed) else { return failed() }
-            guard !holder.closed else { return }
+            guard !holder.closed, !holder.expired else { return view.close() }
             holder.sealed = view
             view.progressChanged = progress
             view.webView.frame = container.bounds
             view.webView.autoresizingMask = [.width, .height]
             container.addSubview(view.webView)
             view.load()
-            try? await Task.sleep(for: Self.limit)
-            if !holder.closed, view.progress == .loading { progress(.failed) }
         }
         return container
     }

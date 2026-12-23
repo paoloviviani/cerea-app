@@ -252,6 +252,31 @@ private struct Walk {
         print("e2e: \(what)")
     }
 
+    /// Tab to a radio button and an arrow: the choice moves. Says whether it did.
+    private func arrows(_ ask: String, _ field: String) async {
+        guard let window else { return }
+        func press(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = []) {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                               timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, characters: characters,
+                                               charactersIgnoringModifiers: characters, isARepeat: false,
+                                               keyCode: code) else { return }
+            NSApp.sendEvent(event)
+        }
+        window.makeFirstResponder(nil)
+        for tab in 1...40 {
+            press(48, "\t")
+            await pause(0.2)
+            press(125, "\u{F701}", [.numericPad, .function])
+            await pause(0.2)
+            if let chosen = store.answers[ask]?.chosen[field] {
+                print("e2e: an arrow key chose \(chosen.sorted()) after \(tab) tabs")
+                return
+            }
+        }
+        print("e2e: no arrow key reached the radio buttons")
+    }
+
     /// Where the keyboard goes, and that one chat's typing cannot be undone into another.
     private func keyboard(_ main: String, _ other: String) async throws {
         store.columns = .detailOnly
@@ -575,6 +600,7 @@ private struct Walk {
         }
         await pause(1)
         try picture("08-question")
+        if let asked, let field = asked.fields.first { await arrows(asked.id, field.id) }
         if let asked, let field = asked.fields.first, let allow = asked.actions.first(where: { $0.role != .deny }) {
             try await answer(["content": ["Blue it is."], "finishReason": "stop"])
             store.actions.answer(asked.id, allow.id, [field.id: ["Blue"]])

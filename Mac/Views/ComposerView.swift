@@ -39,13 +39,6 @@ struct ComposerView: View {
                 if !state.models.isEmpty { modelMenu }
                 if !state.connectors.isEmpty { connectorMenu }
                 Spacer(minLength: 8)
-                if state.dictation != .hidden {
-                    IconButton(symbol: state.dictation == .recording ? "stop.circle.fill" : "mic",
-                               label: state.dictation == .recording ? L("Stop dictation") : L("Dictate"), size: 14) {
-                        store.actions.dictate()
-                    }
-                    .foregroundStyle(state.dictation == .recording ? Color.danger : Color.inkMuted)
-                }
                 sendButton
             }
         }

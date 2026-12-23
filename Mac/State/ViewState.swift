@@ -342,8 +342,6 @@ struct AttachmentState: Identifiable, Equatable {
     var uploading = false
 }
 
-enum DictationState: Equatable { case hidden, ready, recording }
-
 struct ComposerState: Equatable {
     var models: [ModelState] = []
     var modelID: String? = nil
@@ -351,7 +349,6 @@ struct ComposerState: Equatable {
     var connectors: [ConnectorState] = []
     var attachments: [AttachmentState] = []
     var streaming = false
-    var dictation: DictationState = .hidden
 
     var model: ModelState? { models.first { $0.id == modelID } }
 }

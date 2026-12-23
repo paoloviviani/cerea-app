@@ -37,17 +37,19 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     enum Progress: Equatable { case loading, loaded, failed, stopped }
     private(set) var progress = Progress.loading { didSet { progressChanged?(progress) } }
     var progressChanged: (@MainActor (Progress) -> Void)?
-    /// What happened, with the seconds since the load was asked for.
-    private(set) var events: [String] = []
-    private var asked = Date()
     private var first: WKNavigation?
     #if DEBUG
     /// For the end-to-end walk, which asks the page about itself.
     static weak var latest: SealedWebView?
+    /// What happened, with the seconds since the load was asked for.
+    private(set) var events: [String] = []
+    private var asked = Date()
     #endif
 
-    private func note(_ what: String) {
-        events.append(String(format: "+%.3f s %@", Date().timeIntervalSince(asked), what))
+    private func note(_ what: @autoclosure () -> String) {
+        #if DEBUG
+        events.append(String(format: "+%.3f s %@", Date().timeIntervalSince(asked), what()))
+        #endif
     }
 
     /// Whether this macOS has the (private) switch that turns peer connections off.
@@ -185,7 +187,9 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     /// Sealed, the page comes from the scheme handler. The control gets it as a plain string with no
     /// base address, so that nothing about its origin stands between it and the listener.
     func load() {
+        #if DEBUG
         asked = Date()
+        #endif
         note("load, view \(webView.frame.size)")
         if isSealed {
             first = webView.load(URLRequest(url: Self.pageURL))

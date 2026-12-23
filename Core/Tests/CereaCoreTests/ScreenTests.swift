@@ -311,6 +311,15 @@ final class AnswerRulesTests: XCTestCase {
         XCTAssertFalse(AnswerRules.complete(required: ["a"], values: ["a": [" "]]))
         XCTAssertTrue(AnswerRules.complete(required: ["a"], values: ["a": ["x"]]))
     }
+
+    func testArrowsInARadioGroup() {
+        let options = ["a", "b", "c"]
+        XCTAssertEqual(AnswerRules.neighbour(of: "a", in: options, forward: true), "b")
+        XCTAssertEqual(AnswerRules.neighbour(of: "c", in: options, forward: false), "b")
+        XCTAssertNil(AnswerRules.neighbour(of: "a", in: options, forward: false))
+        XCTAssertNil(AnswerRules.neighbour(of: "c", in: options, forward: true))
+        XCTAssertNil(AnswerRules.neighbour(of: "x", in: options, forward: true))
+    }
 }
 
 final class MarkdownGroupTests: XCTestCase {

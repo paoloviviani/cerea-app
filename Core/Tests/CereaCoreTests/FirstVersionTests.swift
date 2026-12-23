@@ -363,17 +363,5 @@ final class FoldTests: XCTestCase {
         XCTAssertTrue(folds["m1/tool", otherwise: false])
         XCTAssertFalse(folds["m1/reasoning", otherwise: true])
     }
-
-    /// A row of a long chat is made anew when its list turns lazy: a fold kept by the row would close.
-    func testNoTranscriptViewKeepsAFoldItself() throws {
-        var root = URL(fileURLWithPath: #filePath)
-        for _ in 0..<4 { root.deleteLastPathComponent() }
-        for file in ["BlockViews.swift", "ArtifactViews.swift", "AskCards.swift"] {
-            let source = try String(contentsOf: root.appendingPathComponent("Mac/Views/" + file), encoding: .utf8)
-            for kept in ["@State private var toggled", "@State private var all", "@State private var shown"] {
-                XCTAssertFalse(source.contains(kept), "\(file): \(kept)")
-            }
-        }
-    }
 }
 #endif

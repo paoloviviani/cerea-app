@@ -48,7 +48,6 @@ struct MacActions {
     var attach: ([URL]) -> Void = { _ in }              // files only
     var attachData: (Data, String) -> Void = { _, _ in } // pasted picture, file name
     var removeAttachment: (String) -> Void = { _ in }
-    var dictate: () -> Void = {}
 
     var openLink: (URL) -> Void = { _ in }
     var openSystemNotifications: () -> Void = {}

@@ -61,7 +61,6 @@ enum PictureRunner {
         Shot(name: "17-composer-full", prepare: { store in
             store.select("long-title")
             store.composer.attachments = Samples.attachments
-            store.composer.dictation = .ready
             store.drafts["long-title"] = "Here are the files.\nPlease compare the retry policy in the contract with what we do today, and list every difference.\nThen suggest wording."
         }),
         Shot(name: "18-hover-actions", prepare: { store in store.select("markdown"); store.hovered = "m-u2" }),

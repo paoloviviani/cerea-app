@@ -292,6 +292,8 @@ struct QuestionCard: View {
     let actions: MacActions
     /// Chosen and typed here, but kept by the window: rows out of sight are thrown away.
     @Binding var draft: AnswerDraft
+    /// The radio button with the keyboard, as field and option.
+    @FocusState private var radio: [String]?
 
     private let otherTag = "\u{0}other"
 
@@ -401,7 +403,17 @@ struct QuestionCard: View {
                             Toggle(isOn: Binding(get: { choice.wrappedValue == option.value },
                                                  set: { _ in choice.wrappedValue = option.value })) { optionText(option) }
                                 .toggleStyle(MarkStyle(round: true))
+                                .focused($radio, equals: [field.id, option.value])
                         }
+                    }
+                    // Arrows choose within the group, as in the system's own.
+                    .onMoveCommand { direction in
+                        guard let at = radio, at.first == field.id, let option = at.last,
+                              let next = AnswerRules.neighbour(of: option, in: all.map(\.value),
+                                                               forward: direction == .down || direction == .right)
+                        else { return }
+                        choice.wrappedValue = next
+                        radio = [field.id, next]
                     }
                     // VoiceOver has the system's own radio group.
                     .accessibilityRepresentation {
