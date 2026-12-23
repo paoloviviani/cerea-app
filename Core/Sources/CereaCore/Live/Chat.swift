@@ -192,8 +192,9 @@ extension Account {
         }
     }
 
-    private func apply(_ page: Page<Message>, to chat: Chat) {
-        var messages = page.items
+    /// A page's messages, but not older than what is held of them.
+    private func keepingNewer(_ page: [Message], in chat: Chat) -> [Message] {
+        var messages = page
         // What a follower is reading is newer than what the list had.
         // So is what was shown of one that is followed no longer: a Stop and the next follower go on from there.
         for (i, message) in messages.enumerated() {
@@ -204,6 +205,11 @@ extension Account {
             messages[i].status = held.status
             messages[i].eventNumber = held.eventNumber
         }
+        return messages
+    }
+
+    private func apply(_ page: Page<Message>, to chat: Chat) {
+        var messages = keepingNewer(page.items, in: chat)
         // One being followed that this page does not have yet stays.
         for id in chat.followers.keys where !messages.contains(where: { $0.id == id }) {
             if let held = chat.tree[id] { messages.append(held) }
@@ -302,7 +308,7 @@ extension Account {
             guard let self else { return }
             switch await attempt({ try await self.client.messages(conversation: chat.id, cursor: cursor, limit: 100) }) {
             case .success(let page):
-                chat.tree.insert(page.items)
+                chat.tree.insert(keepingNewer(page.items, in: chat))
                 chat.cursor = page.nextCursor
             case .failure(let error):
                 if (error as? APIError)?.code.known == .invalid_cursor { chat.loaded = false; chat.cursor = nil; refresh(chat) }
@@ -329,7 +335,7 @@ extension Account {
             guard let self else { return }
             switch await attempt({ try await self.client.messages(conversation: chat.id, leaf: other, limit: 100) }) {
             case .success(let page):
-                chat.tree.insert(page.items)
+                chat.tree.insert(keepingNewer(page.items, in: chat))
                 // Late: the user is elsewhere by now.
                 if chat.moves == moves { chat.leaf = chat.tree.newestLeaf(under: other) }
                 follow(chat)

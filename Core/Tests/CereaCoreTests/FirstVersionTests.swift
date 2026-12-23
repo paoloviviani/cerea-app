@@ -229,6 +229,39 @@ final class FirstVersionTests: LiveFixCase {
         XCTAssertEqual(read, .done)
         XCTAssertEqual(chat.tree[reply]?.eventNumber, 2)
     }
+
+    /// An older page does not take the shown place back either.
+    func testAnEarlierPageKeepsWhatIsNewer() async throws {
+        await signIn()
+        await openA()
+        chats.holdReplies = true
+        engine.send("go")
+        await until { Self.texts($0).last == "Hello " }
+        let chat = engine.account!.chats["a"]!
+        let reply = engine.state.transcript.messages.last!.id
+        chat.cursor = "older"
+        engine.loadEarlier()
+        await eventually { !chat.loadingEarlier }
+        XCTAssertNil(chat.cursor, "the page was read")
+        XCTAssertEqual(chat.tree[reply]?.eventNumber, 2)
+        XCTAssertEqual(texts.last, "Hello ")
+    }
+
+    /// Nor does the page of another version, which has the reply as it was when it began.
+    func testAnotherVersionsPageKeepsWhatIsNewer() async throws {
+        chats.put(.init(id: "a-other", parent: "a-u0", role: "assistant", text: "another answer", status: "done", unlisted: true), in: "a")
+        await signIn()
+        await openA()
+        chats.holdReplies = true
+        engine.send("go")
+        await until { Self.texts($0).last == "Hello " }
+        let chat = engine.account!.chats["a"]!
+        let reply = engine.state.transcript.messages.last!.id
+        engine.showBranch("a-a0", 1)
+        await until { Self.texts($0).last == "another answer" }
+        XCTAssertEqual(chat.tree[reply]?.eventNumber, 2)
+        XCTAssertEqual(chat.tree[reply]?.parts.map(\.text), ["Hello "])
+    }
 }
 
 final class FoldTests: XCTestCase {
