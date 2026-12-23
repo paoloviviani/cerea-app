@@ -28,9 +28,7 @@ struct MessageView: View {
 
     // MARK: User
 
-    private var blocks: [(key: String, block: BlockState)] {
-        message.blocks.enumerated().map { ($0.element.key($0.offset), $0.element) }
-    }
+    private var blocks: [(key: String, block: BlockState)] { BlockState.keyed(message.blocks) }
 
     // One rhythm: the footer's row is all that lies between one message and the next.
     private var user: some View {

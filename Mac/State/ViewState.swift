@@ -133,7 +133,7 @@ enum BlockState: Equatable {
     case compaction(running: Bool)
 
     /// What keeps a block's view its own while blocks come and go around it.
-    func key(_ index: Int) -> String {
+    private func key(_ index: Int) -> String {
         switch self {
         case .tool(let tool): "tool/" + tool.id
         case .subAgent(let agent): "agent/" + agent.id
@@ -142,6 +142,17 @@ enum BlockState: Equatable {
         case .question(let ask): "ask/" + ask.id
         case .artifact(let artifact): "artifact/" + artifact.id
         default: "at/\(index)"
+        }
+    }
+
+    /// The blocks with their keys. Thoughts have no id: they are counted among themselves, so that a
+    /// card that comes before one does not close it.
+    static func keyed(_ blocks: [BlockState]) -> [(key: String, block: BlockState)] {
+        var thoughts = 0
+        return blocks.enumerated().map { index, block in
+            guard case .reasoning = block else { return (block.key(index), block) }
+            thoughts += 1
+            return ("reasoning/\(thoughts)", block)
         }
     }
 }
