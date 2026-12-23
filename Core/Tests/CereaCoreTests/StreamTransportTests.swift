@@ -42,6 +42,34 @@ final class StreamTransportTests: XCTestCase {
         }
     }
 
+    /// The case the races rarely hit, made to happen: cancelled, and the task's end already told,
+    /// before the flight is in.
+    func testACancelWhoseEndCameBeforeTheFlightIsStillHeard() async throws {
+        let watchdog = Watchdog(name, seconds: 20)
+        defer { watchdog.stop() }
+        let (fd, port) = try LeakListener.open(host: "127.0.0.1", stream: true)
+        defer { close(fd) }
+        XCTAssertEqual(listen(fd, 8), 0)
+        let request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/")!)
+        let transport = StreamTransport()
+        defer { transport.invalidate() }
+        let go = DispatchSemaphore(value: 0), ended = DispatchSemaphore(value: 0)
+        let opening = Task.detached {
+            go.wait()
+            _ = try await transport.open(request)
+        }
+        transport.taskEnded = { ended.signal() }
+        transport.beforeFlight = {
+            opening.cancel()
+            XCTAssertEqual(ended.wait(timeout: .now() + 10), .success)
+        }
+        go.signal()
+        do {
+            try await opening.value
+            XCTFail("it was cancelled")
+        } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+    }
+
     func testAHugeWaitDoesNotTrap() async {
         for seconds in [1e300, .infinity, .nan, -1] {
             let sleeping = Task { try await Pacing.real.sleep(seconds) }

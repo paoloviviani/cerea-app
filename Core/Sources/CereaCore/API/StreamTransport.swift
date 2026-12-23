@@ -32,6 +32,9 @@ final class StreamTransport: NSObject, URLSessionDataDelegate, @unchecked Sendab
     }
 
     private(set) var isInvalidated = false
+    /// For the tests, set before any `open`: between the call and its flight, and after a task ended.
+    var beforeFlight: (@Sendable () -> Void)?
+    var taskEnded: (@Sendable () -> Void)?
 
     /// The session holds its delegate until it is told to stop.
     func invalidate() {
@@ -52,6 +55,7 @@ final class StreamTransport: NSObject, URLSessionDataDelegate, @unchecked Sendab
         made.onTermination = { _ in task.cancel() }
         let response = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { head in
+                beforeFlight?()
                 lock.lock()
                 flights[task.taskIdentifier] = Flight(head: head, body: made)
                 lock.unlock()
@@ -108,5 +112,6 @@ final class StreamTransport: NSObject, URLSessionDataDelegate, @unchecked Sendab
         // The error can quote the address, so it goes no further.
         ended?.head?.resume(throwing: Failed())
         ended?.body.finish(throwing: error == nil ? nil : Failed())
+        taskEnded?()
     }
 }
