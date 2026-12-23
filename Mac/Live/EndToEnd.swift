@@ -6,7 +6,8 @@ import SwiftUI
 /// Debug builds only, for runs against a test server:
 /// `--server <address>` connects to it, `--browser <program>` gets the sign-in address in place of
 /// the browser, `--data <folder>` keeps everything there, and `--e2e <folder> --control <address>`
-/// walks through the app, pictures its window and quits.
+/// walks through the app, pictures its window and quits, still signed in; `--again` is the second
+/// run, which starts from what the first one left.
 @MainActor
 enum EndToEnd {
     nonisolated static func value(_ name: String) -> String? {
@@ -17,9 +18,12 @@ enum EndToEnd {
 
     static func driver(store: MacStore) -> LiveDriver {
         var preferences: DefaultsPreferences?
+        let again = CommandLine.arguments.contains("--again")
         if value("--data") != nil, let defaults = UserDefaults(suiteName: "org.cerea.e2e") {
-            defaults.removePersistentDomain(forName: "org.cerea.e2e")
-            for key in ["drafts", "selectedChat"] { UserDefaults.standard.removeObject(forKey: key) }
+            if !again {
+                defaults.removePersistentDomain(forName: "org.cerea.e2e")
+                for key in ["drafts", "selectedChat", "textSize"] { UserDefaults.standard.removeObject(forKey: key) }
+            }
             preferences = DefaultsPreferences(defaults)
         }
         let system = LiveSystem(dataDirectory: value("--data"), browser: value("--browser"), preferences: preferences)
@@ -29,8 +33,14 @@ enum EndToEnd {
                 let walk = Walk(store: store, folder: URL(fileURLWithPath: folder, isDirectory: true),
                                 control: value("--control") ?? "")
                 do {
-                    try await walk.run(server: server)
-                    print("e2e: done")
+                    if again {
+                        try await walk.again()
+                        print("e2e: done")
+                    } else {
+                        try await walk.run(server: server)
+                        UserDefaults.standard.synchronize()
+                        print("e2e: first run done")
+                    }
                     exit(0)
                 } catch {
                     print("e2e: \(error)")
@@ -73,14 +83,186 @@ private struct Walk {
         try PictureRunner.capture(sheet ? window.attachedSheet ?? window : window, to: folder, name: name)
     }
 
-    private func ask(_ action: String, _ body: [String: Any] = [:]) async throws {
+    /// The window in light and dark, then small with large text, and back.
+    private func looks(_ name: String) async throws {
+        guard let window else { throw Failure(description: "no window") }
+        for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            NSApp.appearance = NSAppearance(named: appearance)
+            await pause(0.8)
+            try picture("\(name)-\(look)")
+        }
+        UserDefaults.standard.set(TextSize.larger.rawValue, forKey: "textSize")
+        window.setFrame(NSRect(x: 0, y: 40, width: 760, height: 552), display: true)
+        for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            NSApp.appearance = NSAppearance(named: appearance)
+            await pause(1.2)
+            try picture("\(name)-large-min-\(look)")
+        }
+        NSApp.appearance = nil
+        UserDefaults.standard.removeObject(forKey: "textSize")
+        window.setFrame(NSRect(x: 0, y: 40, width: 1180, height: 760), display: true)
+        await pause(0.8)
+    }
+
+    @discardableResult
+    private func ask(_ action: String, _ body: [String: Any] = [:]) async throws -> [String: Any] {
         guard let url = URL(string: control + "/" + action) else { throw Failure(description: "no control address") }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         request.timeoutInterval = 150
-        let (_, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure(description: "control \(action) failed") }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
+    private func shown(_ id: String) async throws {
+        store.select(id)
+        try await wait("chat \(id) is shown") {
+            store.transcript.chat == id && store.transcript.phase == .ready && !store.transcript.messages.isEmpty
+        }
+        await pause(1)
+    }
+
+    private func row(_ id: String) -> ChatRowState? { store.sidebar.chats.first { $0.id == id } }
+
+    private var lastUser: MessageState? { store.transcript.messages.last { $0.role == .user } }
+
+    private var idle: Bool { !store.composer.streaming }
+
+    /// Edit, try again, the other version, rename, move, search, attach, delete and an approval.
+    private func more(_ seed: [String: Any]) async throws {
+        guard let main = seed["main"] as? String, let project = seed["project"] as? String,
+              let spare = seed["spare"] as? [String], spare.count == 3 else { throw Failure(description: "no seeded ids") }
+
+        try await shown(main)
+        try await looks("20-seeded-chat")
+        guard let question = lastUser else { throw Failure(description: "no message to edit") }
+        store.startEdit(question)
+        await pause(0.8)
+        try picture("21-editing")
+        store.editText = "Question number 3, asked better"
+        try await answer(["content": ["A better answer."], "finishReason": "stop"])
+        store.actions.edit(question.id, store.editText)
+        store.editing = nil
+        try await wait("the edit got its reply") { replyText.contains("A better answer.") && idle }
+        await pause(1.5)
+        try picture("22-edited")
+
+        guard let reply = store.lastReply else { throw Failure(description: "no reply to try again") }
+        try await answer(["content": ["A second try."], "finishReason": "stop"])
+        store.actions.retry(reply)
+        try await wait("try again wrote another version") {
+            idle && replyText.contains("A second try.") && store.transcript.messages.last?.branch?.count == 2
+        }
+        await pause(1)
+        try picture("23-retried")
+        store.actions.showBranch(store.transcript.messages.last!.id, -1)
+        try await wait("the version before") { replyText.contains("A better answer.") }
+        if let edited = lastUser, edited.branch != nil {
+            store.actions.showBranch(edited.id, -1)
+            try await wait("the question before the edit") { lastUser?.text == "Question number 3" }
+        } else {
+            throw Failure(description: "the edited message has no versions")
+        }
+        await pause(1)
+        try picture("24-other-branch")
+
+        store.startRename(main)
+        await pause(1)
+        try picture("25-renaming")
+        store.renaming = nil
+        store.actions.rename(main, "Marmalade, renamed")
+        try await wait("renamed") { row(main)?.title == "Marmalade, renamed" }
+
+        try await wait("the project is listed") { store.sidebar.projects.contains { $0.id == project } }
+        store.actions.move(spare[0], project)
+        store.openProjects.insert(project)
+        try await wait("moved to the project") { row(spare[0])?.projectID == project }
+        await pause(1.5)
+        try picture("26-renamed-and-moved")
+        try await shown(spare[0])
+        store.openProjects.remove(project)
+        await pause(0.8)
+        try picture("27-project-closed")
+
+        store.showSearch()
+        store.search = "renamed"
+        try await wait("the search finds it") { store.sidebar.results?.contains { $0.id == main } == true }
+        await pause(1)
+        try picture("28-search")
+        store.search = ""
+
+        store.newChat()
+        let data = FileManager.default.temporaryDirectory.appendingPathComponent("cerea-e2e-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+        let notes = data.appendingPathComponent("shopping list.txt")
+        try Data("oranges\nsugar\n".utf8).write(to: notes)
+        store.attach([notes, data])
+        try await wait("the file is uploaded and the folder is refused") {
+            store.composer.attachments.count == 1 && store.composer.attachments[0].uploading == false
+                && store.composer.attachments[0].failed == nil && store.hint != nil
+        }
+        await pause(1)
+        try await looks("29-attached")
+        store.hint = nil
+        try await answer(["content": ["I read the list."], "finishReason": "stop"])
+        send("What is on the list?")
+        try await wait("the file went with its message") {
+            idle && replyText.contains("I read the list.")
+                && lastUser?.blocks.contains { if case .files = $0 { true } else { false } } == true
+        }
+        await pause(1.5)
+        try picture("30-sent-with-file")
+
+        store.actions.delete(spare[1])
+        try await wait("deleted") { row(spare[1]) == nil }
+
+        try await ask("approvals")
+        let start = "{\"prompt\":\"Tidy the build folder\",\"deviceId\":\"ffffffffffffffffffffffff\",\"workspaceId\":\"w\"}"
+        for (round, refuse) in [(1, false), (2, true)] {
+            store.newChat()
+            try await answer(["content": [], "toolCalls": [["id": "call-a\(round)", "name": "agent_start", "arguments": start]],
+                              "finishReason": "tool_calls"])
+            send("Start an agent, round \(round)")
+            var waiting: ApprovalState?
+            try await wait("an approval waits for the user") {
+                waiting = blocks.compactMap { if case .approval(let a) = $0, a.status == .open { a } else { nil } }.first
+                return waiting != nil
+            }
+            await pause(1.5)
+            if round == 1 { try await looks("31-approval") }
+            guard let waiting, let action = waiting.actions.first(where: { refuse ? $0.role == .deny : $0.role == .primary })
+            else { throw Failure(description: "no button to press") }
+            try await answer(["content": ["Round \(round) over."], "finishReason": "stop"])
+            store.actions.answer(waiting.id, action.id, [:])
+            try await wait("the answered approval is on screen") {
+                idle && replyText.contains("Round \(round) over.")
+                    && blocks.contains { if case .approval(let a) = $0, case .answered = a.status { true } else { false } }
+            }
+            await pause(1.5)
+            try picture(refuse ? "33-approval-denied" : "32-approval-allowed")
+        }
+    }
+
+    /// The second run: signed in, on the chat left open, with what was typed.
+    func again() async throws {
+        NSApp.setActivationPolicy(.regular)
+        await pause(2)
+        NSApp.activate(ignoringOtherApps: true)
+        window?.setFrame(NSRect(x: 0, y: 40, width: 1180, height: 760), display: true)
+        window?.makeKeyAndOrderFront(nil)
+        try await wait("signed in at once") { store.phase == .signedIn && store.sidebar.phase == .loaded }
+        try await wait("the last chat is open again") {
+            store.selection != nil && store.transcript.chat == store.selection && !store.transcript.messages.isEmpty
+        }
+        try await wait("what was typed is still there") { store.drafts[store.selection] == "Not sent yet" }
+        await pause(1.5)
+        try picture("40-relaunched")
+        store.actions.signOut()
+        try await wait("signed out again") { if case .setup = store.phase { true } else { false } }
+        await pause(1)
+        try picture("41-after-sign-out")
     }
 
     private func answer(_ scenario: [String: Any]) async throws {
@@ -107,7 +289,7 @@ private struct Walk {
         NSApp.activate(ignoringOtherApps: true)
         window?.setFrame(NSRect(x: 0, y: 40, width: 1180, height: 760), display: true)
         window?.makeKeyAndOrderFront(nil)
-        try await ask("seed")
+        let seed = try await ask("seed")
 
         try await wait("signed out") { if case .setup = store.phase { true } else { false } }
         await pause(1)
@@ -127,7 +309,9 @@ private struct Walk {
         let seeded = store.sidebar.chats.count
         print("e2e: \(seeded) chats listed")
         store.select(store.sidebar.chats.last?.id)
-        try await wait("a seeded chat is shown") { store.transcript.phase == .ready && !store.transcript.messages.isEmpty }
+        try await wait("a seeded chat is shown") {
+            store.transcript.chat == store.selection && store.transcript.phase == .ready && !store.transcript.messages.isEmpty
+        }
         await pause(1.5)
         try picture("03-chats")
 
@@ -227,10 +411,14 @@ private struct Walk {
         await pause(1.5)
         try picture("14-sent-again")
 
-        store.actions.signOut()
-        try await wait("signed out again") { if case .setup = store.phase { true } else { false } }
-        await pause(1)
-        try picture("15-after-sign-out")
+        try await more(seed)
+
+        // Left open, with words not sent: the second run looks for both.
+        if let main = seed["main"] as? String {
+            try await shown(main)
+            store.drafts[main] = "Not sent yet"
+            await pause(1)
+        }
     }
 }
 #endif

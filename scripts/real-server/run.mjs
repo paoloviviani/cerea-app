@@ -11,6 +11,7 @@ import { spawn } from "node:child_process";
 import { createServer as httpServer } from "node:http";
 import { createConnection, createServer as tcpServer } from "node:net";
 import { randomUUID } from "node:crypto";
+import { MongoClient, ObjectId } from "mongodb";
 import { chromium } from "playwright/test";
 import config from "./playwright.config.ts";
 import { E2E_MONGO_URL, MOCK_OPENAI_ORIGIN } from "./tests/fixtures.ts";
@@ -51,6 +52,7 @@ const proxy = tcpServer((client) => {
 });
 
 let oidc, browser, control, web, app, serve;
+let mongoClient, db;
 let code = 1;
 
 // Past the proxy: cutting the app's connections must not abort the web's send.
@@ -134,7 +136,15 @@ async function seed() {
 		await send(chat.conversationId, { inputs: `Spare chat ${i}`, id: chat.root });
 		spare.push(chat.conversationId);
 	}
-	return { main: main.conversationId, filed: filed.conversationId, tagged: tagged.conversationId, spare, again, turns, notesBytes: Buffer.byteLength(text) };
+	// A project to move chats into; the app cannot make one.
+	const user = await db.collection("users").findOne({ hfUserId: "core-1" });
+	const project = new ObjectId();
+	await db.collection("projects").insertOne({
+		_id: project, userId: user._id, name: "Kitchen", instructions: "", knowledgeBaseIds: [],
+		indexPastChats: false, retrievalLimit: 6, shares: [], createdAt: new Date(), updatedAt: new Date(),
+	});
+
+	return { project: project.toString(), main: main.conversationId, filed: filed.conversationId, tagged: tagged.conversationId, spare, again, turns, notesBytes: Buffer.byteLength(text) };
 }
 
 const replies = [];
@@ -153,6 +163,18 @@ const actions = {
 		const sent = send(conversationId, { inputs: "Tell me slowly", id: parentId, userMessageId, assistantMessageId });
 		replies.push(sent.catch((error) => console.error("run: the web send failed", String(error))));
 		return { userMessageId, assistantMessageId, text: Array.from({ length: 80 }, (_, i) => `tok-${i} è `).join("") };
+	},
+	/** Makes the model's `agent_start` call ask the user first: manual approvals and a paired device
+	 * that no machine answers. */
+	async approvals() {
+		const user = await db.collection("users").findOne({ hfUserId: "core-1" });
+		const set = await db.collection("settings").updateMany({ userId: user._id }, { $set: { toolApprovalPolicy: "manual" } });
+		if (!set.matchedCount) await db.collection("settings").insertOne({ userId: user._id, toolApprovalPolicy: "manual" });
+		await db.collection("codeDevices").insertOne({
+			_id: new ObjectId(), userId: user._id, machineId: `m-${randomUUID()}`, name: "a-paired-box", status: "paired",
+			sub: "s", iss: "i", backends: [], policy: {}, credentialState: "ok", createdAt: new Date(),
+		});
+		return {};
 	},
 	/** What the mock model answers next. */
 	async scenario({ key, scenario: value }) {
@@ -206,6 +228,8 @@ try {
 	const database = `api-real-${Date.now()}`;
 	// The port the database took: another one when the usual port is still busy.
 	const mongo = output.join("").match(/\[e2e-db\] listening on (mongodb:\/\/\S+?)\/?\s/)?.[1] ?? E2E_MONGO_URL;
+	mongoClient = await new MongoClient(mongo, { directConnection: true }).connect();
+	db = mongoClient.db(database);
 	serve = () =>
 		(app = start(process.execPath, ["server.js"], {
 			...process.env, ...env,
@@ -265,6 +289,7 @@ try {
 } finally {
 	await Promise.race([Promise.all(replies), new Promise((r) => setTimeout(r, 20_000))]);
 	await browser?.close();
+	await mongoClient?.close();
 	control?.close();
 	proxy.close();
 	for (const socket of sockets) socket.destroy();

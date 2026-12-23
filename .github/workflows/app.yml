@@ -150,7 +150,7 @@ jobs:
           npx playwright install chromium
           cp ../app/scripts/real-server/*.mjs .
       - name: Walk through the app
-        timeout-minutes: 15
+        timeout-minutes: 20
         working-directory: server
         run: |
           out="$GITHUB_WORKSPACE/e2e"
@@ -163,17 +163,26 @@ jobs:
             "$PWD" "$(which node)" "$out/logs/browser.log" > "$RUNNER_TEMP/browser.sh"
           chmod +x "$RUNNER_TEMP/browser.sh"
           : > "$out/logs/app.log"
+          : > "$out/logs/again.log"
           export CHROMIUM=
-          export CEREA_RUN="open -n -W --stdout '$out/logs/app.log' --stderr '$out/logs/app.log' \
-            '$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app' --args \
-            --e2e '$out/pictures' --server http://127.0.0.1:5321 --control http://127.0.0.1:5323 \
-            --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/data' \
-            -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES"
+          # The app is run twice: the second time it starts signed in, as it was left.
+          run() {
+            echo "open -n -W --stdout '$out/logs/$1.log' --stderr '$out/logs/$1.log' \
+              '$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app' --args \
+              --e2e '$out/pictures' --server http://127.0.0.1:5321 --control http://127.0.0.1:5323 \
+              --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/data' $2 \
+              -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES"
+          }
+          export CEREA_RUN="$(run app '') && $(run again --again)"
           node --experimental-strip-types --no-warnings run.mjs "$GITHUB_WORKSPACE/app" || true
           kill "${display:-}" 2>/dev/null || true
           cat "$out/logs/browser.log" || true
-          grep -E '^e2e:' "$out/logs/app.log" || tail -60 "$out/logs/app.log"
-          grep -q '^e2e: done' "$out/logs/app.log"
+          for log in app again; do
+            echo "== $log"
+            grep -E '^e2e:' "$out/logs/$log.log" || tail -60 "$out/logs/$log.log"
+          done
+          grep -q '^e2e: first run done' "$out/logs/app.log"
+          grep -q '^e2e: done' "$out/logs/again.log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

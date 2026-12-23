@@ -12,15 +12,20 @@ subject.
   one to one to view state and does what needs the Mac (browser, files, notifications, sleep, network).
   Sample data is used only for `--pictures`.
 - `Shared/SealedWebView.swift` shows HTML artifacts (and is what the trial app tests).
-- Not done: trusting a self-signed certificate (the app says the Mac does not trust it), dictation,
+- Not done: trusting a self-signed certificate. The screen is built (also for a changed certificate, with
+  both fingerprints) but nothing opens it: `SignInHTTP` and `StreamTransport` need a server-trust hook
+  first, so the app only says the Mac does not trust the certificate. Also not done: dictation,
   schedules, agent sessions, terminals, maths.
 
 ## End to end
-The `e2e` job builds the app and Cerea's `claude/api-send` on the Mac runner, starts it with its stand-ins
+The `e2e` job builds the app and Cerea's `main` on the Mac runner, starts it with its stand-ins
 (`scripts/real-server/run.mjs`) and runs the debug app with `--e2e` (see `Mac/Live/EndToEnd.swift`), which
-walks through it and pictures its window (artifact `e2e`). Change `SERVER_REF` once that branch is merged.
+walks through it and pictures its window (artifact `e2e`): sign-in, streaming, failures, a question, an
+artifact, offline, edit, try again, versions, rename, projects, search, an attached file, delete, tool
+approvals, then a second launch that must start signed in on the same chat.
 The `package` job uploads `Cerea-arm64.zip` and `Cerea-x86_64.zip`, signed ad hoc: after unzipping,
-macOS asks to allow it in System Settings, Privacy & Security, the first time.
+macOS asks to allow it in System Settings, Privacy & Security, the first time. Release builds have no
+test hooks: `--pictures`, `--e2e` and the sample data are in debug builds only.
 
 ## Look
 Cerea's own design language on native controls: tokens in Cerea's src/styles/tokens.css and docs/dev/design-tokens.md
@@ -46,5 +51,9 @@ sidebar. Menus and context menus are not pictured; "more contrast" shows the app
 The CI Mac's icon service sometimes stops answering, which hangs any alert: Settings is pictured before the delete
 question, and a run that sticks there still passes, without `29-delete`.
 
-Known gap: in the pictures, a chat at its end with large text does not stay there when the window is made much
-smaller (`02-markdown-large-text-light-min`). To try on a real Mac before changing `ScrollFollower` further.
+
+## Rules worth keeping
+- What an approval shows is plain text through `PlainText.visible`: no Markdown, nothing cut.
+- The transcript stops following only on a user's scroll (`StickToBottom`); content that grows while no
+  reply is written, such as an opened fold, stays put.
+- What is typed or chosen lives in `MacStore`, not in rows of a lazy list.
