@@ -103,6 +103,7 @@ struct ComposerView: View {
             ForEach(state.connectors) { c in
                 Toggle(c.needsSignIn ? L("\(c.name) (sign-in needed)") : c.name,
                        isOn: Binding(get: { c.on }, set: { _ in store.actions.toggleConnector(c.id) }))
+                    .disabled(c.locked)
             }
         } label: {
             HStack(spacing: 4) {

@@ -10,6 +10,8 @@ targets:
     deploymentTarget: "14.0"
     sources:
       - path: Sources
+      # The sealed web view, used by the Mac app too.
+      - path: ../Shared
       # React and Babel, fetched with checksums by scripts/trial-build.sh. A plain checkout has only the
       # README in it: the app then reports the React check as not run.
       - path: Vendor/web

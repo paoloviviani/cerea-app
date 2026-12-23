@@ -323,7 +323,7 @@ final class SealedChecks {
         do {
             let view = try await SealedWebView.make(html: SealedDocuments.react(SealedDocuments.sampleReactArtifact),
                                                     policy: SealedPolicy(kind: .artifact), layers: .sealed,
-                                                    vendor: SealedDocuments.reactScripts)
+                                                    vendor: SealedDocuments.reactScripts, vendorDirectory: TrialPaths.vendorWeb)
             window.contentView?.addSubview(view.webView)
             view.load()
             let began = Date()

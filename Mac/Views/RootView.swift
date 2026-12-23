@@ -34,6 +34,13 @@ private struct MainWindow: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 264, max: 380)
         } detail: {
             ChatDetail(store: store)
+                .overlay(alignment: .top) {
+                    if let notice = store.notice { NoticeBar(notice: notice) { store.actions.dismissNotice() } }
+                }
+        }
+        .environment(\.showArtifact) { store.shownArtifact = $0 }
+        .sheet(item: $store.shownArtifact) { artifact in
+            ArtifactSheet(artifact: artifact) { store.shownArtifact = nil }
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -50,6 +57,26 @@ private struct MainWindow: View {
             Text(L("“\(store.sidebar.chats.first { $0.id == id }?.title ?? "")” is deleted on all your devices."))
         }
     }
+}
+
+private struct NoticeBar: View {
+    let notice: NoticeState
+    let close: () -> Void
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color.danger)
+            Text(verbatim: notice.text).textFont(12).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            IconButton(symbol: "xmark", label: L("Dismiss"), size: 9, action: close)
+        }
+        .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 6)
+        .card(radius: Radius.md)
+        .shadow(color: .black.opacity(0.1), radius: 8, y: 2)
+        .padding(.top, 10).padding(.horizontal, 24)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var showArtifact: (ArtifactState) -> Void = { _ in }
 }
 
 /// The open panel for attachments, used by the composer and the menu.

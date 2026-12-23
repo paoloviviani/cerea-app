@@ -91,23 +91,28 @@ private struct LinkText: View {
     }
 }
 
-struct ApprovalCard: View {
-    let approval: ApprovalState
-    let actions: MacActions
+/// What an ask is about.
+private struct AskDetails: View {
+    let notes: [String]
+    let message: String?
+    let facts: [FactState]
+    let url: String?
+    let picture: Data?
+    let risks: [String]
+    let arguments: String?
+    let expires: Date?
 
     var body: some View {
-        AskFrame(symbol: "hand.raised.fill", title: approval.title, askedBy: approval.askedBy, status: approval.status) {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(approval.notes, id: \.self) { note in
+                ForEach(notes, id: \.self) { note in
                     Label {
                         Text(verbatim: note).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     } icon: { Image(systemName: "info.circle") }
                     .textFont(12).foregroundStyle(Color.inkMuted)
                 }
-                if let message = approval.message { MarkdownText(text: message, size: 13) }
-                if !approval.facts.isEmpty {
+                if let message = message { MarkdownText(text: message, size: 13) }
+                if !facts.isEmpty {
                     Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 4) {
-                        ForEach(Array(approval.facts.enumerated()), id: \.offset) { _, fact in
+                        ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
                             GridRow {
                                 Text(verbatim: fact.label).textFont(12).foregroundStyle(Color.inkFaint)
                                 Text(verbatim: fact.value).textFont(12).textSelection(.enabled)
@@ -117,17 +122,17 @@ struct ApprovalCard: View {
                         }
                     }
                 }
-                if let url = approval.url { LinkText(url: url) }
-                if let data = approval.picture, let picture = NSImage(data: data) {
-                    Image(nsImage: picture).resizable().scaledToFit()
+                if let url = url { LinkText(url: url) }
+                if let data = picture, let image = NSImage(data: data) {
+                    Image(nsImage: image).resizable().scaledToFit()
                         .frame(maxHeight: 220)
                         .clipShape(RoundedRectangle(cornerRadius: Radius.md))
                         .overlay(RoundedRectangle(cornerRadius: Radius.md).strokeBorder(Color.line))
                         .accessibilityLabel(L("Picture of the page"))
                 }
-                if !approval.risks.isEmpty {
+                if !risks.isEmpty {
                     Flow(spacing: 6) {
-                        ForEach(approval.risks, id: \.self) { risk in
+                        ForEach(risks, id: \.self) { risk in
                             Label(risk, systemImage: "exclamationmark.triangle")
                                 .textFont(11, .medium).foregroundStyle(Color.warn)
                                 .padding(.horizontal, 8).padding(.vertical, 3)
@@ -135,11 +140,24 @@ struct ApprovalCard: View {
                         }
                     }
                 }
-                if let arguments = approval.arguments { MonoBox(title: L("Arguments"), text: arguments, lines: nil) }
-                if let expires = approval.expires {
+                if let arguments = arguments { MonoBox(title: L("Arguments"), text: arguments, lines: nil) }
+                if let expires = expires {
                     Text(L("Denied automatically \(expires.formatted(.relative(presentation: .numeric)))"))
                         .textFont(11).foregroundStyle(Color.inkFaint)
                 }
+    }
+}
+
+struct ApprovalCard: View {
+    let approval: ApprovalState
+    let actions: MacActions
+
+    var body: some View {
+        AskFrame(symbol: "hand.raised.fill", title: approval.title, askedBy: approval.askedBy, status: approval.status) {
+            VStack(alignment: .leading, spacing: 10) {
+                AskDetails(notes: approval.notes, message: approval.message, facts: approval.facts, url: approval.url,
+                           picture: approval.picture, risks: approval.risks, arguments: approval.arguments,
+                           expires: approval.expires)
                 ActionButtons(actions: approval.actions, sending: approval.status == .sending) {
                     actions.answer(approval.id, $0.id, [:])
                 }
@@ -165,7 +183,7 @@ struct QuestionCard: View {
             case .toggle: out[field.id] = [chosen[field.id]?.isEmpty == false ? "true" : "false"]
             case .choice(let options, _, _):
                 let set = chosen[field.id] ?? []
-                var list = options.filter(set.contains)
+                var list = options.map(\.value).filter(set.contains)
                 if set.contains(otherTag) { list.append(typed[field.id] ?? "") }
                 out[field.id] = list
             }
@@ -180,9 +198,11 @@ struct QuestionCard: View {
     var body: some View {
         AskFrame(symbol: "questionmark.bubble.fill", title: question.title, askedBy: question.askedBy, status: question.status) {
             VStack(alignment: .leading, spacing: 12) {
-                if let message = question.message { MarkdownText(text: message, size: 13) }
-                if let url = question.url { LinkText(url: url) }
+                AskDetails(notes: question.notes, message: question.message, facts: question.facts, url: question.url,
+                           picture: question.picture, risks: question.risks, arguments: question.arguments,
+                           expires: question.expires)
                 ForEach(question.fields) { field($0) }
+                    .onAppear(perform: fillIn)
                 ActionButtons(actions: question.actions, sending: question.status == .sending, allowed: complete) {
                     actions.answer(question.id, $0.id, $0.role == .deny ? [:] : values)
                 }
@@ -202,9 +222,30 @@ struct QuestionCard: View {
         })
     }
 
+    private func optionText(_ option: OptionState) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(verbatim: option.label).textFont(13)
+            if let help = option.help { Text(verbatim: help).textFont(11).foregroundStyle(Color.inkFaint) }
+        }
+    }
+
+    /// The values the server suggests, shown filled in.
+    private func fillIn() {
+        for field in question.fields where !field.initial.isEmpty && chosen[field.id] == nil && typed[field.id] == nil {
+            switch field.kind {
+            case .text: typed[field.id] = field.initial.first
+            case .toggle: chosen[field.id] = field.initial.first == "true" ? ["true"] : []
+            case .choice: chosen[field.id] = Set(field.initial)
+            }
+        }
+    }
+
     @ViewBuilder private func field(_ field: FieldState) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: field.label).textFont(12, .semibold).fixedSize(horizontal: false, vertical: true)
+            if let help = field.help {
+                Text(verbatim: help).textFont(11).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
+            }
             switch field.kind {
             case .text(let placeholder):
                 TextField(placeholder, text: text(field.id), axis: .vertical)
@@ -213,20 +254,16 @@ struct QuestionCard: View {
             case .toggle:
                 Toggle(L("Yes"), isOn: checked(field.id, "true", multiple: false)).textFont(13)
             case .choice(let options, let multiple, let other):
-                let all = options + (other == nil ? [] : [otherTag])
+                let all = options + (other.map { [OptionState(value: otherTag, label: $0)] } ?? [])
                 if multiple {
-                    ForEach(all, id: \.self) { option in
-                        Toggle(isOn: checked(field.id, option, multiple: true)) {
-                            Text(verbatim: option == otherTag ? other ?? "" : option).textFont(13)
-                        }
-                        .toggleStyle(.checkbox)
+                    ForEach(all, id: \.value) { option in
+                        Toggle(isOn: checked(field.id, option.value, multiple: true)) { optionText(option) }
+                            .toggleStyle(.checkbox)
                     }
                 } else {
                     Picker(field.label, selection: Binding(
                         get: { chosen[field.id]?.first ?? "" }, set: { chosen[field.id] = [$0] })) {
-                        ForEach(all, id: \.self) { option in
-                            Text(verbatim: option == otherTag ? other ?? "" : option).textFont(13).tag(option)
-                        }
+                        ForEach(all, id: \.value) { optionText($0).tag($0.value) }
                     }
                     .pickerStyle(.radioGroup)
                     .labelsHidden()

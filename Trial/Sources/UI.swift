@@ -393,7 +393,7 @@ private struct SealedView: NSViewRepresentable {
             do {
                 let view = try await react
                     ? SealedWebView.make(html: SealedDocuments.react(SealedDocuments.sampleReactArtifact),
-                                         policy: SealedPolicy(kind: .artifact), layers: .sealed, vendor: SealedDocuments.reactScripts)
+                                         policy: SealedPolicy(kind: .artifact), layers: .sealed, vendor: SealedDocuments.reactScripts, vendorDirectory: TrialPaths.vendorWeb)
                     : SealedWebView.make(html: SealedDocuments.sampleMCPApp, policy: SealedPolicy(kind: .mcpApp), layers: .sealed,
                                          bridge: MCPAppBridge(allowedTools: [SealedDocuments.sampleToolName]))
                 view.webView.frame = container.bounds

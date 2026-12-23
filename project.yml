@@ -61,7 +61,7 @@ targets:
     type: application
     platform: macOS
     # Its own screens (Mac/); the iPhone and iPad app keeps Sources/.
-    sources: [Mac, Resources]
+    sources: [Mac, Shared, Resources]
     dependencies:
       - package: CereaCore
     scheme: {}

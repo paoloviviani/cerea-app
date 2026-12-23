@@ -5,6 +5,7 @@ struct BlockView: View {
     let block: BlockState
     let messageID: String
     let actions: MacActions
+    @Environment(\.showArtifact) private var show
 
     var body: some View {
         switch block {
@@ -13,7 +14,8 @@ struct BlockView: View {
         case .tool(let tool): ToolRow(tool: tool)
         case .sources(let sources): SourcesView(sources: sources)
         case .images(let images): ImagesView(images: images, actions: actions)
-        case .files(let files): FilesView(files: files)
+        case .files(let files): FilesView(files: files, actions: actions)
+        case .artifact(let artifact): ArtifactCard(artifact: artifact) { show(artifact) }
         case .subAgent(let agent): SubAgentView(agent: agent)
         case .task(let task): TaskView(task: task)
         case .approval(let approval): ApprovalCard(approval: approval, actions: actions)
@@ -200,6 +202,10 @@ struct ImagesView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(Color.line))
                 .help(image.name)
+                .contentShape(Rectangle())
+                .onTapGesture { if image.available { actions.openFile(image.id) } }
+                .contextMenu { FileMenu(id: image.id, actions: actions).disabled(!image.available) }
+                .accessibilityAction { if image.available { actions.openFile(image.id) } }
                 .accessibilityElement()
                 .accessibilityLabel(image.name)
                 .accessibilityAddTraits(.isImage)
@@ -246,12 +252,30 @@ struct FileChip: View {
     }
 }
 
+struct FileMenu: View {
+    let id: String
+    let actions: MacActions
+    var body: some View {
+        Button(L("Open File")) { actions.openFile(id) }
+        Button(L("Save File…")) { actions.saveFile(id) }
+    }
+}
+
 struct FilesView: View {
     let files: [FileState]
     var alignment: HorizontalAlignment = .leading
+    let actions: MacActions
     var body: some View {
         Flow(spacing: 8, alignment: alignment) {
-            ForEach(files) { FileChip(name: $0.name, detail: $0.detail) }
+            ForEach(files) { file in
+                if file.available {
+                    Button { actions.openFile(file.id) } label: { FileChip(name: file.name, detail: file.detail) }
+                        .buttonStyle(.plain)
+                        .contextMenu { FileMenu(id: file.id, actions: actions) }
+                } else {
+                    FileChip(name: file.name, detail: file.detail)
+                }
+            }
         }
     }
 }
@@ -328,7 +352,7 @@ struct FailureView: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").textFont(14).foregroundStyle(Color.danger)
             VStack(alignment: .leading, spacing: 3) {
-                Text(L("The reply failed")).textFont(13, .semibold)
+                Text(failure.title ?? L("The reply failed")).textFont(13, .semibold)
                 Text(verbatim: failure.reason).textFont(12).foregroundStyle(Color.inkMuted)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)

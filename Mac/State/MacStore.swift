@@ -11,15 +11,23 @@ struct MacActions {
     var cancelSignIn: () -> Void = {}
     var signOut: () -> Void = {}
     var changeServer: () -> Void = {}
+    var switchAccount: () -> Void = {}
 
     var open: (String?) -> Void = { _ in }              // nil: a new chat
     var rename: (String, String) -> Void = { _, _ in }
     var move: (String, String?) -> Void = { _, _ in }   // to a project, or out of one
     var delete: (String) -> Void = { _ in }
     var reload: () -> Void = {}
+    var loadMoreChats: () -> Void = {}
+    var search: (String) -> Void = { _ in }
+    var dismissNotice: () -> Void = {}
+    var openFile: (String) -> Void = { _ in }         // file or image id
+    var saveFile: (String) -> Void = { _ in }
+    var notificationsChanged: () -> Void = {}
     var loadEarlier: () -> Void = {}
 
-    var send: (String) -> Void = { _ in }              // the attachments are in `composer`
+    /// False when it was not taken: the draft stays. The attachments are in `composer`.
+    var send: (String) -> Bool = { _ in true }
     var stop: () -> Void = {}
     var retry: (String) -> Void = { _ in }              // message id
     var edit: (String, String) -> Void = { _, _ in }    // message id, new text
@@ -49,7 +57,13 @@ final class MacStore {
     var transcript = TranscriptState()
     var composer = ComposerState()
     var starters: [StarterState] = []
-    var notifications = NotificationSettings()
+    var notifications = NotificationSettings() {
+        didSet { if notifications != oldValue { actions.notificationsChanged() } }
+    }
+    var notice: NoticeState? = nil
+    var shownArtifact: ArtifactState? = nil
+    /// A new chat gets its id from the server after it starts: the views keep their state.
+    var renamedChats: [String: String] = [:]
     var about = AboutState(version: "0.1.0", project: URL(string: "https://github.com/paoloviviani/cerea-app")!)
 
     /// nil is a new chat.
@@ -57,6 +71,7 @@ final class MacStore {
         didSet {
             if oldValue != selection {
                 editing = nil
+                shownArtifact = nil
                 if persists { UserDefaults.standard.set(selection, forKey: "selectedChat") }
             }
         }
@@ -66,7 +81,9 @@ final class MacStore {
             if persists, drafts != oldValue { UserDefaults.standard.set(try? JSONEncoder().encode(drafts), forKey: "drafts") }
         }
     }
-    var search = ""
+    var search = "" {
+        didSet { if search != oldValue { actions.search(search) } }
+    }
     /// The chat whose title is being edited in the sidebar.
     var renaming: String? = nil
     var confirmingDelete: String? = nil
@@ -96,7 +113,10 @@ final class MacStore {
         }
         let last = UserDefaults.standard.string(forKey: "selectedChat")
         persists = true
-        if let last, sidebar.chats.contains(where: { $0.id == last }) { select(last) }
+        guard let last else { return }
+        // With a server, the list isn't there yet: the adapter opens it once it is signed in.
+        if sidebar.phase == .loading { selection = last }
+        else if sidebar.chats.contains(where: { $0.id == last }) { select(last) }
     }
 
     func select(_ id: String?) {
@@ -124,13 +144,14 @@ final class MacStore {
     func send() {
         let text = drafts[selection].trimmingCharacters(in: .whitespacesAndNewlines)
         guard canSend else { return }
-        drafts[selection] = ""
+        let chat = selection
+        drafts[chat] = ""
         toBottom += 1
-        actions.send(text)
+        if !actions.send(text) { drafts[chat] = text }
     }
 
     var canSend: Bool {
-        connection == .online && !composer.streaming && composer.attachments.allSatisfy { $0.failed == nil }
+        connection == .online && !composer.streaming && composer.attachments.allSatisfy { $0.failed == nil && !$0.uploading }
             && (!drafts[selection].allSatisfy(\.isWhitespace) || !composer.attachments.isEmpty)
     }
 }

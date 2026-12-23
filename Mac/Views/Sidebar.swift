@@ -34,7 +34,8 @@ struct SidebarView: View {
     }
 
     private var found: [ChatRowState] {
-        store.sidebar.chats.filter { $0.title.localizedStandardContains(store.search) }
+        // The server searches every chat; until it answers, the ones listed here.
+        store.sidebar.results ?? store.sidebar.chats.filter { $0.title.localizedStandardContains(store.search) }
             .sorted { ($0.updated ?? .distantPast) > ($1.updated ?? .distantPast) }
     }
 
@@ -56,6 +57,13 @@ struct SidebarView: View {
                         ForEach(groups, id: \.bucket) { group in
                             SectionHeading(title: heading(group.bucket))
                             ForEach(group.items) { ChatRow(store: store, chat: $0) }
+                        }
+                        if store.sidebar.hasMore {
+                            // Coming into view asks for the next page.
+                            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
+                                .id(store.sidebar.chats.count)
+                                .onAppear { store.actions.loadMoreChats() }
+                                .accessibilityLabel(L("Loading chats…"))
                         }
                     }
                 }

@@ -30,6 +30,12 @@ func setupText(_ problem: SetupProblem) -> String {
     case .insecure: L("Use an https address. Plain http only works on this Mac.")
     case .signInRefused: L("Sign-in was refused. Try again, or ask your administrator.")
     case .signInTimedOut: L("Sign-in took too long. Try again.")
+    case .badCertificate: L("Your Mac doesn't trust this server's certificate. Ask your administrator.")
+    case .otherAddress: L("This server calls itself by another address. Ask your administrator for the address to use.")
+    case .signInFailed: L("Sign-in didn't work. Try again.")
+    case .storage: L("Your sign-in couldn't be kept on this Mac.")
+    case .signInEnded: L("Your sign-in ended. Sign in again.")
+    case .otherAccount: L("That is another account. Using it removes this account's drafts and kept chats.")
     }
 }
 
@@ -60,6 +66,9 @@ struct SetupView: View {
                         icon: { Image(systemName: "exclamationmark.circle.fill") }
                         .textFont(12).foregroundStyle(Color.danger)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if problem == .otherAccount {
+                        Button(L("Use This Account")) { store.actions.switchAccount() }
+                    }
                 }
                 Button(action: go) {
                     HStack(spacing: 6) {
@@ -75,6 +84,7 @@ struct SetupView: View {
         }
         .navigationTitle("Cerea")
         .onAppear { address = setup.address; focused = true }
+        .onChange(of: setup.address) { _, new in address = new }
     }
 
     private func go() {

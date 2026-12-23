@@ -29,7 +29,8 @@ struct MessageView: View {
             ForEach(Array(message.blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .images(let images): ImagesView(images: images, actions: actions).frame(maxWidth: 420, alignment: .trailing)
-                case .files(let files): FilesView(files: files, alignment: .trailing)
+                case .files(let files): FilesView(files: files, alignment: .trailing, actions: actions)
+                case .failure(let failure): FailureView(failure: failure) { actions.retry(message.id) }
                 default: EmptyView()
                 }
             }

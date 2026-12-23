@@ -5,16 +5,27 @@ import SwiftUI
 struct CereaMacApp: App {
     @NSApplicationDelegateAdaptor(MacDelegate.self) private var delegate
     @State private var store: MacStore
-    private let driver: SampleDriver
+    /// Sample data, only for `--pictures`.
+    private let sample: SampleDriver?
+    private let live: LiveDriver?
 
     init() {
         let store = MacStore()
-        // Sample data until the adapter to CereaCore exists.
-        driver = SampleDriver(store: store)
-        if PictureRunner.folder == nil { store.restore() }
+        if PictureRunner.folder != nil {
+            let driver = SampleDriver(store: store)
+            sample = driver
+            live = nil
+            PictureRunner.store = store
+            PictureRunner.driver = driver
+        } else {
+            sample = nil
+            #if DEBUG
+            live = EndToEnd.driver(store: store)
+            #else
+            live = LiveDriver(store: store, system: LiveSystem())
+            #endif
+        }
         _store = State(initialValue: store)
-        PictureRunner.store = store
-        PictureRunner.driver = driver
     }
 
     var body: some Scene {
@@ -22,6 +33,7 @@ struct CereaMacApp: App {
             MacRootView(store: store)
                 .frame(minWidth: 760, minHeight: 520)
                 .background(PictureHooks())
+                .background(WindowOpener())
         }
         .defaultSize(width: 1180, height: 780)
         .windowToolbarStyle(.unified)
@@ -37,10 +49,19 @@ struct CereaMacApp: App {
 
 final class MacDelegate: NSObject, NSApplicationDelegate {
     static let mainWindow = "main"
+    @MainActor static var showMain: () -> Void = {}
     // Closing the window leaves the app in the menu bar.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationDidFinishLaunching(_ notification: Notification) {
         if PictureRunner.folder != nil { PictureRunner.start() }
+    }
+}
+
+/// Lets a click on a notification bring back a closed window.
+private struct WindowOpener: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Color.clear.onAppear { MacDelegate.showMain = { openWindow(id: MacDelegate.mainWindow) } }
     }
 }
 

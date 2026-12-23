@@ -253,7 +253,7 @@ enum PictureRunner {
         target.reflectScrolledClipView(target.contentView)
     }
 
-    private static func capture(_ window: NSWindow, to folder: URL, name: String) throws {
+    static func capture(_ window: NSWindow, to folder: URL, name: String) throws {
         // Activation can be refused while the machine settles: ask again rather than picture an idle window.
         if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
         window.displayIfNeeded()

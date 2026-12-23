@@ -1,5 +1,5 @@
 // Runs a built Cerea with its e2e stand-ins (database, model, sign-in provider) and then the Swift
-// opt-in tests against it. Copy this folder's files into the root of a Cerea checkout that was built
+// opt-in tests against it, or the program named in CEREA_RUN (the app itself). Copy this folder's files into the root of a Cerea checkout that was built
 // (`npm run build`), then there:
 //
 //     node --experimental-strip-types --no-warnings run.mjs /path/to/cerea-app [swift test filter]
@@ -50,7 +50,7 @@ const proxy = tcpServer((client) => {
 	}
 });
 
-let oidc, browser, control, web;
+let oidc, browser, control, web, app, serve;
 let code = 1;
 
 // Past the proxy: cutting the app's connections must not abort the web's send.
@@ -154,6 +154,35 @@ const actions = {
 		replies.push(sent.catch((error) => console.error("run: the web send failed", String(error))));
 		return { userMessageId, assistantMessageId, text: Array.from({ length: 80 }, (_, i) => `tok-${i} è `).join("") };
 	},
+	/** What the mock model answers next. */
+	async scenario({ key, scenario: value }) {
+		await scenario(key, value);
+		return {};
+	},
+	async release() {
+		await fetch(`${MOCK_OPENAI_ORIGIN}/__control/release`, { method: "POST" });
+		return {};
+	},
+	/** The server can't be reached until `up`. */
+	async down() {
+		for (const socket of sockets) socket.destroy();
+		await new Promise((r) => proxy.close(r));
+		return {};
+	},
+	async up() {
+		await new Promise((r) => proxy.listen(5321, "127.0.0.1", r));
+		return {};
+	},
+	/** Stops the server process and starts it again on the same database. */
+	async restart() {
+		const gone = new Promise((r) => app.once("exit", r));
+		app.kill("SIGKILL");
+		await gone;
+		for (const socket of sockets) socket.destroy();
+		serve();
+		await until(`http://127.0.0.1:${APP_PORT}/healthcheck`);
+		return {};
+	},
 	/** Breaks every connection of the app's, as a lost network does. */
 	cut() {
 		const count = sockets.size / 2;
@@ -174,21 +203,26 @@ try {
 	start(process.execPath, [...node, "tests/mock-openai.ts"]);
 	await until(`${MOCK_OPENAI_ORIGIN}/__control/health`);
 	oidc = await startMockOidc(0, { browser: { sub: "core-1", name: "Core Tester", email: "core@example.org" } });
-	start(process.execPath, ["server.js"], {
-		...process.env, ...env,
-		HOST: "127.0.0.1", PORT: String(APP_PORT), PUBLIC_ORIGIN: origin, ORIGIN: origin,
-		MONGODB_URL: E2E_MONGO_URL, MONGODB_DB_NAME: `api-real-${Date.now()}`,
-		COOKIE_NAME: "api-real",
-		OPENID_CLIENT_ID: "cerea-e2e", OPENID_CLIENT_SECRET: "cerea-e2e-secret",
-		OPENID_PROVIDER_URL: oidc.issuer, OPENID_SCOPES: "openid profile email", OPENID_NAME_CLAIM: "name",
-		CHAT_SECRET_KEY: "app-sign-in-e2e-secret-key",
-	});
+	const database = `api-real-${Date.now()}`;
+	serve = () =>
+		(app = start(process.execPath, ["server.js"], {
+			...process.env, ...env,
+			HOST: "127.0.0.1", PORT: String(APP_PORT), PUBLIC_ORIGIN: origin, ORIGIN: origin,
+			MONGODB_URL: E2E_MONGO_URL, MONGODB_DB_NAME: database,
+			COOKIE_NAME: "api-real",
+			OPENID_CLIENT_ID: "cerea-e2e", OPENID_CLIENT_SECRET: "cerea-e2e-secret",
+			OPENID_PROVIDER_URL: oidc.issuer, OPENID_SCOPES: "openid profile email", OPENID_NAME_CLAIM: "name",
+			CHAT_SECRET_KEY: "app-sign-in-e2e-secret-key",
+		}));
+	serve();
 	await new Promise((r) => proxy.listen(5321, "127.0.0.1", r));
 	await until(`${origin}/healthcheck`);
 	console.log("run: Cerea is up at", origin);
 
 	// The user's own web session, for seeding and sending.
-	browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/opt/pw-browsers/chromium" });
+	browser = await chromium.launch(
+		(process.env.CHROMIUM ?? "/opt/pw-browsers/chromium") ? { executablePath: process.env.CHROMIUM ?? "/opt/pw-browsers/chromium" } : {},
+	);
 	web = await (await browser.newContext()).newPage();
 	await web.goto(`${origin}/login?next=/`);
 	await web.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -209,8 +243,10 @@ try {
 	});
 	await new Promise((r) => control.listen(5323, "127.0.0.1", r));
 
-	const test = spawn(process.env.SWIFT ?? "/opt/swift/usr/bin/swift",
-		["test", "--package-path", `${appRepo}/Core`, "--filter", filter],
+	const [program, args] = process.env.CEREA_RUN
+		? ["/bin/sh", ["-c", process.env.CEREA_RUN]]
+		: [process.env.SWIFT ?? "/opt/swift/usr/bin/swift", ["test", "--package-path", `${appRepo}/Core`, "--filter", filter]];
+	const test = spawn(program, args,
 		{
 			env: {
 				...process.env,

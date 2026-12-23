@@ -63,13 +63,14 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
 
     struct SetupFailure: Error, CustomStringConvertible { let description: String }
 
+    /// `vendor`: script files of `vendorDirectory` the page may load under `vendor/`.
     /// `recordingProxy`: the port of a proxy on this computer to use in place of the dead one, also
     /// for the control.
     static func make(html: String, policy: SealedPolicy, layers: SealedLayers?, bridge: MCPAppBridge? = nil,
-                     vendor: [String] = [], recordingProxy: Int? = nil, frame: NSRect = NSRect(x: 0, y: 0, width: 420, height: 320)) async throws -> SealedWebView {
+                     vendor: [String] = [], vendorDirectory: String = "", recordingProxy: Int? = nil, frame: NSRect = NSRect(x: 0, y: 0, width: 420, height: 320)) async throws -> SealedWebView {
         var files: [String: (data: Data, type: String)] = ["/index.html": (Data(html.utf8), "text/html")]
         for name in vendor {
-            let data = try Data(contentsOf: URL(fileURLWithPath: TrialPaths.vendorWeb + "/" + name))
+            let data = try Data(contentsOf: URL(fileURLWithPath: vendorDirectory + "/" + name))
             files["/vendor/" + name] = (data, "text/javascript")
         }
         let view = SealedWebView(policy: policy, layers: layers, files: files, bridge: bridge)
@@ -95,7 +96,7 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
             if layers.contains(.proxy), recordingProxy == nil {
                 // A proxy nothing can connect to (a multicast address refuses TCP), with no way
                 // round it. Connections to this computer's own addresses do not go through it.
-                // Declared hosts would need `excludedDomains`; this trial declares none.
+                // Declared hosts would need `excludedDomains`; none are declared so far.
                 var proxy = ProxyConfiguration(httpCONNECTProxy: NWEndpoint.hostPort(host: "224.0.0.1", port: 9))
                 proxy.allowFailover = false
                 configuration.websiteDataStore.proxyConfigurations = [proxy]
@@ -278,7 +279,7 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
             send(reply)
         case .callTool(let id, _, let argumentsJSON):
             toolCalls += 1
-            // The one tool of the sample app: add two numbers.
+            // The one tool of the trial's sample app: add two numbers.
             let arguments = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any]
             if let a = arguments?["a"] as? Int, let b = arguments?["b"] as? Int,
                abs(a) < 1_000_000, abs(b) < 1_000_000 {

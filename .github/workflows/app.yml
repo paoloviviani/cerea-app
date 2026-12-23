@@ -110,3 +110,102 @@ jobs:
         with:
           name: logs
           path: logs/
+
+  # The built app against a real Cerea with its stand-ins (database in memory, mock model and
+  # sign-in provider), on the same Mac. It walks through the app and pictures its own window.
+  e2e:
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 45
+    env:
+      SERVER_REF: claude/api-send
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: app
+      - uses: actions/checkout@v5
+        with:
+          repository: paoloviviani/Cerea
+          ref: ${{ env.SERVER_REF }}
+          path: server
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the app
+        working-directory: app
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+          if ! xcodebuild -project CereaPad.xcodeproj -scheme CereaMac -destination 'platform=macOS' \
+              -derivedDataPath build/mac CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/build.log" 2>&1; then
+            grep -E 'error:|BUILD FAILED' "$RUNNER_TEMP/build.log" | sed "s|$PWD/||" | awk '!seen[$0]++' | head -80
+            exit 1
+          fi
+          codesign --force --deep --sign - build/mac/Build/Products/Debug/Cerea.app
+      - name: Build the server
+        working-directory: server
+        run: |
+          git rev-parse HEAD
+          npm ci > "$RUNNER_TEMP/npm.log" 2>&1 || { tail -40 "$RUNNER_TEMP/npm.log"; exit 1; }
+          npm run build > "$RUNNER_TEMP/web.log" 2>&1 || { tail -40 "$RUNNER_TEMP/web.log"; exit 1; }
+          npx playwright install chromium
+          cp ../app/scripts/real-server/*.mjs .
+      - name: Walk through the app
+        timeout-minutes: 15
+        working-directory: server
+        run: |
+          out="$GITHUB_WORKSPACE/e2e"
+          mkdir -p "$out/pictures" "$out/logs"
+          clang -fobjc-arc -framework Foundation -framework CoreGraphics ../app/scripts/retina-display.m -o "$RUNNER_TEMP/retina" \
+            && { "$RUNNER_TEMP/retina" > "$out/logs/display.log" 2>&1 & display=$!; sleep 6; }
+          sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
+          # The "browser" the app opens for sign-in.
+          printf '#!/bin/sh\ncd "%s" && CHROMIUM= CEREA_APP_NAME=Cerea exec "%s" drive.mjs "$1" allow >> "%s" 2>&1\n' \
+            "$PWD" "$(which node)" "$out/logs/browser.log" > "$RUNNER_TEMP/browser.sh"
+          chmod +x "$RUNNER_TEMP/browser.sh"
+          : > "$out/logs/app.log"
+          export CHROMIUM=
+          export CEREA_RUN="open -n -W --stdout '$out/logs/app.log' --stderr '$out/logs/app.log' \
+            '$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app' --args \
+            --e2e '$out/pictures' --server http://127.0.0.1:5321 --control http://127.0.0.1:5323 \
+            --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/data' \
+            -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES"
+          node --experimental-strip-types --no-warnings run.mjs "$GITHUB_WORKSPACE/app" || true
+          kill "${display:-}" 2>/dev/null || true
+          cat "$out/logs/browser.log" || true
+          grep -E '^e2e:' "$out/logs/app.log" || tail -60 "$out/logs/app.log"
+          grep -q '^e2e: done' "$out/logs/app.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e
+          path: e2e/
+
+  # The app to try on a real Mac: one zip per processor, signed ad hoc (no developer account).
+  package:
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and zip
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+          mkdir -p out
+          for arch in arm64 x86_64; do
+            if ! xcodebuild -project CereaPad.xcodeproj -scheme CereaMac -configuration Release \
+                -destination 'generic/platform=macOS' -derivedDataPath "build/$arch" \
+                ARCHS=$arch ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build > "$arch.log" 2>&1; then
+              grep -E 'error:|BUILD FAILED' "$arch.log" | sed "s|$PWD/||" | awk '!seen[$0]++' | head -80
+              exit 1
+            fi
+            app="build/$arch/Build/Products/Release/Cerea.app"
+            codesign --force --deep --sign - "$app"
+            codesign --verify --deep --strict "$app"
+            lipo -archs "$app/Contents/MacOS/Cerea"
+            ditto -c -k --sequesterRsrc --keepParent "$app" "out/Cerea-$arch.zip"
+          done
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cerea-mac
+          path: out/

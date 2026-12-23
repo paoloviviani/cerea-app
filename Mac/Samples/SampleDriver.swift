@@ -99,7 +99,7 @@ final class SampleDriver {
         }
         actions.loadEarlier = { [weak self] in self?.store.transcript.hasEarlier = false }
         actions.send = { [weak self] text in
-            guard let self else { return }
+            guard let self else { return false }
             if store.selection == nil {
                 let id = nextID()
                 store.sidebar.chats.insert(ChatRowState(id: id, title: String(text.prefix(60)), updated: Date()), at: 0)
@@ -116,6 +116,7 @@ final class SampleDriver {
                                                           model: store.composer.model?.name, streaming: true))
             keep()
             stream(into: answer)
+            return true
         }
         actions.stop = { [weak self] in
             guard let self else { return }

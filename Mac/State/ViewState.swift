@@ -22,6 +22,7 @@ struct SetupState: Equatable {
 enum SetupProblem: Equatable {
     case invalidAddress, unreachable, notCerea, needsUpdate, insecure
     case signInRefused, signInTimedOut
+    case badCertificate, otherAddress, signInFailed, storage, signInEnded, otherAccount
 }
 
 struct CertificateState: Equatable {
@@ -60,6 +61,10 @@ struct SidebarState: Equatable {
     var phase: ListPhase = .loaded
     var projects: [ProjectState] = []
     var chats: [ChatRowState] = []
+    /// Older chats not listed yet.
+    var hasMore = false
+    /// The server's answer to a search; nil while there is none.
+    var results: [ChatRowState]? = nil
 }
 
 // MARK: - Transcript
@@ -108,6 +113,7 @@ enum BlockState: Equatable {
     case task(TaskCardState)
     case approval(ApprovalState)
     case question(QuestionState)
+    case artifact(ArtifactState)
     case failure(FailureState)
     /// A quiet line such as "Stopped".
     case stopped
@@ -143,12 +149,25 @@ struct ImageState: Identifiable, Equatable {
     var id: String
     var name: String
     var data: Data?
+    var available = false
+}
+
+struct ArtifactState: Identifiable, Equatable {
+    var id: String
+    var title: String
+    /// html, svg, code, markdown and so on.
+    var kind: String
+    var language: String? = nil
+    var content: String
+    var complete = true
 }
 
 struct FileState: Identifiable, Equatable {
     var id: String
     var name: String
     var detail: String
+    /// It can be opened and saved.
+    var available = false
 }
 
 struct SubAgentState: Identifiable, Equatable {
@@ -171,6 +190,8 @@ struct FailureState: Equatable {
     /// The reason in the user's words, as the server gives it.
     var reason: String
     var canRetry = true
+    /// Nil: "The reply failed".
+    var title: String? = nil
 }
 
 // MARK: - Asks
@@ -207,16 +228,27 @@ struct ApprovalState: Identifiable, Equatable {
     var status: AskStatus = .open
 }
 
+struct OptionState: Equatable, ExpressibleByStringLiteral {
+    var value: String
+    var label: String
+    var help: String? = nil
+
+    init(value: String, label: String, help: String? = nil) { self.value = value; self.label = label; self.help = help }
+    init(stringLiteral text: String) { self.init(value: text, label: text) }
+}
+
 struct FieldState: Identifiable, Equatable {
     enum Kind: Equatable {
         case text(placeholder: String)
-        case choice(options: [String], multiple: Bool, other: String?)
+        case choice(options: [OptionState], multiple: Bool, other: String?)
         case toggle
     }
     var id: String
     var label: String
     var kind: Kind
     var required = true
+    var help: String? = nil
+    var initial: [String] = []
 }
 
 struct QuestionState: Identifiable, Equatable {
@@ -228,6 +260,12 @@ struct QuestionState: Identifiable, Equatable {
     var fields: [FieldState] = []
     var actions: [ActionState]
     var status: AskStatus = .open
+    var notes: [String] = []
+    var facts: [FactState] = []
+    var risks: [String] = []
+    var arguments: String? = nil
+    var expires: Date? = nil
+    var picture: Data? = nil
 }
 
 // MARK: - Composer
@@ -244,6 +282,7 @@ struct ConnectorState: Identifiable, Equatable {
     var name: String
     var on: Bool
     var needsSignIn = false
+    var locked = false
 }
 
 struct AttachmentState: Identifiable, Equatable {
@@ -252,6 +291,8 @@ struct AttachmentState: Identifiable, Equatable {
     var detail: String
     var thumbnail: Data? = nil
     var failed: String? = nil
+    /// Still on its way to the server.
+    var uploading = false
 }
 
 enum DictationState: Equatable { case hidden, ready, recording }
@@ -282,8 +323,16 @@ struct NotificationSettings: Equatable {
     var approvals = true
     var sessions = false
     var sound = true
+    /// Agent sessions can be told apart.
+    var hasSessions = true
     /// Turned off for Cerea in System Settings.
     var blocked = false
+}
+
+/// A short message over the window.
+struct NoticeState: Identifiable, Equatable {
+    var id: Int
+    var text: String
 }
 
 struct AboutState: Equatable {

@@ -71,7 +71,9 @@ struct MacSettingsView: View {
             Section(L("Notify me when")) {
                 Toggle(L("A reply is ready"), isOn: $store.notifications.replies)
                 Toggle(L("Something waits for my approval or answer"), isOn: $store.notifications.approvals)
-                Toggle(L("An agent session finishes"), isOn: $store.notifications.sessions)
+                if store.notifications.hasSessions {
+                    Toggle(L("An agent session finishes"), isOn: $store.notifications.sessions)
+                }
             }
             Section {
                 Toggle(L("Play a sound"), isOn: $store.notifications.sound)

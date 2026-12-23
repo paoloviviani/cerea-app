@@ -27,7 +27,7 @@ struct ChatDetail: View {
                     TranscriptView(chat: store.selection, state: store.transcript, toBottom: store.toBottom,
                                    editing: $store.editing, hovered: store.hovered, actions: store.actions)
                         // A new view per chat: folds and scroll position do not carry over.
-                        .id(store.selection)
+                        .id(store.selection.map { store.renamedChats[$0] ?? $0 })
                 }
                 if store.transcript.phase == .ready {
                     ComposerView(store: store)
