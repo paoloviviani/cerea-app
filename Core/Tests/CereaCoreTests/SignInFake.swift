@@ -110,6 +110,9 @@ final class FakeCerea: @unchecked Sendable {
     var hold: DispatchSemaphore?
     var held: (@Sendable () -> Void)?
     var holdPath = "/auth/token"
+    /// Keeps a connection open after an API answer, as a real server does. Linux's URLSession can
+    /// stall when many connections open and close at once.
+    var keepAlive = false
     /// Nil falls through to the routes above.
     var routes: (@Sendable (Request) -> Reply?)?
 
@@ -127,7 +130,7 @@ final class FakeCerea: @unchecked Sendable {
                 guard LeakListener.readable(socket) else { continue }
                 let client = accept(socket, nil, nil)
                 if client >= 0, !LeakListener.withoutSIGPIPE(client) { close(client); continue }
-                if client >= 0 { Thread { self.serve(client); close(client) }.start() }
+                if client >= 0 { Thread { while self.serve(client) {}; close(client) }.start() }
             }
             close(socket)
             closed.signal()
@@ -319,25 +322,29 @@ final class FakeCerea: @unchecked Sendable {
         return reply
     }
 
-    private func respond(_ client: Int32, _ r: Request, _ reply: Reply) {
+    /// Whether the connection stays open for another request.
+    private func respond(_ client: Int32, _ r: Request, _ reply: Reply) -> Bool {
         var head = "HTTP/1.1 \(reply.status) X\r\n" + reply.headers.map { $0 + "\r\n" }.joined()
         if reply.stream == nil, !reply.headers.contains(where: { $0.hasPrefix("Content-Length:") }) {
             head += "Content-Length: \(reply.body.count)\r\n"
         }
-        head += "Connection: close\r\n\r\n"
+        let keep = reply.stream == nil && locked { keepAlive }
+        head += "Connection: \(keep ? "keep-alive" : "close")\r\n\r\n"
         let out = FakeStream(client: client, server: self)
-        guard out.write(Data(head.utf8)) else { return }
-        if let stream = reply.stream { stream(out) }
-        else if r.method != "HEAD" { _ = out.write(reply.body) }
+        guard out.write(Data(head.utf8)) else { return false }
+        if let stream = reply.stream { stream(out); return false }
+        if r.method != "HEAD", !out.write(reply.body) { return false }
+        return keep
     }
 
-    private func serve(_ client: Int32) {
+    private func serve(_ client: Int32) -> Bool {
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
         var request: Request?
         while request == nil {
+            while !LeakListener.readable(client) { if isStopping { return false } }
             let n = recv(client, &buffer, buffer.count, 0)
-            if n <= 0 { return }
+            if n <= 0 { return false }
             data.append(contentsOf: buffer[0..<n])
             guard let end = data.range(of: Data("\r\n\r\n".utf8)) else { continue }
             var lines = String(decoding: data[..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
@@ -363,9 +370,10 @@ final class FakeCerea: @unchecked Sendable {
             return (status, headers, body, lose, waits ? hold : nil, waits ? self.held : nil)
         }
         if let gate { held?(); gate.wait() }
-        if lose { return }
+        if lose { return false }
         LeakListener.write(client, "HTTP/1.1 \(status) X\r\n" + headers.map { $0 + "\r\n" }.joined()
             + "Content-Length: \(body.utf8.count)\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n\(body)")
+        return false
     }
 }
 
