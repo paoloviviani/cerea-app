@@ -90,6 +90,8 @@ public final class ChatEngine {
 
     enum Key {
         static let server = "server", signedIn = "signedIn", account = "account", model = "model", leaving = "leaving"
+        /// The server being left whose certificate goes once signed out of it.
+        static let forgetting = "forgetting"
     }
 
     static func shown(_ server: String) -> String {
@@ -115,7 +117,7 @@ public final class ChatEngine {
     public func start() {
         // A sign-out that was cut off is finished first.
         if let leaving = env.preferences.string(Key.leaving) {
-            signInTask = Task { await finishSignOut(leaving) }
+            signInTask = Task { await leave(leaving) }
             if leaving == env.preferences.string(Key.server), env.preferences.string(Key.signedIn) == nil { return changed() }
         }
         guard let server = env.preferences.string(Key.server) else { return }
@@ -146,15 +148,9 @@ public final class ChatEngine {
             env.preferences.set(nil, forKey: Key.account)
             env.preferences.set(nil, forKey: Key.model)
             env.preferences.set(old, forKey: Key.leaving)
-            let leftByChoice = changingServer
-            Task {
-                await finishSignOut(old)
-                // Signed out there: the trust in it has done its work. A sign-out to be tried again keeps it.
-                if leftByChoice, env.preferences.string(Key.leaving) != old, let at = Self.place(old),
-                   env.preferences.string(Key.server).flatMap(Self.place).map({ $0 != at }) ?? false {
-                    forgetTrust(at)
-                }
-            }
+            // Kept on disk: the app may quit before the sign-out there ends.
+            env.preferences.set(changingServer ? old : nil, forKey: Key.forgetting)
+            Task { await leave(old) }
             wipe()
         }
         changingServer = false
@@ -408,6 +404,18 @@ public final class ChatEngine {
         phase = .setup(LiveSetup(address: address))
         changed()
         Task { await finishSignOut(session.server.absoluteString, session) }
+    }
+
+    /// Ends the sign-in at a server moved away from.
+    private func leave(_ old: String) async {
+        await finishSignOut(old)
+        // Signed out there: the trust in it has done its work, if the user chose to leave. A sign-out
+        // to be tried again keeps it.
+        guard env.preferences.string(Key.forgetting) == old, env.preferences.string(Key.leaving) != old else { return }
+        env.preferences.set(nil, forKey: Key.forgetting)
+        if let at = Self.place(old), let now = env.preferences.string(Key.server).flatMap(Self.place), now != at {
+            forgetTrust(at)
+        }
     }
 
     private func finishSignOut(_ server: String, _ held: SignInSession? = nil) async {

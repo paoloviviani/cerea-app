@@ -49,6 +49,95 @@ final class CertificateChoiceTests: LiveFixCase {
         fake = first
     }
 
+    /// Another server, with the trust in the one now used.
+    private func other() throws -> FakeCerea {
+        let other = try FakeCerea(clock: TestClock())
+        other.set { $0.keepAlive = true; $0.routes = { [chats] in chats.handle($0) } }
+        return other
+    }
+
+    /// Each launch of the app has its own session.
+    private func ownSessions(unreachable: @escaping () -> String? = { nil }) {
+        configure = { env in
+            env.session = { address, store in
+                if address == unreachable() { throw SignInError.unavailable(retryAfter: nil) }
+                return try SignInSession(server: SignInDiscovery.serverAddress(address), store: store, now: { Date() })
+            }
+        }
+        make()
+    }
+
+    func testAQuitBeforeTheOldSignOutEndsStillForgetsTheCertificate() async throws {
+        ownSessions()
+        await signIn()
+        let first = fake!, port = first.port
+        try trust.trust(host: "127.0.0.1", port: port, fingerprint: "aa")
+        let second = try other()
+        defer { second.stop(); fake = first }
+        let gate = DispatchSemaphore(value: 0)
+        fake = second
+        await withCheckedContinuation { (arrived: CheckedContinuation<Void, Never>) in
+            first.set { $0.holdPath = "/auth/revoke"; $0.hold = gate; $0.held = { arrived.resume() } }
+            engine.changeServer()
+            engine.submitServer(second.issuer)
+        }
+        await until { $0.phase == .signedIn && $0.account.server == second.issuer }
+        XCTAssertEqual(trust.pin(host: "127.0.0.1", port: port), "aa")
+        first.set { $0.hold = nil; $0.held = nil }
+        // "Quit" here: the next launch.
+        engine.suspend()
+        make()
+        engine.start()
+        await eventually { self.preferences.values["leaving"] == nil }
+        await roundTrip()
+        XCTAssertNil(trust.pin(host: "127.0.0.1", port: port))
+        gate.signal()
+    }
+
+    /// A sign-out to be tried again needs the certificate; it goes once one has got through.
+    func testTheTrustStaysWhileTheOldSignOutIsStillToBeDone() async throws {
+        var down: String?
+        ownSessions(unreachable: { down })
+        await signIn()
+        let first = fake!, port = first.port
+        try trust.trust(host: "127.0.0.1", port: port, fingerprint: "aa")
+        let second = try other()
+        defer { second.stop(); fake = first }
+        fake = second
+        engine.changeServer()
+        down = first.issuer
+        engine.submitServer(second.issuer)
+        await until { $0.phase == .signedIn && $0.account.server == second.issuer }
+        await roundTrip()
+        XCTAssertEqual(preferences.values["leaving"], first.issuer)
+        XCTAssertEqual(trust.pin(host: "127.0.0.1", port: port), "aa")
+        down = nil
+        engine.suspend()
+        make()
+        engine.start()
+        await eventually { self.preferences.values["leaving"] == nil }
+        await roundTrip()
+        XCTAssertNil(trust.pin(host: "127.0.0.1", port: port))
+    }
+
+    /// Another server typed after the sign-in ended: the user did not choose to leave the first one.
+    func testAServerNotLeftByChoiceKeepsItsTrust() async throws {
+        await signIn()
+        let first = fake!, port = first.port
+        try trust.trust(host: "127.0.0.1", port: port, fingerprint: "aa")
+        first.endAll()
+        engine.reload()
+        await until { problem($0) == .signInEnded }
+        let second = try other()
+        defer { second.stop(); fake = first }
+        fake = second
+        engine.submitServer(second.issuer)
+        await until { $0.phase == .signedIn && $0.account.server == second.issuer }
+        await eventually { self.preferences.values["leaving"] == nil }
+        await roundTrip()
+        XCTAssertEqual(trust.pin(host: "127.0.0.1", port: port), "aa")
+    }
+
     /// A server with a trusted certificate of its own that is down is not said to be untrusted.
     func testATrustedServerThatIsDownIsNotCalledUntrusted() async throws {
         configure = { $0.diagnose = { _ in .badCertificate } }
