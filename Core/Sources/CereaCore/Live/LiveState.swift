@@ -15,6 +15,8 @@ public struct LiveSetup: Equatable, Sendable {
     public var problem: LiveSetupProblem? = nil
     /// An account is signed in: the screen can be left again.
     public var canReturn = false
+    /// The server's certificate, to be trusted or not.
+    public var certificate: LiveCertificate? = nil
     public init(address: String = "", checking: Bool = false, problem: LiveSetupProblem? = nil) {
         self.address = address; self.checking = checking; self.problem = problem
     }
@@ -28,6 +30,19 @@ public enum LiveSetupProblem: Equatable, Sendable {
     case signInEnded
     /// Another account signed in; nothing was replaced. `switchAccount` takes it.
     case otherAccount
+    /// Signed out here; the server could not be told.
+    case removedHereOnly
+    /// The sign-in could not be removed from this device.
+    case signOutFailed
+}
+
+public struct LiveCertificate: Equatable, Sendable {
+    public var host: String
+    public var port: Int
+    /// SHA-256 in hex.
+    public var fingerprint: String
+    /// The one trusted before, when this is another.
+    public var previous: String? = nil
 }
 
 public enum LiveConnection: Equatable, Sendable { case online, connecting, offline }
@@ -112,6 +127,8 @@ public enum LiveBlock: Equatable, Sendable {
     case subAgent(LiveSubAgent)
     case task(LiveTask)
     case artifact(LiveArtifact)
+    /// Earlier messages are being, or were, summarised for the model.
+    case compaction(running: Bool)
     case ask(LiveAsk)
     case failure(reason: String, canRetry: Bool)
     /// A message that was not sent; "try again" sends it with the same ids.
@@ -199,6 +216,13 @@ public struct LiveField: Identifiable, Equatable, Sendable {
     public var initial: [String] = []
 }
 
+/// What saying yes lets happen, or (not `warns`) only where the ask comes from.
+public struct LiveRisk: Equatable, Sendable {
+    public var label: String
+    public var warns: Bool
+    public init(_ label: String, warns: Bool = true) { self.label = label; self.warns = warns }
+}
+
 /// An approval or a question, with every field the server gives.
 public struct LiveAsk: Identifiable, Equatable, Sendable {
     public var id: String
@@ -208,7 +232,7 @@ public struct LiveAsk: Identifiable, Equatable, Sendable {
     public var tool: String? = nil
     public var notes: [String] = []
     public var facts: [[String]] = []
-    public var risks: [String] = []
+    public var risks: [LiveRisk] = []
     public var message: String? = nil
     public var arguments: String? = nil
     public var url: String? = nil
@@ -217,6 +241,13 @@ public struct LiveAsk: Identifiable, Equatable, Sendable {
     public var actions: [LiveAction] = []
     public var expires: Date? = nil
     public var status: LiveAskStatus = .open
+}
+
+extension LiveAsk {
+    /// Who asks, when the title does not already name it.
+    public var source: String? {
+        (askedBy ?? server ?? tool).flatMap { title.localizedCaseInsensitiveContains($0) ? nil : $0 }
+    }
 }
 
 // MARK: Composer
@@ -261,7 +292,7 @@ public struct LiveComposer: Equatable, Sendable {
 /// Why something the user asked for did not happen. The app words it.
 public enum LiveProblem: Equatable, Sendable {
     case offline, replyRunning, tooLarge, unsupportedFile, rateLimited, limitReached, gone, fileWithheld
-    case alreadyAnswered
+    case alreadyAnswered, modelGone, chatChanged
     /// The server's words for the user.
     case server(String)
     case other
@@ -284,6 +315,16 @@ public struct LiveNotification: Equatable, Sendable {
     public var chatID: String
     public var title: String
     public var kind: Kind
+    /// Whose chat it is: a click is ignored for another account.
+    public var account = ""
+}
+
+/// Words that did not reach the server, to be put back where they were typed.
+public struct UnsentText: Equatable, Sendable {
+    /// Nil: the new chat.
+    public var chatID: String?
+    public var text: String
+    public init(chatID: String?, text: String) { self.chatID = chatID; self.text = text }
 }
 
 public struct LiveState: Equatable, Sendable {

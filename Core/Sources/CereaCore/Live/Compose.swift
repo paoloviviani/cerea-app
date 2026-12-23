@@ -75,16 +75,24 @@ extension Account {
         let before = chat.conversation
         if var next = chat.conversation { shown(&next); chat.conversation = next }
         changed()
-        Task { [weak self] in
-            guard let self else { return }
+        let previous = chat.changing
+        changesMade += 1
+        let number = changesMade
+        chat.changing = Task { [weak self] () -> Bool in
+            _ = await previous?.value
+            guard let self else { return false }
+            var done = false
             switch await attempt({ try await self.client.change(conversation: chat.id, patch) }) {
-            case .success(let conversation): chat.conversation = conversation
+            case .success(let conversation): chat.conversation = conversation; done = true
             case .failure(let error):
                 chat.conversation = before
                 engine.show(what, engine.problem(error))
-            case nil: return
+            case nil: return false
             }
+            // A later change waits on this one, so only the last clears it.
+            if changesMade == number { chat.changing = nil }
             changed()
+            return done
         }
     }
 
@@ -197,6 +205,8 @@ extension Account {
         guard !streaming, held.allSatisfy(\.ready), !text.isEmpty || !held.isEmpty else { return false }
         let chat: Chat
         if let open = openChat {
+            // What it would follow is not known yet.
+            guard open.loaded else { return false }
             chat = open
             chat.attachments = []
         } else {
@@ -207,6 +217,7 @@ extension Account {
             chats[chat.id] = chat
             openID = chat.id
         }
+        chat.moves += 1
         let message = OutgoingMessage(conversationID: chat.id, text: text, parentID: chat.path.last?.id,
                                       uploadIDs: held.compactMap(\.uploadID))
         let files = held.map {
@@ -214,60 +225,122 @@ extension Account {
                         withheld: nil, pages: nil, durationSeconds: nil, extractionError: nil)
         }
         held.forEach(discard)
-        chat.pending[message.replyID] = PendingSend(message: message, files: files)
-        deliver(chat, message.replyID)
+        add(PendingSend(message: message, files: files), to: chat)
         return true
     }
 
-    func edit(_ target: String, _ text: String) {
-        guard let chat = openChat, !text.allSatisfy(\.isWhitespace) else { return }
-        // One that was never sent is just sent with the new words.
+    private func add(_ send: PendingSend, to chat: Chat) {
+        var send = send
+        if send.order == 0 { sends += 1; send.order = sends }
+        chat.pending[send.message.replyID] = send
+        deliver(chat, send.message.replyID)
+    }
+
+    /// False when it was not taken, so the editor keeps the words.
+    @discardableResult
+    func edit(_ target: String, _ text: String) -> Bool {
+        guard let chat = openChat, !text.allSatisfy(\.isWhitespace) else { return false }
+        // One that did not get through is sent with the new words; one on its way is not touched.
         if let (reply, send) = chat.pending.first(where: { $0.value.message.messageID == target }) {
-            var message = send.message
-            message.text = text
-            message.messageID = Self.newID()
-            message.replyID = Self.newID()
-            drop(chat, reply)
-            chat.pending[message.replyID] = PendingSend(message: message, files: send.files)
-            return deliver(chat, message.replyID)
+            guard send.problem != nil, send.task == nil, !streaming else { return false }
+            resend(chat, reply, text: text)
+            return true
         }
-        guard !streaming, let original = chat.tree[target], original.role.known == .user else { return }
-        let message = OutgoingMessage(conversationID: chat.id, text: text, parentID: original.parentId, mode: .edit,
-                                      targetID: target)
-        chat.pending[message.replyID] = PendingSend(message: message, files: original.files)
-        deliver(chat, message.replyID)
+        guard !streaming, let original = chat.tree[target], original.role.known == .user else { return false }
+        chat.moves += 1
+        add(PendingSend(message: edition(of: original, text, in: chat), files: original.files), to: chat)
+        return true
+    }
+
+    /// A message written again as a new branch, with its files.
+    private func edition(of original: Message, _ text: String, in chat: Chat) -> OutgoingMessage {
+        var message = OutgoingMessage(conversationID: chat.id, text: text, parentID: original.parentId, mode: .edit,
+                                      targetID: original.id)
+        message.files = original.files.compactMap { file in
+            guard let id = file.fileId, let version = file.versionId else { return nil }
+            return .init(fileID: id, versionID: version)
+        }
+        return message
     }
 
     /// Asks a reply again, or sends again what was not sent.
     func retry(_ id: String) {
-        guard let chat = openChat else { return }
+        guard let chat = openChat, !streaming else { return }
         if let (reply, send) = chat.pending.first(where: { $0.key == id || $0.value.message.messageID == id }) {
-            guard send.problem != nil else { return }
-            var message = send.message
-            // Ids the server holds for something else, or a branch that has moved on: new ones.
-            if send.problem == .replyRunning || send.problem == .gone {
-                drop(chat, reply)
-                message.messageID = Self.newID()
-                message.replyID = Self.newID()
-                if message.mode == .send { message.parentID = chat.path.last?.id }
-                chat.pending[message.replyID] = PendingSend(message: message, files: send.files)
-            }
-            return deliver(chat, message.replyID)
+            guard send.problem != nil, send.task == nil else { return }
+            return resend(chat, reply, text: nil)
         }
-        guard !streaming, let original = chat.tree[id], original.role.known == .assistant else { return }
+        guard let original = chat.tree[id], original.role.known == .assistant else { return }
         let message = OutgoingMessage(conversationID: chat.id, text: "", parentID: original.parentId, mode: .retry,
                                       targetID: id)
-        chat.pending[message.replyID] = PendingSend(message: message)
-        deliver(chat, message.replyID)
+        chat.moves += 1
+        add(PendingSend(message: message), to: chat)
+    }
+
+    /// Sends again what did not get through, with new words when `text` is given. Where the server
+    /// may have the earlier try, the chat is read first.
+    private func resend(_ chat: Chat, _ reply: String, text: String?) {
+        guard let send = chat.pending[reply] else { return }
+        chat.moves += 1
+        chat.pending[reply]?.task = Task { [weak self] in
+            guard let self else { return }
+            var read = Read.done
+            if send.uncertain, !chat.isNew {
+                repeat { read = await self.read(chat) } while read == .stale && !closed
+            }
+            guard !closed, !Task.isCancelled, read != .gone else { return }
+            guard var now = chat.pending[reply] else {
+                // The server has it. New words go on top of it.
+                if let text, let original = chat.tree[send.message.messageID] {
+                    add(PendingSend(message: edition(of: original, text, in: chat), files: original.files), to: chat)
+                }
+                return changed()
+            }
+            now.task = nil
+            var message = now.message
+            if let text {
+                message.text = text
+                // Words that changed are another message.
+                if now.uncertain { now.earlier = now.earlier ?? message.messageID }
+                now.newIDs = true
+            }
+            if read == .failed {
+                // Not known whether the earlier try arrived: the words wait, under their own ids.
+                if text != nil {
+                    chat.pending[reply] = nil
+                    let kept = renumbered(now, message)
+                    chat.pending[kept.message.replyID] = kept
+                }
+                return changed()
+            }
+            if let earlier = now.earlier, let held = chat.tree[earlier] {
+                message = edition(of: held, message.text, in: chat)
+                now.files = held.files
+                now.newIDs = false
+            } else if message.mode == .send, message.parentID != chat.path.last?.id {
+                // What it follows is the last the server has now.
+                message.parentID = chat.path.last?.id
+                now.newIDs = true
+            }
+            chat.pending[reply] = nil
+            add(renumbered(now, message), to: chat)
+        }
+        changed()
+    }
+
+    /// The send with `message`, under new ids when the old ones can't be used again.
+    private func renumbered(_ send: PendingSend, _ message: OutgoingMessage) -> PendingSend {
+        var send = send, message = message
+        if send.newIDs, message.replyID == send.message.replyID {
+            message.messageID = Self.newID()
+            message.replyID = Self.newID()
+        }
+        send.newIDs = false
+        send.message = message
+        return send
     }
 
     static func newID() -> String { UUID().uuidString.lowercased() }
-
-    private func drop(_ chat: Chat, _ reply: String) {
-        guard let send = chat.pending.removeValue(forKey: reply) else { return }
-        chat.tree.remove(send.message.mode == .retry ? reply : send.message.messageID)
-        chat.leaf = send.message.parentID.flatMap { chat.tree[$0] == nil ? nil : $0 }
-    }
 
     /// The message as it will look, before the server has it.
     private func show(_ send: PendingSend, in chat: Chat) {
@@ -278,9 +351,7 @@ extension Account {
         now.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let at = now.string(from: Date())
         if message.mode != .retry {
-            var user = Message(id: message.messageID, parentId: message.parentID, role: .user,
-                               parts: [MessagePart(id: "p0", type: .text, text: message.text, complete: true)])
-            user.files = send.files
+            var user = Self.asShown(send)
             user.createdAt = at
             chat.tree.insert([user])
             parent = message.messageID
@@ -289,22 +360,40 @@ extension Account {
         reply.createdAt = at
         chat.tree.insert([reply])
         chat.leaf = message.replyID
+        chat.epoch += 1
+    }
+
+    static func asShown(_ send: PendingSend) -> Message {
+        var user = Message(id: send.message.messageID, parentId: send.message.parentID, role: .user,
+                           parts: [MessagePart(id: "p0", type: .text, text: send.message.text, complete: true)])
+        user.files = send.files
+        return user
     }
 
     private func deliver(_ chat: Chat, _ reply: String) {
         guard var send = chat.pending[reply] else { return }
         send.problem = nil
+        send.stopRequested = false
+        send.waiting = false
+        send.before = chat.leaf
         show(send, in: chat)
         chat.pending[reply] = send
         chat.pending[reply]?.task = Task { [weak self] in
             guard let self else { return }
-            if chat.isNew, !(await make(chat)) { return fail(chat, reply) }
-            guard !closed, var message = chat.pending[reply]?.message else { return }
+            if chat.isNew, let problem = await make(chat) { return fail(chat, reply, problem, uncertain: false) }
+            // The model or effort the user just chose.
+            if let changing = chat.changing, !(await changing.value) { return fail(chat, reply, .other, uncertain: false) }
+            guard !closed, !Task.isCancelled, var message = chat.pending[reply]?.message else { return }
             message.conversationID = chat.id
-            switch await attempt({ try await self.sender.send(message) }) {
+            let sender = sender
+            let outcome = await attempt {
+                try await sender.send(message, waiting: { [weak self] in await self?.waitsForNetwork(chat, reply) })
+            }
+            switch outcome {
             case .success(let sent):
                 let stop = chat.pending.removeValue(forKey: reply)?.stopRequested ?? false
-                if var held = chat.tree[sent.replyID] {
+                chat.epoch += 1
+                if var held = chat.tree[sent.replyID], held.parts.isEmpty {
                     held.eventNumber = sent.eventNumber
                     chat.tree.insert([held])
                 }
@@ -313,7 +402,14 @@ extension Account {
                 refresh(chat)
                 refreshList()
             case .failure(let error):
-                return fail(chat, reply, engine.problem(error))
+                let code = (error as? APIError)?.code.known
+                if let code, [.send_mismatch, .id_in_use, .reply_running, .gone].contains(code) {
+                    chat.pending[reply]?.newIDs = true
+                }
+                let problem = engine.problem(error)
+                fail(chat, reply, problem, uncertain: Self.mayHaveArrived(error))
+                if code == .message_not_found { refresh(chat) }
+                return
             case nil: return
             }
             changed()
@@ -321,15 +417,35 @@ extension Account {
         changed()
     }
 
-    /// The new chat on the server, with the choices made for it.
-    private func make(_ chat: Chat) async -> Bool {
+    static func mayHaveArrived(_ error: any Error) -> Bool {
+        if let error = error as? SignInError, case .unavailable = error { return true }
+        if let error = error as? APIError { return error.status >= 500 || error.code == .bad_response }
+        return false
+    }
+
+    /// The new chat on the server, with the choices made for it. Nil when it is made.
+    private func make(_ chat: Chat) async -> LiveProblem? {
         guard let model = defaultModel else {
             engine.show(.model, .other)
-            return false
+            return .other
         }
         let key = chat.createKey
-        switch await attempt({ try await self.client.createConversation(model: model, idempotencyKey: key) }) {
+        chat.creating = true
+        defer { chat.creating = false }
+        var result = await attempt({ try await self.client.createConversation(model: model, idempotencyKey: key) })
+        // Deleted, and the answer was lost: the same key finds it.
+        if chat.deleted, case .failure(let error) = result, Self.mayHaveArrived(error) {
+            result = await attempt({ try await self.client.createConversation(model: model, idempotencyKey: key) })
+        }
+        switch result {
         case .success(var conversation):
+            if chat.deleted {
+                if case .failure(let error) = await attempt({ try await self.client.delete(conversation: conversation.id) }) {
+                    engine.show(.delete, engine.problem(error))
+                }
+                refreshList()
+                return .gone
+            }
             if let level = draftEffort, efforts(of: model).contains(level) {
                 var patch = ConversationPatch()
                 patch.setReasoningEffort(level)
@@ -337,7 +453,11 @@ extension Account {
                     conversation = changed
                 }
             }
-            guard !closed else { return false }
+            if let title = chat.renamedTo,
+               case .success(let renamed) = await attempt({ try await self.client.rename(conversation: conversation.id, title: title) }) {
+                conversation = renamed
+            }
+            guard !closed else { return .other }
             let old = chat.id
             chat.id = conversation.id
             chat.isNew = false
@@ -345,33 +465,40 @@ extension Account {
             chats[old] = nil
             chats[chat.id] = chat
             if openID == old { openID = chat.id }
-            return true
+            engine.env.chatMade(old, chat.id)
+            // Deleted while the choices were being set.
+            if chat.deleted { delete(chat.id); return .gone }
+            return nil
         case .failure(let error):
-            _ = engine.problem(error)
-            return false
-        case nil: return false
+            return engine.problem(error)
+        case nil: return .other
         }
     }
 
-    private func fail(_ chat: Chat, _ reply: String, _ problem: LiveProblem? = nil) {
-        guard !closed, var send = chat.pending[reply] else { return }
-        let why = problem ?? (engine.reached ? .other : .offline)
+    private func fail(_ chat: Chat, _ reply: String, _ problem: LiveProblem, uncertain: Bool) {
+        guard !closed, !chat.deleted, var send = chat.pending[reply] else { return }
+        chat.epoch += 1
+        chat.tree.remove(send.message.mode == .retry ? reply : send.message.messageID)
+        chat.leaf = send.before.flatMap { chat.tree[$0] == nil ? nil : $0 }
         if send.message.mode == .retry {
             // Nothing of the user's to keep.
-            drop(chat, reply)
-            engine.show(.answer, why)
+            chat.pending[reply] = nil
+            engine.show(.answer, problem)
         } else {
-            send.problem = why
+            send.problem = problem
+            send.uncertain = send.uncertain || uncertain
             send.task = nil
+            send.waiting = false
             chat.pending[reply] = send
-            chat.tree.remove(reply)
-            chat.leaf = send.message.messageID
         }
-        if why == .replyRunning { refresh(chat) }
+        if problem == .replyRunning { refresh(chat) }
         changed()
     }
 
     // MARK: Stopping
+
+    /// How long a Stop waits for the answer to a send before giving it up.
+    private static let stopWait: TimeInterval = 5
 
     func stopReply() {
         guard let chat = openChat else { return }
@@ -379,13 +506,38 @@ extension Account {
         for (reply, send) in chat.pending where send.problem == nil {
             chat.pending[reply]?.stopRequested = true
             asked = true
+            if send.waiting || !engine.networkUp || !engine.reached {
+                abandon(chat, reply)
+            } else {
+                let sleep = pacing.sleep
+                Task { [weak self] in
+                    try? await sleep(Self.stopWait)
+                    if chat.pending[reply]?.stopRequested == true { self?.abandon(chat, reply) }
+                }
+            }
         }
         if !asked, let reply = chat.unfinished { stop(chat, reply.id) }
         changed()
     }
 
+    private func waitsForNetwork(_ chat: Chat, _ reply: String) {
+        chat.pending[reply]?.waiting = true
+        if chat.pending[reply]?.stopRequested == true { abandon(chat, reply) }
+    }
+
+    /// A stopped send that the network holds is "not sent". Should the server have taken it, it
+    /// is told to stop.
+    private func abandon(_ chat: Chat, _ reply: String) {
+        guard !closed, let send = chat.pending[reply], send.problem == nil else { return }
+        send.task?.cancel()
+        fail(chat, reply, .offline, uncertain: true)
+        guard !chat.isNew else { return }
+        Task { [client] in try? await client.stopReply(conversation: chat.id, message: reply) }
+    }
+
     private func stop(_ chat: Chat, _ message: String) {
-        let seen = chat.lastEvents[message]
+        // Only what has been shown is kept.
+        let seen = chat.tree[message]?.eventNumber
         Task { [weak self] in
             guard let self else { return }
             switch await attempt({ try await self.client.stopReply(conversation: chat.id, message: message, lastEvent: seen) }) {
@@ -396,6 +548,14 @@ extension Account {
             case nil: return
             }
         }
+    }
+
+    /// What was written and has not arrived, oldest first. Nil id: the new chat.
+    func unsentTexts() -> [UnsentText] {
+        chats.values.flatMap { chat in chat.pending.values.map { (chat, $0) } }
+            .filter { $0.1.message.mode != .retry && !$0.1.message.text.isEmpty }
+            .sorted { $0.1.order < $1.1.order }
+            .map { UnsentText(chatID: $0.0.isNew ? nil : $0.0.id, text: $0.1.message.text) }
     }
 
     // MARK: Approvals
@@ -421,7 +581,10 @@ extension Account {
                     : ask.kind.known == .tool || ask.kind.known == .browser ? .allowed : .answered
             case .failure(let error):
                 let problem = engine.problem(error)
-                if problem == .alreadyAnswered || problem == .gone { approvals.removeAll { $0.id == id } }
+                if problem == .alreadyAnswered || problem == .gone {
+                    closedAsks.insert(id)
+                    approvals.removeAll { $0.id == id }
+                }
                 engine.show(.answer, problem)
             case nil: return
             }
@@ -436,7 +599,12 @@ extension Account {
     // MARK: Rename, move, delete
 
     func rename(_ id: String, _ title: String) {
-        guard chats[id]?.isNew != true else { chats[id]?.newTitle = title; return changed() }
+        guard chats[id]?.isNew != true else {
+            // Given to the server once the chat is there.
+            chats[id]?.newTitle = title
+            chats[id]?.renamedTo = title
+            return changed()
+        }
         edit(row: id, what: .rename, show: { $0.title = title; $0.titleByUser = true }) {
             try await self.client.rename(conversation: id, title: title)
         }
@@ -476,8 +644,11 @@ extension Account {
         if openID == id { openID = nil }
         rows.removeAll { $0.id == id }
         searchResults?.removeAll { $0.id == id }
-        if chat?.isNew == true {
-            chats.removeValue(forKey: id)?.cancel()
+        if let chat, chat.isNew {
+            chat.deleted = true
+            chats[id] = nil
+            // A chat being created is left to finish, and then deleted on the server.
+            if !chat.creating { chat.cancel() }
             return changed()
         }
         chat?.stopFollowing()

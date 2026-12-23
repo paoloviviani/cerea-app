@@ -24,6 +24,8 @@ public actor SignInSession {
     private static let revokeWait: TimeInterval = 10
 
     public nonisolated let server: URL
+    /// The certificates the user trusts, kept beside the tokens.
+    public nonisolated let trust: ServerTrust
     private nonisolated let key: String
     private let store: TokenStore
     private let http: SignInHTTP
@@ -89,7 +91,8 @@ public actor SignInSession {
         key = self.server.absoluteString
         self.store = store
         self.now = now
-        http = SignInHTTP(timeout: timeout, sending: sending)
+        trust = ServerTrust.shared(directory: store.directory)
+        http = SignInHTTP(timeout: timeout, sending: sending, trust: trust)
     }
 
     /// Returns once no refresh is under way, for the tests.
@@ -285,14 +288,27 @@ public actor SignInSession {
         return me
     }
 
-    /// Ends the sign-in on the server and removes it here, also when the server cannot be told.
+    /// Removes the sign-in here, then ends it on the server. Until the server was asked, the entry is
+    /// kept aside, not signed in, so that an interrupted sign-out is finished by calling this again.
+    /// Throws `storage` when it could not be removed here (the server is still asked).
     public func signOut() async throws -> SignOutResult {
         try await exclusively {
-            guard let entry = try self.current() else { return .notSignedIn }
+            let aside = "leaving " + self.key
+            let held = try self.current()
+            self.unsaved = nil
+            var kept: (any Error)?
+            if let held {
+                do {
+                    // What was not saved yet is the pair the server knows.
+                    try self.store.set(held, for: self.key)
+                    try self.store.move(self.key, to: aside)
+                } catch { kept = error }
+            }
+            guard let entry = try held ?? self.store.entry(aside) else { return .notSignedIn }
             var told = false
             if let found = try? await self.discovery() { told = await self.revoke(entry.refreshToken, at: found) }
-            self.unsaved = nil
-            try self.store.set(nil, for: self.key)
+            try? self.store.set(nil, for: aside)
+            if let kept { throw kept }
             return told ? .revoked : .removedHereOnly
         }
     }

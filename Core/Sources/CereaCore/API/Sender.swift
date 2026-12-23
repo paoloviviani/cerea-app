@@ -15,6 +15,10 @@ public struct APISender: MessageSender {
     }
 
     public func send(_ message: OutgoingMessage) async throws -> SentMessage {
+        try await send(message, waiting: {})
+    }
+
+    public func send(_ message: OutgoingMessage, waiting: @escaping @Sendable () async -> Void) async throws -> SentMessage {
         var attempt = 1
         while true {
             try Task.checkCancellation()
@@ -22,6 +26,7 @@ public struct APISender: MessageSender {
                 return try await client.post(message, timeZone: timeZone)
             } catch {
                 guard attempt < attempts, let wait = Self.repeatable(error) else { throw error }
+                await waiting()
                 try await pacing.sleep(pacing.delay(asked: wait, attempt: attempt - 1))
                 attempt += 1
             }
@@ -53,6 +58,9 @@ extension CereaClient {
             body["messageId"] = .string(message.messageID)
             if !message.text.isEmpty { body["text"] = .string(message.text) }
             if !message.uploadIDs.isEmpty { body["uploads"] = .array(message.uploadIDs.map(JSONValue.string)) }
+            if !message.files.isEmpty {
+                body["files"] = .array(message.files.map { .object(["fileId": .string($0.fileID), "versionId": .string($0.versionID)]) })
+            }
         }
         if message.mode == .send {
             if let parent = message.parentID { body["parentId"] = .string(parent) }

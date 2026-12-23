@@ -10,6 +10,9 @@ import FoundationNetworking
 final class FakeChats: @unchecked Sendable {
     struct Stored {
         var id: String, parent: String?, role: String, text: String, status: String?
+        var files: [[String: Any]] = []
+        /// Not in the newest page: a branch read only when asked for.
+        var unlisted = false
     }
 
     private let lock = NSLock()
@@ -29,11 +32,39 @@ final class FakeChats: @unchecked Sendable {
     /// The messages of this chat wait here.
     var holdMessages: (chat: String, gate: DispatchSemaphore)?
     var approvals: [[String: Any]] = []
+    /// Lists of approvals to fail first.
+    var approvalFailures = 0
+    var archived: Set<String> = []
+    /// A call waits here once, after saying it arrived; what it answers was made before.
+    struct Hold { var gate = DispatchSemaphore(value: 0); var arrived: @Sendable () -> Void }
+    private var holds: [String: Hold] = [:]
+    /// Answers to images, failing this many first.
+    var imageFailures = 0
+    private(set) var log: [String] = []
     private(set) var posts: [String] = []
     private(set) var stops: [String] = []
     private(set) var answers: [String] = []
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+
+    /// Holds the next call of this kind: "messages", "post", "patch", "create".
+    func hold(_ kind: String, arrived: @escaping @Sendable () -> Void) -> DispatchSemaphore {
+        let hold = Hold(arrived: arrived)
+        locked { holds[kind] = hold }
+        return hold.gate
+    }
+
+    private func wait(_ kind: String) {
+        guard let hold = locked({ holds.removeValue(forKey: kind) }) else { return }
+        hold.arrived()
+        hold.gate.wait()
+        hold.gate.signal()
+    }
+
+    var logged: [String] { locked { log } }
+
+    func put(_ message: Stored, in chat: String) { locked { messages[chat, default: []].append(message) } }
+    func stored(_ chat: String) -> [Stored] { locked { messages[chat, default: []] } }
 
     func add(_ id: String, title: String, turns: [(String, String)]) {
         locked {
@@ -66,7 +97,7 @@ final class FakeChats: @unchecked Sendable {
         var out: [String: Any] = ["id": m.id, "role": m.role, "createdAt": String(format: "2026-12-22T10:00:%02d.000Z", messages[chat, default: []].firstIndex { $0.id == m.id } ?? 0),
                                   "children": messages[chat, default: []].filter { $0.parent == m.id }.map(\.id),
                                   "parts": m.text.isEmpty ? [] : [["id": "p0", "type": "text", "text": m.text, "complete": m.status == "done"]],
-                                  "updates": [], "files": []]
+                                  "updates": [], "files": m.files]
         if let parent = m.parent { out["parentId"] = parent }
         if let status = m.status { out["status"] = status }
         if m.status == "running" { out["eventNumber"] = 1 }
@@ -74,7 +105,8 @@ final class FakeChats: @unchecked Sendable {
     }
 
     private func conversation(_ id: String, _ title: String) -> [String: Any] {
-        ["id": id, "title": title, "model": "m1", "projectId": NSNull(), "lastActivityAt": "2026-12-22T10:00:00.000Z",
+        ["archivedAt": archived.contains(id) ? "2026-12-22T11:00:00.000Z" as Any : NSNull(),
+         "id": id, "title": title, "model": "m1", "projectId": NSNull(), "lastActivityAt": "2026-12-22T10:00:00.000Z",
          "updatedAt": "2026-12-22T10:00:00.000Z", "titleByUser": false, "unread": false]
     }
 
@@ -85,22 +117,26 @@ final class FakeChats: @unchecked Sendable {
     func handle(_ r: FakeCerea.Request) -> FakeCerea.Reply? {
         let path = r.route.split(separator: "/").map(String.init)
         let body = (try? JSONSerialization.jsonObject(with: Data(r.body.utf8))) as? [String: Any] ?? [:]
+        locked { log.append("\(r.method) \(r.route)") }
         switch (r.method, path.count, path.first) {
         case ("GET", 1, "conversations"):
             let q = r.query["q"]
             return .json(json(["items": locked { chats.filter { q == nil || $0.title.contains(q!) }.map { conversation($0.id, $0.title) } }]))
         case ("POST", 1, "conversations"):
-            return .json(json(locked {
+            let made = json(locked {
                 next += 1
                 let id = "new\(next)"
                 chats.insert((id, "A new chat"), at: 0)
                 messages[id] = []
                 return conversation(id, "A new chat")
-            }), status: 201)
+            })
+            wait("create")
+            return .json(made, status: 201)
         case ("GET", 2, "conversations"):
             guard let chat = locked({ chats.first { $0.id == path[1] } }) else { return problem(404, "not_found") }
             return .json(json(conversation(chat.id, chat.title)))
         case ("PATCH", 2, "conversations"):
+            wait("patch")
             return .json(json(locked {
                 let i = chats.firstIndex { $0.id == path[1] }!
                 if let title = body["title"] as? String { chats[i].title = title }
@@ -111,8 +147,13 @@ final class FakeChats: @unchecked Sendable {
             return .json("{}")
         case ("GET", 3, "conversations") where path[2] == "messages":
             if let hold = holdMessages, hold.chat == path[1] { hold.gate.wait() }
-            return .json(json(["items": locked { messages[path[1], default: []].reversed().map { message($0, in: path[1]) } }]))
+            let page = json(["items": locked {
+                messages[path[1], default: []].filter { !$0.unlisted || r.query["leaf"] != nil }.reversed().map { message($0, in: path[1]) }
+            }])
+            wait("messages")
+            return .json(page)
         case ("POST", 3, "conversations") where path[2] == "messages":
+            wait("post")
             return send(path[1], r.body, body)
         case ("GET", 5, "conversations") where path[4] == "events":
             return events(path[1], path[3])
@@ -129,7 +170,16 @@ final class FakeChats: @unchecked Sendable {
                 approvals.removeAll { $0["id"] as? String == path[3] }
             }
             return .json("{}")
-        case ("GET", 1, "approvals"): return .json(json(["items": locked { approvals }]))
+        case ("GET", 1, "approvals"):
+            if locked({ let fail = approvalFailures > 0; if fail { approvalFailures -= 1 }; return fail }) {
+                return problem(500, "internal")
+            }
+            return .json(json(["items": locked { approvals }]))
+        case ("GET", 7, "conversations") where path[6] == "content":
+            if locked({ let fail = imageFailures > 0; if fail { imageFailures -= 1 }; return fail }) {
+                return problem(500, "internal")
+            }
+            return FakeCerea.Reply(headers: ["Content-Type: image/png", "Etag: \"e\""], body: Data("PIXELS".utf8))
         case ("GET", 1, "models"):
             return .json(json(["items": [["id": "m1", "name": "Model One", "isDefault": true,
                                           "abilities": ["reasoningEfforts": ["low", "high"]]]]]))
@@ -158,9 +208,23 @@ final class FakeChats: @unchecked Sendable {
         let answer: String
         if let claim = claims[replyID] {
             answer = claim.answer
-            XCTAssertEqual(claim.body, raw, "a repeat has the same content")
+            if claim.body != raw {
+                lock.unlock()
+                return problem(409, "send_mismatch")
+            }
         } else {
             let mode = body["mode"] as! String
+            // As the server: what a message follows, or writes again, must be there.
+            let there = Set(messages[chat, default: []].map(\.id))
+            let named = mode == "send" ? body["parentId"] as? String : body["targetId"] as? String
+            if let named, !there.contains(named) {
+                lock.unlock()
+                return problem(404, "message_not_found")
+            }
+            if mode == "send", named == nil, !there.isEmpty {
+                lock.unlock()
+                return problem(400, "invalid_request")
+            }
             var userID = body["messageId"] as? String
             var parent = body["parentId"] as? String
             if mode != "send", let target = body["targetId"] as? String, let found = messages[chat]?.first(where: { $0.id == target }) {
@@ -176,7 +240,12 @@ final class FakeChats: @unchecked Sendable {
         if lost { lose -= 1 }
         lock.unlock()
         // A connection cut before the answer is whole.
-        if lost { return FakeCerea.Reply(status: 202, headers: ["Content-Length: 500"]) }
+        if lost {
+            var cut = FakeCerea.Reply(status: 202, headers: ["Content-Length: 500"])
+            // A body written here closes the connection, also one kept alive.
+            cut.stream = { _ in }
+            return cut
+        }
         return .json(answer, status: 202)
     }
 
@@ -276,21 +345,24 @@ final class SenderTests: APITestCase {
     }
 }
 
-/// The engine against the fake server, signing in through its own loopback listener.
+/// An engine against the fake server, signing in through its own loopback listener.
 @MainActor
-final class ChatEngineTests: XCTestCase {
-    private var fake: FakeCerea!
-    private var chats = FakeChats()
-    private var dir = ""
-    private var engine: ChatEngine!
-    private var preferences = MemoryPreferences()
+class EngineTestCase: XCTestCase {
+    var fake: FakeCerea!
+    var chats = FakeChats()
+    var dir = ""
+    var engine: ChatEngine!
+    var preferences = MemoryPreferences()
     private var watchdog: Watchdog?
-    private var states: [LiveState] = []
+    var states: [LiveState] = []
     private var waiter: (check: (LiveState) -> Bool, wake: CheckedContinuation<Void, Never>)?
-    private var opened: [URL] = []
-    private var notices: [LiveNotification] = []
+    var opened: [URL] = []
+    var notices: [LiveNotification] = []
     /// Answers the browser step; nil leaves it open.
-    private var allow: Bool? = true
+    var allow: Bool? = true
+    var pacing = TestPacing()
+    /// Changes to what the engine is given, before it is made.
+    var configure: (inout LiveEnvironment) -> Void = { _ in }
 
     override func setUp() async throws {
         watchdog = Watchdog(name)
@@ -306,11 +378,12 @@ final class ChatEngineTests: XCTestCase {
         make()
     }
 
-    private func make() {
+    func make() {
         var env = LiveEnvironment(directory: dir, downloads: dir + "/downloads", deviceName: "Laptop",
                                   preferences: preferences) { [unowned self] url in self.browse(url) }
-        env.pacing = TestPacing().pacing
+        env.pacing = pacing.pacing
         env.notify = { [unowned self] in self.notices.append($0) }
+        configure(&env)
         engine = ChatEngine(environment: env)
         engine.onChange = { [unowned self] in self.note() }
     }
@@ -332,28 +405,32 @@ final class ChatEngineTests: XCTestCase {
         URLSession.shared.dataTask(with: back).resume()
     }
 
-    private func note() {
+    func note() {
         let state = engine.state
         states.append(state)
         if let waiter, waiter.check(state) { self.waiter = nil; waiter.wake.resume() }
     }
 
-    private func until(_ check: @escaping (LiveState) -> Bool) async {
+    func until(_ check: @escaping (LiveState) -> Bool) async {
         if check(engine.state) { return }
         await withCheckedContinuation { waiter = (check, $0) }
     }
 
-    private static func texts(_ state: LiveState) -> [String] {
+    static func texts(_ state: LiveState) -> [String] {
         state.transcript.messages.map { message in
             message.blocks.compactMap { if case .markdown(let text) = $0 { return text } else { return nil } }.joined()
         }
     }
 
-    private func signIn() async {
+    func signIn() async {
         engine.submitServer(fake.issuer)
         await until { $0.phase == .signedIn && $0.sidebar.phase == .loaded && !$0.composer.models.isEmpty }
     }
 
+}
+
+@MainActor
+final class ChatEngineTests: EngineTestCase {
     func testSignInListAndSignOut() async throws {
         XCTAssertEqual(engine.state.phase, .setup(LiveSetup()))
         engine.submitServer("http://example.org")
@@ -372,6 +449,12 @@ final class ChatEngineTests: XCTestCase {
         XCTAssertEqual(engine.state.sidebar.chats, [])
         XCTAssertEqual(engine.state.accountKey, "")
         if case .setup(let setup) = engine.state.phase { XCTAssertNil(setup.problem) } else { XCTFail("set up") }
+        // The server was told, and nothing is left here.
+        while fake.liveSignIns > 0 || preferences.values["leaving"] != nil { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(fake.requests("/auth/revoke").count, 1)
+        let store = TokenStore(directory: dir + "/sign-in")
+        XCTAssertNil(try store.entry(fake.issuer))
+        XCTAssertNil(try store.entry("leaving " + fake.issuer))
     }
 
     func testCancelAndRefusalInTheBrowser() async throws {
@@ -508,7 +591,7 @@ final class ChatEngineTests: XCTestCase {
         guard case .ask(let ask) = engine.state.transcript.messages.last!.blocks.last! else { return XCTFail("the card") }
         XCTAssertEqual(ask.notes, ["Careful"])
         XCTAssertEqual(ask.facts, [["Site", "x.org"]])
-        XCTAssertEqual(ask.risks, ["Writes"])
+        XCTAssertEqual(ask.risks, [LiveRisk("Writes")])
         XCTAssertEqual([ask.askedBy, ask.server, ask.tool, ask.message, ask.arguments], ["A helper", "files", "do_it", "Please", "{}"])
         XCTAssertEqual(ask.actions.map(\.role), [.deny, .primary])
         XCTAssertEqual(ask.fields.map(\.kind), [.number(integer: true),
@@ -534,6 +617,7 @@ final class ChatEngineTests: XCTestCase {
         XCTAssertEqual(engine.state.composer.attachments.map(\.name), ["for-a.txt"])
         engine.open("b")
         XCTAssertEqual(engine.state.composer.attachments, [])
+        await until { $0.transcript.messages.count == 2 }
         engine.send("to b")
         await until { !$0.composer.streaming && Self.texts($0).last == "Hello world." }
         XCTAssertFalse(chats.posts[0].contains("attachments"), chats.posts[0])
@@ -583,6 +667,7 @@ final class ChatEngineTests: XCTestCase {
         engine.delete("a")
         XCTAssertNil(engine.state.openID)
         await until { $0.sidebar.chats.map(\.id) == ["b"] }
+        while !chats.logged.contains("DELETE /conversations/a") { try await Task.sleep(nanoseconds: 5_000_000) }
     }
 }
 #endif

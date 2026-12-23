@@ -83,7 +83,7 @@ public actor ReplyFollower {
     private func run(_ out: AsyncStream<ReplySnapshot>.Continuation, ticket: Int) async {
         guard continuation == nil else { return out.finish() }
         continuation = out
-        let transport = StreamTransport()
+        let transport = StreamTransport(trust: client.session.trust)
         self.transport = transport
         let places = client.replyStreams
         var placed = false

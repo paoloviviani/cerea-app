@@ -25,6 +25,12 @@ extension CereaClient {
         try await decode(Call(method: "PATCH", path: ["settings"], body: try Self.json(patch.fields)))
     }
 
+    /// Changes settings without asking for them back: 204, so the server need not read the models.
+    public func setSettings(_ patch: SettingsPatch) async throws {
+        try await perform(Call(method: "PATCH", path: ["settings"], body: try Self.json(patch.fields),
+                               headers: ["Prefer": "return=minimal"]))
+    }
+
     public func billingAccounts(cursor: String? = nil, limit: Int? = nil) async throws -> Page<BillingAccount> {
         try await page(["billing-accounts"], cursor: cursor, limit: limit)
     }

@@ -29,6 +29,95 @@
    "updatedAt": "s"
   }
  },
+ "Computer": {
+  "full": {
+   "agents": {
+    "neverReview": true,
+    "reason": "not_available",
+    "switchable": true,
+    "used": true
+   },
+   "connectors": {
+    "browser": "ready",
+    "browserDefault": true,
+    "browserReason": "outdated",
+    "offered": true,
+    "servers": [
+     {
+      "allowedTools": [
+       "s"
+      ],
+      "description": "s",
+      "detail": "s",
+      "id": "s",
+      "name": "s",
+      "state": "ready",
+      "transport": "stdio"
+     }
+    ]
+   },
+   "createdAt": "s",
+   "enrollAgain": "issuer_changed",
+   "galopin": {
+    "upgrade": {
+     "available": true,
+     "how": "button",
+     "possible": true,
+     "run": {
+      "startedAt": "s",
+      "state": "running",
+      "targetVersion": "s"
+     }
+    },
+    "version": "s"
+   },
+   "id": "s",
+   "kind": "computer",
+   "lastSeenAt": "s",
+   "name": "s",
+   "online": true,
+   "pending": true,
+   "removable": true,
+   "system": "s",
+   "updatedAt": "s"
+  },
+  "minimal": {
+   "agents": {
+    "neverReview": true,
+    "reason": "not_available",
+    "switchable": true,
+    "used": true
+   },
+   "connectors": {
+    "browser": "ready",
+    "browserDefault": true,
+    "browserReason": "outdated",
+    "offered": true,
+    "servers": [
+     {
+      "allowedTools": null,
+      "description": null,
+      "detail": null,
+      "id": "s",
+      "name": "s",
+      "state": "ready",
+      "transport": "stdio"
+     }
+    ]
+   },
+   "createdAt": "s",
+   "enrollAgain": "issuer_changed",
+   "id": "s",
+   "kind": "computer",
+   "lastSeenAt": null,
+   "name": "s",
+   "online": true,
+   "pending": true,
+   "removable": true,
+   "system": null,
+   "updatedAt": "s"
+  }
+ },
  "Connector": {
   "full": {
    "enabled": true,
@@ -59,10 +148,100 @@
    ]
   }
  },
+ "ConnectorDetail": {
+  "full": {
+   "appsAllowed": true,
+   "auth": {
+    "clientId": "s",
+    "clientSecretStored": true,
+    "header": "s",
+    "issuer": "s",
+    "ownClient": true,
+    "scopes": [
+     "s"
+    ],
+    "scopesSupported": [
+     "s"
+    ],
+    "type": "none"
+   },
+   "canSignIn": true,
+   "checkedAt": "s",
+   "connected": true,
+   "credentialStored": true,
+   "description": "s",
+   "enabled": true,
+   "id": "s",
+   "keyHelpText": "s",
+   "keyHelpUrl": "s",
+   "keyRefused": true,
+   "kind": "deployment",
+   "lastError": "s",
+   "locked": true,
+   "manageable": true,
+   "name": "s",
+   "status": "ready",
+   "tools": [
+    {
+     "description": "s",
+     "name": "s"
+    }
+   ],
+   "updatedAt": "s",
+   "url": "s"
+  },
+  "minimal": {
+   "appsAllowed": true,
+   "auth": {
+    "clientId": null,
+    "clientSecretStored": true,
+    "header": null,
+    "issuer": null,
+    "ownClient": true,
+    "scopes": [
+     "s"
+    ],
+    "scopesSupported": [
+     "s"
+    ],
+    "type": "none"
+   },
+   "canSignIn": true,
+   "checkedAt": null,
+   "connected": true,
+   "credentialStored": true,
+   "description": null,
+   "enabled": true,
+   "id": "s",
+   "keyHelpText": null,
+   "keyHelpUrl": null,
+   "keyRefused": true,
+   "kind": "deployment",
+   "lastError": null,
+   "locked": true,
+   "manageable": true,
+   "name": "s",
+   "status": "ready",
+   "tools": [
+    {
+     "description": null,
+     "name": "s"
+    }
+   ],
+   "updatedAt": null,
+   "url": "s"
+  }
+ },
  "Conversation": {
   "full": {
    "archivedAt": "s",
+   "archivedSubAgents": [
+    "s"
+   ],
    "createdAt": "s",
+   "deletedSubAgents": [
+    "s"
+   ],
    "id": "s",
    "knowledgeBases": [
     {
@@ -73,6 +252,22 @@
    "lastActivityAt": "s",
    "leftProject": true,
    "model": "s",
+   "plan": {
+    "goal": "s",
+    "steps": [
+     {
+      "label": "s",
+      "priority": "s",
+      "status": "pending",
+      "step": "s"
+     }
+    ],
+    "updatedAt": "s",
+    "version": 7
+   },
+   "projectDefaults": {
+    "defaultWebSearch": true
+   },
    "projectId": "s",
    "projectName": "s",
    "reasoningEffort": "off",
@@ -80,14 +275,20 @@
     "error": "s",
     "messageId": "s",
     "reason": "s",
+    "serverNow": "s",
     "status": "running",
     "until": "s"
    },
+   "rootMessageId": "s",
+   "systemPrompt": "s",
    "title": "s",
    "titleByUser": true,
    "toolApproval": "always-allow",
    "unread": true,
    "updatedAt": "s",
+   "web": {
+    "k": "v"
+   },
    "webSearch": true
   },
   "minimal": {
@@ -162,6 +363,526 @@
    ]
   }
  },
+ "CreatedConversation": {
+  "full": {
+   "archivedAt": "s",
+   "archivedSubAgents": [
+    "s"
+   ],
+   "createdAt": "s",
+   "deletedSubAgents": [
+    "s"
+   ],
+   "id": "s",
+   "knowledgeBases": [
+    {
+     "id": "s",
+     "name": "s"
+    }
+   ],
+   "lastActivityAt": "s",
+   "leftProject": true,
+   "messages": [
+    {
+     "artifactEdits": [
+      {
+       "at": "s",
+       "beforeAssistant": true,
+       "content": "s",
+       "id": "s",
+       "identifier": "s"
+      }
+     ],
+     "children": [
+      "s"
+     ],
+     "createdAt": "s",
+     "dictated": true,
+     "eventNumber": 7,
+     "files": [
+      {
+       "available": true,
+       "durationSeconds": 7.5,
+       "extractionError": "no-reader",
+       "extractionReason": "s",
+       "fileId": "s",
+       "language": "s",
+       "mime": "s",
+       "name": "s",
+       "pages": 7.5,
+       "readerFallback": true,
+       "readerModel": "s",
+       "size": 7.5,
+       "versionId": "s",
+       "web": {
+        "k": "v"
+       },
+       "withheld": {
+        "pipeline": "s",
+        "rule": "s"
+       }
+      }
+     ],
+     "id": "s",
+     "oneVersionPerTurn": true,
+     "origin": "typed",
+     "parentId": "s",
+     "parts": [
+      {
+       "artifactType": "s",
+       "complete": true,
+       "deleted": true,
+       "edits": [
+        {
+         "new": "s",
+         "old": "s"
+        }
+       ],
+       "id": "s",
+       "identifier": "s",
+       "language": "s",
+       "operation": "create",
+       "separate": true,
+       "text": "s",
+       "title": "s",
+       "type": "text"
+      }
+     ],
+     "role": "user",
+     "route": {
+      "model": "s",
+      "provider": "s",
+      "route": "s"
+     },
+     "score": 7,
+     "stats": {
+      "at": 7.5,
+      "cachedInputTokens": 7.5,
+      "contextTokens": 7.5,
+      "cost": "s",
+      "costCurrency": "s",
+      "costSource": "gateway",
+      "firstTokenMs": 7.5,
+      "inputTokens": 7.5,
+      "model": "s",
+      "outputTokens": 7.5,
+      "reasoningTokens": 7.5,
+      "redaction": {
+       "applied": true,
+       "blocked": true,
+       "entities": [
+        {
+         "count": 7.5,
+         "mode": "s",
+         "rule": {
+          "id": "s",
+          "name": "s",
+          "owner": "s"
+         },
+         "sources": [
+          "s"
+         ],
+         "type": "s"
+        }
+       ]
+      },
+      "stoppedAt": "rounds",
+      "subAgentCalls": 7.5,
+      "subAgentInputTokens": 7.5,
+      "subAgentOutputTokens": 7.5,
+      "subAgentReasoningTokens": 7.5,
+      "tokensPerSecond": 7.5
+     },
+     "status": "running",
+     "updatedAt": "s",
+     "updates": [
+      {
+       "afterPart": 7,
+       "agentSession": {
+        "action": "started",
+        "deviceId": "s",
+        "labels": {
+         "device": "s",
+         "workspace": "s"
+        },
+        "sessionId": "s",
+        "title": "s",
+        "wake": "needs-access",
+        "workspaceId": "s"
+       },
+       "artifactDraft": {
+        "artifactType": "s",
+        "command": "s",
+        "content": "s",
+        "contentComplete": true,
+        "identifier": "s",
+        "title": "s",
+        "toolCallId": "s",
+        "truncated": true
+       },
+       "backgroundTask": {
+        "automatic": true,
+        "callId": "s",
+        "followUp": true,
+        "state": "running",
+        "summary": "s",
+        "taskId": "s",
+        "text": "s",
+        "truncated": true
+       },
+       "browse": {
+        "activity": "s",
+        "driving": true,
+        "finalUrl": "s",
+        "goal": "s",
+        "leftOpen": "s",
+        "model": "s",
+        "pageChanged": true,
+        "status": "running",
+        "steps": [
+         {
+          "action": "s",
+          "id": 7.5,
+          "note": "s",
+          "page": "s",
+          "state": "s"
+         }
+        ],
+        "stopDetail": "s",
+        "stopNote": "s",
+        "stoppedReason": "s",
+        "truncated": true,
+        "uuid": "s",
+        "vision": true,
+        "waitingOn": "s",
+        "where": {
+         "kind": "s",
+         "name": "s"
+        }
+       },
+       "codeExecution": {
+        "code": "s",
+        "executionId": "s",
+        "expiresAt": 7.5,
+        "files": [
+         {
+          "fileId": "s",
+          "name": "s",
+          "prompt": "s",
+          "revisedPrompt": "s",
+          "size": 7.5,
+          "uploaded": true,
+          "versionId": "s"
+         }
+        ],
+        "outcome": {
+         "error": "s",
+         "ok": true,
+         "result": "s",
+         "stderr": "s",
+         "stdout": "s",
+         "timeout": {
+          "mountedFiles": [
+           "s"
+          ],
+          "seconds": 7.5
+         }
+        },
+        "runKey": "s",
+        "runner": "server",
+        "toolUuid": "s",
+        "truncated": true
+       },
+       "compaction": {
+        "status": "running",
+        "summary": "s"
+       },
+       "elicitation": {
+        "action": "accept",
+        "content": {
+         "k": "v"
+        },
+        "elicitationId": "s",
+        "expiresAt": 7.5,
+        "note": "s",
+        "request": {
+         "browse": {
+          "k": "v"
+         },
+         "childSessionId": "s",
+         "childTitle": "s",
+         "elicitationId": "s",
+         "fields": [
+          {
+           "k": "v"
+          }
+         ],
+         "helper": {
+          "kind": "s",
+          "title": "s"
+         },
+         "message": "s",
+         "mode": "form",
+         "permissionClass": "s",
+         "readOnly": true,
+         "reviewNote": "s",
+         "reviewing": true,
+         "secretValue": {
+          "file": "s",
+          "key": "s"
+         },
+         "server": "s",
+         "source": "s",
+         "toolApproval": {
+          "args": {
+           "k": "v"
+          },
+          "tool": "s"
+         },
+         "url": "s"
+        },
+        "resolution": "user",
+        "toolUuid": "s",
+        "truncated": true
+       },
+       "file": {
+        "fileId": "s",
+        "mime": "s",
+        "name": "s",
+        "versionId": "s",
+        "withheld": {
+         "pipeline": "s",
+         "rule": "s"
+        }
+       },
+       "finalAnswer": {
+        "interrupted": true
+       },
+       "id": "s",
+       "memory": {
+        "action": "remembered",
+        "documentId": "s",
+        "knowledgeBaseId": "s",
+        "knowledgeBaseName": "s",
+        "memoryId": "s",
+        "projectId": "s",
+        "scope": "s",
+        "source": "s",
+        "text": "s",
+        "uuid": "s"
+       },
+       "plan": {
+        "explanation": "s",
+        "goal": "s",
+        "steps": [
+         {
+          "label": "s",
+          "priority": "s",
+          "status": "pending",
+          "step": "s"
+         }
+        ],
+        "uuid": "s",
+        "version": 7.5
+       },
+       "reasoning": {
+        "status": "s"
+       },
+       "routerMetadata": {
+        "model": "s",
+        "provider": "s",
+        "route": "s"
+       },
+       "status": {
+        "message": "s",
+        "status": "started",
+        "statusCode": 7.5
+       },
+       "subAgent": {
+        "activity": "s",
+        "model": "s",
+        "preset": "s",
+        "status": "running",
+        "steps": [
+         {
+          "label": "s",
+          "outcome": "s",
+          "tool": "s"
+         }
+        ],
+        "title": "s",
+        "truncated": true,
+        "uuid": "s"
+       },
+       "subtype": "call",
+       "title": {
+        "source": "model",
+        "title": "s"
+       },
+       "tool": {
+        "call": {
+         "name": "s",
+         "parameters": {
+          "k": "v"
+         }
+        },
+        "eta": 7.5,
+        "message": "s",
+        "parentUuid": "s",
+        "progress": 7.5,
+        "readOnlyNoAsk": true,
+        "result": {
+         "call": {
+          "name": "s",
+          "parameters": {
+           "k": "v"
+          }
+         },
+         "display": true,
+         "message": "s",
+         "outputs": [
+          {
+           "k": "v"
+          }
+         ],
+         "status": "success"
+        },
+        "total": 7.5,
+        "truncated": true,
+        "uuid": "s"
+       },
+       "toolDraft": {
+        "bytes": 7.5,
+        "name": "s",
+        "toolCallId": "s"
+       },
+       "turnState": {
+        "error": "s",
+        "reason": "s",
+        "retry": {
+         "attempt": 7.5,
+         "message": "s",
+         "next": 7.5
+        },
+        "serverNow": 7.5,
+        "state": "running",
+        "until": 7.5
+       },
+       "turnStats": {
+        "stats": {
+         "at": 7.5,
+         "cachedInputTokens": 7.5,
+         "contextTokens": 7.5,
+         "cost": "s",
+         "costCurrency": "s",
+         "costSource": "gateway",
+         "firstTokenMs": 7.5,
+         "inputTokens": 7.5,
+         "model": "s",
+         "outputTokens": 7.5,
+         "reasoningTokens": 7.5,
+         "redaction": {
+          "applied": true,
+          "blocked": true,
+          "entities": [
+           {
+            "count": 7.5,
+            "mode": "s",
+            "rule": {
+             "id": "s",
+             "name": "s",
+             "owner": "s"
+            },
+            "sources": [
+             "s"
+            ],
+            "type": "s"
+           }
+          ]
+         },
+         "stoppedAt": "rounds",
+         "subAgentCalls": 7.5,
+         "subAgentInputTokens": 7.5,
+         "subAgentOutputTokens": 7.5,
+         "subAgentReasoningTokens": 7.5,
+         "tokensPerSecond": 7.5
+        }
+       },
+       "type": "status",
+       "web": {
+        "k": "v"
+       }
+      }
+     ],
+     "web": {
+      "k": "v"
+     }
+    }
+   ],
+   "model": "s",
+   "plan": {
+    "goal": "s",
+    "steps": [
+     {
+      "label": "s",
+      "priority": "s",
+      "status": "pending",
+      "step": "s"
+     }
+    ],
+    "updatedAt": "s",
+    "version": 7
+   },
+   "projectDefaults": {
+    "defaultWebSearch": true
+   },
+   "projectId": "s",
+   "projectName": "s",
+   "reasoningEffort": "off",
+   "replaced": [
+    "s"
+   ],
+   "reply": {
+    "error": "s",
+    "messageId": "s",
+    "reason": "s",
+    "serverNow": "s",
+    "status": "running",
+    "until": "s"
+   },
+   "rootMessageId": "s",
+   "systemPrompt": "s",
+   "title": "s",
+   "titleByUser": true,
+   "toolApproval": "always-allow",
+   "unread": true,
+   "updatedAt": "s",
+   "web": {
+    "k": "v"
+   },
+   "webSearch": true
+  },
+  "minimal": {
+   "archivedAt": null,
+   "createdAt": "s",
+   "id": "s",
+   "knowledgeBases": [
+    {
+     "id": "s",
+     "name": "s"
+    }
+   ],
+   "lastActivityAt": "s",
+   "model": "s",
+   "projectId": null,
+   "projectName": null,
+   "title": "s",
+   "titleByUser": true,
+   "unread": true,
+   "updatedAt": "s",
+   "webSearch": null
+  }
+ },
  "CustomModel": {
   "full": {
    "baseModelId": "s",
@@ -200,6 +921,24 @@
    "conversationId": "s",
    "id": "s",
    "state": "open"
+  }
+ },
+ "Event_streamEvents_computer": {
+  "full": {
+   "computerId": "s"
+  },
+  "minimal": {
+   "computerId": "s"
+  }
+ },
+ "Event_streamEvents_connector": {
+  "full": {
+   "change": "created",
+   "connectorId": "s"
+  },
+  "minimal": {
+   "change": "created",
+   "connectorId": "s"
   }
  },
  "Event_streamEvents_conversation": {
@@ -392,6 +1131,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -567,6 +1310,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -602,7 +1346,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -708,6 +1455,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -883,6 +1634,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -918,7 +1670,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -1024,6 +1779,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -1199,6 +1958,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -1234,7 +1994,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -1340,6 +2103,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -1515,6 +2282,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -1550,7 +2318,334 @@
      "tokensPerSecond": 7.5
     }
    },
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
+  },
+  "minimal": {
+   "afterPart": 7,
+   "id": "s",
    "type": "status"
+  }
+ },
+ "Event_streamMessageEvents_compaction": {
+  "full": {
+   "afterPart": 7,
+   "agentSession": {
+    "action": "started",
+    "deviceId": "s",
+    "labels": {
+     "device": "s",
+     "workspace": "s"
+    },
+    "sessionId": "s",
+    "title": "s",
+    "wake": "needs-access",
+    "workspaceId": "s"
+   },
+   "artifactDraft": {
+    "artifactType": "s",
+    "command": "s",
+    "content": "s",
+    "contentComplete": true,
+    "identifier": "s",
+    "title": "s",
+    "toolCallId": "s",
+    "truncated": true
+   },
+   "backgroundTask": {
+    "automatic": true,
+    "callId": "s",
+    "followUp": true,
+    "state": "running",
+    "summary": "s",
+    "taskId": "s",
+    "text": "s",
+    "truncated": true
+   },
+   "browse": {
+    "activity": "s",
+    "driving": true,
+    "finalUrl": "s",
+    "goal": "s",
+    "leftOpen": "s",
+    "model": "s",
+    "pageChanged": true,
+    "status": "running",
+    "steps": [
+     {
+      "action": "s",
+      "id": 7.5,
+      "note": "s",
+      "page": "s",
+      "state": "s"
+     }
+    ],
+    "stopDetail": "s",
+    "stopNote": "s",
+    "stoppedReason": "s",
+    "truncated": true,
+    "uuid": "s",
+    "vision": true,
+    "waitingOn": "s",
+    "where": {
+     "kind": "s",
+     "name": "s"
+    }
+   },
+   "codeExecution": {
+    "code": "s",
+    "executionId": "s",
+    "expiresAt": 7.5,
+    "files": [
+     {
+      "fileId": "s",
+      "name": "s",
+      "prompt": "s",
+      "revisedPrompt": "s",
+      "size": 7.5,
+      "uploaded": true,
+      "versionId": "s"
+     }
+    ],
+    "outcome": {
+     "error": "s",
+     "ok": true,
+     "result": "s",
+     "stderr": "s",
+     "stdout": "s",
+     "timeout": {
+      "mountedFiles": [
+       "s"
+      ],
+      "seconds": 7.5
+     }
+    },
+    "runKey": "s",
+    "runner": "server",
+    "toolUuid": "s",
+    "truncated": true
+   },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
+   "elicitation": {
+    "action": "accept",
+    "content": {
+     "k": "v"
+    },
+    "elicitationId": "s",
+    "expiresAt": 7.5,
+    "note": "s",
+    "request": {
+     "browse": {
+      "k": "v"
+     },
+     "childSessionId": "s",
+     "childTitle": "s",
+     "elicitationId": "s",
+     "fields": [
+      {
+       "k": "v"
+      }
+     ],
+     "helper": {
+      "kind": "s",
+      "title": "s"
+     },
+     "message": "s",
+     "mode": "form",
+     "permissionClass": "s",
+     "readOnly": true,
+     "reviewNote": "s",
+     "reviewing": true,
+     "secretValue": {
+      "file": "s",
+      "key": "s"
+     },
+     "server": "s",
+     "source": "s",
+     "toolApproval": {
+      "args": {
+       "k": "v"
+      },
+      "tool": "s"
+     },
+     "url": "s"
+    },
+    "resolution": "user",
+    "toolUuid": "s",
+    "truncated": true
+   },
+   "file": {
+    "fileId": "s",
+    "mime": "s",
+    "name": "s",
+    "versionId": "s",
+    "withheld": {
+     "pipeline": "s",
+     "rule": "s"
+    }
+   },
+   "finalAnswer": {
+    "interrupted": true
+   },
+   "id": "s",
+   "memory": {
+    "action": "remembered",
+    "documentId": "s",
+    "knowledgeBaseId": "s",
+    "knowledgeBaseName": "s",
+    "memoryId": "s",
+    "projectId": "s",
+    "scope": "s",
+    "source": "s",
+    "text": "s",
+    "uuid": "s"
+   },
+   "plan": {
+    "explanation": "s",
+    "goal": "s",
+    "steps": [
+     {
+      "label": "s",
+      "priority": "s",
+      "status": "pending",
+      "step": "s"
+     }
+    ],
+    "uuid": "s",
+    "version": 7.5
+   },
+   "reasoning": {
+    "status": "s"
+   },
+   "routerMetadata": {
+    "model": "s",
+    "provider": "s",
+    "route": "s"
+   },
+   "status": {
+    "message": "s",
+    "status": "started",
+    "statusCode": 7.5
+   },
+   "subAgent": {
+    "activity": "s",
+    "model": "s",
+    "preset": "s",
+    "status": "running",
+    "steps": [
+     {
+      "label": "s",
+      "outcome": "s",
+      "tool": "s"
+     }
+    ],
+    "title": "s",
+    "truncated": true,
+    "uuid": "s"
+   },
+   "subtype": "call",
+   "title": {
+    "source": "model",
+    "title": "s"
+   },
+   "tool": {
+    "call": {
+     "name": "s",
+     "parameters": {
+      "k": "v"
+     }
+    },
+    "eta": 7.5,
+    "message": "s",
+    "parentUuid": "s",
+    "progress": 7.5,
+    "readOnlyNoAsk": true,
+    "result": {
+     "call": {
+      "name": "s",
+      "parameters": {
+       "k": "v"
+      }
+     },
+     "display": true,
+     "message": "s",
+     "outputs": [
+      {
+       "k": "v"
+      }
+     ],
+     "status": "success"
+    },
+    "total": 7.5,
+    "truncated": true,
+    "uuid": "s"
+   },
+   "toolDraft": {
+    "bytes": 7.5,
+    "name": "s",
+    "toolCallId": "s"
+   },
+   "turnState": {
+    "error": "s",
+    "reason": "s",
+    "retry": {
+     "attempt": 7.5,
+     "message": "s",
+     "next": 7.5
+    },
+    "serverNow": 7.5,
+    "state": "running",
+    "until": 7.5
+   },
+   "turnStats": {
+    "stats": {
+     "at": 7.5,
+     "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
+     "cost": "s",
+     "costCurrency": "s",
+     "costSource": "gateway",
+     "firstTokenMs": 7.5,
+     "inputTokens": 7.5,
+     "model": "s",
+     "outputTokens": 7.5,
+     "reasoningTokens": 7.5,
+     "redaction": {
+      "applied": true,
+      "blocked": true,
+      "entities": [
+       {
+        "count": 7.5,
+        "mode": "s",
+        "rule": {
+         "id": "s",
+         "name": "s",
+         "owner": "s"
+        },
+        "sources": [
+         "s"
+        ],
+        "type": "s"
+       }
+      ]
+     },
+     "stoppedAt": "rounds",
+     "subAgentCalls": 7.5,
+     "subAgentInputTokens": 7.5,
+     "subAgentOutputTokens": 7.5,
+     "subAgentReasoningTokens": 7.5,
+     "tokensPerSecond": 7.5
+    }
+   },
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -1681,6 +2776,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -1856,6 +2955,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -1891,7 +2991,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -2009,6 +3112,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -2184,6 +3291,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -2219,7 +3327,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -2325,6 +3436,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -2500,6 +3615,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -2535,7 +3651,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -2641,6 +3760,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -2816,6 +3939,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -2851,7 +3975,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -2867,6 +3994,22 @@
   "minimal": {
    "id": "s",
    "text": "s"
+  }
+ },
+ "Event_streamMessageEvents_partEdit": {
+  "full": {
+   "edit": {
+    "new": "s",
+    "old": "s"
+   },
+   "id": "s"
+  },
+  "minimal": {
+   "edit": {
+    "new": "s",
+    "old": "s"
+   },
+   "id": "s"
   }
  },
  "Event_streamMessageEvents_partEnd": {
@@ -2902,6 +4045,7 @@
     "identifier": "s",
     "language": "s",
     "operation": "create",
+    "separate": true,
     "title": "s",
     "type": "text"
    }
@@ -3012,6 +4156,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -3187,6 +4335,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -3222,7 +4371,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -3328,6 +4480,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -3503,6 +4659,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -3538,7 +4695,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -3644,6 +4804,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -3819,6 +4983,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -3854,7 +5019,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -3960,6 +5128,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -4135,6 +5307,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -4170,7 +5343,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -4276,6 +5452,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -4451,6 +5631,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -4486,7 +5667,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -4592,6 +5776,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -4767,6 +5955,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -4802,7 +5991,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -4908,6 +6100,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -5083,6 +6279,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -5118,7 +6315,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -5224,6 +6424,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -5399,6 +6603,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -5434,7 +6639,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -5540,6 +6748,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -5715,6 +6927,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -5750,7 +6963,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -5903,10 +7119,177 @@
    "nextCursor": null
   }
  },
+ "GET /api/v3/browser/computers": {
+  "full": {
+   "items": [
+    {
+     "current": true,
+     "default": true,
+     "headless": true,
+     "id": "s",
+     "name": "s"
+    }
+   ],
+   "nextCursor": "s"
+  },
+  "minimal": {
+   "items": [
+    {
+     "current": true,
+     "default": true,
+     "headless": true,
+     "id": "s",
+     "name": "s"
+    }
+   ],
+   "nextCursor": null
+  }
+ },
+ "GET /api/v3/computers": {
+  "full": {
+   "items": [
+    {
+     "agents": {
+      "neverReview": true,
+      "reason": "not_available",
+      "switchable": true,
+      "used": true
+     },
+     "connectors": {
+      "browser": "ready",
+      "browserDefault": true,
+      "browserReason": "outdated",
+      "offered": true,
+      "servers": [
+       {
+        "allowedTools": [
+         "s"
+        ],
+        "description": "s",
+        "detail": "s",
+        "id": "s",
+        "name": "s",
+        "state": "ready",
+        "transport": "stdio"
+       }
+      ]
+     },
+     "createdAt": "s",
+     "enrollAgain": "issuer_changed",
+     "galopin": {
+      "upgrade": {
+       "available": true,
+       "how": "button",
+       "possible": true,
+       "run": {
+        "startedAt": "s",
+        "state": "running",
+        "targetVersion": "s"
+       }
+      },
+      "version": "s"
+     },
+     "id": "s",
+     "kind": "computer",
+     "lastSeenAt": "s",
+     "name": "s",
+     "online": true,
+     "pending": true,
+     "removable": true,
+     "system": "s",
+     "updatedAt": "s"
+    }
+   ],
+   "nextCursor": "s"
+  },
+  "minimal": {
+   "items": [
+    {
+     "agents": {
+      "neverReview": true,
+      "reason": "not_available",
+      "switchable": true,
+      "used": true
+     },
+     "connectors": {
+      "browser": "ready",
+      "browserDefault": true,
+      "browserReason": "outdated",
+      "offered": true,
+      "servers": [
+       {
+        "allowedTools": null,
+        "description": null,
+        "detail": null,
+        "id": "s",
+        "name": "s",
+        "state": "ready",
+        "transport": "stdio"
+       }
+      ]
+     },
+     "createdAt": "s",
+     "enrollAgain": "issuer_changed",
+     "id": "s",
+     "kind": "computer",
+     "lastSeenAt": null,
+     "name": "s",
+     "online": true,
+     "pending": true,
+     "removable": true,
+     "system": null,
+     "updatedAt": "s"
+    }
+   ],
+   "nextCursor": null
+  }
+ },
  "GET /api/v3/connectors": {
   "full": {
    "items": [
     {
+     "computer": {
+      "allowedTools": [
+       "s"
+      ],
+      "description": "s",
+      "id": "s",
+      "name": "s",
+      "position": 7,
+      "reason": "s",
+      "server": "s",
+      "state": "ready",
+      "transport": "stdio"
+     },
+     "detail": {
+      "appsAllowed": true,
+      "auth": {
+       "clientId": "s",
+       "clientSecretStored": true,
+       "header": "s",
+       "issuer": "s",
+       "ownClient": true,
+       "scopes": [
+        "s"
+       ],
+       "scopesSupported": [
+        "s"
+       ],
+       "type": "none"
+      },
+      "canSignIn": true,
+      "checkedAt": "s",
+      "connected": true,
+      "credentialStored": true,
+      "description": "s",
+      "keyHelpText": "s",
+      "keyHelpUrl": "s",
+      "keyRefused": true,
+      "lastError": "s",
+      "manageable": true,
+      "updatedAt": "s",
+      "url": "s"
+     },
      "enabled": true,
      "id": "s",
      "kind": "deployment",
@@ -6073,12 +7456,19 @@
        "available": true,
        "durationSeconds": 7.5,
        "extractionError": "no-reader",
+       "extractionReason": "s",
        "fileId": "s",
+       "language": "s",
        "mime": "s",
        "name": "s",
        "pages": 7.5,
+       "readerFallback": true,
+       "readerModel": "s",
        "size": 7.5,
        "versionId": "s",
+       "web": {
+        "k": "v"
+       },
        "withheld": {
         "pipeline": "s",
         "rule": "s"
@@ -6104,6 +7494,7 @@
        "identifier": "s",
        "language": "s",
        "operation": "create",
+       "separate": true,
        "text": "s",
        "title": "s",
        "type": "text"
@@ -6119,6 +7510,7 @@
      "stats": {
       "at": 7.5,
       "cachedInputTokens": 7.5,
+      "contextTokens": 7.5,
       "cost": "s",
       "costCurrency": "s",
       "costSource": "gateway",
@@ -6252,6 +7644,10 @@
         "runner": "server",
         "toolUuid": "s",
         "truncated": true
+       },
+       "compaction": {
+        "status": "running",
+        "summary": "s"
        },
        "elicitation": {
         "action": "accept",
@@ -6428,6 +7824,7 @@
         "stats": {
          "at": 7.5,
          "cachedInputTokens": 7.5,
+         "contextTokens": 7.5,
          "cost": "s",
          "costCurrency": "s",
          "costSource": "gateway",
@@ -6463,9 +7860,15 @@
          "tokensPerSecond": 7.5
         }
        },
-       "type": "status"
+       "type": "status",
+       "web": {
+        "k": "v"
+       }
       }
-     ]
+     ],
+     "web": {
+      "k": "v"
+     }
     }
    ],
    "nextCursor": "s"
@@ -6616,6 +8019,10 @@
       "runner": "server",
       "toolUuid": "s",
       "truncated": true
+     },
+     "compaction": {
+      "status": "running",
+      "summary": "s"
      },
      "elicitation": {
       "action": "accept",
@@ -6792,6 +8199,7 @@
       "stats": {
        "at": 7.5,
        "cachedInputTokens": 7.5,
+       "contextTokens": 7.5,
        "cost": "s",
        "costCurrency": "s",
        "costSource": "gateway",
@@ -6827,7 +8235,10 @@
        "tokensPerSecond": 7.5
       }
      },
-     "type": "status"
+     "type": "status",
+     "web": {
+      "k": "v"
+     }
     }
    ]
   },
@@ -7263,12 +8674,19 @@
      "available": true,
      "durationSeconds": 7.5,
      "extractionError": "no-reader",
+     "extractionReason": "s",
      "fileId": "s",
+     "language": "s",
      "mime": "s",
      "name": "s",
      "pages": 7.5,
+     "readerFallback": true,
+     "readerModel": "s",
      "size": 7.5,
      "versionId": "s",
+     "web": {
+      "k": "v"
+     },
      "withheld": {
       "pipeline": "s",
       "rule": "s"
@@ -7294,6 +8712,7 @@
      "identifier": "s",
      "language": "s",
      "operation": "create",
+     "separate": true,
      "text": "s",
      "title": "s",
      "type": "text"
@@ -7309,6 +8728,7 @@
    "stats": {
     "at": 7.5,
     "cachedInputTokens": 7.5,
+    "contextTokens": 7.5,
     "cost": "s",
     "costCurrency": "s",
     "costSource": "gateway",
@@ -7442,6 +8862,10 @@
       "runner": "server",
       "toolUuid": "s",
       "truncated": true
+     },
+     "compaction": {
+      "status": "running",
+      "summary": "s"
      },
      "elicitation": {
       "action": "accept",
@@ -7618,6 +9042,7 @@
       "stats": {
        "at": 7.5,
        "cachedInputTokens": 7.5,
+       "contextTokens": 7.5,
        "cost": "s",
        "costCurrency": "s",
        "costSource": "gateway",
@@ -7653,9 +9078,15 @@
        "tokensPerSecond": 7.5
       }
      },
-     "type": "status"
+     "type": "status",
+     "web": {
+      "k": "v"
+     }
     }
-   ]
+   ],
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "children": [
@@ -7687,6 +9118,46 @@
    ]
   }
  },
+ "POST /api/v3/browser/open": {
+  "full": {
+   "computer": "s",
+   "tied": true,
+   "title": "s",
+   "url": "s"
+  },
+  "minimal": {
+   "computer": "s",
+   "tied": true,
+   "title": "s",
+   "url": "s"
+  }
+ },
+ "POST /api/v3/computers/upgrade": {
+  "full": {
+   "unconfirmed": true,
+   "upgrade": {
+    "startedAt": "s",
+    "state": "running",
+    "targetVersion": "s"
+   }
+  },
+  "minimal": {
+   "unconfirmed": true,
+   "upgrade": {
+    "startedAt": "s",
+    "state": "running",
+    "targetVersion": "s"
+   }
+  }
+ },
+ "POST /api/v3/connectors/sign-in": {
+  "full": {
+   "authorizeUrl": "s"
+  },
+  "minimal": {
+   "authorizeUrl": "s"
+  }
+ },
  "POST /api/v3/conversations/{id}/approvals/{approvalId}": {
   "full": {
    "messageId": "s"
@@ -7699,6 +9170,14 @@
   },
   "minimal": {
    "messageId": "s"
+  }
+ },
+ "POST /api/v3/conversations/{id}/code-runs/{executionId}/paused": {
+  "full": {
+   "resumeAt": "s"
+  },
+  "minimal": {
+   "resumeAt": "s"
   }
  },
  "POST /api/v3/conversations/{id}/messages/{messageId}/stop": {
@@ -7725,6 +9204,14 @@
    "text": "s"
   }
  },
+ "PUT /api/v3/browser/default": {
+  "full": {
+   "computerId": "s"
+  },
+  "minimal": {
+   "computerId": null
+  }
+ },
  "Part": {
   "full": {
    "artifactType": "s",
@@ -7740,6 +9227,7 @@
    "identifier": "s",
    "language": "s",
    "operation": "create",
+   "separate": true,
    "text": "s",
    "title": "s",
    "type": "text"
@@ -7758,6 +9246,7 @@
    "identifier": "s",
    "language": "s",
    "operation": "create",
+   "separate": true,
    "title": "s",
    "type": "text"
   },
@@ -7792,11 +9281,13 @@
    "error": "s",
    "messageId": "s",
    "reason": "s",
+   "serverNow": "s",
    "status": "running",
    "until": "s"
   },
   "minimal": {
    "messageId": "s",
+   "serverNow": "s",
    "status": "running"
   }
  },
@@ -7975,6 +9466,10 @@
     "toolUuid": "s",
     "truncated": true
    },
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
    "elicitation": {
     "action": "accept",
     "content": {
@@ -8150,6 +9645,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",
@@ -8185,7 +9681,10 @@
      "tokensPerSecond": 7.5
     }
    },
-   "type": "status"
+   "type": "status",
+   "web": {
+    "k": "v"
+   }
   },
   "minimal": {
    "afterPart": 7,
@@ -8403,6 +9902,25 @@
    "codeExecution": {},
    "id": "u",
    "type": "codeExecution"
+  }
+ },
+ "payload compaction": {
+  "full": {
+   "afterPart": 1,
+   "compaction": {
+    "status": "running",
+    "summary": "s"
+   },
+   "id": "u",
+   "type": "compaction"
+  },
+  "minimal": {
+   "afterPart": 1,
+   "compaction": {
+    "status": "running"
+   },
+   "id": "u",
+   "type": "compaction"
   }
  },
  "payload elicitation": {
@@ -8800,6 +10318,7 @@
     "stats": {
      "at": 7.5,
      "cachedInputTokens": 7.5,
+     "contextTokens": 7.5,
      "cost": "s",
      "costCurrency": "s",
      "costSource": "gateway",

@@ -6,7 +6,7 @@ import Foundation
 public struct ReplyUpdate: Decodable, Hashable, Sendable {
     public enum Kind: String, Sendable {
         case status, title, tool, file, finalAnswer, reasoning, routerMetadata, turnStats, elicitation, plan,
-             subAgent, browse, memory, turnState, backgroundTask, codeExecution, agentSession, artifactDraft, toolDraft
+             subAgent, browse, memory, turnState, backgroundTask, codeExecution, agentSession, compaction, artifactDraft, toolDraft
     }
 
     public var type: Open<Kind>
@@ -61,6 +61,7 @@ public struct ReplyUpdate: Decodable, Hashable, Sendable {
     public var backgroundTask: BackgroundTaskUpdate? { typed(.backgroundTask) }
     public var codeExecution: CodeExecutionUpdate? { typed(.codeExecution) }
     public var agentSession: AgentSessionUpdate? { typed(.agentSession) }
+    public var compaction: CompactionUpdate? { typed(.compaction) }
     public var artifactDraft: ArtifactDraftUpdate? { typed(.artifactDraft) }
     public var toolDraft: ToolDraftUpdate? { typed(.toolDraft) }
 }

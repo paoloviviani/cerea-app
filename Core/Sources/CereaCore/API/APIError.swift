@@ -8,7 +8,7 @@ public enum ErrorCode: String, Sendable {
          file_too_large, unsupported_media_type, unsupported_file_type, range_not_satisfiable, rate_limited,
          `internal`, upstream_error, unavailable, gateway_unavailable, upstream_timeout, settings_too_large
     /// Of sending (ADR 0169, section 7).
-    case reply_running, send_mismatch, id_in_use
+    case reply_running, send_mismatch, id_in_use, message_not_found, model_gone
     /// The app's own: an answer it could not read.
     case bad_response
 }

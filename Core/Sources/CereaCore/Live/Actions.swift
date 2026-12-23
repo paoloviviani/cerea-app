@@ -16,7 +16,11 @@ extension ChatEngine {
     public func send(_ text: String) -> Bool { account?.send(text) ?? false }
     public func stop() { account?.stopReply() }
     public func retry(_ message: String) { account?.retry(message) }
-    public func edit(_ message: String, _ text: String) { account?.edit(message, text) }
+    /// False when it was not taken: the words stay in the editor.
+    @discardableResult
+    public func edit(_ message: String, _ text: String) -> Bool { account?.edit(message, text) ?? false }
+    /// Words that did not reach the server, for the composer.
+    public func unsentTexts() -> [UnsentText] { account?.unsentTexts() ?? [] }
     public func showBranch(_ message: String, _ offset: Int) { account?.showBranch(message, offset) }
     public func answer(_ ask: String, action: String, values: [String: [String]]) { account?.answer(ask, action, values) }
     public func selectModel(_ id: String) { account?.selectModel(id) }

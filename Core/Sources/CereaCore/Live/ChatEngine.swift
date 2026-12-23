@@ -16,6 +16,17 @@ public struct LiveEnvironment {
     public var directory: String
     /// Downloads made to open a file.
     public var downloads: String
+    /// Pasted pictures, kept until they are sent.
+    public var pasted: String? = nil
+    /// Marks a downloaded file as from the internet; a throw keeps it from being opened.
+    public var quarantine: @MainActor (URL) throws -> Void = { _ in }
+    /// Words that did not arrive, when the sign-in ends.
+    public var returnUnsent: @MainActor ([UnsentText]) -> Void = { _ in }
+    /// A new chat got its id on the server.
+    public var chatMade: @MainActor (_ was: String, _ id: String) -> Void = { _, _ in }
+    /// The account was left: what the system still shows of it goes.
+    public var forgetAccount: @MainActor () -> Void = {}
+    var thumbnailBytes = 32 * 1024 * 1024
     public var deviceName: String
     public var appName = "Cerea"
     public var preferences: any LivePreferences
@@ -57,6 +68,12 @@ public final class ChatEngine {
 
     private var changeScheduled = false
     var signInTask: Task<Void, Never>?
+    /// Counts sign-outs, so that a sign-in finishing late does not undo one.
+    private var signOuts = 0
+    /// "Change Server" was chosen: the next address asks about its certificate anew.
+    private var changingServer = false
+    /// A certificate the user turned down, not asked about again until a reload.
+    private var dismissedCertificate: String?
     var listener: LoopbackReturn?
     var browserURL: URL?
     /// What to do again once a recent sign-in is done.
@@ -72,7 +89,7 @@ public final class ChatEngine {
     }
 
     enum Key {
-        static let server = "server", signedIn = "signedIn", account = "account", model = "model"
+        static let server = "server", signedIn = "signedIn", account = "account", model = "model", leaving = "leaving"
     }
 
     static func shown(_ server: String) -> String {
@@ -96,10 +113,16 @@ public final class ChatEngine {
     // MARK: Start
 
     public func start() {
+        // A sign-out that was cut off is finished first.
+        if let leaving = env.preferences.string(Key.leaving) {
+            signInTask = Task { await finishSignOut(leaving) }
+            if leaving == env.preferences.string(Key.server), env.preferences.string(Key.signedIn) == nil { return changed() }
+        }
         guard let server = env.preferences.string(Key.server) else { return }
         signInTask = Task {
             do {
                 let session = try env.session(server, tokens)
+                watch(session)
                 if try await session.isSignedIn() {
                     await enter(session)
                 } else {
@@ -117,6 +140,15 @@ public final class ChatEngine {
 
     /// Signed in: show what is kept and read the rest.
     func enter(_ session: SignInSession) async {
+        watch(session)
+        // Another server: the sign-in at the one before is ended.
+        if let old = env.preferences.string(Key.server), old != session.server.absoluteString {
+            env.preferences.set(nil, forKey: Key.account)
+            env.preferences.set(nil, forKey: Key.model)
+            env.preferences.set(old, forKey: Key.leaving)
+            Task { await finishSignOut(old) }
+            wipe()
+        }
         if account?.session !== session {
             account?.close()
             account = Account(session: session, engine: self)
@@ -139,6 +171,7 @@ public final class ChatEngine {
         let key = accountInfo.server + "\n" + (user.id ?? user.username ?? user.email ?? "")
         if let held = env.preferences.string(Key.account), held != key {
             env.preferences.set(nil, forKey: Key.model)
+            wipe()
         }
         env.preferences.set(key, forKey: Key.account)
         account.key = key
@@ -147,6 +180,11 @@ public final class ChatEngine {
     // MARK: Signing in
 
     public func submitServer(_ typed: String) {
+        if changingServer, let server = env.preferences.string(Key.server), let at = Self.place(server) {
+            try? trust.forget(host: at.host, port: at.port)
+        }
+        changingServer = false
+        dismissedCertificate = nil
         signIn(typed, replacingAccount: false, renewing: nil)
     }
 
@@ -161,11 +199,14 @@ public final class ChatEngine {
         var setup = LiveSetup(address: typed, checking: true)
         if renewing == nil { phase = .setup(setup) }
         changed()
+        let signOuts = signOuts
         signInTask = Task {
             var session: SignInSession?
             do {
                 let made = try env.session(typed, tokens)
                 session = made
+                watch(made)
+                if let at = Self.place(made.server.absoluteString) { _ = made.trust.takeRefusal(host: at.host, port: at.port) }
                 _ = try await made.discovery()
                 try Task.checkCancellation()
                 let listener = try LoopbackReturn()
@@ -181,8 +222,12 @@ public final class ChatEngine {
                 env.openBrowser(attempt.url)
                 let answer = try await listener.result()
                 try await made.finish(attempt, answer, replacingAccount: replacingAccount)
-                try Task.checkCancellation()
-                if replacingAccount { dropAccount() }
+                // The tokens kept are the new ones now, whatever was pressed meanwhile: they are used.
+                guard self.signOuts == signOuts else { return }
+                if replacingAccount {
+                    dropAccount()
+                    wipe()
+                }
                 await enter(made)
                 let again = afterRenewal
                 afterRenewal = nil
@@ -200,9 +245,15 @@ public final class ChatEngine {
                 }
                 setup.checking = false
                 setup.address = session.map { Self.shown($0.server.absoluteString) } ?? typed
-                if let error = error as? SignInError, case .cancelled = error {} else {
+                if let error = error as? SignInError, case .cancelled = error {} else if let session,
+                          let at = Self.place(session.server.absoluteString),
+                          let refusal = session.trust.takeRefusal(host: at.host, port: at.port) {
+                    setup.certificate = Self.certificate(refusal)
+                } else {
                     var found = Self.setupProblem(error)
                     if found == .unreachable, let better = await env.diagnose(typed) { found = better }
+                    // Cancelled while asking: it stays cancelled.
+                    if Task.isCancelled { return }
                     setup.problem = found
                 }
                 phase = .setup(setup)
@@ -235,6 +286,59 @@ public final class ChatEngine {
         listener = nil
     }
 
+    // MARK: Certificates
+
+    var trust: ServerTrust { ServerTrust.shared(directory: tokens.directory) }
+
+    private static func place(_ server: String) -> (host: String, port: Int)? {
+        guard let url = URL(string: server), let host = url.host else { return nil }
+        return (host, url.port ?? (url.scheme == "http" ? 80 : 443))
+    }
+
+    private static func certificate(_ refusal: ServerTrust.Refusal) -> LiveCertificate {
+        LiveCertificate(host: refusal.host, port: refusal.port, fingerprint: refusal.fingerprint, previous: refusal.previous)
+    }
+
+    private func watch(_ session: SignInSession) {
+        session.trust.observe { [weak self] refusal in
+            Task { @MainActor in self?.refused(refusal) }
+        }
+    }
+
+    /// The server signed in to showed a certificate that is not trusted.
+    private func refused(_ refusal: ServerTrust.Refusal) {
+        guard let account, phase == .signedIn, refusal.fingerprint != dismissedCertificate,
+              let at = Self.place(account.session.server.absoluteString),
+              at.host.lowercased() == refusal.host.lowercased(), at.port == refusal.port else { return }
+        var setup = LiveSetup(address: accountInfo.server)
+        setup.certificate = Self.certificate(refusal)
+        phase = .setup(setup)
+        account.stopStreams()
+        changed()
+    }
+
+    /// The user looked at the fingerprint and chose to trust it.
+    public func trustCertificate() {
+        guard case .setup(var setup) = phase, let certificate = setup.certificate else { return }
+        do {
+            try trust.trust(host: certificate.host, port: certificate.port, fingerprint: certificate.fingerprint)
+        } catch {
+            setup.certificate = nil
+            setup.problem = .storage
+            phase = .setup(setup)
+            return changed()
+        }
+        if let account, let at = Self.place(account.session.server.absoluteString), at.port == certificate.port,
+           at.host.lowercased() == certificate.host.lowercased() {
+            phase = .signedIn
+            reload()
+        } else {
+            signIn(setup.address, replacingAccount: false, renewing: nil)
+        }
+    }
+
+    // MARK: Leaving
+
     public func cancelSignIn() {
         stopSignIn()
         afterRenewal = nil
@@ -250,6 +354,7 @@ public final class ChatEngine {
     /// "Change Server": the sign-in here is kept until another one is made.
     public func changeServer() {
         stopSignIn()
+        changingServer = true
         phase = .setup(LiveSetup(address: accountInfo.server))
         changed()
     }
@@ -257,7 +362,12 @@ public final class ChatEngine {
     /// Leaves the address screen, or gives up on an address being checked.
     public func cancelSetup() {
         stopSignIn()
-        if account != nil { phase = .signedIn }
+        changingServer = false
+        if case .setup(let setup) = phase, let certificate = setup.certificate { dismissedCertificate = certificate.fingerprint }
+        if account != nil {
+            phase = .signedIn
+            account?.load()
+        }
         else if case .setup(let setup) = phase { phase = .setup(LiveSetup(address: setup.address)) }
         else { phase = .setup(LiveSetup()) }
         changed()
@@ -267,13 +377,43 @@ public final class ChatEngine {
         stopSignIn()
         guard let session = account?.session else { return }
         let address = accountInfo.server
+        signOuts += 1
         dropAccount()
         env.preferences.set(nil, forKey: Key.signedIn)
         env.preferences.set(nil, forKey: Key.account)
         env.preferences.set(nil, forKey: Key.model)
+        // Written before anything is waited for: a quit now is finished at the next start.
+        env.preferences.set(session.server.absoluteString, forKey: Key.leaving)
+        wipe()
         phase = .setup(LiveSetup(address: address))
         changed()
-        signInTask = Task { _ = try? await session.signOut() }
+        Task { await finishSignOut(session.server.absoluteString, session) }
+    }
+
+    private func finishSignOut(_ server: String, _ held: SignInSession? = nil) async {
+        var problem: LiveSetupProblem?
+        do {
+            let session = try held ?? env.session(server, tokens)
+            watch(session)
+            if try await session.signOut() == .removedHereOnly { problem = .removedHereOnly }
+            if env.preferences.string(Key.leaving) == server { env.preferences.set(nil, forKey: Key.leaving) }
+        } catch {
+            problem = .signOutFailed
+        }
+        // Said on the address screen, where the sign-out ends.
+        if let problem, case .setup(var setup) = phase, !setup.checking, setup.problem == nil, setup.certificate == nil {
+            setup.problem = problem
+            phase = .setup(setup)
+            changed()
+        }
+    }
+
+    /// What was kept on this device for the account that is left.
+    private func wipe() {
+        for folder in [env.downloads, env.pasted].compactMap({ $0 }) {
+            try? FileManager.default.removeItem(atPath: folder)
+        }
+        env.forgetAccount()
     }
 
     private func dropAccount() {
@@ -287,8 +427,10 @@ public final class ChatEngine {
 
     /// The server says the sign-in is over.
     func signInEnded() {
-        guard account != nil else { return }
+        guard let account else { return }
         let address = accountInfo.server
+        let unsent = account.unsentTexts()
+        if !unsent.isEmpty { env.returnUnsent(unsent) }
         dropAccount()
         env.preferences.set(nil, forKey: Key.signedIn)
         phase = .setup(LiveSetup(address: address, problem: .signInEnded))
@@ -322,6 +464,8 @@ public final class ChatEngine {
         }
         guard let error = error as? APIError else { return .other }
         switch error.code.known {
+        case .model_gone: return .modelGone
+        case .message_not_found: return .chatChanged
         case .reply_running: return .replyRunning
         case .body_too_large, .file_too_large: return .tooLarge
         case .unsupported_file_type, .unsupported_media_type: return .unsupportedFile
@@ -359,8 +503,16 @@ public final class ChatEngine {
     public func setNetwork(up: Bool) {
         guard up != networkUp else { return }
         networkUp = up
-        if up { reload() }
+        // Asleep, the wake reconnects.
+        if up, !suspended { retryNow() }
         changed()
+    }
+
+    /// Another network: the streams of the old one are dead.
+    public func networkChanged() {
+        guard !suspended else { return }
+        account?.stopStreams()
+        retryNow()
     }
 
     /// Before sleep: the streams are dropped rather than left to time out.
@@ -372,14 +524,25 @@ public final class ChatEngine {
     public func resume() {
         guard suspended else { return }
         suspended = false
-        account?.load()
+        retryNow()
     }
 
     public func reload() {
+        dismissedCertificate = nil
+        retryNow()
+    }
+
+    func retryNow() {
         reached = true
+        account?.cancelRetry()
+        // Not while the user is asked about the certificate.
+        if case .setup(let setup) = phase, setup.certificate != nil { return changed() }
         account?.load()
         changed()
     }
+
+    /// Whose data is shown; empty when nobody's.
+    public var accountKey: String { account?.key ?? "" }
 
     // MARK: State
 

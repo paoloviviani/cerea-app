@@ -36,6 +36,16 @@ final class Account {
     /// Asks answered in this run, so their cards keep what was asked.
     var answered: [String: Approval] = [:]
     var answers: [String: LiveAnswer] = [:]
+    /// Asks the server says are over: a late list does not open them again.
+    var closedAsks: Set<String> = []
+    private var approvalRetry: Task<Void, Never>?
+    private var approvalFailures = 0
+    /// Counters for the order of sends, changes and opened chats.
+    var sends = 0
+    var changesMade = 0
+    var uses = 0
+    /// Downloads under way, by file version.
+    var downloading: [String: Task<Bool, Never>] = [:]
     var feed = FeedState()
 
     var chats: [String: Chat] = [:]
@@ -45,8 +55,10 @@ final class Account {
     var draftEffort: String?
     var draftAttachments: [PendingFile] = []
 
-    let thumbnails = ByteCache()
+    let thumbnails: ByteCache
+    /// Being fetched.
     var thumbnailsAsked: Set<String> = []
+    var thumbnailsFailed: [String: Int] = [:]
 
     private var feedTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
@@ -62,6 +74,7 @@ final class Account {
         self.client = client
         sender = APISender(client: client, pacing: engine.env.pacing)
         pager = CursorPager { try await client.conversations(cursor: $0) }
+        thumbnails = ByteCache(limit: engine.env.thumbnailBytes)
         draftModel = engine.env.preferences.string(ChatEngine.Key.model)
     }
 
@@ -70,6 +83,7 @@ final class Account {
         stopStreams()
         searchTask?.cancel()
         retryTask?.cancel()
+        approvalRetry?.cancel()
         for chat in chats.values { chat.cancel() }
         for attachment in draftAttachments { attachment.task?.cancel() }
     }
@@ -100,6 +114,7 @@ final class Account {
     func load() {
         guard !closed, !engine.suspended else { return }
         startFeed()
+        thumbnailsFailed = [:]
         loadTask?.cancel()
         loadTask = Task { [weak self] in
             guard let self else { return }
@@ -169,8 +184,13 @@ final class Account {
             try? await pacing.sleep(wait)
             retryTask = nil
             guard !Task.isCancelled, !closed, !engine.reached else { return }
-            engine.reload()
+            engine.retryNow()
         }
+    }
+
+    func cancelRetry() {
+        retryTask?.cancel()
+        retryTask = nil
     }
 
     // MARK: The list
@@ -185,7 +205,7 @@ final class Account {
                 listAgain = false
                 switch await attempt({ try await self.pager.refresh() }) {
                 case .success(let items):
-                    rows = items
+                    rows = listed(items)
                     hasMore = await pager.hasMore
                     listPhase = .loaded
                 case .failure(let error):
@@ -199,6 +219,12 @@ final class Account {
         }
     }
 
+    private func listed(_ items: [ConversationSummary]) -> [ConversationSummary] {
+        // Once the server lists a chat made here, its row is the server's: archiving removes it.
+        for item in items { chats[item.id]?.newTitle = "" }
+        return items.filter { $0.archivedAt == nil }
+    }
+
     func loadMoreChats() {
         guard hasMore, !listRefreshing else { return }
         listRefreshing = true
@@ -206,7 +232,7 @@ final class Account {
             guard let self else { return }
             switch await attempt({ try await self.pager.loadMore() }) {
             case .success(let items):
-                rows = items
+                rows = listed(items)
                 hasMore = await pager.hasMore
             case .failure(let error): _ = engine.problem(error)
             case nil: return
@@ -230,7 +256,7 @@ final class Account {
             switch await attempt({ try await self.client.conversations(search: text) }) {
             case .success(let page):
                 guard searchText == text else { return }
-                searchResults = page.items
+                searchResults = page.items.filter { $0.archivedAt == nil }
                 changed()
             case .failure(let error): engine.show(.search, engine.problem(error))
             case nil: return
@@ -276,8 +302,13 @@ final class Account {
                     openID = nil
                     engine.show(.chatDeleted, .gone)
                 }
-            } else if id == openID, let chat = chats[id] {
-                refresh(chat)
+            } else {
+                if change.known == .archived {
+                    rows.removeAll { $0.id == id }
+                    searchResults?.removeAll { $0.id == id }
+                    chats[id]?.newTitle = ""
+                }
+                if id == openID, let chat = chats[id] { refresh(chat) }
             }
             refreshList()
         case .disconnected:
@@ -315,7 +346,7 @@ final class Account {
     private func tell(_ kind: LiveNotification.Kind, chat: String, title: String?) {
         guard !(engine.appActive && openID == chat) else { return }
         let name = title ?? rows.first { $0.id == chat }?.title ?? chats[chat]?.conversation?.title ?? ""
-        engine.env.notify(LiveNotification(chatID: chat, title: name, kind: kind))
+        engine.env.notify(LiveNotification(chatID: chat, title: name, kind: kind, account: key))
     }
 
     // MARK: Approvals
@@ -329,16 +360,34 @@ final class Account {
             guard let self else { return }
             repeat {
                 approvalsAgain = false
-                if case .success(let page) = await attempt({ try await self.client.approvals(limit: 100) }) {
-                    approvals = page.items
+                switch await attempt({ try await self.client.approvals(limit: 100) }) {
+                case .success(let page):
+                    approvalFailures = 0
+                    approvals = page.items.filter { self.answered[$0.id] == nil && !self.closedAsks.contains($0.id) }
                     answering.formIntersection(page.items.map(\.id))
-                    for ask in page.items where wanting.remove(ask.id) != nil {
+                    for ask in approvals where wanting.remove(ask.id) != nil {
                         tell(.approval, chat: ask.conversationId, title: ask.conversationTitle)
                     }
                     changed()
+                case .failure(let error):
+                    _ = engine.problem(error)
+                    retryApprovals()
+                case nil: break
                 }
             } while approvalsAgain && !closed
             approvalsRefreshing = false
+        }
+    }
+
+    private func retryApprovals() {
+        guard approvalRetry == nil, !closed, !engine.suspended, approvalFailures < 8 else { return }
+        approvalFailures += 1
+        let wait = pacing.backoff(min(approvalFailures, 6))
+        approvalRetry = Task { [weak self] in
+            guard let self else { return }
+            try? await pacing.sleep(wait)
+            approvalRetry = nil
+            if !Task.isCancelled { refreshApprovals() }
         }
     }
 

@@ -11,6 +11,8 @@ struct TranscriptBuilder {
     var answered: [(Approval, LiveAnswer)] = []
     /// Messages not sent, with why.
     var unsent: [String: LiveProblem] = [:]
+    /// What a reply is writing now, by message.
+    var drafts: [String: [ReplyDraft]] = [:]
     /// Thumbnails by version id.
     var thumbnail: (String) -> Data? = { _ in nil }
     var conversationID = ""
@@ -171,6 +173,12 @@ struct TranscriptBuilder {
             }
         }
 
+        // Only the latest: it says how it stands now. A run that ended half way shows nothing.
+        if let summary = updates.last(where: { $0.compaction != nil })?.compaction {
+            if summary.status == "running", streaming { blocks.append(.compaction(running: true)) }
+            else if summary.status == "done" { blocks.append(.compaction(running: false)) }
+        }
+
         let sorted = updates.enumerated().sorted { ($0.element.afterPart, $0.offset) < ($1.element.afterPart, $1.offset) }.map(\.element)
         var next = 0
         for (index, part) in message.parts.enumerated() {
@@ -185,6 +193,14 @@ struct TranscriptBuilder {
             }
         }
         while next < sorted.count { place(sorted[next]); next += 1 }
+
+        // An artifact a tool is still writing has its card at once.
+        for draft in streaming ? drafts[message.id] ?? [] : [] {
+            guard let made = draft.artifactDraft else { continue }
+            blocks.append(.artifact(LiveArtifact(id: "\(message.id)/draft-\(draft.id)",
+                                                 title: made.title ?? made.identifier ?? "",
+                                                 kind: made.artifactType ?? "code", content: made.content, complete: false)))
+        }
 
         let produced = made.filter { file in !file.name.isEmpty }
         attachments(produced, into: &blocks)
@@ -319,7 +335,8 @@ struct TranscriptBuilder {
         card.message = ask.message
         card.notes = ask.notes
         card.facts = ask.facts.map { [$0.label, $0.value] }
-        card.risks = ask.risks.map(\.label)
+        // The connector is where it comes from, not a danger.
+        card.risks = ask.risks.map { LiveRisk($0.label, warns: !["connector", "readonly"].contains($0.id)) }
         card.arguments = ask.argumentsText
         card.url = ask.url
         card.picture = ask.picture.flatMap { Data(base64Encoded: $0.base64) }

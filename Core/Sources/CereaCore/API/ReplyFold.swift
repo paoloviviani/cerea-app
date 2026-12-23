@@ -30,6 +30,7 @@ public struct ReplyFold: Equatable, Sendable {
     private struct Reset: Decodable { var from: Int }
     private struct Start: Decodable { var index: Int; var part: MessagePart }
     private struct Delta: Decodable { var id: String; var text: String }
+    private struct Edit: Decodable { var id: String; var edit: TextEdit }
     private struct Finish: Decodable { var id: String; var complete: Bool; var edits: [TextEdit]? }
     private struct End: Decodable { var status: Open<ReplyStatus> }
 
@@ -49,6 +50,9 @@ public struct ReplyFold: Equatable, Sendable {
         case "partDelta":
             guard let delta = read(Delta.self), let i = parts.lastIndex(where: { $0.id == delta.id }) else { return .ignored }
             parts[i].text += delta.text
+        case "partEdit":
+            guard let more = read(Edit.self), let i = parts.lastIndex(where: { $0.id == more.id }) else { return .ignored }
+            parts[i].edits = (parts[i].edits ?? []) + [more.edit]
         case "partEnd":
             guard let end = read(Finish.self), let i = parts.lastIndex(where: { $0.id == end.id }) else { return .ignored }
             parts[i].complete = end.complete

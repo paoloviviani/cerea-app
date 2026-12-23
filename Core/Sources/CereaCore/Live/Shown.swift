@@ -55,11 +55,14 @@ extension Account {
         builder.answered = answered.values.filter { $0.conversationId == chat.id }.compactMap { ask in
             answers[ask.id].map { (ask, $0) }
         }.sorted { $0.0.id < $1.0.id }
-        for send in chat.pending.values { if let problem = send.problem { builder.unsent[send.message.messageID] = problem } }
+        builder.drafts = chat.drafts
+        let unsent = chat.unsent
+        for send in unsent { builder.unsent[send.message.messageID] = send.problem }
         let thumbnails = thumbnails
         builder.thumbnail = { thumbnails[$0] }
         let path = chat.path
-        out.messages = builder.messages(tree: chat.tree, path: path)
+        // What did not get through is not in the tree: it is shown after what the server has.
+        out.messages = builder.messages(tree: chat.tree, path: path + unsent.map(Account.asShown))
         out.hasEarlier = chat.cursor != nil && !(chat.leaf.map { chat.tree.path(to: $0).complete } ?? true)
         out.loadingEarlier = chat.loadingEarlier
         out.earlierFailed = chat.earlierFailed

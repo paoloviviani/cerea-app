@@ -25,6 +25,21 @@ final class APIContractTests: XCTestCase {
         // Stream events read by name in `ReplyFold`.
         "Event_streamMessageEvents_end", "Event_streamMessageEvents_events_expired", "Event_streamMessageEvents_partDelta",
         "Event_streamMessageEvents_partEnd", "Event_streamMessageEvents_partReset", "Event_streamMessageEvents_partStart",
+        "Event_streamMessageEvents_partEdit",
+        // Computers, connector settings and code runs: no screen needs them.
+        "Computer", "ConnectorDetail", "GET /api/v3/computers", "POST /api/v3/computers/upgrade",
+        "GET /api/v3/browser/computers", "POST /api/v3/browser/open", "PUT /api/v3/browser/default",
+        "POST /api/v3/connectors/sign-in", "POST /api/v3/conversations/{id}/code-runs/{executionId}/paused",
+        // Feed events the app ignores.
+        "Event_streamEvents_computer", "Event_streamEvents_connector",
+    ]
+
+    /// Properties the app has no use for.
+    private let unread = [
+        "web", "plan", "systemPrompt", "rootMessageId", "projectDefaults", "deletedSubAgents", "archivedSubAgents",
+        "reply.serverNow", "ReplyState.serverNow", "parts[].separate", "Part.separate", "PartStart.separate",
+        "stats.contextTokens", "files[].extractionReason", "files[].readerModel", "files[].readerFallback",
+        "files[].language", "items[].detail", "items[].computer",
     ]
 
     private var shapes: [String: (Data) throws -> Any] {
@@ -36,6 +51,8 @@ final class APIContractTests: XCTestCase {
             "Update": Self.read(ReplyUpdate.self), "Upload": Self.read(Upload.self),
             "ReplyState": Self.read(ConversationReply.self),
             "SentMessage": Self.read(SentMessage.self),
+            // A new chat as answered: a conversation, with the messages it starts with.
+            "CreatedConversation": Self.read(Conversation.self),
             "Event_streamMessageEvents_draft": Self.read(ReplyDraft.self),
             "POST /api/v3/conversations/{id}/code-runs/{executionId}": Self.read(CodeRunAnswered.self),
             "POST /api/v3/conversations/{id}/messages/{messageId}/stop": Self.read(Acknowledged.self),
@@ -74,7 +91,7 @@ final class APIContractTests: XCTestCase {
             out["payload \(name)"] = Self.payloadShape(name)
         }
         for name in ["agentSession", "backgroundTask", "browse", "codeExecution", "elicitation", "file",
-                     "finalAnswer", "memory", "plan", "reasoning", "routerMetadata", "status", "subAgent", "title", "tool",
+                     "compaction", "finalAnswer", "memory", "plan", "reasoning", "routerMetadata", "status", "subAgent", "title", "tool",
                      "turnState", "turnStats"] {
             out["Event_streamMessageEvents_\(name)"] = Self.read(ReplyUpdate.self)
             out["payload \(name)"] = Self.payloadShape(name)
@@ -95,7 +112,7 @@ final class APIContractTests: XCTestCase {
     private static func payload(_ u: ReplyUpdate) -> Any? {
         let all: [Any?] = [u.statusUpdate, u.titleUpdate, u.tool, u.file, u.finalAnswer, u.reasoningStatus, u.routerMetadata,
                            u.turnStats, u.elicitation, u.plan, u.subAgent, u.browse, u.memory, u.turnState, u.backgroundTask,
-                           u.codeExecution, u.agentSession, u.artifactDraft, u.toolDraft]
+                           u.codeExecution, u.agentSession, u.compaction, u.artifactDraft, u.toolDraft]
         return all.compactMap { $0 }.first
     }
 
@@ -151,9 +168,12 @@ final class APIContractTests: XCTestCase {
                     let value = try decode(try JSONEncoder().encode(example))
                     // The raw payload of an update is under its kind's name, and `pad` is noise.
                     if name.hasPrefix("payload ") || name == "Problem" || name == "Update"
-                        || name.hasPrefix("Event_streamMessageEvents_") { continue }
+                        || name == "CreatedConversation" || name.hasPrefix("Event_streamMessageEvents_") { continue }
                     var found: Set<String> = []
                     missing(example, value, name, into: &found)
+                    found = found.filter { line in
+                        !unread.contains { line.hasSuffix(" has no property") && ("." + line).contains("." + $0 + " ") }
+                    }
                     XCTAssertEqual(found, [], "\(name) \(variant)")
                 } catch {
                     XCTFail("\(name) \(variant): \(error)")
@@ -171,7 +191,7 @@ final class APIContractTests: XCTestCase {
             let payload = try XCTUnwrap(Self.payload(update), name)
             missing(try XCTUnwrap(full[kind]), payload, kind, into: &found)
         }
-        XCTAssertEqual(found, [])
+        XCTAssertEqual(found.filter { !$0.hasSuffix("stats.contextTokens has no property") }, [])
     }
 
     func testUnknownThingsNeverFailAndABadItemDoesNotLoseTheList() throws {

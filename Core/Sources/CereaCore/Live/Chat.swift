@@ -31,9 +31,22 @@ final class Chat {
     /// Sends not accepted yet, by reply id.
     var pending: [String: PendingSend] = [:]
     var followers: [String: Task<Void, Never>] = [:]
-    /// The last event each follower has, for a stop.
-    var lastEvents: [String: Int] = [:]
+    /// What each followed reply is writing now, not logged yet.
+    var drafts: [String: [ReplyDraft]] = [:]
     var attachments: [PendingFile] = []
+    /// Raised by every change made here: a page asked for before it is out of date.
+    var epoch = 0
+    /// Raised when the user moves to another branch or sends.
+    var moves = 0
+    /// A change of model or effort on its way.
+    var changing: Task<Bool, Never>?
+    /// Deleted while it was being made: delete it on the server once it is there.
+    var deleted = false
+    /// A name the user gave before it existed.
+    var renamedTo: String?
+    var creating = false
+    /// When it was last on screen, for letting old ones go.
+    var used = 0
 
     init(id: String, isNew: Bool = false) {
         self.id = id
@@ -51,6 +64,14 @@ final class Chat {
         for attachment in attachments { attachment.task?.cancel() }
     }
 
+    /// Sends that did not get through, in the order they were made.
+    var unsent: [PendingSend] {
+        pending.values.filter { $0.problem != nil }.sorted { $0.order < $1.order }
+    }
+
+    /// Nothing of the user's would be lost with it.
+    var forgettable: Bool { !isNew && pending.isEmpty && attachments.isEmpty && followers.isEmpty && changing == nil }
+
     /// The branch shown, oldest first.
     var path: [Message] { (leaf ?? tree.defaultLeaf()).map { tree.path(to: $0).messages } ?? [] }
 
@@ -64,7 +85,20 @@ struct PendingSend {
     var stopRequested = false
     var task: Task<Void, Never>?
     var files: [MessageFile] = []
+    var order = 0
+    /// The answer never came: the server may have it.
+    var uncertain = false
+    /// The server holds these ids for something else.
+    var newIDs = false
+    /// An answer was lost and it waits for the network.
+    var waiting = false
+    /// An earlier attempt the server may have: if so, these new words edit it.
+    var earlier: String?
+    /// The end of the branch shown before this one was.
+    var before: String?
 }
+
+enum Read { case done, stale, failed, gone }
 
 extension Account {
     func open(_ id: String?) {
@@ -77,6 +111,9 @@ extension Account {
         if let id {
             let chat = chats[id] ?? Chat(id: id)
             chats[id] = chat
+            uses += 1
+            chat.used = uses
+            forgetOldChats()
             chat.failed = false
             chat.stale = false
             if !chat.isNew {
@@ -87,43 +124,66 @@ extension Account {
         changed()
     }
 
+    /// At most this many opened chats are kept.
+    static let kept = 20
+
+    private func forgetOldChats() {
+        guard chats.count > Self.kept else { return }
+        let old = chats.values.filter { $0.id != openID && $0.forgettable }.sorted { $0.used < $1.used }
+        for chat in old.prefix(chats.count - Self.kept) { chats[chat.id] = nil }
+    }
+
     /// Reads the chat again: the cached copy stays on screen meanwhile.
     func refresh(_ chat: Chat) {
         guard !closed, !chat.isNew else { return }
+        // Reading marks it read: not while the user is elsewhere. A chat not shown yet is read.
+        if chat.loaded, !engine.appActive { chat.stale = true; return }
         if chat.refreshing { chat.again = true; return }
         chat.refreshing = true
         Task { [weak self] in
             guard let self else { return }
             repeat {
                 chat.again = false
-                let id = chat.id
-                let result = await attempt {
-                    let conversation = try await self.client.conversation(id)
-                    let page = try await self.client.messages(conversation: id, limit: 100)
-                    return (conversation, page)
-                }
-                switch result {
-                case .success(let (conversation, page)):
-                    chat.conversation = conversation
-                    apply(page, to: chat)
-                    chat.failed = false
-                    chat.stale = false
-                    if openID == chat.id { follow(chat) }
-                case .failure(let error):
-                    let problem = engine.problem(error)
-                    if problem == .gone {
-                        chats.removeValue(forKey: chat.id)?.cancel()
-                        rows.removeAll { $0.id == chat.id }
-                        if openID == chat.id { openID = nil; engine.show(.chatDeleted, .gone) }
-                        refreshList()
-                    } else if !chat.loaded {
-                        chat.failed = true
-                    }
-                case nil: return
-                }
-                changed()
+                if await read(chat) == .stale { chat.again = true }
             } while chat.again && !closed
             chat.refreshing = false
+        }
+    }
+
+    /// One read of the conversation and its newest messages.
+    @discardableResult
+    func read(_ chat: Chat) async -> Read {
+        let id = chat.id, epoch = chat.epoch
+        let result = await attempt {
+            let conversation = try await self.client.conversation(id)
+            let page = try await self.client.messages(conversation: id, limit: 100)
+            return (conversation, page)
+        }
+        switch result {
+        case .success(let (conversation, page)):
+            // Something was sent or finished since: this page would undo it.
+            guard chat.epoch == epoch else { return .stale }
+            if chat.changing == nil { chat.conversation = conversation }
+            apply(page, to: chat)
+            chat.failed = false
+            chat.stale = false
+            if openID == chat.id { follow(chat) }
+            changed()
+            return .done
+        case .failure(let error):
+            let problem = engine.problem(error)
+            if problem == .gone {
+                chats.removeValue(forKey: chat.id)?.cancel()
+                rows.removeAll { $0.id == chat.id }
+                if openID == chat.id { openID = nil; engine.show(.chatDeleted, .gone) }
+                refreshList()
+                changed()
+                return .gone
+            }
+            if !chat.loaded { chat.failed = true }
+            changed()
+            return .failed
+        case nil: return .failed
         }
     }
 
@@ -147,7 +207,7 @@ extension Account {
         if page.nextCursor == nil {
             var tree = MessageTree(messages)
             // What is being sent is not listed yet.
-            for (reply, send) in chat.pending {
+            for (reply, send) in chat.pending where send.problem == nil {
                 for id in [send.message.messageID, reply] where !listed.contains(id) {
                     if let held = chat.tree[id] { tree.insert([held]) }
                 }
@@ -158,6 +218,8 @@ extension Account {
             chat.tree.insert(messages)
             if !chat.loaded { chat.cursor = page.nextCursor }
         }
+        // A leaf that was only here, and is not now.
+        if let leaf = chat.leaf, chat.tree[leaf] == nil { chat.leaf = nil }
         chat.loaded = true
         place(chat)
     }
@@ -195,7 +257,9 @@ extension Account {
                     guard var held = chat.tree[id] else { continue }
                     held.parts = snapshot.parts
                     held.updates = snapshot.updates
-                    chat.lastEvents[id] = snapshot.lastEventNumber
+                    // What is shown is up to this event: a stop, and the next follower, go from there.
+                    held.eventNumber = snapshot.lastEventNumber
+                    chat.drafts[id] = snapshot.drafts.isEmpty ? nil : snapshot.drafts
                     var over = false
                     switch snapshot.phase {
                     case .finished(let status): held.status = status; over = true
@@ -203,6 +267,7 @@ extension Account {
                     case .reconnecting: break
                     case .failed(let failure):
                         chat.followers[id] = nil
+                        chat.drafts[id] = nil
                         if let error = failure.signIn { _ = engine.problem(error) }
                         else { refresh(chat) }
                         return
@@ -210,7 +275,8 @@ extension Account {
                     chat.tree.insert([held])
                     if over {
                         chat.followers[id] = nil
-                        chat.lastEvents[id] = nil
+                        chat.drafts[id] = nil
+                        chat.epoch += 1
                         refresh(chat)
                         refreshList()
                     }
@@ -244,6 +310,8 @@ extension Account {
     func showBranch(_ message: String, _ offset: Int) {
         guard let chat = openID.flatMap({ chats[$0] }), let other = chat.tree.sibling(of: message, offset: offset) else { return }
         chat.stopFollowing()
+        chat.moves += 1
+        let moves = chat.moves
         if chat.tree[other] != nil {
             chat.leaf = chat.tree.newestLeaf(under: other)
             follow(chat)
@@ -255,7 +323,8 @@ extension Account {
             switch await attempt({ try await self.client.messages(conversation: chat.id, leaf: other, limit: 100) }) {
             case .success(let page):
                 chat.tree.insert(page.items)
-                chat.leaf = chat.tree.newestLeaf(under: other)
+                // Late: the user is elsewhere by now.
+                if chat.moves == moves { chat.leaf = chat.tree.newestLeaf(under: other) }
                 follow(chat)
                 changed()
             case .failure(let error): _ = engine.problem(error)

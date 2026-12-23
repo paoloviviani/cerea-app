@@ -142,6 +142,10 @@ public struct SealedPolicy: Equatable, Sendable {
         return wildcard ? nil : declaredHosts
     }
 
+    /// A page of the assistant's is opened only where every layer can be put on it. Two of them are
+    /// WebKit's private switches, which a later macOS could drop.
+    public static func canSeal(webRTCSwitch: Bool, hostList: Bool) -> Bool { webRTCSwitch && hostList }
+
     /// A frame's document written in the page (`<iframe srcdoc>`): the one load besides the page's own.
     /// It loads nothing, and the frame inherits the page's policy and sandbox and gets the same user
     /// scripts. Never in the main frame, and never with a target that is not a frame (a new window).

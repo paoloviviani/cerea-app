@@ -234,6 +234,12 @@ public struct AgentSessionUpdate: Decodable, Hashable, Sendable {
     public var wake: String?
 }
 
+/// Earlier messages being summarised for the model.
+public struct CompactionUpdate: Decodable, Hashable, Sendable {
+    public var status: String
+    public var summary: String?
+}
+
 /// An artifact as far as it is written.
 public struct ArtifactDraftUpdate: Decodable, Hashable, Sendable {
     public var toolCallId: String

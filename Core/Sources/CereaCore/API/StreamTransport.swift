@@ -16,8 +16,10 @@ final class StreamTransport: NSObject, URLSessionDataDelegate, @unchecked Sendab
     private let lock = NSLock()
     private var flights: [Int: Flight] = [:]
     private var session: URLSession!
+    private let trust: ServerTrust?
 
-    override init() {
+    init(trust: ServerTrust? = nil) {
+        self.trust = trust
         super.init()
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieStorage = nil
@@ -84,6 +86,13 @@ final class StreamTransport: NSObject, URLSessionDataDelegate, @unchecked Sendab
         guard flights[task.taskIdentifier] != nil else { return nil }
         return change(&flights[task.taskIdentifier]!)
     }
+
+    #if canImport(Security)
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        ServerTrust.answer(challenge, trust: trust, completionHandler)
+    }
+    #endif
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {

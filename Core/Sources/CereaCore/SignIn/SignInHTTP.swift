@@ -12,14 +12,24 @@ final class SignInHTTP: Sendable {
     /// Sees each request as it is sent, for the tests.
     private let sending: (@Sendable (URLRequest) -> Void)?
 
-    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    private final class Delegate: NSObject, URLSessionTaskDelegate {
+        let trust: ServerTrust?
+        init(trust: ServerTrust?) { self.trust = trust }
+
+        #if canImport(Security)
+        func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            ServerTrust.answer(challenge, trust: trust, completionHandler)
+        }
+        #endif
+
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
             completionHandler(nil)
         }
     }
 
-    init(timeout: TimeInterval = 10, sending: (@Sendable (URLRequest) -> Void)? = nil) {
+    init(timeout: TimeInterval = 10, sending: (@Sendable (URLRequest) -> Void)? = nil, trust: ServerTrust? = nil) {
         self.timeout = timeout
         self.sending = sending
         let c = URLSessionConfiguration.ephemeral
@@ -28,7 +38,7 @@ final class SignInHTTP: Sendable {
         c.httpCookieAcceptPolicy = .never
         c.urlCache = nil
         c.urlCredentialStorage = nil
-        session = URLSession(configuration: c, delegate: NoRedirects(), delegateQueue: nil)
+        session = URLSession(configuration: c, delegate: Delegate(trust: trust), delegateQueue: nil)
     }
 
     deinit { session.finishTasksAndInvalidate() }

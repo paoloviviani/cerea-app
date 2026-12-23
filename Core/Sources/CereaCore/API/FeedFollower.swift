@@ -56,7 +56,7 @@ public actor FeedFollower {
     private func run(_ out: AsyncStream<FeedUpdate>.Continuation) async {
         guard continuation == nil else { return out.finish() }
         continuation = out
-        let transport = StreamTransport()
+        let transport = StreamTransport(trust: client.session.trust)
         self.transport = transport
         defer { transport.invalidate(); out.finish() }
         let connection = EventConnection(client: client, transport: transport, pacing: pacing)

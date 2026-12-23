@@ -21,6 +21,14 @@ public struct OutgoingMessage: Equatable, Sendable {
     public var targetID: String?
     public var text: String
     public var uploadIDs: [String]
+    /// Files the chat already has, as an edit keeps them.
+    public var files: [FileID] = []
+
+    public struct FileID: Equatable, Sendable {
+        public var fileID: String
+        public var versionID: String
+        public init(fileID: String, versionID: String) { self.fileID = fileID; self.versionID = versionID }
+    }
 
     public init(conversationID: String, text: String, parentID: String? = nil, uploadIDs: [String] = [],
                 messageID: String = UUID().uuidString.lowercased(), replyID: String = UUID().uuidString.lowercased(),
@@ -45,4 +53,6 @@ public struct SentMessage: Decodable, Equatable, Sendable {
 /// How a screen sends. A reply already running on the branch is `APIError` `reply_running`.
 public protocol MessageSender: Sendable {
     func send(_ message: OutgoingMessage) async throws -> SentMessage
+    /// `waiting` is called when an answer was lost and the send waits to be repeated.
+    func send(_ message: OutgoingMessage, waiting: @escaping @Sendable () async -> Void) async throws -> SentMessage
 }

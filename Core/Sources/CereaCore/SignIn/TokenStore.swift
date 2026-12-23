@@ -34,10 +34,36 @@ public final class TokenStore: Sendable {
 
     private final class Hook: @unchecked Sendable { var value: (@Sendable () -> Void)? }
     public let directory: String
-    private var path: String { directory + "/tokens.json" }
+    private let file: String
+    private var path: String { directory + "/" + file }
 
     /// `directory` is the store's own: it is made private.
-    public init(directory: String) { self.directory = directory }
+    public init(directory: String) { self.directory = directory; file = "tokens.json" }
+
+    /// Another file kept the same way.
+    init(directory: String, file: String) { self.directory = directory; self.file = file }
+
+    /// A plain value of the file, by key.
+    func text(_ key: String) throws -> String? {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        return try read()[key] as? String
+    }
+
+    func setText(_ value: String?, for key: String) throws {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        var all = try read()
+        all[key] = value
+        try write(all)
+    }
+
+    /// Moves a server's entry in one write, so that it is never in both places or neither.
+    func move(_ server: String, to other: String) throws {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        var all = try read()
+        guard let value = all.removeValue(forKey: server) else { return }
+        all[other] = value
+        try write(all)
+    }
 
     func entry(_ server: String) throws -> SignInEntry? {
         Self.lock.lock(); defer { Self.lock.unlock() }
