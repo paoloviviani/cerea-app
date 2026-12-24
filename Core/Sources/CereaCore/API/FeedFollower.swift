@@ -18,6 +18,10 @@ public enum FeedEvent: Sendable, Equatable {
     case task(FeedTask)
     case scheduleRun(ScheduleRun)
     case conversation(id: String, change: Open<ConversationChange>)
+    /// A computer of the user's changed: read `GET /computers` again.
+    case computer(id: String)
+    /// A connector of the user's changed. Computers' connectors are not reported.
+    case connector(id: String)
     case disconnected
     /// It stopped for good.
     case failed(FollowFailure)
@@ -90,6 +94,8 @@ public actor FeedFollower {
         }
     }
 
+    private struct ComputerChange: Decodable { var computerId: String }
+    private struct ConnectorChange: Decodable { var connectorId: String }
     private struct Change: Decodable { var conversationId: String; var change: Open<ConversationChange> }
 
     private func take(_ event: ServerSentEvent) -> Bool {
@@ -124,6 +130,10 @@ public actor FeedFollower {
             if let change = read(Change.self), change.change.known != nil {
                 emit(.conversation(id: change.conversationId, change: change.change))
             }
+        case "computer":
+            if let found = read(ComputerChange.self) { emit(.computer(id: found.computerId)) }
+        case "connector":
+            if let found = read(ConnectorChange.self) { emit(.connector(id: found.connectorId)) }
         default: break
         }
         return true

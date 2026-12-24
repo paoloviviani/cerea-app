@@ -45,6 +45,31 @@ public struct Connector: Decodable, Hashable, Sendable, Identifiable {
     public var locked: Bool?
     public var status: String?
     @Lossy public var tools: [Tool]
+    /// With `include=detail`, for a `computer` connector.
+    public var computer: Place?
+
+    public struct Place: Decodable, Hashable, Sendable {
+        /// The computer's id.
+        public var id: String
+        /// The name in the computer's own configuration.
+        public var server: String
+        public var description: String?
+        public var state: String?
+        public var reason: String?
+        public var name: String?
+        public var position: Int?
+        public var transport: String?
+        public var allowedTools: [String]?
+    }
+}
+
+/// One of the user's computers: what this app needs of it.
+public struct Computer: Decodable, Sendable, Identifiable, Redacted {
+    public var id: String
+    public var name: String
+    /// How an app finds its own computer. Never logged or shown.
+    public var machineId: String
+    public var online: Bool
 }
 
 public struct Settings: Decodable, Equatable, Sendable {

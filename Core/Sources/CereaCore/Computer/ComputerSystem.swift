@@ -1,0 +1,228 @@
+#if os(macOS) || os(Linux)
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+/// Everything `ComputerEngine` takes from outside.
+public struct ComputerEnvironment: Sendable {
+    /// galopin and the Node tree inside the app; nil in a development build.
+    public var bundledGalopin: String?
+    public var bundledNode: String?
+    /// The app's own data directory.
+    public var supportDirectory: String
+    public var homeDirectory: String
+    public var processEnvironment: [String: String]
+    public var isMac: Bool
+    public var openBrowser: @MainActor @Sendable (URL) -> Void
+    public var pacing: Pacing = .real
+    public var supervision = GalopinSupervisor.Timing()
+    /// Blocks: asks the server who it is.
+    public var findServer: @Sendable (String) -> Pairing.Server? = { ServerProbe.find($0) }
+    /// Blocks: the processes of this computer.
+    public var processes: @Sendable () -> [ProcessScan.Row] = { ComputerEnvironment.ps() }
+    /// How long a sign-in to a connector is waited for.
+    public var connectorSignInLimit: TimeInterval = 300
+    /// After another galopin was stopped, how long it is given to come back.
+    public var settle: TimeInterval = 3
+
+    public init(bundledGalopin: String?, bundledNode: String?, supportDirectory: String, homeDirectory: String,
+                processEnvironment: [String: String], isMac: Bool, openBrowser: @escaping @MainActor @Sendable (URL) -> Void) {
+        self.bundledGalopin = bundledGalopin; self.bundledNode = bundledNode; self.supportDirectory = supportDirectory
+        self.homeDirectory = homeDirectory; self.processEnvironment = processEnvironment; self.isMac = isMac
+        self.openBrowser = openBrowser
+    }
+
+    public static func ps() -> [ProcessScan.Row] {
+        let r = Command.run(executable: "/bin/ps", arguments: ProcessScan.psArguments,
+                            environment: ["LC_ALL": "C", "LANG": "C"], timeout: 5)
+        return r.code == 0 ? ProcessScan.parse(r.output) : []
+    }
+}
+
+/// The sign-in the engine works for.
+public struct ComputerAccount: Sendable {
+    public var client: CereaClient
+    /// Server and user, the same for every launch; empty when not known yet.
+    public var key: String
+    public init(client: CereaClient, key: String) { self.client = client; self.key = key }
+}
+
+/// What is remembered between launches, in a 0600 file of the support directory. No tokens.
+struct ComputerChoices: Codable, Equatable {
+    struct Server: Codable, Equatable {
+        var address: String, origin: String, identityProvider: String
+        var issuer: String?, clientID: String?
+
+        init(_ s: Pairing.Server) {
+            address = s.address; origin = s.origin; identityProvider = s.identityProvider
+            issuer = s.issuer; clientID = s.clientID
+        }
+
+        var pairing: Pairing.Server {
+            Pairing.Server(address: address, origin: origin, identityProvider: identityProvider, issuer: issuer, clientID: clientID)
+        }
+    }
+
+    /// The computer one account connected.
+    struct Record: Codable, Equatable {
+        var directory: String
+        var takenOver = false
+        /// The user switched galopin off.
+        var off = false
+        /// Shared folders were turned on once, or the user used the switch.
+        var foldersDecided = false
+        var foldersPending = false
+        var server: Server
+    }
+
+    var accounts: [String: Record] = [:]
+
+    static func file(_ support: String) -> String { support + "/this-computer.json" }
+
+    static func read(_ support: String) -> ComputerChoices {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: file(support))),
+              let found = try? JSONDecoder().decode(ComputerChoices.self, from: data) else { return ComputerChoices() }
+        return found
+    }
+
+    func write(_ support: String) throws {
+        try StableCopy.ensurePrivateDirectory(support)
+        let target = Self.file(support)
+        let temporary = target + "." + UUID().uuidString
+        guard FileManager.default.createFile(atPath: temporary, contents: try JSONEncoder().encode(self),
+                                             attributes: [.posixPermissions: 0o600]),
+              rename(temporary, target) == 0 else {
+            try? FileManager.default.removeItem(atPath: temporary)
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+}
+
+/// galopin's one-run-per-pairing lock: `<credentials>.running`, held with flock, naming its holder.
+enum InstanceLock {
+    struct Holder: Equatable { var pid: Int32? }
+
+    /// Nil when nothing holds it.
+    static func holder(credentialsFile: String) -> Holder? {
+        let path = credentialsFile + ".running"
+        let fd = open(path, O_RDONLY)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        if flock(fd, LOCK_SH | LOCK_NB) == 0 {
+            _ = flock(fd, LOCK_UN)
+            return nil
+        }
+        let text = (try? String(contentsOfFile: path, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Holder(pid: text.flatMap { Int32($0) }.flatMap { $0 > 1 ? $0 : nil })
+    }
+
+    /// Ends the galopin holding this pairing, and only that: the holder must be a `galopin run`
+    /// of this user, and still the same process (pid, user, start time, command) at the signal.
+    /// False when nothing could be ended safely. Blocks.
+    static func stopHolder(credentialsFile: String, processes: () -> [ProcessScan.Row]) -> Bool {
+        guard let pid = holder(credentialsFile: credentialsFile)?.pid, pid != getpid() else { return false }
+        let uid = getuid()
+        guard let target = processes().first(where: { $0.pid == pid }), target.uid == uid, target.started != nil,
+              ProcessScan.isGalopinRun(target.command) else { return false }
+        func signal(_ number: Int32) -> Bool {
+            let now = processes()
+            guard holder(credentialsFile: credentialsFile)?.pid == pid,
+                  now.contains(where: { $0.pid == pid && $0.started == target.started }),
+                  ProcessScan.isStillTheSame(now, target, uid: uid) else { return false }
+            return kill(pid, number) == 0
+        }
+        func released(within seconds: TimeInterval) -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            repeat {
+                // Gone, or another has taken the lock: either way this one is done.
+                if holder(credentialsFile: credentialsFile)?.pid != pid { return true }
+                Thread.sleep(forTimeInterval: 0.05)
+            } while Date() < end
+            return false
+        }
+        guard signal(SIGTERM) else { return false }
+        if released(within: 8) { return true }
+        return signal(SIGKILL) && released(within: 3)
+    }
+}
+
+/// Pairings other apps made here: galopin's own directory (the command line, and the Electron
+/// app's first profile) and the Electron app's other profiles (desktop/src/main/profiles.ts).
+enum OtherPairings {
+    static func directories(home: String, environment: [String: String], isMac: Bool) -> [String] {
+        var found = [GalopinHome.defaultGalopinDirectory(home: home, environment: environment, isMac: isMac)]
+        let base = isMac ? home + "/Library/Application Support"
+            : environment["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? home + "/.config"
+        // Electron names its userData after the product, or after the package when that is not set.
+        for name in ["Cerea", "cerea-desktop"] {
+            let profiles = base + "/" + name + "/profiles"
+            for id in ((try? FileManager.default.contentsOfDirectory(atPath: profiles)) ?? []).sorted() {
+                found.append(profiles + "/" + id + "/galopin")
+            }
+        }
+        return found
+    }
+}
+
+/// The last lines galopin wrote, without secrets.
+final class ComputerLog: @unchecked Sendable {
+    static let limit = 200
+    private let lock = NSLock()
+    private var kept: [String] = []
+    private var ids: Set<String> = []
+    private var idFiles: Set<String> = []
+    private let changed: @Sendable () -> Void
+
+    init(changed: @escaping @Sendable () -> Void) { self.changed = changed }
+
+    var lines: [String] { lock.lock(); defer { lock.unlock() }; return kept }
+
+    /// The machine id beside these credentials is never written.
+    func hide(credentialsFile: String) {
+        lock.lock(); defer { lock.unlock() }
+        idFiles.insert(credentialsFile)
+    }
+
+    func add(_ line: String) {
+        lock.lock()
+        for file in idFiles { if let id = Pairing.machineID(credentialsFile: file) { ids.insert(id) } }
+        kept.append(Self.redact(line, ids: ids))
+        if kept.count > Self.limit { kept.removeFirst(kept.count - Self.limit) }
+        lock.unlock()
+        changed()
+    }
+
+    func redact(_ text: String) -> String {
+        lock.lock(); defer { lock.unlock() }
+        for file in idFiles { if let id = Pairing.machineID(credentialsFile: file) { ids.insert(id) } }
+        return Self.redact(text, ids: ids)
+    }
+
+    func clear() {
+        lock.lock(); kept = []; lock.unlock()
+    }
+
+    private static let patterns: [(String, String)] = [
+        (#"authorize-url:.*"#, "authorize-url: [hidden]"),
+        (#"(https?://[^\s"'?#]+)[?#][^\s"']*"#, "$1?[hidden]"),
+        (#"(?i)(bearer )[^\s"']+"#, "$1[hidden]"),
+        (#"cerea_(at|rt)_[A-Za-z0-9_-]+"#, "[hidden]"),
+        (#"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+"#, "[hidden]"),
+        (#"(?i)((access_token|refresh_token|id_token|client_secret|code_verifier|device_code|user_code|token|code)(=|"\s*:\s*"))[^\s"'&,}]+"#, "$1[hidden]"),
+        (#"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"#, "[hidden]"),
+        (#"\b[0-9a-fA-F]{24,}\b"#, "[hidden]"),
+    ]
+
+    static func redact(_ text: String, ids: Set<String>) -> String {
+        var out = text
+        for id in ids { out = out.replacingOccurrences(of: id, with: "[hidden]") }
+        for (pattern, with) in patterns {
+            out = out.replacingOccurrences(of: pattern, with: with, options: .regularExpression)
+        }
+        return out
+    }
+}
+#endif

@@ -99,6 +99,8 @@ final class FakeCerea: @unchecked Sendable {
     var lifetime = 900
     var redirectTo: [String: String] = [:]
     var reauthOnMe = false
+    /// The revision of the contract that discovery names.
+    var revision = 1
     var refuseAccess = false
     var meStatus: Int?
     var revokeStatus: Int?
@@ -258,7 +260,7 @@ final class FakeCerea: @unchecked Sendable {
         case "/chat/api/v3/discovery":
             if let d = discoveryOverride { return (d.status, [], d.body) }
             return (200, cookie, json(["name": "Fake", "apiBasePath": "/chat/api/v3", "issuer": issuer, "new": [1],
-                                       "versions": [["version": "v3", "status": "preview", "revision": 1]],
+                                       "versions": [["version": "v3", "status": "preview", "revision": revision]],
                                        "signIn": ["available": true, "authorize": "/chat/app-sign-in",
                                                   "token": "/chat/api/v3/auth/token", "revoke": "/chat/api/v3/auth/revoke"]]))
         case "/chat/api/v3/auth/token":

@@ -1,0 +1,941 @@
+#if os(macOS) || os(Linux)
+import Foundation
+
+/// The "This computer" screens: this computer's pairing, its galopin, its shared folders and
+/// connectors. It turns them into a `ComputerState`, told through `onChange`. See
+/// docs/this-computer.md.
+///
+/// What runs galopin takes turns. Stop, sign-out and quit do not wait for a turn: they end the
+/// client, and with it every command and galopin it runs. A later start makes a new one.
+@MainActor
+public final class ComputerEngine: ComputerActions {
+    /// The connectors galopin and the desktop app build in.
+    static let filesConnector = "cerea-files"
+    static let builtIn: Set<String> = [filesConnector, "cerea-playwright", "cerea-browser"]
+    /// The first API revision that names a computer's `machineId`.
+    static let revision = 2
+
+    let env: ComputerEnvironment
+    /// Called after one or more changes.
+    public var onChange: (() -> Void)?
+    /// Set with the problem `.signInAgain`.
+    public private(set) var reauthentication: Reauthentication?
+
+    private var account: ComputerAccount?
+    /// Counts accounts: late work of an earlier one does nothing.
+    private var epoch = 0
+    /// Counts Stop and Cancel.
+    private var stops = 0
+    private var cancels = 0
+    private var closed = false
+
+    private var binaries: (galopin: String, node: String, version: String)?
+    private var unavailable = false
+    private var owner = ""
+    private var server: Pairing.Server?
+    private var allowed: Bool?
+    private var choices: ComputerChoices
+    private var checked = false
+    private var client: GalopinClient?
+    private var existing: (directory: String, pairing: ComputerState.ExistingPairing)?
+    private var computer: Computer?
+    private var folders: [ComputerState.Folder] = []
+    private var files: Connector?
+    private var listed: [Connector] = []
+    private var codingAgents = false
+    private var run = ComputerState.Run.off
+    private var signingIn = false
+    private var connectorSignIns: [String: Task<Void, Never>] = [:]
+    private var changing: Set<String> = []
+    /// Switches the server refused for want of a recent sign-in, to set after it.
+    private var wanted: [String: Bool] = [:]
+    private var problem: ComputerState.Problem?
+    private var working = 0
+
+    private var tail: Task<Void, Never>?
+    private var refreshQueued = false
+    private var serverRead: Task<Void, Never>?
+    private var serverReadAgain = false
+    private var poll: Task<Void, Never>?
+    private let stopping = DispatchGroup()
+    private var changeScheduled = false
+    private var log: ComputerLog!
+
+    public init(environment: ComputerEnvironment) {
+        env = environment
+        choices = ComputerChoices.read(environment.supportDirectory)
+        log = ComputerLog { [weak self] in Task { @MainActor [weak self] in self?.changed() } }
+    }
+
+    // MARK: State
+
+    public var state: ComputerState {
+        var out = ComputerState()
+        out.phase = phase
+        out.name = computer?.name ?? ""
+        out.folders = folders
+        out.foldersOn = files?.enabled ?? false
+        out.connectors = listed.map { item in
+            let status: ComputerState.Connector.Status
+            if connectorSignIns[item.id] != nil {
+                status = .signingIn
+            } else {
+                switch item.status {
+                case "ready": status = .ready
+                case "needs_sign_in": status = .signInNeeded
+                default: status = .failed(item.computer?.reason ?? "Not available.")
+                }
+            }
+            return .init(id: item.id, name: item.computer?.server ?? item.name, summary: item.computer?.description ?? "",
+                         enabled: item.enabled, status: status, changing: changing.contains(item.id))
+        }
+        out.codingAgents = codingAgents
+        out.version = binaries?.version ?? ""
+        out.log = log.lines
+        out.problem = problem
+        out.busy = working > 0
+        return out
+    }
+
+    private var record: ComputerChoices.Record? { choices.accounts[owner] }
+
+    /// Paired by this account, or taken over by it, and the pairing is still there.
+    private var connected: ComputerChoices.Record? {
+        guard let server, let record,
+              Pairing.check(credentialsFile: record.directory + "/credentials.json", server: server) == .ok else { return nil }
+        return record
+    }
+
+    private var phase: ComputerState.Phase {
+        if unavailable { return .unavailable }
+        if account == nil { return .checking }
+        if allowed == false { return .notAllowed }
+        if signingIn { return .signingIn }
+        if !checked { return .checking }
+        if connected != nil {
+            if case .running = run { return .connected(.running(online: computer?.online ?? false)) }
+            return .connected(run)
+        }
+        return .notConnected(existing: existing?.pairing)
+    }
+
+    private func changed() {
+        guard !changeScheduled else { return }
+        changeScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            changeScheduled = false
+            onChange?()
+        }
+    }
+
+    // MARK: The account
+
+    /// Who is signed in; nil after sign-out. Another account or server stops galopin.
+    public func setAccount(_ new: ComputerAccount?) {
+        if closed { return }
+        if let new, let old = account, old.client.session.server == new.client.session.server,
+           old.key == new.key || old.key.isEmpty || new.key.isEmpty {
+            account = ComputerAccount(client: new.client, key: new.key.isEmpty ? old.key : new.key)
+            return
+        }
+        if new == nil && account == nil { return }
+        reset()
+        account = new
+        changed()
+        if new != nil { refresh() }
+    }
+
+    private func reset() {
+        epoch += 1
+        retire()
+        tail = nil
+        refreshQueued = false
+        serverRead?.cancel(); serverRead = nil
+        poll?.cancel(); poll = nil
+        connectorSignIns.values.forEach { $0.cancel() }
+        connectorSignIns = [:]
+        owner = ""; server = nil; allowed = nil; checked = false; existing = nil; computer = nil
+        folders = []; files = nil; listed = []; codingAgents = false; run = .off; signingIn = false
+        changing = []; wanted = [:]; problem = nil; reauthentication = nil; working = 0
+        log.clear()
+    }
+
+    // MARK: Turns
+
+    /// Runs after what was asked before. `busy`: the buttons wait.
+    private func enqueue(busy: Bool = true, _ body: @escaping @MainActor () async -> Void) {
+        if closed || account == nil { return }
+        if busy { working += 1; changed() }
+        let before = tail
+        let mine = epoch
+        tail = Task { @MainActor [weak self] in
+            await before?.value
+            guard let self, mine == epoch, !closed else { return }
+            await body()
+            guard mine == epoch else { return }
+            if busy { working -= 1 }
+            changed()
+        }
+    }
+
+    /// Blocking work, off the main actor.
+    private func offMain<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { done in
+            DispatchQueue.global().async { done.resume(returning: body()) }
+        }
+    }
+
+    /// Ends the client with its commands and galopin. It takes a moment: `stopped()` waits for it.
+    private func retire() {
+        guard let old = client else { return }
+        client = nil
+        DispatchQueue.global().async(group: stopping) { old.shutdown() }
+    }
+
+    private func stopped() async {
+        let group = stopping
+        await offMain { group.wait() }
+    }
+
+    private func client(for record: ComputerChoices.Record) -> GalopinClient? {
+        if let client, client.home.galopinDirectory == record.directory { return client }
+        retire()
+        guard let binaries else { return nil }
+        let home = home(record.directory, takenOver: record.takenOver)
+        do {
+            try home.prepare(home: env.homeDirectory, environment: env.processEnvironment, isMac: env.isMac)
+        } catch {
+            log.add("error: \(error)")
+            problem = .other
+            return nil
+        }
+        log.hide(credentialsFile: home.credentialsFile)
+        let log = log!
+        let made = GalopinClient(executable: binaries.galopin, home: home,
+                                 environment: home.environment(base: env.processEnvironment, nodeBinDirectory: binaries.node),
+                                 onLine: { log.add($0) })
+        client = made
+        return made
+    }
+
+    private func home(_ directory: String, takenOver: Bool) -> GalopinHome {
+        takenOver ? GalopinHome(support: env.supportDirectory, takingOver: directory)
+            : GalopinHome(support: env.supportDirectory, directory: directory)
+    }
+
+    /// Where a new pairing of this account goes: the app's own folder, or one beside it when that
+    /// holds another account's or server's pairing, which is left as it is.
+    private var ownDirectory: String {
+        let main = env.supportDirectory + "/galopin"
+        if let record, !record.takenOver { return record.directory }
+        if !FileManager.default.fileExists(atPath: main + "/credentials.json") { return main }
+        return main + "-" + Digest256.hex(of: Data(owner.utf8)).prefix(12)
+    }
+
+    private func save() {
+        do { try choices.write(env.supportDirectory) } catch { problem = .other }
+    }
+
+    private func update(_ change: (inout ComputerChoices.Record) -> Void) {
+        guard var record else { return }
+        change(&record)
+        choices.accounts[owner] = record
+        save()
+    }
+
+    // MARK: Reading
+
+    public func refresh() {
+        guard !refreshQueued, !closed, account != nil else { return }
+        refreshQueued = true
+        enqueue(busy: false) { [weak self] in
+            guard let self else { return }
+            refreshQueued = false
+            await check()
+        }
+    }
+
+    private func prepareBinaries() async {
+        if binaries != nil { return }
+        let (galopin, node, support) = (env.bundledGalopin, env.bundledNode, env.supportDirectory)
+        let base = env.processEnvironment
+        binaries = await offMain { () -> (String, String, String)? in
+            guard let galopin, let node,
+                  let copy = try? StableCopy.ensureGalopin(bundled: galopin, supportDirectory: support),
+                  let runtime = try? StableCopy.ensureNode(bundled: node, supportDirectory: support) else { return nil }
+            let r = Command.run(executable: copy, arguments: ["version"], environment: base, timeout: 30)
+            guard r.code == 0 else { return nil }
+            return (copy, runtime.binDirectory, r.output.trimmingCharacters(in: .whitespacesAndNewlines))
+        }.map { (galopin: $0.0, node: $0.1, version: $0.2) }
+        unavailable = binaries == nil
+    }
+
+    /// Reads everything again and brings galopin to what it should be.
+    private func check() async {
+        let mine = epoch
+        await prepareBinaries()
+        guard mine == epoch, binaries != nil, let account else { return }
+        // Who and where.
+        if server == nil {
+            let address = account.client.session.server.absoluteString
+            let find = env.findServer
+            var found = await offMain { find(address) }
+            if found == nil { found = choices.accounts[account.key]?.server.pairing }
+            guard mine == epoch else { return }
+            if let found, found.address == address { server = found }
+        }
+        do {
+            let me = try await account.client.me()
+            let discovery = try await account.client.session.discovery()
+            guard mine == epoch else { return }
+            allowed = discovery.revision >= Self.revision && me.features["localConnectors"] == true
+            if owner.isEmpty {
+                // As `ChatEngine` makes the key, for when it does not have one yet.
+                let user = me.user.flatMap { $0.id ?? $0.username ?? $0.email } ?? ""
+                owner = account.key.isEmpty
+                    ? ChatEngine.shown(account.client.session.server.absoluteString) + "\n" + user : account.key
+            }
+            if problem == .offline { problem = nil }
+        } catch {
+            guard mine == epoch else { return }
+            note(error)
+            if owner.isEmpty { owner = account.key }
+        }
+        if allowed == false {
+            retire()
+            run = .off
+            return
+        }
+        guard server != nil, !owner.isEmpty else {
+            problem = .offline
+            return
+        }
+        // Looking again tries the folders' switch again, whether or not a sign-in was made.
+        if let files { wanted[files.id] = nil }
+        if connected != nil {
+            existing = nil
+            checked = true
+            readPairing()
+            await readFolders()
+            guard mine == epoch else { return }
+            await startIfWanted()
+            guard mine == epoch else { return }
+            await readServer()
+        } else {
+            retire()
+            run = .off
+            computer = nil; folders = []; files = nil; listed = []; codingAgents = false
+            await findExisting()
+            checked = true
+        }
+    }
+
+    private func readPairing() {
+        guard let record = connected else { return }
+        let c = Pairing.Credentials.read(record.directory + "/credentials.json")
+        codingAgents = c?.mode != "connectors"
+    }
+
+    private func findExisting() async {
+        guard let server else { return }
+        let env = env
+        let found = await offMain { () -> (String, Bool, Bool)? in
+            let support = GalopinHome.resolve(env.supportDirectory)
+            let paired = OtherPairings.directories(home: env.homeDirectory, environment: env.processEnvironment, isMac: env.isMac)
+                .filter { !GalopinHome.resolve($0).hasPrefix(support + "/") }
+                .filter { Pairing.check(credentialsFile: $0 + "/credentials.json", server: server) == .ok }
+                .map { directory -> (String, Bool, Bool) in
+                    let file = directory + "/credentials.json"
+                    return (directory, Pairing.Credentials.read(file)?.mode != "connectors",
+                            InstanceLock.holder(credentialsFile: file) != nil)
+                }
+            // The one in use is the one the user means.
+            return paired.first { $0.2 } ?? paired.first
+        }
+        existing = found.map { ($0.0, .init(codingAgents: $0.1, inUse: $0.2)) }
+    }
+
+    private func note(_ error: any Error) {
+        if let error = error as? SignInError {
+            if case .unavailable = error { problem = .offline }
+        } else if let error = error as? APIError, [502, 503, 504].contains(error.status) {
+            problem = .offline
+        }
+    }
+
+    private func pages<Item>(_ fetch: (String?) async throws -> Page<Item>) async throws -> [Item] {
+        var out: [Item] = [], cursor: String?
+        for _ in 0..<50 {
+            let page = try await fetch(cursor)
+            out += page.items
+            cursor = page.nextCursor
+            if cursor == nil { break }
+        }
+        return out
+    }
+
+    private var machineID: String? {
+        connected.flatMap { Pairing.machineID(credentialsFile: $0.directory + "/credentials.json") }
+    }
+
+    /// The computer and its connectors as the server has them. One read at a time.
+    private func readServer() async {
+        if let serverRead {
+            serverReadAgain = true
+            return await serverRead.value
+        }
+        let task = Task { @MainActor [weak self] in
+            repeat {
+                self?.serverReadAgain = false
+                await self?.readServerOnce()
+            } while self?.serverReadAgain == true && !Task.isCancelled
+            self?.serverRead = nil
+        }
+        serverRead = task
+        await task.value
+    }
+
+    private func readServerOnce() async {
+        let mine = epoch
+        guard let client = account?.client, allowed != false, connected != nil else { return }
+        do {
+            let all = try await pages { try await client.computers(cursor: $0) }
+            guard mine == epoch else { return }
+            allowed = true
+            // By the machine id only: a name is not unique.
+            let id = machineID
+            computer = id.flatMap { id in all.first { $0.machineId == id } }
+            if let computer {
+                let connectors = try await pages { try await client.connectorDetails(cursor: $0) }
+                guard mine == epoch else { return }
+                let here = connectors.filter { $0.computer?.id == computer.id }
+                files = here.first { $0.computer?.server == Self.filesConnector }
+                listed = here.filter { !Self.builtIn.contains($0.computer?.server ?? "") }
+            } else {
+                files = nil
+                listed = []
+            }
+            if problem == .offline { problem = nil }
+        } catch {
+            guard mine == epoch else { return }
+            // A server without computers, or not for this user.
+            if let error = error as? APIError, [403, 404].contains(error.status) {
+                allowed = false
+                retire()
+                run = .off
+            } else {
+                note(error)
+            }
+        }
+        changed()
+        await turnOnFolders()
+    }
+
+    /// The feed says a computer or a connector changed, or it was opened again.
+    public func computerFeed() {
+        guard checked else { return }
+        Task { await readServer() }
+    }
+
+    // MARK: galopin
+
+    private func startIfWanted() async {
+        guard let record = connected, !record.off, allowed != false, let server else {
+            if connected != nil { run = .off }
+            return
+        }
+        // One that gave up stays so until the user, the network or a wake asks again.
+        if case .failed = run { return }
+        let mine = epoch, since = stops
+        await stopped()
+        guard mine == epoch, since == stops, let client = client(for: record) else { return }
+        if let state = client.run?.state, state != .stopped, state != .gaveUp { return }
+        let file = record.directory + "/credentials.json"
+        if let holder = InstanceLock.holder(credentialsFile: file) {
+            run = .heldByAnother(pid: holder.pid)
+            return
+        }
+        run = .starting
+        changed()
+        let intent = client.intent
+        let supervision = env.supervision
+        let changedState: @Sendable () -> Void = { [weak self] in Task { @MainActor [weak self] in self?.supervisorChanged() } }
+        let started = await offMain {
+            client.startRun(server: server, timing: supervision, onState: { _ in changedState() }, since: intent)
+        }
+        guard mine == epoch, self.client === client else { return }
+        if !started { run = .off }
+        supervisorChanged()
+        watch()
+    }
+
+    private func supervisorChanged() {
+        guard let supervisor = client?.run else { return }
+        switch supervisor.state {
+        case .running: run = .running(online: false)
+        case .stopped: run = .off
+        case .waitingToRestart, .gaveUp:
+            if let holder = supervisor.lockHolder {
+                run = .heldByAnother(pid: holder)
+                retire()
+            } else if supervisor.state == .gaveUp {
+                let last = log.lines.last { !$0.hasPrefix("$ ") && !$0.hasPrefix("galopin run stopped") }
+                run = .failed(last ?? "galopin stopped.")
+            } else {
+                run = .starting
+            }
+        }
+        changed()
+    }
+
+    /// The server learns of a galopin a little after it starts: looked for a few times.
+    private func watch() {
+        poll?.cancel()
+        let pacing = env.pacing
+        poll = Task { @MainActor [weak self] in
+            for wait in [1.0, 2, 4, 8, 15, 30] {
+                do { try await pacing.sleep(wait) } catch { return }
+                guard let self, connected != nil else { return }
+                await readServer()
+                if computer?.online == true, record?.foldersPending != true { return }
+            }
+        }
+    }
+
+    public func start() {
+        guard connected != nil else { return }
+        update { $0.off = false }
+        problem = nil
+        enqueue { [weak self] in
+            guard let self else { return }
+            // One that gave up, or one held: tried anew.
+            if case .running = run { return }
+            retire()
+            run = .off
+            await startIfWanted()
+        }
+    }
+
+    public func stop() {
+        stops += 1
+        if signingIn { cancelConnect() }
+        update { $0.off = true }
+        poll?.cancel()
+        retire()
+        run = .off
+        computer?.online = false
+        changed()
+    }
+
+    // MARK: Pairing
+
+    public func connect() {
+        guard connected == nil, !signingIn else { return }
+        let asked = (cancels: cancels, stops: stops)
+        problem = nil
+        enqueue { [weak self] in await self?.pair(asked: asked) }
+    }
+
+    private func pair(asked: (cancels: Int, stops: Int)) async {
+        if server == nil { await check() }
+        let mine = epoch
+        guard asked.cancels == cancels, connected == nil, allowed != false, binaries != nil, let server, !owner.isEmpty else {
+            return
+        }
+        retire()
+        await stopped()
+        guard mine == epoch, asked.cancels == cancels else { return }
+        let directory = ownDirectory
+        let made = ComputerChoices.Record(directory: directory, server: .init(server))
+        guard let client = client(for: made) else { return }
+        signingIn = true
+        changed()
+        // Only a pairing already in this account's own place can be there.
+        let replace = FileManager.default.fileExists(atPath: client.home.credentialsFile)
+        let userHome = env.homeDirectory
+        let open = env.openBrowser
+        let signIn: @Sendable (URL) -> Void = { [weak self] url in
+            Task { @MainActor [weak self] in
+                guard let self, epoch == mine, cancels == asked.cancels else { return }
+                open(url)
+            }
+        }
+        let result = await offMain {
+            client.enroll(server: server, options: .init(agent: false), userHome: userHome, replace: replace, openSignIn: signIn)
+        }
+        guard mine == epoch else { return }
+        signingIn = false
+        let paired = Pairing.check(credentialsFile: directory + "/credentials.json", server: server) == .ok
+        if case .failed(let why) = result {
+            if asked.cancels == cancels { problem = .pairingFailed(log.redact(why)) }
+            return
+        }
+        guard paired else {
+            problem = .pairingFailed("galopin did not save the pairing.")
+            return
+        }
+        var record = made
+        record.off = asked.stops != stops
+        choices.accounts[owner] = record
+        save()
+        existing = nil
+        checked = true
+        run = .off
+        readPairing()
+        await readFolders()
+        await startIfWanted()
+        await readServer()
+    }
+
+    public func cancelConnect() {
+        cancels += 1
+        if signingIn {
+            signingIn = false
+            retire()
+        }
+        changed()
+    }
+
+    public func takeOver(stopOther: Bool) {
+        problem = nil
+        let since = stops
+        enqueue { [weak self] in await self?.take(stopOther: stopOther, since: since) }
+    }
+
+    private func take(stopOther: Bool, since: Int) async {
+        let mine = epoch
+        guard let server, !owner.isEmpty, allowed != false, binaries != nil else { return }
+        // Again for one already taken over that another galopin holds.
+        guard let directory = connected?.directory ?? existing?.directory else { return }
+        let file = directory + "/credentials.json"
+        guard Pairing.check(credentialsFile: file, server: server) == .ok else {
+            problem = .takeOverFailed("That pairing is no longer there.")
+            await findExisting()
+            return
+        }
+        if connected == nil {
+            let own = directory.hasPrefix(env.supportDirectory + "/")
+            var record = ComputerChoices.Record(directory: directory, takenOver: !own, server: .init(server))
+            record.off = since != stops
+            choices.accounts[owner] = record
+        }
+        update { $0.off = since != stops }
+        existing = nil
+        checked = true
+        readPairing()
+        retire()
+        await stopped()
+        guard mine == epoch else { return }
+        if stopOther, since == stops, InstanceLock.holder(credentialsFile: file) != nil {
+            let processes = env.processes
+            let ended = await offMain { InstanceLock.stopHolder(credentialsFile: file, processes: processes) }
+            guard mine == epoch else { return }
+            // Its app may start it again.
+            if ended { try? await env.pacing.sleep(env.settle) }
+        }
+        await readFolders()
+        if let holder = InstanceLock.holder(credentialsFile: file) {
+            run = .heldByAnother(pid: holder.pid)
+        } else {
+            run = .off
+            await startIfWanted()
+        }
+        await readServer()
+    }
+
+    public func disconnect() {
+        guard connected != nil else { return }
+        stops += 1
+        problem = nil
+        poll?.cancel()
+        update { $0.off = true }
+        retire()
+        run = .off
+        enqueue { [weak self] in await self?.forget() }
+    }
+
+    private func forget() async {
+        let mine = epoch
+        await stopped()
+        guard mine == epoch, let record = connected, let api = account?.client else { return }
+        // The server first: with the pairing gone this computer could not be found again.
+        do {
+            if let id = machineID {
+                let all = try await pages { try await api.computers(cursor: $0) }
+                for found in all where found.machineId == id {
+                    try await api.remove(computer: found.id)
+                }
+            }
+        } catch let error as APIError where error.status == 404 {
+            // Gone already, or a server that has no computers.
+        } catch {
+            guard mine == epoch else { return }
+            note(error)
+            if problem != .offline { problem = .other }
+            return
+        }
+        guard mine == epoch else { return }
+        let file = record.directory + "/credentials.json"
+        do {
+            try FileManager.default.moveItem(atPath: file, toPath: "\(file).unpaired-\(Int(env.pacing.now().timeIntervalSince1970 * 1000))")
+        } catch {
+            problem = .other
+            return
+        }
+        choices.accounts[owner] = nil
+        save()
+        computer = nil; folders = []; files = nil; listed = []; codingAgents = false
+        wanted = [:]
+        await findExisting()
+    }
+
+    // MARK: Folders
+
+    private struct Listing: Decodable {
+        struct Entry: Decodable {
+            var path: String
+            var write: Bool?
+            var missing: Bool?
+            var kind: String?
+        }
+        var folders: [Entry]
+    }
+
+    private func files(_ arguments: [String]) async -> RunResult? {
+        guard let record = connected, let client = client(for: record) else { return nil }
+        let args = ["files"] + arguments
+        return await offMain { client.exec(args, timeout: 60) }
+    }
+
+    private func readFolders() async {
+        let mine = epoch
+        guard let r = await files(["list", "--json"]), mine == epoch else { return }
+        // Only what is printed as one object; galopin's notes come before it.
+        guard r.code == 0, let at = r.output.firstIndex(of: "{"),
+              let found = try? JSONDecoder().decode(Listing.self, from: Data(r.output[at...].utf8)) else {
+            if client != nil { problem = .folder(log.redact(r.failureReason)) }
+            return
+        }
+        // A coding agent's workspaces are listed too: they are not shared folders, nor changed here.
+        folders = found.folders.filter { $0.kind != "workspace" }
+            .map { .init(path: $0.path, write: $0.write ?? false, missing: $0.missing ?? false) }
+        changed()
+    }
+
+    private func changeFolders(_ arguments: [String], then: @escaping @MainActor () async -> Void = {}) {
+        guard connected != nil else { return }
+        problem = nil
+        enqueue { [weak self] in
+            guard let self else { return }
+            let mine = epoch
+            guard let r = await files(arguments), mine == epoch else { return }
+            await readFolders()
+            guard mine == epoch else { return }
+            if r.code != 0 {
+                problem = .folder(log.redact(r.failureReason))
+            } else {
+                await then()
+            }
+        }
+    }
+
+    /// Absolute or from "~": anything else could be read as a flag.
+    private func folder(_ path: String) -> String? {
+        let full = GalopinArguments.expandHome(path, home: env.homeDirectory)
+        return full.hasPrefix("/") ? full : nil
+    }
+
+    public func addFolder(_ path: String, write: Bool) {
+        guard let path = folder(path) else { problem = .folder("That is not a folder."); return changed() }
+        changeFolders(["add", path] + (write ? ["--write"] : [])) { [weak self] in
+            guard let self else { return }
+            if record?.foldersDecided == false { update { $0.foldersPending = true } }
+            await readServer()
+            // The server hears of the folders a moment later.
+            if record?.foldersPending == true { watch() }
+        }
+    }
+
+    public func setFolder(_ path: String, write: Bool) {
+        guard let path = folder(path) else { return }
+        changeFolders(["set", path, write ? "--write" : "--no-write"])
+    }
+
+    public func removeFolder(_ path: String) {
+        guard let path = folder(path) else { return }
+        changeFolders(["remove", path])
+    }
+
+    /// The first folder's switch, once the server lists the folders connector.
+    private func turnOnFolders() async {
+        guard record?.foldersPending == true, let files, !changing.contains(files.id), wanted[files.id] == nil else { return }
+        if files.enabled {
+            update { $0.foldersDecided = true; $0.foldersPending = false }
+        } else {
+            await set(files.id, enabled: true)
+        }
+    }
+
+    public func setFoldersOn(_ on: Bool) {
+        guard connected != nil else { return }
+        problem = nil
+        update { $0.foldersDecided = true; $0.foldersPending = on }
+        guard let files else {
+            // Nothing is listed until a folder is shared: on is done then.
+            return changed()
+        }
+        wanted[files.id] = nil
+        Task { await set(files.id, enabled: on) }
+    }
+
+    // MARK: Connectors
+
+    public func setConnector(_ id: String, enabled: Bool) {
+        guard listed.contains(where: { $0.id == id }) else { return }
+        problem = nil
+        wanted[id] = nil
+        Task { await set(id, enabled: enabled) }
+    }
+
+    private func set(_ id: String, enabled: Bool) async {
+        let mine = epoch
+        guard let api = account?.client, !changing.contains(id) else { return }
+        changing.insert(id)
+        changed()
+        do {
+            let now = try await api.setConnector(id, enabled: enabled)
+            guard mine == epoch else { return }
+            if files?.id == id {
+                files?.enabled = now.enabled
+                update { $0.foldersDecided = true; $0.foldersPending = false }
+            }
+            if let i = listed.firstIndex(where: { $0.id == id }) { listed[i].enabled = now.enabled }
+        } catch {
+            guard mine == epoch else { return }
+            if case .reauthRequired(let renewal)? = error as? SignInError {
+                wanted[id] = enabled
+                reauthentication = renewal
+                problem = .signInAgain
+            } else {
+                note(error)
+                if problem != .offline {
+                    let words = (error as? APIError)?.detail ?? ""
+                    let why = words.isEmpty ? "It could not be changed." : words
+                    problem = files?.id == id ? .folder(why) : .connector(why)
+                }
+                // Not tried again by itself.
+                if files?.id == id { update { $0.foldersPending = false } }
+            }
+        }
+        changing.remove(id)
+        changed()
+    }
+
+    /// The recent sign-in was made: what waited for it is done.
+    public func signedInAgain() {
+        if problem == .signInAgain { problem = nil }
+        reauthentication = nil
+        let waiting = wanted
+        wanted = [:]
+        for (id, on) in waiting { Task { await set(id, enabled: on) } }
+        changed()
+    }
+
+    public func signInConnector(_ id: String) {
+        guard let api = account?.client, listed.contains(where: { $0.id == id }), connectorSignIns[id] == nil else { return }
+        problem = nil
+        let mine = epoch
+        let pacing = env.pacing
+        let turns = max(1, Int(env.connectorSignInLimit / 3))
+        connectorSignIns[id] = Task { @MainActor [weak self] in
+            var failure: String?
+            do {
+                let address = try await api.signInConnector(id)
+                guard let self, mine == epoch else { return }
+                guard let url = Self.safe(address) else {
+                    throw APIError(status: 0, code: Open(.bad_response), detail: "The sign-in address is not secure: not opened.")
+                }
+                env.openBrowser(url)
+                var done = false
+                for _ in 0..<turns where !done {
+                    try await pacing.sleep(3)
+                    guard mine == epoch else { return }
+                    await readServer()
+                    done = listed.first { $0.id == id }?.status == "ready"
+                }
+                if !done { failure = "The sign-in was not finished." }
+            } catch {
+                if Task.isCancelled { return }
+                let words = (error as? APIError)?.detail ?? ""
+                failure = words.isEmpty ? "The sign-in could not be started." : words
+            }
+            guard let self, mine == epoch else { return }
+            connectorSignIns[id] = nil
+            if let failure { problem = .connector(failure) }
+            changed()
+        }
+        changed()
+    }
+
+    /// https, or http to this computer.
+    static func safe(_ address: String) -> URL? {
+        guard let url = URL(string: address), let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased(),
+              url.user == nil, url.password == nil else { return nil }
+        return scheme == "https" || (scheme == "http" && ServerProbe.isLoopback(host)) ? url : nil
+    }
+
+    public func connectorsFile() -> String? {
+        guard account != nil, !owner.isEmpty else { return nil }
+        let record = connected
+        let directory = record?.directory ?? ownDirectory
+        let path = directory + "/mcp.json"
+        do {
+            try home(directory, takenOver: record?.takenOver ?? false)
+                .prepare(home: env.homeDirectory, environment: env.processEnvironment, isMac: env.isMac)
+        } catch {
+            return nil
+        }
+        // Made only when nothing is there: never written over.
+        let fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        if fd >= 0 {
+            let empty = Array("{\"mcpServers\":{}}\n".utf8)
+            let written = empty.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+            close(fd)
+            if written != empty.count { return nil }
+        }
+        return FileManager.default.fileExists(atPath: path) ? path : nil
+    }
+
+    public func dismissProblem() {
+        problem = nil
+        changed()
+    }
+
+    // MARK: The system
+
+    /// Before sleep. galopin is left as it is: it reconnects by itself.
+    public func suspend() {
+        poll?.cancel()
+    }
+
+    public func resume() { networkChanged() }
+
+    public func networkChanged() {
+        guard checked else { return refresh() }
+        if case .failed = run { retire(); run = .off }
+        refresh()
+        watch()
+    }
+
+    /// For quit: stops galopin and waits, at most about 25 seconds. Nothing starts afterwards.
+    public func shutdown() {
+        closed = true
+        epoch += 1
+        poll?.cancel()
+        connectorSignIns.values.forEach { $0.cancel() }
+        retire()
+        _ = stopping.wait(timeout: .now() + 25)
+    }
+}
+#endif

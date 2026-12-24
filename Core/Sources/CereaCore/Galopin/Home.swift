@@ -6,9 +6,22 @@ public struct GalopinHome: Equatable, Sendable {
     /// The app's own data directory (0700).
     public var support: String
 
+    /// The pairing's directory when it is not `<support>/galopin`.
+    private var other: String?
+    /// The user chose to use a pairing another app made: its directory is used where it is.
+    public private(set) var takenOver = false
+
     public init(support: String) { self.support = support }
 
-    public var galopinDirectory: String { support + "/galopin" }
+    /// Another directory of this app's own (a second account or server).
+    public init(support: String, directory: String) { self.support = support; other = directory }
+
+    /// Only after the user chose to take the pairing over: the one way to the default directory.
+    public init(support: String, takingOver directory: String) {
+        self.support = support; other = directory; takenOver = true
+    }
+
+    public var galopinDirectory: String { other ?? support + "/galopin" }
     public var credentialsFile: String { galopinDirectory + "/credentials.json" }
     public var mcpFile: String { galopinDirectory + "/mcp.json" }
     public var shimDirectory: String { support + "/shims" }
@@ -29,14 +42,15 @@ public struct GalopinHome: Equatable, Sendable {
     /// (symbolic links resolved).
     public func prepare(home: String, environment: [String: String], isMac: Bool) throws {
         let reserved = Self.resolve(Self.defaultGalopinDirectory(home: home, environment: environment, isMac: isMac))
-        for path in [support, galopinDirectory] {
+        for path in takenOver ? [support] : [support, galopinDirectory] {
             let p = Self.resolve(path)
             // Compared without case: a Mac's file system ignores it.
             let (a, b) = (p.lowercased(), reserved.lowercased())
             if a == b || a.hasPrefix(b + "/") { throw UsesDefaultDirectory() }
         }
         try StableCopy.ensurePrivateDirectory(support)
-        try StableCopy.ensurePrivateDirectory(galopinDirectory)
+        // Another app's directory is left as it is.
+        if !takenOver { try StableCopy.ensurePrivateDirectory(galopinDirectory) }
     }
 
     static func resolve(_ path: String) -> String {

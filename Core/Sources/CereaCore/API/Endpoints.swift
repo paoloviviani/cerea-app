@@ -47,6 +47,27 @@ extension CereaClient {
         try await page(["connectors"], cursor: cursor, limit: limit)
     }
 
+    /// With what a settings screen needs, `Connector.computer` included.
+    public func connectorDetails(cursor: String? = nil, limit: Int? = nil) async throws -> Page<Connector> {
+        try await page(["connectors"], cursor: cursor, limit: limit, query: [("include", "detail")])
+    }
+
+    /// Where to send the browser to sign in to a connector.
+    public func signInConnector(_ id: String) async throws -> String {
+        struct Answer: Decodable { var authorizeUrl: String }
+        let answer: Answer = try await decode(Call(method: "POST", path: ["connectors", "sign-in"],
+                                                   body: try Self.json(["id": .string(id)])))
+        return answer.authorizeUrl
+    }
+
+    public func computers(cursor: String? = nil, limit: Int? = nil) async throws -> Page<Computer> {
+        try await page(["computers"], cursor: cursor, limit: limit)
+    }
+
+    public func remove(computer id: String) async throws {
+        try await perform(Call(method: "DELETE", path: ["computers"], query: [("id", id)]))
+    }
+
     /// Turning on a computer's connector can throw `SignInError.reauthRequired`.
     public func setConnector(_ id: String, enabled: Bool) async throws -> Connector {
         try await decode(Call(method: "PATCH", path: ["connectors"],
