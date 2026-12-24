@@ -99,6 +99,9 @@ struct MessageState: Identifiable, Equatable {
     var streaming = false
     /// "Try Again" on it is not taken now: a reply is being written.
     var retryBlocked = false
+    var stats: TurnStats? = nil
+    var route: Route? = nil
+    var dictated = false
 
     /// The written text, without reasoning, tools and cards: what "Copy" takes.
     var text: String {

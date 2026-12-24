@@ -6,6 +6,8 @@ struct MessageView: View {
     let isLast: Bool
     @Bindable var store: MacStore
     @State private var over = false
+    /// A long message of the user's is shown whole.
+    @State private var unfolded = false
     /// A footer button has the keyboard.
     @FocusState private var focus: String?
     @FocusState private var editorFocused: Bool
@@ -13,6 +15,7 @@ struct MessageView: View {
     @Environment(\.agentContext) private var agent
 
     private var text: String { message.text }
+    private var long: Bool { text.utf8.count > 1200 || text.filter(\.isNewline).count > 12 }
     private var actions: MacActions { store.actions }
     private var editing: Bool { agent == nil && store.editing == message.id }
     /// What keeps a user's bubble off the near edge.
@@ -56,9 +59,16 @@ struct MessageView: View {
             if editing {
                 editor
             } else if !text.isEmpty {
-                Text(verbatim: text).textFont(14).lineSpacing(4)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: text).textFont(14).lineSpacing(4)
+                        .textSelection(.enabled)
+                        .lineLimit(long && !unfolded ? 12 : nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if long {
+                        Button(unfolded ? L("Show Less") : L("Show More")) { unfolded.toggle() }
+                            .buttonStyle(.link).textFont(12)
+                    }
+                }
                     .directedBubble(text)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(Color.bubble, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
@@ -146,7 +156,13 @@ struct MessageView: View {
 
     private func footer(alignment: HorizontalAlignment) -> some View {
         HStack(spacing: 2) {
-            if alignment == .trailing { time }
+            if alignment == .trailing {
+                if message.dictated {
+                    Image(systemName: "mic").textFont(10).foregroundStyle(Color.inkFaint)
+                        .help(L("Dictated")).accessibilityLabel(L("Dictated"))
+                }
+                time
+            }
             if let branch = message.branch { branchControl(branch) }
             Group {
                 if !text.isEmpty { CopyButton(text: text, label: L("Copy message")).focused($focus, equals: "copy") }
@@ -160,14 +176,43 @@ struct MessageView: View {
                     IconButton(symbol: "arrow.clockwise", label: L("Try again"), size: 11) { actions.retry(message.id) }
                         .focused($focus, equals: "retry")
                         .disabled(!store.canRevise)
+                    if let other = store.chatActions.retryModel, store.composer.models.count > 1 {
+                        Menu { modelChoices(other) } label: {
+                            Image(systemName: "chevron.down").textFont(8, .semibold).foregroundStyle(Color.inkFaint)
+                        }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .help(L("Try again with another model"))
+                        .accessibilityLabel(L("Try again with another model"))
+                        .disabled(!store.canRevise)
+                    }
+                }
+                if message.role == .assistant, agent == nil, message.stats != nil {
+                    TurnDetailsButton(message: message, store: store)
                 }
             }
             // Kept in place when hidden, so nothing moves under the pointer.
             .opacity(visible ? 1 : 0)
             if alignment == .leading { time }
+            if let route = message.route, visible {
+                Text(verbatim: routeLine(route)).textFont(11).foregroundStyle(Color.inkFaint)
+                    .lineLimit(1).truncationMode(.middle).padding(.horizontal, 4)
+            }
         }
         .frame(minHeight: 24)
         .padding(.leading, alignment == .leading ? -6 : 0)
+    }
+
+    private func routeLine(_ route: Route) -> String {
+        let model = route.model.split(separator: "/").last.map(String.init) ?? route.model
+        let chosen = route.route.isEmpty ? model : L("\(route.route) with \(model)")
+        guard let provider = route.provider, !provider.isEmpty else { return chosen }
+        return L("\(chosen) via \(provider)")
+    }
+
+    private func modelChoices(_ pick: @escaping @MainActor (String, String) -> Void) -> some View {
+        ForEach(store.composer.models) { model in
+            Button(model.name) { pick(message.id, model.id) }
+        }
     }
 
     private var time: some View {
@@ -199,13 +244,19 @@ struct MessageView: View {
     }
 
     @ViewBuilder private var menu: some View {
-        if !text.isEmpty { Button(L("Copy Message")) { copyToPasteboard(text) } }
+        if !text.isEmpty {
+            Button(L("Copy Message")) { copyToPasteboard(text) }
+            if message.role == .assistant { Button(L("Copy as Rich Text")) { copyAsRichText(text) } }
+        }
         if agent != nil {
             EmptyView()
         } else if message.role == .user {
             Button(L("Edit Message")) { store.startEdit(message) }.disabled(!store.canRevise)
         } else {
             Button(L("Try Again")) { actions.retry(message.id) }.disabled(!store.canRevise)
+            if let other = store.chatActions.retryModel, !store.composer.models.isEmpty {
+                Menu(L("Try Again With")) { modelChoices(other) }.disabled(!store.canRevise)
+            }
         }
     }
 }

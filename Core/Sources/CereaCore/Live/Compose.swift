@@ -250,7 +250,7 @@ extension Account {
         return true
     }
 
-    private func add(_ send: PendingSend, to chat: Chat) {
+    func add(_ send: PendingSend, to chat: Chat) {
         var send = send
         if send.order == 0 { sends += 1; send.order = sends }
         chat.pending[send.message.replyID] = send

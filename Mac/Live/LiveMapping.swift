@@ -101,6 +101,9 @@ struct LiveMapping {
         out.branch = message.branch.map { BranchState(index: $0.index, count: $0.count) }
         out.streaming = message.streaming
         out.retryBlocked = message.retryBlocked
+        out.stats = message.stats
+        out.route = message.route
+        out.dictated = message.dictated
         return out
     }
 

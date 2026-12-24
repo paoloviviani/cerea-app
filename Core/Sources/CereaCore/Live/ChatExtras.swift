@@ -15,4 +15,38 @@ extension ChatEngine {
         return (call?.parameters.map { TranscriptBuilder.pretty(.object($0)) }, text)
     }
 }
+
+extension ChatEngine {
+    /// Goes on after a reply that failed: an ordinary message under it, as the web interface sends.
+    /// What is attached to the next message stays there.
+    public func continueReply(_ id: String, saying text: String) {
+        account?.continueReply(id, saying: text)
+    }
+
+    /// Switches the chat to another model, then asks the reply again.
+    public func retry(_ id: String, model: String) {
+        account?.selectModel(model)
+        account?.retry(id)
+    }
+
+    /// The same with another thinking level.
+    public func retry(_ id: String, effort: String) {
+        account?.selectEffort(effort)
+        account?.retry(id)
+    }
+
+    /// What an answer cost, when the server can say.
+    public func cost(of message: String) async -> MessageCost? {
+        guard let account, let chat = account.openChat, !chat.isNew else { return nil }
+        return try? await account.client.cost(conversation: chat.id, message: message)
+    }
+}
+
+extension Account {
+    func continueReply(_ id: String, saying text: String) {
+        guard let chat = openChat, chat.loaded, !streaming, chat.tree[id]?.role.known == .assistant else { return }
+        chat.moves += 1
+        add(PendingSend(message: OutgoingMessage(conversationID: chat.id, text: text, parentID: id)), to: chat)
+    }
+}
 #endif

@@ -40,7 +40,8 @@ struct BlockView: View {
             QuestionCard(question: question, actions: actions,
                          draft: Binding(get: { store.answers[question.id] ?? AnswerDraft() },
                                         set: { store.answers[question.id] = $0 }))
-        case .failure(let failure): FailureView(failure: failure, blocked: retryBlocked) { actions.retry(messageID) }
+        case .failure(let failure):
+            ReplyFailure(failure: failure, messageID: messageID, blocked: retryBlocked, actions: actions, store: store)
         case .stopped:
             Label(L("Stopped"), systemImage: "stop.circle").textFont(12).foregroundStyle(Color.inkFaint)
         case .compaction(let running):

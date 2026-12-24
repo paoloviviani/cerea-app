@@ -97,9 +97,11 @@ struct TranscriptBuilder {
         if let problem = unsent[message.id] { blocks.append(.notSent(problem)) }
         var live = LiveMessage(id: message.id, role: user ? .user : .assistant, blocks: blocks)
         live.time = parseDate(message.createdAt)
+        if user { live.dictated = message.dictated == true }
         if !user {
-            let model = message.stats?.model ?? message.route?.model
-                ?? message.updates.last { $0.turnStats != nil }?.turnStats?.stats.model
+            live.stats = message.stats ?? message.updates.last { $0.turnStats != nil }?.turnStats?.stats
+            live.route = message.route
+            let model = live.stats?.model ?? message.route?.model
             live.model = model.map { modelNames[$0] ?? $0 }
             live.streaming = message.isUnfinished
         }

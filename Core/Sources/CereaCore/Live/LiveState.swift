@@ -114,6 +114,11 @@ public struct LiveMessage: Identifiable, Equatable, Sendable {
     public var streaming = false
     /// "Try Again" on it is not taken now: a reply is being written.
     public var retryBlocked = false
+    /// Of a reply: tokens, speed and cost, and what a router chose.
+    public var stats: TurnStats? = nil
+    public var route: Route? = nil
+    /// Of a user's message: spoken, not typed.
+    public var dictated = false
 
     public init(id: String, role: Role, blocks: [LiveBlock]) {
         self.id = id; self.role = role; self.blocks = blocks
