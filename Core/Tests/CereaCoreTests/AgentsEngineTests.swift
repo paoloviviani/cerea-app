@@ -192,6 +192,22 @@ final class AgentsSessionTests: AgentsEngineCase {
         await until { _ in card?.status == .answered(.allowed) }
     }
 
+    func testAnOpenAskMakesARunningTurnWait() async throws { try await waitsWhileAsked("running", then: .running) }
+
+    /// What is held of a session opened again can be of the turn before.
+    func testAnOpenAskMakesAnIdleTurnWait() async throws { try await waitsWhileAsked("done", then: .idle) }
+
+    private func waitsWhileAsked(_ said: String, then: AgentSession.Turn) async throws {
+        agents.asks["c1"] = [FakeAgents.ask("q1")]
+        serve(); make()
+        await openSession([Frames.assistant("a1", updates: [Frames.ask("q1")])],
+                          extra: Frames.text("state", ["state": said]))
+        await until("waiting") { $0.open?.turn == .waiting }
+        let ask = try XCTUnwrap(card)
+        engine.answer(ask.id, action: ask.actions[0].id, values: [:], of: ref)
+        await until("no longer waiting") { $0.open?.turn == then }
+    }
+
     func testAnAskThatChangedIsReadAgainAndNotAnswered() async throws {
         agents.asks["c1"] = [FakeAgents.ask("q1")]
         serve(); make()

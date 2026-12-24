@@ -310,6 +310,9 @@ extension AgentsSpace {
         out.loadingEarlier = view.loadingEarlier
         out.earlierFailed = view.earlierFailed
         out.turn = turn(view, view.fold)
+        // The stream says `running` of a turn that waits for an approval, and what is held of a
+        // session just opened again may be older than the list of asks: an open ask says it.
+        if out.turn == .running || out.turn == .idle, !openAsks(view).isEmpty { out.turn = .waiting }
         out.queued = view.fold.queued.filter { !view.withdrawn.contains($0.messageId) }
             .map { AgentQueued(id: $0.messageId, text: $0.text, files: $0.files ?? 0) }
         out.plan = Self.plan(view.fold)
