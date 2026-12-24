@@ -4,7 +4,7 @@ on: { push: { branches: [claude/app-signing-probe] } }
 permissions: { contents: read }
 jobs:
   sign:
-    strategy: { fail-fast: false, matrix: { os: [macos-26-intel, macos-26] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-26-intel] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -13,7 +13,6 @@ jobs:
       - name: Sign twice with one throwaway key
         run: |
           set -euo pipefail
-          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"
           bash scripts/make-signing-key.sh
           stat -f '%Lp' "$HOME/cerea-signing-key.txt"
           CEREA_SIGNING=$(cat "$HOME/cerea-signing-key.txt") scripts/signing-keychain.sh add "$RUNNER_TEMP/signing" > env.txt
