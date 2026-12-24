@@ -50,6 +50,7 @@ struct ChatDetail: View {
         .navigationTitle(title)
         .modifier(ChatSheets(store: store))
         .toolbar {
+            ToolbarItem(placement: .primaryAction) { ChatExportMenu(store: store) }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     store.shownBackground = store.selection

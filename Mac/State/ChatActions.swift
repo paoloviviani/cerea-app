@@ -16,6 +16,9 @@ struct ChatActions {
     var retryEffort: (@MainActor (_ message: String, _ level: String) -> Void)? = nil
     var cost: (@MainActor (_ message: String) async -> MessageCost?)? = nil
 
+    /// Nil: a chat cannot be saved here.
+    var export: (@MainActor (_ includeToolCalls: Bool) async -> ChatExport?)? = nil
+
     // The message box.
     var setAsks: @MainActor (Bool) -> Void = { _ in }
     var setNewChatsAsk: @MainActor (Bool) -> Void = { _ in }

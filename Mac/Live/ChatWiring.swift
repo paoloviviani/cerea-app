@@ -17,6 +17,7 @@ enum ChatWiring {
         actions.knowledgeChoices = { await engine.knowledgeChoices() }
         actions.defaultEffort = { engine.defaultEffort() }
         actions.transcribe = { await engine.transcribe($0, type: $1) }
+        actions.export = { await engine.export(includeToolCalls: $0) }
         return actions
     }
 }
