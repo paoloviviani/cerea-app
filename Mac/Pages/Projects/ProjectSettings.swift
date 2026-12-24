@@ -22,8 +22,8 @@ struct ProjectSettings: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    if model.hasKnowledge { ProjectFilesSection(model: files) }
-                    if model.hasNotes { ProjectNotesSection(model: notes) }
+                    if model.hasKnowledge { ProjectFilesSection(model: files) { store.select($0) } }
+                    if model.hasNotes { ProjectNotesSection(model: notes) { store.select($0) } }
                     if model.hasKnowledge {
                         if model.owner { knowledge }
                         PastChatsSection(model: past, enabled: model.saved.indexPastChats,
@@ -79,6 +79,9 @@ struct ProjectSettings: View {
             } else {
                 Button(L("Link Knowledge Base…")) { linking = true }.buttonStyle(AppButtonStyle()).disabled(model.busy)
                     .popover(isPresented: $linking) { chooser }
+            }
+            if store.can(.resources(.knowledge)) {
+                Button(L("Create in Resources")) { store.page = .resources(.knowledge) }.buttonStyle(.link).textFont(12)
             }
         }
     }

@@ -4,6 +4,7 @@ import SwiftUI
 /// The project's own files: searched by its chats, or pinned to be read in full.
 struct ProjectFilesSection: View {
     let model: ProjectFilesModel
+    let openChat: (String) -> Void
     @State private var removing: ProjectFile? = nil
 
     var body: some View {
@@ -82,6 +83,9 @@ struct ProjectFilesSection: View {
             if status == .pending || model.working.contains(file.id) {
                 ProgressView().controlSize(.small)
                     .accessibilityLabel(status == .pending ? L("Preparing") : L("Working"))
+            }
+            if let chat = file.conversationId, file.mine == true {
+                Button(L("Open Chat")) { openChat(chat) }.buttonStyle(.link).textFont(12)
             }
             if file.canManage == true {
                 if status == .failed {

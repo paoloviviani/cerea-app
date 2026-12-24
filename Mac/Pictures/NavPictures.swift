@@ -28,6 +28,7 @@ extension PictureRunner {
             }
             PageSamples.projectParts = PageSamples.fillParts
             PageSamples.projectTab = tab
+            PageSamples.artifacts = { $0.fill(PageSamples.artifactList()) }
             store.pages = PageSamples.context()
             store.page = .project("p-infra")
         }
@@ -43,6 +44,7 @@ extension PictureRunner {
         Shot(name: "145-project-chats", prepare: project(.chats)),
         Shot(name: "145-project-no-chats", both: false, prepare: project(.chats, chats: false)),
         Shot(name: "146-project-settings", prepare: project(.settings)),
+        Shot(name: "147-project-artifacts", prepare: project(.artifacts)),
         Shot(name: "146-project-shared-with-you", both: false, prepare: project(.settings, owner: false)),
         Shot(name: "141-all-chats", prepare: chats { $0.fill(PageSamples.chatRows(), hasMore: true) }),
         Shot(name: "141-all-chats-search", both: false,

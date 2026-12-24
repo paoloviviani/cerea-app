@@ -11,6 +11,17 @@ enum PageSamples {
     static var project: ((ProjectModel) -> Void)? = nil
     static var projectParts: ((ProjectFilesModel, ProjectNotesModel, PastChatsModel) -> Void)? = nil
     static var projectTab: ProjectTab? = nil
+    static var artifacts: ((ArtifactsModel) -> Void)? = nil
+
+    static func artifactList() -> [ArtifactItem] {
+        decode(#"""
+        [{"kind":"artifact","name":"Capacity dashboard","identifier":"dash","type":"html","versionCount":3,
+          "conversationId":"c0","conversationTitle":"Explain our retry policy","updatedAt":"2026-01-05T10:00:00Z"},
+         {"kind":"file","name":"a-very-long-file-name-of-the-quarterly-capacity-review-with-all-the-figures.xlsx","identifier":"q.xlsx",
+          "type":"application/vnd.ms-excel","size":48200,"fileId":"f","versionId":"v","conversationId":"c1",
+          "conversationTitle":"Quota policy recommendation","updatedAt":"2026-01-02T10:00:00Z"}]
+        """#) ?? []
+    }
 
     static func context() -> PageContext? {
         PageContext.sample(features: ["knowledge": true, "memory": true, "webSearch": true])

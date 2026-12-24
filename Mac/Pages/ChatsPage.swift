@@ -44,6 +44,7 @@ private struct ChatsList: View {
     let context: PageContext
     @Bindable var model: ChatsModel
     @State private var focusSearch = 0
+    @State private var artifacts = false
     @State private var renaming: ChatRowState? = nil
     @State private var newTitle = ""
     @State private var deleting: [ChatRowState]? = nil
@@ -57,23 +58,32 @@ private struct ChatsList: View {
         } content: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
-                    Picker(L("Show"), selection: Binding(get: { model.tab }, set: { tab in Task { await model.show(tab) } })) {
-                        Text(L("Chats")).tag(ChatsModel.Tab.chats)
-                        Text(L("Archived")).tag(ChatsModel.Tab.archived)
+                    Picker(L("Show"), selection: shownTab) {
+                        Text(L("Chats")).tag(ShownTab.chats)
+                        Text(L("Archived")).tag(ShownTab.archived)
+                        if context.revision >= 2 { Text(L("Artifacts")).tag(ShownTab.artifacts) }
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
-                    SearchField(text: $model.input, placeholder: L("Search chats and messages"), focus: focusSearch,
-                                submit: { Task { await model.submit() } })
-                        .frame(maxWidth: 360)
+                    if !artifacts {
+                        SearchField(text: $model.input, placeholder: L("Search chats and messages"), focus: focusSearch,
+                                    submit: { Task { await model.submit() } })
+                            .frame(maxWidth: 360)
+                    }
                     Spacer(minLength: 0)
                 }
-                if !model.picked.isEmpty { selectionBar }
-                list
+                if artifacts {
+                    ArtifactsList(store: store, context: context, projectID: nil)
+                } else {
+                    if !model.picked.isEmpty { selectionBar }
+                    list
+                }
             }
         }
         // Also for the words the search field's clear button takes away.
         .onChange(of: model.input) { _, text in if text != model.query { model.typed() } }
         .onChange(of: context.chatsRevision) { _, _ in Task { await model.reload() } }
+        // "Archived Chats" from elsewhere leaves the artifacts.
+        .onChange(of: store.chatsTab) { _, tab in if tab != nil { artifacts = false } }
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focusSearch += 1 } }
         .onExitCommand { model.picked.clear() }
         .alert(L("Rename"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
@@ -100,6 +110,17 @@ private struct ChatsList: View {
         } message: { _ in
             Text(L("An archived chat is taken out of its project."))
         }
+    }
+
+    private enum ShownTab: Hashable { case chats, archived, artifacts }
+
+    private var shownTab: Binding<ShownTab> {
+        Binding(get: { artifacts ? .artifacts : model.tab == .archived ? .archived : .chats },
+                set: { tab in
+                    artifacts = tab == .artifacts
+                    if artifacts { model.picked.clear() }
+                    else { Task { await model.show(tab == .archived ? .archived : .chats) } }
+                })
     }
 
     private func act(_ action: ChatAction, _ chats: [ChatRowState]) {

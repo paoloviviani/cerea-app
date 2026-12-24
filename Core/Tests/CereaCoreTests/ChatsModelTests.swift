@@ -99,7 +99,7 @@ final class ChatsModelTests: EngineTestCase {
     }
 }
 
-private final class Asked: @unchecked Sendable {
+final class Asked: @unchecked Sendable {
     private let lock = NSLock()
     private var queries: [[String: String]] = []
     func add(_ query: [String: String]) { lock.lock(); defer { lock.unlock() }; queries.append(query) }

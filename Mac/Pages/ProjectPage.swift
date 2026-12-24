@@ -25,7 +25,7 @@ struct ProjectPage: View {
     }
 }
 
-enum ProjectTab: Hashable { case chats, settings }
+enum ProjectTab: Hashable { case chats, artifacts, settings }
 
 private struct ProjectContent: View {
     let store: MacStore
@@ -46,6 +46,7 @@ private struct ProjectContent: View {
                 if model.detail != nil {
                     Picker(L("Show"), selection: $tab) {
                         Text(L("Chats")).tag(ProjectTab.chats)
+                        Text(L("Artifacts")).tag(ProjectTab.artifacts)
                         Text(L("Settings")).tag(ProjectTab.settings)
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
@@ -59,6 +60,8 @@ private struct ProjectContent: View {
                 case .loaded:
                     if tab == .settings, let files, let notes, let past {
                         ProjectSettings(store: store, model: model, files: files, notes: notes, past: past)
+                    } else if tab == .artifacts {
+                        ArtifactsList(store: store, context: context, projectID: model.id)
                     } else {
                         ProjectChats(store: store, model: model, newChat: newChat)
                     }
@@ -164,6 +167,9 @@ private struct ProjectChats: View {
                 Text(verbatim: chat.title).textFont(14, .medium).foregroundStyle(Color.ink).lineLimit(2)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
+                if let id = summary.model, let name = store.composer.models.first(where: { $0.id == id })?.name {
+                    Text(verbatim: name).textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1)
+                }
                 if let date = summary.lastActivity {
                     Text(date, format: .relative(presentation: .named)).textFont(11).foregroundStyle(Color.inkMuted)
                         .help(date.formatted(date: .complete, time: .shortened))

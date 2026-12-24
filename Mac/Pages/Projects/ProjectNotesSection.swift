@@ -4,6 +4,7 @@ import SwiftUI
 /// Notes every chat of the project reads.
 struct ProjectNotesSection: View {
     let model: ProjectNotesModel
+    let openChat: (String) -> Void
     @State private var draft = ""
     @State private var editing: String? = nil
     @State private var edited = ""
@@ -78,6 +79,9 @@ struct ProjectNotesSection: View {
                 HStack(spacing: 10) {
                     Text(verbatim: facts(note)).textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1)
                     Spacer(minLength: 4)
+                    if let chat = note.conversationId, note.mine == true {
+                        Button(L("Open Chat")) { openChat(chat) }.buttonStyle(.link).textFont(12)
+                    }
                     if note.canManage == true {
                         Button(L("Edit")) { edited = note.text; editing = note.id }.buttonStyle(.link).textFont(12)
                         Button(L("Delete")) { deleting = note }.buttonStyle(.link).textFont(12).disabled(model.busy)

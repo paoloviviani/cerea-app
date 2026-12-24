@@ -223,7 +223,8 @@ private struct ProjectFolderRow: View {
             }
             .buttonStyle(.plain)
         }
-        .modifier(HoverRow(selected: store.page == .project(project.id)))
+        .modifier(HoverRow(selected: store.page == .project(project.id),
+                           add: store.pages == nil ? nil : { store.newChat(inProject: project.id) }))
         .contextMenu {
             if store.can(.project(project.id)) {
                 Button(L("Open Project")) { store.showProject(project.id) }
@@ -251,10 +252,17 @@ private struct ProjectFolderRow: View {
 /// The fill of a row that holds more than one button.
 private struct HoverRow: ViewModifier {
     let selected: Bool
+    /// The "+" at the end of the row, shown under the pointer.
+    let add: (() -> Void)?
     @State private var over = false
 
     func body(content: Content) -> some View {
-        content
+        HStack(spacing: 0) {
+            content
+            if let add, over {
+                IconButton(symbol: "plus", label: L("New Chat in Project"), size: 11, action: add)
+            }
+        }
             .background(selected ? Color.selectedFill : over ? Color.hoverFill : .clear,
                         in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
             .onHover { over = $0 }
