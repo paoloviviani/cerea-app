@@ -195,14 +195,19 @@ enum PictureRunner {
         Shot(name: "34-signing-in") { $0.phase = .signingIn(server: "chat.example.org") },
     ]
 
+    /// An alert asks the system's icon service for the app's icon, and on the CI Mac that can wait for minutes
+    /// or for ever.
+    static func setAppIcon() {
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let icon = NSImage(contentsOf: url) {
+            NSApp.applicationIconImage = icon
+        }
+    }
+
     static func start() {
         guard let folder, let store, let driver else { exit(2) }
         setvbuf(stdout, nil, _IOLBF, 0)
         watch()
-        // An alert asks the system's icon service for the app's icon, and on the CI Mac that can wait for ever.
-        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let icon = NSImage(contentsOf: url) {
-            NSApp.applicationIconImage = icon
-        }
+        setAppIcon()
         Task { @MainActor in
             do {
                 try await run(folder: folder, store: store, driver: driver)

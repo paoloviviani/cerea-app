@@ -33,6 +33,8 @@ enum EndToEnd {
         let driver = LiveDriver(store: store, system: system)
         if let folder = value("--e2e"), let server = value("--server") {
             Task { @MainActor in
+                // Here, not before: the app itself does not exist yet when the driver is made.
+                PictureRunner.setAppIcon()
                 let walk = Walk(store: store, folder: URL(fileURLWithPath: folder, isDirectory: true),
                                 control: value("--control") ?? "")
                 do {
@@ -115,6 +117,38 @@ private struct Walk {
             try? sample.run()
             sample.waitUntilExit()
             exit(1)
+        }
+    }
+
+    /// Says when the main thread has not answered for 20 s, and keeps where it stood. `sample` can come
+    /// back without a call graph, so `spindump` is asked too: it needs root, which a CI Mac gives.
+    private func watchForFreezes(_ what: String) {
+        let base = folder.appendingPathComponent("frozen-\(what)").path
+        Thread.detachNewThread {
+            var frozen = 0
+            while true {
+                let answered = DispatchSemaphore(value: 0)
+                let asked = Date()
+                DispatchQueue.main.async { answered.signal() }
+                if answered.wait(timeout: .now() + 20) == .timedOut {
+                    frozen += 1
+                    print("e2e: FROZEN: the main thread has not answered for 20 s")
+                    let pid = String(ProcessInfo.processInfo.processIdentifier)
+                    for (tool, arguments) in [
+                        ("/usr/bin/sudo", ["-n", "/usr/sbin/spindump", pid, "3", "-noBinary", "-file", "\(base)-\(frozen)-spindump.txt"]),
+                        ("/usr/bin/sample", [pid, "2", "-file", "\(base)-\(frozen)-sample.txt"]),
+                    ] {
+                        let process = Process()
+                        process.executableURL = URL(fileURLWithPath: tool)
+                        process.arguments = arguments
+                        guard (try? process.run()) != nil else { continue }
+                        process.waitUntilExit()
+                    }
+                    answered.wait()
+                    print("e2e: FROZEN: it answered again after \(Int(Date().timeIntervalSince(asked))) s")
+                }
+                Thread.sleep(forTimeInterval: 1)
+            }
         }
     }
 
@@ -955,6 +989,7 @@ extension Walk {
     func thisComputer(server: String, data: String) async throws {
         // Every step has its own limit; this is for one that hangs where no limit reaches.
         giveUp(after: 300, "this computer")
+        watchForFreezes("this-computer")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSApp.setActivationPolicy(.regular)
         await pause(2)
@@ -1126,6 +1161,7 @@ extension Walk {
     func agentSessions(server: String) async throws {
         // Every step has its own limit; this is for one that hangs where no limit reaches.
         giveUp(after: 300, "agents")
+        watchForFreezes("agents")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSApp.setActivationPolicy(.regular)
         await pause(2)

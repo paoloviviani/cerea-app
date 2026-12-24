@@ -282,6 +282,7 @@ jobs:
           cat "$out/logs/browser-agents.log" || true
           echo "== agents"
           grep -E '^e2e:' "$out/logs/agents.log" || tail -60 "$out/logs/agents.log"
+          if grep -q 'FROZEN' "$out/logs/agents.log"; then echo '::warning::The app froze during the agents walk: read frozen-agents-*.txt'; fi
           grep -q '^e2e: agents done' "$out/logs/agents.log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
