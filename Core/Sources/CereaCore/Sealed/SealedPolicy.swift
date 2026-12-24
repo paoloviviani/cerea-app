@@ -189,7 +189,8 @@ public struct SealedPolicy: Equatable, Sendable {
         for(var i=0;i<names.length;i++){
           try{define(w,names[i],{value:undefined,configurable:false,writable:false});}catch(e){}
         }
-        try{define(w,'open',{value:function(){return null;},configurable:false,writable:false});}catch(e){}
+        // Assigned, not fixed: a page may have a function of its own called `open`.
+        try{w.open=function(){return null;};}catch(e){}
         try{
           var linkProto=w.HTMLLinkElement&&w.HTMLLinkElement.prototype;
           if(linkProto){

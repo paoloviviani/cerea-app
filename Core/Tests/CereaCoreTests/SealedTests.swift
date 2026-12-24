@@ -86,6 +86,12 @@ final class SealedPolicyTests: XCTestCase {
         XCTAssertEqual(h["X-Content-Type-Options"], "nosniff")
     }
 
+    /// A page's own `function open()` would not run after a property that cannot be redefined.
+    func testTheGuardLeavesThePagesOwnOpenAlone() {
+        XCTAssertTrue(SealedPolicy.guardScript.contains("w.open=function(){return null;}"))
+        XCTAssertFalse(SealedPolicy.guardScript.contains("define(w,'open'"))
+    }
+
     func testHostAllowList() {
         XCTAssertEqual(SealedPolicy(kind: .artifact).networkHostAllowList, [])
         XCTAssertEqual(SealedPolicy(kind: .mcpApp, connect: ["wss://live.example.org:8443"]).networkHostAllowList, ["live.example.org"])
