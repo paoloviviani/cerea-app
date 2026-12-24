@@ -426,7 +426,8 @@ public final class CodeFilesModel {
 
     static func watchIsOver(_ error: any Error) -> Bool {
         if error is SignInError { return true }
-        if (error as? APIError)?.status == 401 { return true }
+        // Gone, switched off, or a sign-in the server no longer takes.
+        if [401, 404].contains((error as? APIError)?.status ?? 0) { return true }
         switch CodeProblem.of(error) {
         case .signIn, .notSupported, .notFound: return true
         default: return false

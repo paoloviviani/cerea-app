@@ -44,6 +44,13 @@ private final class FakeSocket: TerminalSocket, @unchecked Sendable {
     }
 }
 
+private final class Clock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time = 100.0
+    var now: Double { lock.lock(); defer { lock.unlock() }; return time }
+    func advance(_ by: Double) { lock.lock(); time += by; lock.unlock() }
+}
+
 private final class FakeDialer: TerminalDialer, @unchecked Sendable {
     private let lock = NSLock()
     private var made: [FakeSocket] = []
@@ -61,10 +68,12 @@ private final class FakeDialer: TerminalDialer, @unchecked Sendable {
 final class TerminalConnectionTests: CodeModelCase {
     private let dialer = FakeDialer()
 
+    private let ticks = Clock()
+
     private func connected() async -> (TerminalConnection, FakeSocket) {
         server.on("POST /terminals/ticket", json: ["ticket": "t1", "expiresAt": "x"])
         let connection = TerminalConnection(context, computer: "pc", terminal: "1", columns: 20, rows: 4,
-                                            dialer: dialer, pause: { _ in await Task.yield() })
+                                            dialer: dialer, pause: { _ in await Task.yield() }, now: { [ticks] in ticks.now })
         connection.connect()
         await wait("a socket") { dialer.sockets.count == 1 }
         return (connection, dialer.sockets[0])
@@ -140,6 +149,42 @@ final class TerminalConnectionTests: CodeModelCase {
         let (connection, socket) = await connected()
         socket.end(TerminalClosed(status: 429))
         await wait("limit") { connection.state == .failed(.limit) }
+    }
+
+    func testAnIdleShellIsLiveOnceTheSocketIsOpen() async {
+        let (connection, socket) = await connected()
+        await wait("live") { connection.state == .live }
+        XCTAssertTrue(socket.texts.first?.contains("\"claim\":true") == true)
+        connection.close()
+    }
+
+    func testOldQuestionsInAReplayAreNotAnswered() async {
+        let (connection, socket) = await connected()
+        socket.say(#"{"t":"reset"}"#)
+        socket.output(0, "a\u{1b}[6n\u{1b}[c")
+        ticks.advance(0.1)
+        socket.output(8, "b\u{1b}[c")
+        await wait("the replay") { row(connection) == "ab" }
+        connection.type(Array("x".utf8))
+        await wait("input") { socket.typed == "x" }
+        socket.output(12, "\u{1b}[5n")
+        await wait("an answer") { socket.typed == "x\u{1b}[0n" }
+        socket.say(#"{"t":"reset"}"#)
+        socket.output(0, "c\u{1b}[5n")
+        await wait("again") { row(connection) == "c" }
+        ticks.advance(1)
+        socket.output(5, "\u{1b}[5n")
+        await wait("quiet") { socket.typed == "x\u{1b}[0n\u{1b}[0n" }
+        connection.close()
+    }
+
+    func testATerminalThatIsNotThereAnyMoreSaysSo() async {
+        server.on("POST /terminals/ticket", Scripted.problem(404, "not_found"))
+        let connection = TerminalConnection(context, computer: "pc", terminal: "1", dialer: dialer)
+        connection.connect()
+        await wait("gone") { connection.state == .gone }
+        XCTAssertEqual(CodeProblem.of(APIError(status: 404, code: Open(.not_found), detail: "The terminal is not turned on here.")),
+                       .server("The terminal is not turned on here."))
     }
 
     func testListOpenAndEnd() async {
