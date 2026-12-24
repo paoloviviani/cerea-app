@@ -1,3 +1,4 @@
+import AppKit
 import CereaCore
 import Foundation
 
@@ -27,8 +28,12 @@ enum PanelContent: Equatable {
             panel = content
             return
         }
+        // What the answer is for: it may come after the chat or the session changed.
+        let chat = selection, session = openHead?.ref
         Task {
-            if await editor.save() {
+            let saved = await editor.save()
+            guard self.editor === editor, selection == chat, openHead?.ref == session else { return }
+            if saved {
                 panel = content
             } else {
                 panelAfterDiscard = content
@@ -77,14 +82,76 @@ enum PanelContent: Equatable {
 }
 
 extension MacStore {
+    /// Ends the edit in the panel. `saving` true saves it, and keeps what cannot be saved for when
+    /// the document is opened again.
+    /// Ends the edit in the panel. `saving` true saves it, and keeps what cannot be saved for when
+    /// the document is opened again.
     func endEditing(saving: Bool) {
-        guard let editor else { return }
-        self.editor = nil
-        Task { @MainActor in
-            guard !(await editor.close(saving: saving)) else { return }
-            _ = await editor.close(saving: false)
-            hint = L("Your last edits weren't saved.")
+        // The store is the window's: all that changes it is on the main thread.
+        MainActor.assumeIsolated {
+            guard let editor else { return }
+            // While the cell it is typed in is still there.
+            if saving { editor.takePending() }
+            self.editor = nil
+            discardAsked = false
+            if saving {
+                let left = unsavedEdits.leave(editor)
+                Task { @MainActor in
+                    if !(await left.value) {
+                        hint = L("Your edits couldn't be saved. They are kept until you open the document again.")
+                    }
+                }
+            } else {
+                editor.pending = nil
+                Task { @MainActor in _ = await editor.close(saving: false) }
+            }
         }
+    }
+
+    /// An edit kept for the document now shown goes on.
+    func resumeEditing() {
+        MainActor.assumeIsolated {
+            guard editor == nil, case .artifact(let identifier, nil)? = panel, let chat = transcript.chat,
+                  let context = pages,
+                  let kept = unsavedEdits.take(conversation: chat, identifier: identifier, context: context) else { return }
+            editor = kept
+            kept.start()
+        }
+    }
+
+    @MainActor var hasUnsavedEdits: Bool { editor?.dirty == true || unsavedEdits.hasUnsaved }
+
+    @MainActor func discardAllEdits() {
+        unsavedEdits.discardAll()
+        endEditing(saving: false)
+    }
+
+    /// Before something that would lose edits: saves them, and asks when that fails. False when
+    /// the user would rather not go on.
+    @MainActor func settleEdits(goOn: String) async -> Bool {
+        guard hasUnsavedEdits else { return true }
+        let saving = Task { @MainActor () -> Bool in
+            var saved = true
+            if let editor, editor.dirty { saved = await editor.save() }
+            let others = await unsavedEdits.saveAll()
+            return saved && others
+        }
+        // A server that does not answer does not hold this up for ever.
+        let patience = Task {
+            try? await Task.sleep(for: .seconds(10))
+            saving.cancel()
+        }
+        let saved = await saving.value
+        patience.cancel()
+        if saved { return true }
+        let alert = NSAlert()
+        alert.messageText = L("Your edits couldn't be saved.")
+        alert.informativeText = L("If you go on, they are lost.")
+        alert.addButton(withTitle: L("Cancel"))
+        alert.addButton(withTitle: goOn).hasDestructiveAction = true
+        guard alert.runModal() == .alertSecondButtonReturn else { return false }
+        discardAllEdits()
+        return true
     }
 
     /// The panel's item, when it is one of the chat's.

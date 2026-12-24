@@ -55,6 +55,8 @@ final class LiveDriver {
         store.about.version = version ?? store.about.version
         store.starters = liveStarters()
         connect()
+        MacDelegate.unsavedEdits = { [weak store] in store?.hasUnsavedEdits == true }
+        MacDelegate.settleEdits = { [weak store] in await store?.settleEdits(goOn: L("Quit Anyway")) ?? true }
         startComputer()
         startAgents()
         store.restore()
@@ -151,12 +153,14 @@ final class LiveDriver {
         actions.cancelSetup = { engine.cancelSetup() }
         actions.reopenSignIn = { engine.reopenSignIn() }
         actions.cancelSignIn = { engine.cancelSignIn() }
-        actions.switchAccount = { engine.switchAccount() }
+        actions.switchAccount = { [weak self] in self?.afterEdits(L("Switch Account")) { engine.switchAccount() } }
         actions.trustCertificate = { engine.trustCertificate() }
-        actions.changeServer = { engine.changeServer() }
+        actions.changeServer = { [weak self] in self?.afterEdits(L("Change Server")) { engine.changeServer() } }
         actions.signOut = { [weak self] in
-            self?.forget()
-            engine.signOut()
+            self?.afterEdits(L("Sign Out")) {
+                self?.forget()
+                engine.signOut()
+            }
         }
         actions.open = { [weak self] id in
             guard let self, !applying else { return }
@@ -273,8 +277,17 @@ final class LiveDriver {
         store.actions = actions
     }
 
+    /// Runs what would lose edits once they are saved, or the user has given them up.
+    private func afterEdits(_ goOn: String, _ then: @escaping @MainActor () -> Void) {
+        guard store.hasUnsavedEdits else { return then() }
+        Task { [weak self] in
+            if await self?.store.settleEdits(goOn: goOn) == true { then() }
+        }
+    }
+
     /// Signing out: nothing typed stays on this Mac.
     private func forget() {
+        store.discardAllEdits()
         store.drafts = Drafts()
         store.answers = [:]
         store.folds = Folds()
@@ -320,6 +333,7 @@ final class LiveDriver {
 
         if !state.accountKey.isEmpty, state.accountKey != store.drafts.account {
             if store.drafts.claim(state.accountKey) {
+                store.discardAllEdits()
                 store.answers = [:]
                 store.folds = Folds()
                 store.selection = nil

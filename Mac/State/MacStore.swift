@@ -130,13 +130,18 @@ final class MacStore {
         didSet {
             if panel == nil { artifactFills = false }
             // Also where the panel is taken away, as by another chat: the edit is saved.
-            if panel != oldValue { endEditing(saving: true) }
+            if panel != oldValue {
+                endEditing(saving: true)
+                resumeEditing()
+            }
         }
     }
     /// The panel has the whole pane, not a side of it.
     var artifactFills = false
     /// The edit in the panel, if one is made.
     var editor: DocumentEditor?
+    /// Edits left behind that are not saved yet.
+    @ObservationIgnored let unsavedEdits = UnsavedEdits()
     /// Leaving an edit that could not be saved: the user is asked first.
     var discardAsked = false
     @ObservationIgnored var panelAfterDiscard: PanelContent?

@@ -213,7 +213,7 @@ public final class DocumentEditor {
 @MainActor
 public final class UnsavedEdits {
     private var kept: [String: DocumentEditor] = [:]
-    public init() {}
+    public nonisolated init() {}
 
     private func key(_ conversation: String, _ identifier: String) -> String { conversation + "\n" + identifier }
 

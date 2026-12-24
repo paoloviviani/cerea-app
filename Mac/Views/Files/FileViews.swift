@@ -56,7 +56,9 @@ private struct TextFileView: View {
             if cut { PanelNote(text: L("Only the start of this file is shown. Save it to see all of it."), symbol: "scissors") }
             if let text {
                 if text.isEmpty { PanelMessage(text: L("The file is empty."), symbol: "doc") }
-                else if table { TableGrid(csv: text) }
+                else if table {
+                    TableGrid(csv: text, separator: (name as NSString).pathExtension.lowercased() == "tsv" ? "\t" : ",")
+                }
                 else if markdown {
                     ScrollView {
                         MarkdownText(text: text).frame(maxWidth: Metrics.column, alignment: .leading)
@@ -93,20 +95,61 @@ private struct TextFileView: View {
 // MARK: PDF
 
 @MainActor @Observable
-private final class PDFState {
+private final class PDFState: NSObject, PDFDocumentDelegate {
     @ObservationIgnored weak var view: PDFView?
     var page = 1
     var pages = 0
     var matches = 0
     var match = 0
+    var searching = false
     @ObservationIgnored private var found: [PDFSelection] = []
+    @ObservationIgnored private var ended: NSObjectProtocol? = nil
 
+    /// Searches a piece at a time, so that a long document does not hold up the window.
     func find(_ words: String) {
-        found = words.count < 2 ? [] : view?.document?.findString(words, withOptions: .caseInsensitive) ?? []
-        matches = found.count
+        guard let document = view?.document else { return }
+        document.cancelFindString()
+        found = []
+        matches = 0
         match = 0
+        view?.highlightedSelections = nil
+        searching = words.count >= 2
+        guard searching else { return }
+        if ended == nil {
+            document.delegate = self
+            ended = NotificationCenter.default.addObserver(forName: .PDFDocumentDidEndFind, object: document,
+                                                           queue: .main) { [weak self] _ in
+                self?.onMain { self?.finished() }
+            }
+        }
+        document.beginFindString(words, withOptions: .caseInsensitive)
+    }
+
+    nonisolated func didMatchString(_ instance: PDFSelection) {
+        onMain { self.add(instance) }
+    }
+
+    /// PDFKit does not say on which thread it calls.
+    private nonisolated func onMain(_ work: @escaping @MainActor () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(work)
+        } else {
+            DispatchQueue.main.async { MainActor.assumeIsolated(work) }
+        }
+    }
+
+    private func add(_ instance: PDFSelection) {
+        found.append(instance)
+        matches = found.count
+        // The first is shown at once; the rest are highlighted when all are there.
+        if found.count == 1 { step(0) }
+    }
+
+    private func finished() {
+        // The end of a search that was given up for another.
+        guard view?.document?.isFinding != true else { return }
+        searching = false
         view?.highlightedSelections = found.isEmpty ? nil : found
-        step(0)
     }
 
     func step(_ by: Int) {
@@ -120,6 +163,12 @@ private final class PDFState {
         guard let view, let document = view.document, let current = view.currentPage else { return }
         pages = document.pageCount
         page = document.index(for: current) + 1
+    }
+
+    func close() {
+        view?.document?.cancelFindString()
+        if let ended { NotificationCenter.default.removeObserver(ended) }
+        ended = nil
     }
 }
 
@@ -146,7 +195,8 @@ private struct PDFPane: View {
                         .onSubmit { state.step(1) }
                         .onChange(of: words) { _, words in state.find(words) }
                     if words.count >= 2 {
-                        Text(state.matches == 0 ? L("Not found") : L("\(state.match + 1) of \(state.matches)"))
+                        Text(state.matches == 0 ? (state.searching ? L("Searching…") : L("Not found"))
+                             : L("\(state.match + 1) of \(state.matches)"))
                             .textFont(11).foregroundStyle(Color.inkFaint).monospacedDigit().fixedSize()
                         IconButton(symbol: "chevron.up", label: L("Previous Match"), size: 10) { state.step(-1) }
                         IconButton(symbol: "chevron.down", label: L("Next Match"), size: 10) { state.step(1) }
@@ -157,6 +207,7 @@ private struct PDFPane: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             PDFHolder(url: url, state: state, open: store.actions.openLink)
         }
+        .onDisappear { state.close() }
     }
 }
 
