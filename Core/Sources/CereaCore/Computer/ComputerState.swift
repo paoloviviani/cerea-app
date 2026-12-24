@@ -73,7 +73,7 @@ public struct ComputerState: Equatable, Sendable {
         case takeOverFailed(String)
         /// This computer was removed or revoked on the server. The phase is `notConnected`: connect again.
         case removed
-        /// The pairing another app made here belongs to another account; this app makes its own.
+        /// The server does not list the pairing (another app's, or one just made) for this account.
         case otherAccount
         case folder(String)
         case connector(String)
@@ -96,6 +96,8 @@ public struct ComputerState: Equatable, Sendable {
     public var problem: Problem? = nil
     /// Something is under way: the buttons wait.
     public var busy = false
+    /// Busy only because the server has yet to list a new pairing: Stop and Disconnect don't wait.
+    public var confirming = false
 
     public init() {}
 }

@@ -89,8 +89,8 @@ struct ComputerSettingsView: View {
             Button(L("Disconnect"), role: .destructive) { actions?.disconnect() }
         } message: {
             Text(computer.codingAgents
-                 ? L("Chats stop using its folders and connectors, and your server forgets this Mac. Coding agents on this Mac stop working too.")
-                 : L("Chats stop using its folders and connectors, and your server forgets this Mac."))
+                 ? L("Chats stop using its folders and connectors, and your server forgets this Mac. The folders and connectors chosen here are forgotten. Coding agents on this Mac stop working too.")
+                 : L("Chats stop using its folders and connectors, and your server forgets this Mac. The folders and connectors chosen here are forgotten."))
         }
     }
 
@@ -207,7 +207,7 @@ struct ComputerSettingsView: View {
             }
             Button(L("Disconnect…")) { confirmingDisconnect = true }.buttonStyle(AppButtonStyle(kind: .deny))
         }
-        .disabled(computer.busy)
+        .disabled(computer.busy && !computer.confirming)
     }
 
     private func title(_ words: String, symbol: String) -> some View {

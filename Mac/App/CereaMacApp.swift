@@ -178,9 +178,9 @@ struct StatusMenu: View {
         if case .connected(let run) = store.computer.phase {
             switch run {
             case .off, .failed, .heldByAnother:
-                Button(L("Start Connection")) { store.computerActions?.start() }.disabled(store.computer.busy)
+                Button(L("Start Connection")) { store.computerActions?.start() }.disabled(store.computer.busy && !store.computer.confirming)
             case .starting, .running:
-                Button(L("Stop Connection")) { store.computerActions?.stop() }.disabled(store.computer.busy)
+                Button(L("Stop Connection")) { store.computerActions?.stop() }.disabled(store.computer.busy && !store.computer.confirming)
             }
         }
         Button(L("This Computer…")) {
