@@ -15,6 +15,8 @@ public struct AgentsEnvironment {
     /// Where the commands the user has allowed are remembered, by computer.
     public var preferences: any LivePreferences = HeldPreferences()
     public var notify: @MainActor (LiveNotification) -> Void
+    /// Words that were to be sent and were not, for the message box they were typed in.
+    public var returnUnsent: @MainActor ([UnsentText]) -> Void = { _ in }
     /// The type of a file the user adds.
     public var mimeType: @MainActor (URL) -> String = AgentsEnvironment.type(of:)
 

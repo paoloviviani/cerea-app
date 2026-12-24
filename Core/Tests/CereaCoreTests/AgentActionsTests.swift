@@ -9,7 +9,7 @@ final class AgentActionsTests: AgentsEngineCase {
         agents.edit { fake in
             var computer = FakeAgents.computer("c1", "Laptop")
             computer["agents"] = ["used": true, "detail": [
-                "capabilities": ["terminal": true, "git": false],
+                "capabilities": ["files": true, "terminal": true, "git": false, "fileUpload": true],
                 "policy": ["fileWrite": "denied"],
                 "engines": [["id": "claude", "capabilities": ["compact": true, "revert": true, "revertFiles": true]]],
             ]]
@@ -30,6 +30,9 @@ final class AgentActionsTests: AgentsEngineCase {
         XCTAssertFalse(computer.abilities.write)
         XCTAssertFalse(computer.abilities.upload)
         XCTAssertTrue(computer.abilities.files)
+        // Not named by the computer: it can't.
+        XCTAssertFalse(computer.abilities.search)
+        XCTAssertFalse(computer.abilities.download)
         XCTAssertEqual(engine.state.open?.abilities,
                        SessionAbilities(compact: true, undo: true, restoresFiles: true, redo: true))
     }
@@ -54,6 +57,7 @@ final class AgentActionsTests: AgentsEngineCase {
         XCTAssertTrue(engine.stopAndSend("go on", to: ref))
         await until("the notice") { $0.notice?.what == .stop }
         XCTAssertTrue(sends.isEmpty)
+        XCTAssertEqual(returned, [UnsentText(chatID: ref.draftKey, text: "go on")])
     }
 
     func testUndoTakesBackAndTheNextMessageEndsThat() async {

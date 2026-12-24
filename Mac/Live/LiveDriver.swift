@@ -108,6 +108,10 @@ final class LiveDriver {
         let system = system, engine = engine
         var environment = AgentsEnvironment(notify: { system.post(engine.marked($0)) })
         environment.preferences = system.preferences
+        let store = store
+        environment.returnUnsent = { texts in
+            for unsent in texts { store.drafts.giveBack(unsent.text, to: unsent.chatID) }
+        }
         let made = AgentsEngine(environment: environment)
         made.onChange = { [weak self] in self?.agentsChanged() }
         store.agentsActions = made
