@@ -95,6 +95,8 @@ public struct LiveTranscript: Equatable, Sendable {
     public var earlierFailed = false
     /// The chat these are of; nil for a new one.
     public var chatID: String? = nil
+    /// Artifacts and files of the branch.
+    public var items = ChatItems()
 }
 
 public struct LiveMessage: Identifiable, Equatable, Sendable {
@@ -131,6 +133,8 @@ public enum LiveBlock: Equatable, Sendable {
     case subAgent(LiveSubAgent)
     case task(LiveTask)
     case artifact(LiveArtifact)
+    /// The user edited an artifact here.
+    case edited(LiveArtifact)
     /// Earlier messages are being, or were, summarised for the model.
     case compaction(running: Bool)
     case ask(LiveAsk)
@@ -179,6 +183,9 @@ public struct LiveFile: Identifiable, Equatable, Sendable {
 
 public struct LiveArtifact: Identifiable, Equatable, Sendable {
     public var id: String
+    public var identifier: String
+    /// Which version of the artifact; -1 when the change fits none.
+    public var version: Int
     public var title: String
     /// html, svg, code, markdown, react, mermaid, table or slides; a new one as it came.
     public var kind: String

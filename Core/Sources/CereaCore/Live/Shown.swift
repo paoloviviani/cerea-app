@@ -64,8 +64,11 @@ extension Account {
         builder.thumbnail = { thumbnails[$0] }
         let path = chat.path
         // What did not get through is not in the tree: it is shown after what the server has.
-        out.messages = builder.messages(tree: chat.tree, path: path + unsent.map(Account.asShown))
+        let built = builder.build(tree: chat.tree, path: path + unsent.map(Account.asShown))
+        out.messages = built.messages
+        out.items = built.items
         out.hasEarlier = chat.cursor != nil && !(chat.leaf.map { chat.tree.path(to: $0).complete } ?? true)
+        out.items.whole = !out.hasEarlier
         out.loadingEarlier = chat.loadingEarlier
         out.earlierFailed = chat.earlierFailed
         fetchThumbnails(out.messages)
