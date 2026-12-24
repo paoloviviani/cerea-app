@@ -335,8 +335,8 @@ final class AgentsNotificationTests: AgentsEngineCase {
         agents.asks["c1"] = [FakeAgents.ask("q1")]
         serve(); make()
         await until { $0.sessions.count == 1 }
-        engine.take(.agentSnapshot([FeedAgent(computerId: "c1", agentId: "s1", state: Open(.waiting_approval))],
-                                   asks: [FeedAgentAsk(id: "q1", computerId: "c1", agentId: "s1")]))
+        engine.take(FeedAgents(states: [FeedAgent(computerId: "c1", agentId: "s1", state: Open(.waiting_approval))],
+                               asks: [FeedAgentAsk(id: "q1", computerId: "c1", agentId: "s1")]))
         engine.take(.agentAsk(FeedAgentAsk(id: "q1", computerId: "c1", agentId: "s1"), open: true))
         await until { $0.sessions.first?.mark == .needsYou }
         try await Task.sleep(nanoseconds: 100_000_000)
@@ -346,7 +346,7 @@ final class AgentsNotificationTests: AgentsEngineCase {
     func testAnAskAndAFinishedTurnAreToldOnce() async throws {
         serve(); make()
         await until { $0.sessions.count == 1 }
-        engine.take(.agentSnapshot([], asks: []))
+        engine.take(FeedAgents())
         agents.edit { $0.asks["c1"] = [FakeAgents.ask("q1")] }
         let ask = FeedAgentAsk(id: "q1", computerId: "c1", agentId: "s1")
         engine.take(.agentAsk(ask, open: true))

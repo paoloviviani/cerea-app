@@ -462,7 +462,6 @@ final class AgentsSpace {
         case .snapshot:
             refreshMachines()
             refreshLinks()
-        case .agentSnapshot(let agents, let waiting): take(agents, waiting)
         case .agent(let agent): take(agent)
         case .agentAsk(let ask, let open): take(ask, open: open)
         case .agentsLapsed: refreshMachines()
@@ -483,7 +482,9 @@ final class AgentsSpace {
     }
 
     /// What is there when the app connects is not news.
-    private func take(_ agents: [FeedAgent], _ waiting: [FeedAgentAsk]) {
+    func take(_ found: FeedAgents) {
+        guard !closed else { return }
+        let agents = found.states, waiting = found.asks
         var states: [AgentRef: AgentState] = [:]
         for agent in agents { if let state = agent.state.known { states[agent.ref] = state } }
         feedStates = states

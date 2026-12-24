@@ -285,8 +285,9 @@ final class Account {
     private func take(_ update: FeedUpdate) {
         feed = update.state
         switch update.event {
-        case .snapshot, .agentSnapshot, .agent, .agentAsk, .agentsLapsed, .computer, .reply, .conversation:
+        case .snapshot, .agent, .agentAsk, .agentsLapsed, .computer, .reply, .conversation:
             engine.agents?.take(update.event)
+            if update.event == .snapshot, let found = update.state.agents { engine.agents?.take(found) }
         default: break
         }
         switch update.event {
@@ -329,7 +330,7 @@ final class Account {
             if let error = failure.signIn { _ = engine.problem(error) }
             engine.feedLost = true
             feedTask = nil
-        case .task, .scheduleRun, .agentSnapshot, .agent, .agentAsk, .agentsLapsed:
+        case .task, .scheduleRun, .agent, .agentAsk, .agentsLapsed:
             break
         }
         changed()

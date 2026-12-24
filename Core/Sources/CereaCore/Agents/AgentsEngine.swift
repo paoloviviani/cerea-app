@@ -111,6 +111,8 @@ public final class AgentsEngine: AgentsActions {
     // MARK: The feed
 
     func take(_ event: FeedEvent) { space?.take(event) }
+    /// What a `snapshot` of the feed says of agents.
+    func take(_ agents: FeedAgents) { space?.take(agents) }
 
     // MARK: What the user does
 
