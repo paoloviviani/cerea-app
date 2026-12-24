@@ -75,6 +75,8 @@ public struct ComputerState: Equatable, Sendable {
         case removed
         /// The server does not list the pairing (another app's, or one just made) for this account.
         case otherAccount
+        /// The server answers this app, but galopin gets no lasting connection to it.
+        case noLink
         case folder(String)
         case connector(String)
         case other

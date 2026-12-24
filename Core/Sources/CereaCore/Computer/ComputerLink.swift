@@ -1,3 +1,4 @@
+#if os(macOS) || os(Linux)
 import Foundation
 
 /// Whether galopin has its connection to the server, from the lines it writes.
@@ -11,8 +12,8 @@ final class ComputerLink: @unchecked Sendable {
         let now: Bool
         if line.contains("link: connected (") {
             now = true
-        } else if line.hasPrefix("$ ") || line.contains("link: disconnected") {
-            // Each start writes its command first.
+        } else if line == GalopinSupervisor.startLine || line.contains("link: disconnected") {
+            // Other commands write a line of their own while this one runs on.
             now = false
         } else {
             return
@@ -20,3 +21,4 @@ final class ComputerLink: @unchecked Sendable {
         lock.lock(); up = now; lock.unlock()
     }
 }
+#endif

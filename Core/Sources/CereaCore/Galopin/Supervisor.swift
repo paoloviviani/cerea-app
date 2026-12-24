@@ -9,6 +9,9 @@ public final class GalopinSupervisor: @unchecked Sendable {
     /// restart can help.
     public static let revokedExit: Int32 = 78
 
+    /// Written at each start and restart.
+    static let startLine = "$ galopin run"
+
     public struct Timing: Sendable {
         /// A run shorter than this counts as a strike.
         public var quickExit: TimeInterval
@@ -106,7 +109,7 @@ public final class GalopinSupervisor: @unchecked Sendable {
         revoked = false
         generation += 1
         let mine = generation
-        onLine("$ galopin run")
+        onLine(Self.startLine)
         let next = ChildProcess(
             executable: executable, arguments: arguments, environment: environment,
             onLine: { [weak self] line in self?.received(line) },

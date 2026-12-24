@@ -77,6 +77,9 @@ enum ComputerWords {
         case .otherAccount:
             (L("Your server doesn't list this Mac for your account."),
              L("Connect this Mac to add it."))
+        case .noLink:
+            (L("This Mac can't stay connected to your server."),
+             L("Your network may block the connection. Cerea keeps trying. If it goes on, ask whoever runs your server."))
         case .folder(let why):
             (L("The folder couldn't be changed."), words(why, or: L("Try again.")))
         case .connector(let why):

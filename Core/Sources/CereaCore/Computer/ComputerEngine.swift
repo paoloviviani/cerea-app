@@ -18,6 +18,8 @@ public final class ComputerEngine: ComputerActions {
     static let missLimit = 3
     /// Answers count this far apart, and a new pairing the server does not list is given this long.
     static let missSpacing: TimeInterval = 60
+    /// How long galopin may be without its connection, the server answering, before the user is told.
+    static let linkPatience: TimeInterval = 120
     /// In a pairing's directory of the app's own: whose files these are (a hash).
     static let accountFile = "account"
 
@@ -60,6 +62,8 @@ public final class ComputerEngine: ComputerActions {
     private var missedAt: TimeInterval = 0
     /// Since when the server has answered without listing the new pairing, galopin running.
     private var unlistedSince: TimeInterval?
+    /// Since when galopin has run without its connection, and whether the user was told.
+    private var unlinked: (since: TimeInterval, told: Bool)?
     /// Counts recent sign-ins made here: a refusal of an earlier request asks for none.
     private var signIns = 0
     /// Ends this app's own galopins that an earlier launch left running.
@@ -593,6 +597,7 @@ public final class ComputerEngine: ComputerActions {
             }
             if problem == .offline { problem = nil }
             checkOwner(id: id)
+            checkLink()
             await verify()
             guard mine == epoch else { return }
         } catch {
@@ -652,6 +657,24 @@ public final class ComputerEngine: ComputerActions {
         }
         drop()
         existing = nil
+    }
+
+    /// The server answered this app: when galopin still has no connection after a while, something
+    /// between them stands in the way, and only the user can look into it.
+    private func checkLink() {
+        guard case .running = run, connected != nil, !link.isUp, computer?.online != true else {
+            unlinked = nil
+            if problem == .noLink { problem = nil }
+            return
+        }
+        let now = env.pacing.uptime()
+        guard let unlinked else {
+            unlinked = (now, false)
+            return
+        }
+        guard !unlinked.told, now - unlinked.since >= Self.linkPatience else { return }
+        self.unlinked = (unlinked.since, true)
+        problem = .noLink
     }
 
     /// A taken-over pairing the server keeps not listing is not this account's: it is let go, and

@@ -900,14 +900,34 @@ final class ComputerEngineTests: APITestCase {
         await until { e.state.phase == .notConnected(existing: nil) }
         e.connect()
         await until { alive.count == 1 && e.state.confirming }
-        for _ in 0..<3 {
-            try await look(e)
-            uptime.advance(61)
-        }
         try await look(e)
         XCTAssertNil(e.state.problem)
+        for _ in 0..<3 {
+            uptime.advance(61)
+            try await look(e)
+        }
+        XCTAssertEqual(e.state.problem, .noLink)
         XCTAssertTrue(exists(own + "/credentials.json"))
         XCTAssertTrue(e.state.confirming)
+        // Told once.
+        e.dismissProblem()
+        uptime.advance(300)
+        try await look(e)
+        XCTAssertNil(e.state.problem)
+    }
+
+    func testComingBackToTheAppDoesNotStopTheJudgingOfANewPairing() async throws {
+        server.set { $0.computers = [] }
+        let e = engine()
+        await until { e.state.phase == .notConnected(existing: nil) }
+        e.connect()
+        await until { alive.count == 1 && e.state.confirming && e.state.log.contains { $0.contains("link: connected") } }
+        // Runs a command of its own.
+        e.refresh()
+        await until { e.state.log.last?.contains("folders") == true }
+        try await look(e)
+        uptime.advance(61)
+        await until { e.state.problem == .otherAccount && !e.state.busy }
     }
 
     func testAListedPairingCountsThoughItsConnectorsCannotBeRead() async throws {

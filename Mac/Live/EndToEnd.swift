@@ -889,7 +889,9 @@ extension Walk {
         var left: [Int32] = []
         for _ in 0..<30 {
             left = await galopins(support)
-            if left.isEmpty { print("e2e: \(when) no galopin process is left"); return }
+            // An empty answer of `ps` itself proves nothing.
+            let works = await Task.detached { ComputerEnvironment.ps().contains { $0.pid == getpid() } }.value
+            if left.isEmpty && works { print("e2e: \(when) no galopin process is left"); return }
             await pause(0.5)
         }
         throw Failure(description: "\(when) galopin still runs, processes \(left)")
@@ -932,8 +934,8 @@ extension Walk {
     /// quit while connected.
     func thisComputer(server: String, data: String) async throws {
         // Every step has its own limit; this is for one that hangs where no limit reaches.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 150) {
-            print("e2e: this computer took more than 150 s")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 300) {
+            print("e2e: this computer took more than 300 s")
             exit(1)
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1017,6 +1019,12 @@ extension Walk {
         try await computerWait("stopped") { store.computer.phase == .connected(.off) && !store.computer.busy }
         try await noGalopin(support, "after Stop")
         try await pictureSettings("68-computer-stopped")
+        var offline = false
+        for _ in 0..<60 where !offline {
+            offline = try await listedComputer(id)?["online"] as? Bool == false
+            if !offline { await pause(0.5) }
+        }
+        try check("the server has it offline", offline)
         computer.start()
         try await computerWait("online again", 45) {
             store.computer.phase == .connected(.running(online: true)) && !store.computer.busy
