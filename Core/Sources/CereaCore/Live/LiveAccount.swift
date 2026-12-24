@@ -265,6 +265,11 @@ final class Account {
 
     // MARK: The feed
 
+    func restartFeed() {
+        feedTask?.cancel(); feedTask = nil
+        startFeed()
+    }
+
     func startFeed() {
         guard feedTask == nil else { return }
         let follower = FeedFollower(client: client, pacing: pacing)
@@ -279,6 +284,11 @@ final class Account {
 
     private func take(_ update: FeedUpdate) {
         feed = update.state
+        switch update.event {
+        case .snapshot, .agentSnapshot, .agent, .agentAsk, .agentsLapsed, .computer, .reply, .conversation:
+            engine.agents?.take(update.event)
+        default: break
+        }
         switch update.event {
         case .snapshot:
             engine.feedLost = false
@@ -319,7 +329,7 @@ final class Account {
             if let error = failure.signIn { _ = engine.problem(error) }
             engine.feedLost = true
             feedTask = nil
-        case .task, .scheduleRun:
+        case .task, .scheduleRun, .agentSnapshot, .agent, .agentAsk, .agentsLapsed:
             break
         }
         changed()

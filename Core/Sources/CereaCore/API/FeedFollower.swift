@@ -22,6 +22,12 @@ public enum FeedEvent: Sendable, Equatable {
     case computer(id: String)
     /// A connector of the user's changed. Computers' connectors are not reported.
     case connector(id: String)
+    /// After a `snapshot` that has them: the agent sessions that are not idle, and their asks.
+    case agentSnapshot([FeedAgent], asks: [FeedAgentAsk])
+    case agent(FeedAgent)
+    case agentAsk(FeedAgentAsk, open: Bool)
+    /// The sign-in is too old for agents: no more of their events come on this stream.
+    case agentsLapsed
     case disconnected
     /// It stopped for good.
     case failed(FollowFailure)
@@ -107,6 +113,16 @@ public actor FeedFollower {
             heardSnapshot = true
             state = FeedState(replies: found.replies, approvals: found.approvals, tasks: found.tasks, connected: true)
             emit(.snapshot)
+            if found.agents != nil || found.agentApprovals != nil {
+                emit(.agentSnapshot(found.agents ?? [], asks: found.agentApprovals ?? []))
+            }
+        case "agent":
+            if let found = read(FeedAgent.self), found.state.known != nil { emit(.agent(found)) }
+        case "agent_approval":
+            guard let ask = read(FeedAgentAsk.self), let now = ask.state, now == "open" || now == "closed" else { return true }
+            emit(.agentAsk(ask, open: now == "open"))
+        case "reauth_required":
+            emit(.agentsLapsed)
         case "reply":
             guard let reply = read(FeedReply.self), let known = reply.state.known else { return true }
             state.replies.removeAll { $0.conversationId == reply.conversationId && $0.messageId == reply.messageId }
