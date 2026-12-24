@@ -1076,6 +1076,10 @@ public final class ComputerEngine: ComputerActions {
             return
         }
         guard mine == epoch else { return }
+        await removeToolDefaults()
+        retire()
+        await stopped()
+        guard mine == epoch else { return }
         do {
             try setAside(record)
         } catch {

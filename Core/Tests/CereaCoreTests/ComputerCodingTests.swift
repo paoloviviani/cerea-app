@@ -273,5 +273,79 @@ extension ComputerEngineTests {
         XCTAssertEqual(enrolls.count, 1)
     }
 
+    private func tool(_ e: ComputerEngine, _ id: String) -> ComputerCoding.Tool? {
+        e.state.coding.tools.first { $0.id == id }
+    }
+
+    func testAToolOpensInATerminalThroughThisPairing() async throws {
+        try codingWorld()
+        try write("#!/bin/sh\n", to: home + "/tools/claude", mode: 0o700)
+        var env = codingEnvironment()
+        var scripts: [URL] = []
+        env.openTerminal = { scripts.append($0); return true }
+        let e = try await switchedOn(env)
+        XCTAssertEqual(tool(e, "claude")?.installed, true)
+        XCTAssertEqual(tool(e, "goose")?.installed, false)
+        let folder = home + "/code/it's here"
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        e.launchTool("claude", folder: folder)
+        XCTAssertNil(e.state.problem)
+        let script = try XCTUnwrap(scripts.first)
+        let text = read(script.path)
+        XCTAssertFalse(text.contains("refresh_token") || text.contains(Self.machine), text)
+        // As Terminal runs it.
+        let run = Process()
+        run.executableURL = script
+        run.environment = ["PATH": "/usr/bin:/bin", "HOME": home]
+        try run.run()
+        run.waitUntilExit()
+        XCTAssertEqual(run.terminationStatus, 0)
+        XCTAssertEqual(read(dir + "/launched").trimmingCharacters(in: .newlines),
+                       "\(folder)|launch claude --creds \(credentialsFile)")
+        XCTAssertFalse(exists(script.path), "it takes itself away")
+        e.launchTool("claude", folder: home + "/nowhere")
+        XCTAssertEqual(e.state.problem, .tool("The folder is not there."))
+    }
+
+    func testAToolSetUpToAlwaysUseCereaUsesThisPairing() async throws {
+        try codingWorld()
+        try write("#!/bin/sh\n", to: home + "/tools/claude", mode: 0o700)
+        let e = try await switchedOn()
+        e.setToolDefault("claude", true)
+        await until("set up") { tool(e, "claude")?.byDefault == true && !e.state.busy }
+        let shim = e.state.coding.shimDirectory + "/claude"
+        XCTAssertTrue(read(shim).contains("launch claude --creds '\(credentialsFile)' -- "), read(shim))
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: shim))
+        // The command runs this pairing, with the user's arguments after it.
+        let run = Process()
+        run.executableURL = URL(fileURLWithPath: shim)
+        run.arguments = ["--help"]
+        try run.run()
+        run.waitUntilExit()
+        XCTAssertTrue(read(dir + "/launched").contains("launch claude --creds \(credentialsFile) -- --help"),
+                      read(dir + "/launched"))
+        e.setToolDefault("claude", false)
+        await until("removed") { tool(e, "claude")?.byDefault == false && !e.state.busy }
+        XCTAssertFalse(exists(shim))
+
+        // Switching coding agents off takes the commands away.
+        e.setToolDefault("claude", true)
+        await until("set up again") { tool(e, "claude")?.byDefault == true && !e.state.busy }
+        row(pending: false, used: false)
+        e.disableAgents()
+        await until("off") { !e.state.codingAgents && e.state.coding.switching == nil && !e.state.busy }
+        XCTAssertFalse(exists(shim))
+    }
+
+    func testAFileOfTheUsersIsSaidAndLeft() async throws {
+        try codingWorld()
+        let e = try await switchedOn()
+        try write("", to: dir + "/foreign")
+        e.setToolDefault("claude", true)
+        await until("refused") { e.state.problem != nil && !e.state.busy }
+        guard case .tool(let why) = e.state.problem else { return XCTFail("\(e.state.problem as Any)") }
+        XCTAssertTrue(why.contains("not written by galopin"), why)
+    }
+
 }
 #endif

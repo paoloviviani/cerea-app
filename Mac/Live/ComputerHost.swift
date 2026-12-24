@@ -16,6 +16,15 @@ protocol ComputerHost: ComputerActions {
 
 extension ComputerEngine: ComputerHost {}
 
+/// What only AppKit can do for "This Computer".
+@MainActor
+enum ComputerHosting {
+    static func add(to environment: inout ComputerEnvironment) {
+        // A `.command` file opens in Terminal: no permission to control another app is needed.
+        environment.openTerminal = { NSWorkspace.shared.open($0) }
+    }
+}
+
 /// "Start Cerea when you log in", kept by macOS and not by the app.
 @MainActor
 enum LoginItem {

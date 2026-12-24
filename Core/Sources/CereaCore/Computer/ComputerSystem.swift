@@ -32,6 +32,8 @@ public struct ComputerEnvironment: Sendable {
     /// Where programs are installed that an app opened from the Finder does not have on its PATH.
     /// galopin looks in the same places (addToolDirsToPath).
     public var toolDirectories: [String] = []
+    /// Opens a script in the terminal app. Nil: this system can't.
+    public var openTerminal: (@MainActor @Sendable (URL) -> Bool)?
 
     public init(bundledGalopin: String?, bundledNode: String?, supportDirectory: String, homeDirectory: String,
                 processEnvironment: [String: String], isMac: Bool, openBrowser: @escaping @MainActor @Sendable (URL) -> Void) {

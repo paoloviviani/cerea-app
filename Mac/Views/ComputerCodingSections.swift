@@ -15,6 +15,78 @@ struct ComputerCodingSections: View {
     var body: some View {
         agents
         engines
+        // Tools run through the pairing with coding agents.
+        if computer.codingAgents { tools }
+    }
+
+    // MARK: Coding tools
+
+    private var tools: some View {
+        Section {
+            ForEach(coding.tools) { tool in toolRow(tool) }
+            if coding.tools.contains(where: \.byDefault) { path }
+        } header: {
+            Text(L("Coding tools"))
+        } footer: {
+            Text(L("Open a tool in Terminal, already set up to use Cerea. A tool opened this way asks for approval itself, with its own rules."))
+        }
+    }
+
+    private func toolRow(_ tool: ComputerCoding.Tool) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: tool.name).textFont(13, .medium)
+                    .foregroundStyle(tool.installed ? Color.ink : Color.inkFaint)
+                if !tool.installed {
+                    Text(L("Not installed")).textFont(11).foregroundStyle(Color.inkFaint)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 4)
+            if tool.installed || tool.byDefault {
+                Toggle(isOn: Binding(get: { tool.byDefault }, set: { actions?.setToolDefault(tool.id, $0) })) {
+                    Text(L("Always use Cerea")).textFont(11)
+                }
+                .toggleStyle(.switch).controlSize(.mini)
+                .accessibilityLabel(L("Always use Cerea for \(tool.name)"))
+                .disabled(computer.busy)
+            }
+            Button(L("Open…")) { open(tool) }.buttonStyle(AppButtonStyle())
+                .accessibilityLabel(L("Open \(tool.name) in Terminal"))
+                .disabled(!tool.installed)
+        }
+    }
+
+    private var path: some View {
+        let line = "export PATH=\"\(coding.shimDirectory):$PATH\""
+        return VStack(alignment: .leading, spacing: 6) {
+            note(L("To finish, add this line to your shell profile, such as ~/.zshrc. It puts Cerea's commands first."))
+            Text(verbatim: line).textFont(11, design: .monospaced).textSelection(.enabled)
+                .environment(\.layoutDirection, .leftToRight)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.sunken, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+            CopyButton(text: line, label: L("Copy the line"), showsTitle: true)
+        }
+    }
+
+    private func open(_ tool: ComputerCoding.Tool) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.message = L("Choose the folder to open \(tool.name) in.")
+        panel.prompt = L("Open")
+        let target = store.computerActions
+        let id = tool.id
+        let done: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK else { return }
+            MainActor.assumeIsolated {
+                if let url = panel.url { target?.launchTool(id, folder: url.path) }
+            }
+        }
+        if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: done) }
+        else { panel.begin(completionHandler: done) }
     }
 
     // MARK: Engines

@@ -143,4 +143,8 @@ public protocol ComputerActions: AnyObject {
     func cancelAgents()
     func installEngine(_ id: String)
     func stopEngineInstall()
+    /// Opens Terminal in `folder` with the tool, set up to use Cerea.
+    func launchTool(_ id: String, folder: String)
+    /// Whether typing the tool's name uses Cerea.
+    func setToolDefault(_ id: String, _ on: Bool)
 }

@@ -44,6 +44,12 @@ extension Samples {
             ComputerCoding.Engine(id: "goose", name: "goose", installed: true, installable: true),
             ComputerCoding.Engine(id: "vibe", name: "Vibe", installed: false, installable: true),
         ]
+        coding.tools = [
+            ComputerCoding.Tool(id: "opencode", name: "opencode", installed: true, byDefault: false),
+            ComputerCoding.Tool(id: "goose", name: "goose", installed: true, byDefault: false),
+            ComputerCoding.Tool(id: "vibe", name: "Vibe", installed: false, byDefault: false),
+            ComputerCoding.Tool(id: "claude", name: "Claude Code", installed: true, byDefault: false),
+        ]
         coding.options.folders = ["/Users/ada/Projects/launch"]
         coding.shimDirectory = "/Users/ada/Library/Application Support/Cerea/computer/shims/galopin-shims"
         coding.confirmationURL = URL(string: "https://chat.example.org/code")
@@ -83,6 +89,15 @@ extension Samples {
         var failed = codingStates[0].1
         failed.problem = .engine("Vibe could not be installed. Mistral Vibe needs the program uv. Install it from docs.astral.sh/uv, then try again.")
         return [("installing", installing), ("failed", failed)]
+    }
+
+    /// The coding tools, one of them set up to always use Cerea.
+    static var toolStates: [(String, ComputerState)] {
+        var plain = codingStates[5].1
+        plain.coding.engines = []
+        var always = plain
+        always.coding.tools[3].byDefault = true
+        return [("plain", plain), ("always", always)]
     }
 
     static var computerStates: [(String, ComputerState)] {
@@ -174,6 +189,11 @@ extension SampleDriver: ComputerActions {
     func installEngine(_ id: String) {
         if let i = store.computer.coding.engines.firstIndex(where: { $0.id == id }) { store.computer.coding.engines[i].installed = true }
     }
+    func launchTool(_ id: String, folder: String) {}
+    func setToolDefault(_ id: String, _ on: Bool) {
+        if let i = store.computer.coding.tools.firstIndex(where: { $0.id == id }) { store.computer.coding.tools[i].byDefault = on }
+    }
+
     func stopEngineInstall() {
         for i in store.computer.coding.engines.indices { store.computer.coding.engines[i].working = nil }
     }

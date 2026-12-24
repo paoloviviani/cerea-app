@@ -179,6 +179,19 @@ final class ComputerEngineTests: APITestCase {
         at=$(dirname "$creds")
         case "$1" in
         version) echo 1.2.3 ;;
+        setup)
+          own=$(dirname "$0")
+          cmd="${GALOPIN_INSTALL_DIR:?}/${2:?}-galopin"; shim="${GALOPIN_INSTALL_DIR:?}/galopin-shims/${2:?}"
+          if [ "$3" = --remove ]; then
+            rm -f "${GALOPIN_INSTALL_DIR:?}/${2:?}-galopin" "${GALOPIN_INSTALL_DIR:?}/galopin-shims/${2:?}"; exit 0
+          fi
+          [ -f $D/foreign ] && { echo "error: $shim exists and was not written by galopin: leaving it alone"; exit 1; }
+          mkdir -p "${GALOPIN_INSTALL_DIR:?}/galopin-shims"
+          for f in "$cmd" "$shim"; do
+            printf "#!/bin/sh\\n# galopin-setup: %s\\nexec '%s' launch %s -- \\\"\\$@\\\"\\n" "$2" "$own/galopin" "$2" > "$f"; chmod +x "$f"
+          done ;;
+        launch)
+          echo "$PWD|$*" > $D/launched ;;
         engine)
           echo "Installing $3 (this can take a few minutes)…"
           while [ -f $D/slowengine ]; do sleep 0.05; done

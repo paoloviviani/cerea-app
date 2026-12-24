@@ -522,6 +522,13 @@ enum PictureRunner {
                     await pause(0.5)
                     try capture(settings, to: folder, name: "250-engines-\(name)-\(look)")
                 }
+                for (name, state) in Samples.toolStates {
+                    store.computer = state
+                    await pause(0.8)
+                    scroll(settings, to: 1)
+                    await pause(0.5)
+                    try capture(settings, to: folder, name: "252-tools-\(name)-\(look)")
+                }
                 store.computer = Samples.computer
                 store.computerLogOpen = true
                 await pause(1.0)

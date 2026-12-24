@@ -78,14 +78,16 @@ final class LiveDriver {
         let galopin = Bundle.main.bundlePath + "/Contents/Helpers/galopin"
         let node = (Bundle.main.resourcePath ?? "") + "/node"
         let files = FileManager.default
-        let made = ComputerEngine(environment: ComputerEnvironment(
+        var environment = ComputerEnvironment(
             bundledGalopin: files.isExecutableFile(atPath: galopin) ? galopin : nil,
             bundledNode: files.fileExists(atPath: node) ? node : nil,
             supportDirectory: system.directory + "/computer",
             homeDirectory: NSHomeDirectory(),
             processEnvironment: ProcessInfo.processInfo.environment,
             isMac: true,
-            openBrowser: { system.openBrowser($0) }))
+            openBrowser: { system.openBrowser($0) })
+        ComputerHosting.add(to: &environment)
+        let made = ComputerEngine(environment: environment)
         made.onChange = { [weak made] in
             guard let state = made?.state, store.computer != state else { return }
             store.computer = state
