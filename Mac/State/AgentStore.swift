@@ -88,6 +88,8 @@ extension MacStore {
 
     /// Edits a session's title in the sidebar, showing the row first.
     func startRename(session ref: AgentRef, inComputers: Bool = false) {
+        // One that is not listed has no row to edit.
+        guard agents.row(ref) != nil else { return }
         columns = .all
         var inComputers = inComputers
         if !search.isEmpty, !foundSessions.contains(where: { $0.id == ref }) { search = "" }
