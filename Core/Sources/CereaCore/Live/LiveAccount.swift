@@ -384,7 +384,9 @@ final class Account {
             if let error = failure.signIn { _ = engine.problem(error) }
             engine.feedLost = true
             feedTask = nil
-        case .task, .scheduleRun, .agent, .agentAsk, .agentsLapsed:
+        case .scheduleRun:
+            pages.schedulesRevision += 1
+        case .task, .agent, .agentAsk, .agentsLapsed:
             break
         }
         changed()

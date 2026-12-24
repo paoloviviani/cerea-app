@@ -164,6 +164,7 @@ struct ChatWorkSheet: View {
             }
             .padding(12)
             Divider()
+            ChatScheduleRows(store: store, chat: chat) { dismiss() }
             content
             if let problem = model?.problem {
                 Text(LiveMapping.words(problem)).textFont(12).foregroundStyle(Color.danger).padding(12)

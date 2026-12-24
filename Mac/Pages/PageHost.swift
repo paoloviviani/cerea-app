@@ -37,6 +37,7 @@ struct PageRows: View {
         }
         if let first = ToolPage.allCases.first(where: { store.can(.tools($0)) }) {
             row(L("Tools"), "wrench.and.screwdriver", .tools(first)) { if case .tools = $0 { true } else { false } }
+                .overlay(alignment: .trailing) { SidebarScheduleCount(store: store) }
         }
         if let first = ResourcePage.allCases.first(where: { store.can(.resources($0)) }) {
             row(L("Resources"), "books.vertical", .resources(first)) { if case .resources = $0 { true } else { false } }

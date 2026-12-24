@@ -21,7 +21,7 @@ struct ToolsPage: View {
 
     @ViewBuilder private var content: some View {
         switch tool {
-        case .schedules: EmptyView()
+        case .schedules: SchedulesToolView(store: store, context: context)
         case .extraction: withStatus { ExtractionToolView(store: store, context: context, status: $0.extraction) }
         case .transcription:
             withStatus { TranscriptionToolView(store: store, context: context, status: $0.transcription) }
@@ -66,7 +66,7 @@ extension ToolPage {
 
     @MainActor func available(_ context: PageContext) -> Bool {
         switch self {
-        case .schedules: false
+        case .schedules: context.revision >= 2 && (context.has("schedules") || context.has("agentSchedules"))
         case .extraction, .transcription, .speech: context.revision >= 2
         }
     }

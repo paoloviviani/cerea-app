@@ -31,6 +31,9 @@ struct ChatMenu: View {
                 Button(L("Remove from Project")) { store.actions.move(chat.id, nil) }
             }
             Button(L("Archive")) { store.archive([chat]) }
+            if store.canScheduleChats {
+                Button(L("Schedule…")) { store.scheduleChat(chat) }
+            }
         } else {
             Button(L("Unarchive")) { store.perform(.unarchive, on: [chat.id]) }
         }

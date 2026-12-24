@@ -16,6 +16,8 @@ public final class PageContext {
     public internal(set) var revision = 0
     /// Raised when chats were changed, here or elsewhere: a page that lists them reads again.
     public internal(set) var chatsRevision = 0
+    /// Raised when a schedule ran.
+    public internal(set) var schedulesRevision = 0
     @ObservationIgnored public private(set) var closed = false
     @ObservationIgnored weak var engine: ChatEngine?
     @ObservationIgnored private var kept: SettingsStore?

@@ -13,6 +13,11 @@ struct CommandPalette: View {
         SearchChooser(placeholder: L("Search chats, projects, pages and commands…"), nothing: L("Nothing matches."),
                       rows: rows, choose: choose, cancel: { store.paletteShown = false }, typed: ask)
             .onDisappear { search?.cancel() }
+            .task { await schedules?.load() }
+    }
+
+    private var schedules: SchedulesModel? {
+        store.pages.flatMap { ToolPage.schedules.available($0) ? store.schedules($0) : nil }
     }
 
     private func close() { store.paletteShown = false }
@@ -109,6 +114,10 @@ struct CommandPalette: View {
             items.append(QuickSearch.Item(id: Self.sessionID(session), kind: .session, title: session.title,
                                           detail: session.computer))
         }
+        for schedule in schedules?.schedules ?? [] {
+            items.append(QuickSearch.Item(id: "schedule:" + schedule.id, kind: .schedule, title: schedule.name,
+                                          detail: schedule.targetLabel))
+        }
         return QuickSearch.results(items, query).map { item in
             let symbol: String, group: String
             switch item.kind {
@@ -117,6 +126,7 @@ struct CommandPalette: View {
             case .chat: (symbol, group) = ("bubble.left", L("Chats"))
             case .project: (symbol, group) = ("folder", L("Projects"))
             case .session: (symbol, group) = ("desktopcomputer", L("Agent Sessions"))
+            case .schedule: (symbol, group) = ("calendar.badge.clock", L("Schedules"))
             }
             return ChooserRow(id: item.id, title: item.title, detail: item.detail, symbol: symbol, group: group)
         }
@@ -133,6 +143,7 @@ struct CommandPalette: View {
         else if let page = pages.first(where: { $0.id == id }) { store.page = page.page }
         else if id.hasPrefix("chat:") { store.select(String(id.dropFirst(5))) }
         else if id.hasPrefix("project:") { store.showProject(String(id.dropFirst(8))) }
+        else if id.hasPrefix("schedule:") { store.openSchedules { $0.open(String(id.dropFirst(9))) } }
         else if let session = store.knownSessions.first(where: { Self.sessionID($0) == id }) {
             store.openSession(session.id)
         }

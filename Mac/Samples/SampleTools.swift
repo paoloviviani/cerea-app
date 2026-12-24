@@ -16,9 +16,31 @@ enum SampleTools {
                 return (200, query["tool"] == "transcription" ? recordings : documents)
             case "tools/voices":
                 return (200, #"{"voices":[{"id":"anna","label":"Anna"},{"id":"marco","label":"Marco"}],"defaultVoice":"anna"}"#)
+            case "schedules": return (200, empty ? #"{"items":[],"maxSchedules":20}"# : schedules)
+            case "schedules/access":
+                return (200, #"{"required":true,"granted":true,"active":true,"chatSchedules":2}"#)
+            case "schedules/runs": return (200, scheduleRuns)
             default: return (404, #"{"code":"not_found","detail":""}"#)
             }
         }
+    }
+
+    static let schedules = #"""
+    {"maxSchedules":20,"items":[
+    {"id":"s1","name":"Morning briefing","target":{"kind":"chat","chat":{"mode":"dedicated","model":"example/swift-large","permissionMode":"ask"}},"targetLabel":"A dedicated chat","prompt":"Summarise what changed since yesterday.","recurrence":{"type":"weekdays","weekdays":{"at":"08:30"}},"timezone":"Europe/Rome","enabled":true,"nextRunAt":"2026-05-05T06:30:00Z","lastRunAt":"2026-05-04T06:30:00Z","lastStatus":"sent","createdBy":{"kind":"chat","chat":{"conversationId":"c1","title":"Planning the week"}}},
+    {"id":"s2","name":"Nightly test run with a name long enough to take a second line in a small window","target":{"kind":"agent","agent":{"computerId":"m1","workspaceId":"w1","sessionMode":"new","permissionMode":"allow"}},"targetLabel":"Workstation · river-model","prompt":"Run the tests and report failures.","recurrence":{"type":"daily","daily":{"at":"02:00"}},"timezone":"UTC","enabled":true,"accessIssue":"The computer has not been seen for two days.","nextRunAt":"2026-05-05T02:00:00Z","lastRunAt":"2026-05-04T02:00:00Z","lastStatus":"failed","maxOccurrences":30,"firedCount":12},
+    {"id":"s3","name":"Monthly figures","target":{"kind":"chat","chat":{"mode":"new","model":"example/careful"}},"targetLabel":"A new chat each time","prompt":"Collect the figures.","recurrence":{"type":"cron","cron":{"expr":"0 9 1 * *"}},"timezone":"Europe/London","enabled":false,"disabledReason":"Switched off after repeated failures."}
+    ]}
+    """#
+    private static let scheduleRuns = #"""
+    {"items":[
+    {"id":"o1","scheduleId":"s1","firedAt":"2026-05-04T06:30:00Z","status":"sent","result":{"kind":"chat","label":"Morning briefing","chat":{"conversationId":"c1"}}},
+    {"id":"o2","scheduleId":"s1","firedAt":"2026-05-03T10:12:00Z","status":"failed","trigger":"manual","detail":"The model did not answer in time."},
+    {"id":"o3","scheduleId":"s1","firedAt":"2026-05-01T06:30:00Z","status":"skipped-no-access","detail":"Sign in again to let scheduled chats run."}
+    ]}
+    """#
+    static func decoded<Value: Decodable>(_ type: Value.Type, _ json: String) -> Value? {
+        try? JSONDecoder().decode(type, from: Data(json.utf8))
     }
 
     private static let status = #"""
