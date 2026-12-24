@@ -11,6 +11,9 @@ public struct AgentRef: Hashable, Codable, Sendable {
     public init(computer: String, agent: String) { self.computer = computer; self.agent = agent }
 }
 
+// The iPhone and iPad app has an `AgentSession` of its own (Agents.swift) and no agent screens of
+// these.
+#if !os(iOS)
 public struct AgentComputer: Identifiable, Equatable, Sendable {
     public enum Status: Equatable, Sendable {
         case online, offline
@@ -274,3 +277,4 @@ public protocol AgentsActions: AnyObject {
     func start(_ text: String)
     func dismissNotice()
 }
+#endif
