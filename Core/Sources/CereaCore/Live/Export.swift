@@ -13,7 +13,8 @@ extension ChatEngine {
                 ?? account.customModels.first { "custom:" + $0.id == conversation.model }?.name ?? conversation.model
         }
         let client = account.client
-        do {
+        // Through the account: an answer that comes after a sign-out is nobody's.
+        switch await account.attempt({ () -> [Message] in
             var found: [Message] = [], cursor: String?
             repeat {
                 let page = try await client.messages(conversation: id, leaf: leaf, cursor: cursor, limit: 100)
@@ -29,10 +30,14 @@ extension ChatEngine {
                     }
                 }
             }
+            return messages
+        }) {
+        case .success(let messages):
             return ChatExport(id: id, title: title, model: model, messages: messages, includeToolCalls: includeToolCalls)
-        } catch {
+        case .failure(let error):
             show(.download, problem(error))
             return nil
+        case nil: return nil
         }
     }
 }

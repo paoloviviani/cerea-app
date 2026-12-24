@@ -100,9 +100,29 @@ public struct ChatExport: Sendable {
             default: break
             }
         }
-        var joined = out.joined()
-        while joined.contains("\n\n\n") { joined = joined.replacingOccurrences(of: "\n\n\n", with: "\n\n") }
-        return joined.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Self.spaced(out.joined()).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// One empty line at most between blocks. Inside a fenced block every line is kept as it is.
+    static func spaced(_ text: String) -> String {
+        var out: [Substring] = []
+        var fence: (mark: Character, count: Int)?
+        var empty = false
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let written = line.drop { $0 == " " || $0 == "\t" }
+            let mark = written.first
+            let count = mark == "`" || mark == "~" ? written.prefix { $0 == mark }.count : 0
+            let rest = written.dropFirst(count)
+            if let open = fence {
+                if mark == open.mark, count >= open.count, rest.allSatisfy(\.isWhitespace) { fence = nil }
+            } else {
+                if line.isEmpty, empty { continue }
+                if count >= 3, let mark, mark != "`" || !rest.contains("`") { fence = (mark, count) }
+            }
+            empty = fence == nil && line.isEmpty
+            out.append(line)
+        }
+        return out.joined(separator: "\n")
     }
 
     private func made(_ message: Message) -> [String] {

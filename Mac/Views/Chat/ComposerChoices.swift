@@ -51,13 +51,14 @@ struct ApprovalMenu: View {
                                       : L("Allow: goes ahead without asking, in this chat only")).tag(false)
             }
             .pickerStyle(.inline)
-            Menu(L("Default for New Chats")) {
-                Picker(L("Default for New Chats"), selection: Binding(get: { choices.newChatsAsk },
+            // The account's setting: it also holds for every chat that has no choice of its own.
+            Menu(L("Default for All Chats")) {
+                Picker(L("For chats without a choice of their own"), selection: Binding(get: { choices.newChatsAsk },
                                                                      set: { store.chatActions.setNewChatsAsk($0) })) {
                     Text(L("Ask")).tag(true)
                     Text(second).tag(false)
                 }
-                .pickerStyle(.inline).labelsHidden()
+                .pickerStyle(.inline)
             }
         } label: {
             HStack(spacing: 4) {

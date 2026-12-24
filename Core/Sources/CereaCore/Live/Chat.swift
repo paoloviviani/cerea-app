@@ -91,6 +91,9 @@ struct PendingSend {
     var task: Task<Void, Never>?
     var files: [MessageFile] = []
     var order = 0
+    /// What "Try Again" with another model or effort changed, to put back if it is not taken.
+    var modelBefore: String?
+    var effortBefore: String??
     /// The answer never came: the server may have it.
     var uncertain = false
     /// The server holds these ids for something else.

@@ -25,14 +25,12 @@ extension ChatEngine {
 
     /// Switches the chat to another model, then asks the reply again.
     public func retry(_ id: String, model: String) {
-        account?.selectModel(model)
-        account?.retry(id)
+        account?.retry(id, model: model)
     }
 
     /// The same with another thinking level.
     public func retry(_ id: String, effort: String) {
-        account?.selectEffort(effort)
-        account?.retry(id)
+        account?.retry(id, effort: effort)
     }
 
     /// Stops a reply's wait, so it goes on now.

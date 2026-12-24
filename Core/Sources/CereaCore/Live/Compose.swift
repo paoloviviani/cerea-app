@@ -220,18 +220,20 @@ extension Account {
     }
 
     /// False when nothing was taken: the app keeps what was typed.
+    /// `bare`: words the app wrote itself. What the user is still putting together stays for their
+    /// next message.
     @discardableResult
-    func send(_ text: String) -> Bool {
-        let held = attachments
+    func send(_ text: String, bare: Bool = false) -> Bool {
+        let held = bare ? [] : attachments
         guard !streaming, held.allSatisfy(\.ready), !text.isEmpty || !held.isEmpty else { return false }
         let chat: Chat
         if let open = openChat {
             // What it would follow is not known yet.
             guard open.loaded else { return false }
             chat = open
-            chat.attachments = []
+            if !bare { chat.attachments = [] }
         } else {
-            draftAttachments = []
+            if !bare { draftAttachments = [] }
             chat = Chat(id: "new-" + UUID().uuidString, isNew: true)
             chat.loaded = true
             chat.newTitle = String(text.prefix(60))
@@ -241,8 +243,10 @@ extension Account {
         chat.moves += 1
         var message = OutgoingMessage(conversationID: chat.id, text: text, parentID: chat.path.last?.id,
                                       uploadIDs: held.compactMap(\.uploadID))
-        message.dictated = dictatedIn != nil && dictatedIn == (chat.isNew ? "" : chat.id)
-        dictatedIn = nil
+        if !bare {
+            message.dictated = dictatedIn != nil && dictatedIn == (chat.isNew ? "" : chat.id)
+            dictatedIn = nil
+        }
         let files = held.map {
             MessageFile(fileId: nil, versionId: nil, name: $0.name, mime: $0.type, size: $0.size, available: nil,
                         withheld: nil, pages: nil, durationSeconds: nil, extractionError: nil)
@@ -286,18 +290,44 @@ extension Account {
         return message
     }
 
-    /// Asks a reply again, or sends again what was not sent.
-    func retry(_ id: String) {
+    /// Asks a reply again, or sends again what was not sent. With `model` or `effort` the chat is
+    /// changed for it, and changed back if the reply is not taken.
+    func retry(_ id: String, model: String? = nil, effort: String? = nil) {
         guard let chat = openChat, !streaming else { return }
         if let (reply, send) = chat.pending.first(where: { $0.key == id || $0.value.message.messageID == id }) {
             guard send.problem != nil, send.task == nil else { return }
+            if let model { selectModel(model) }
+            if let effort { selectEffort(effort) }
             return resend(chat, reply, text: nil)
         }
         guard let original = chat.tree[id], original.role.known == .assistant else { return }
         let message = OutgoingMessage(conversationID: chat.id, text: "", parentID: original.parentId, mode: .retry,
                                       targetID: id)
+        var send = PendingSend(message: message)
+        if let model, model != chat.conversation?.model {
+            send.modelBefore = chat.conversation?.model
+            selectModel(model)
+        }
+        if let effort, effort != chat.conversation?.reasoningEffort {
+            send.effortBefore = .some(chat.conversation?.reasoningEffort)
+            selectEffort(effort)
+        }
         chat.moves += 1
-        add(PendingSend(message: message), to: chat)
+        add(send, to: chat)
+    }
+
+    /// The model and effort of a "Try Again" that was not taken, as they were.
+    private func restore(_ chat: Chat, _ send: PendingSend) {
+        if let model = send.modelBefore, chat.conversation?.model != model {
+            var patch = ConversationPatch()
+            patch.setModel(model)
+            change(chat, patch, what: .model) { $0.model = model }
+        }
+        if let effort = send.effortBefore, chat.conversation?.reasoningEffort != effort {
+            var patch = ConversationPatch()
+            patch.setReasoningEffort(effort)
+            change(chat, patch, what: .model) { $0.reasoningEffort = effort }
+        }
     }
 
     /// Sends again what did not get through, with new words when `text` is given. Where the server
@@ -461,7 +491,9 @@ extension Account {
         let key = chat.createKey
         chat.creating = true
         defer { chat.creating = false }
+        // What the chat is made with. A choice changed while it is being made is applied afterwards.
         let knowledge = draftKnowledge.map(\.id), approval = draftApproval
+        var search: Bool?, effort: String?
         func create() async -> Result<Conversation, any Error>? {
             await attempt({ try await self.client.createConversation(model: model, knowledgeBaseIDs: knowledge,
                                                                      toolApproval: approval, idempotencyKey: key) })
@@ -478,21 +510,22 @@ extension Account {
                 refreshList()
                 return .gone
             }
-            if let level = draftEffort, efforts(of: model).contains(level) {
+            effort = draftEffort
+            if let level = effort, efforts(of: model).contains(level) {
                 var patch = ConversationPatch()
                 patch.setReasoningEffort(level)
                 if case .success(let changed) = await attempt({ try await self.client.change(conversation: conversation.id, patch) }) {
                     conversation = changed
                 }
             }
-            if let on = draftWebSearch {
+            search = draftWebSearch
+            if let on = search {
                 var patch = ConversationPatch()
                 patch.setWebSearch(on)
                 if case .success(let changed) = await attempt({ try await self.client.change(conversation: conversation.id, patch) }) {
                     conversation = changed
                 }
             }
-            (draftApproval, draftWebSearch, draftKnowledge) = (nil, nil, [])
             if let title = chat.renamedTo,
                case .success(let renamed) = await attempt({ try await self.client.rename(conversation: conversation.id, title: title) }) {
                 conversation = renamed
@@ -504,10 +537,24 @@ extension Account {
             chat.conversation = conversation
             chats[old] = nil
             chats[chat.id] = chat
-            if openID == old { openID = chat.id }
+            let shown = openID == old
+            if shown { openID = chat.id }
             engine.env.chatMade(old, chat.id)
             // Deleted while the choices were being set.
             if chat.deleted { delete(chat.id); return .gone }
+            // Still on this chat: what was chosen since it was sent is this chat's. Elsewhere the
+            // choices are of what is composed there now.
+            let unchanged = draftApproval == approval && draftKnowledge.map(\.id) == knowledge
+            if shown {
+                if let policy = draftApproval, policy != approval { setApproval(policy) }
+                if let on = draftWebSearch, on != search { setWebSearch(on) }
+                if draftKnowledge.map(\.id) != knowledge { setKnowledge(draftKnowledge) }
+                if draftEffort != effort {
+                    if let level = draftEffort { selectEffort(level) } else { defaultEffort() }
+                }
+                if let chosen = defaultModel, chosen != model { selectModel(chosen) }
+            }
+            if shown || unchanged { (draftApproval, draftWebSearch, draftKnowledge) = (nil, nil, []) }
             return nil
         case .failure(let error):
             return engine.problem(error)
@@ -524,6 +571,8 @@ extension Account {
             // Nothing of the user's to keep.
             chat.pending[reply] = nil
             engine.show(.answer, problem)
+            // Unless the server may have taken it: then the reply may be written by the new one.
+            if !uncertain { restore(chat, send) }
         } else {
             send.problem = problem
             send.uncertain = send.uncertain || uncertain

@@ -63,6 +63,12 @@ struct ComposerView: View {
         .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous).strokeBorder(Color.line))
         .shadow(color: .black.opacity(0.07), radius: 10, y: 3)
+        // Another chat is shown in this box: what was said is written down for the one it was said in.
+        .onChange(of: key) { _, _ in
+            if dictation.phase == .recording { dictation.done() }
+            else if dictation.phase == .asking { dictation.cancel() }
+        }
+        .onAppear { Dictation.sweep() }
     }
 
     private var field: some View {
@@ -92,6 +98,8 @@ struct ComposerView: View {
     }
 
     private func send() {
+        // As in the web interface, nothing is sent while speaking: the words would miss their message.
+        guard !dictation.busy else { return }
         if let place { store.sendToSession(in: place) } else { store.send() }
     }
 
@@ -137,7 +145,7 @@ struct ComposerView: View {
         guard let transcribe = store.chatActions.transcribe else { return }
         let key = key
         dictation.start { file, type in
-            guard let words = await transcribe(file, type), !words.isEmpty else { return }
+            guard let words = await transcribe(file, type, key), !words.isEmpty, !Task.isCancelled else { return }
             // Into the text it was spoken for, at the caret when that is still on screen.
             let caret = store.selection == key ? store.composerCaret : Int.max
             store.drafts[key] = DictationText.insert(words, into: store.drafts[key], at: caret).text

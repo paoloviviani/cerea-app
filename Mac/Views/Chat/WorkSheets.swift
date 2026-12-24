@@ -244,7 +244,7 @@ struct ChatWorkSheet: View {
             } else if task.state.known == .interrupted {
                 Button(L("Resume")) {
                     // The web interface's words: an ordinary message.
-                    if store.actions.send(L("Continue the background task “\(task.title)” from where it stopped.")) { dismiss() }
+                    if store.chatActions.sendBare(L("Continue the background task “\(task.title)” from where it stopped.")) { dismiss() }
                 }
                 .disabled(store.composer.streaming)
             }
