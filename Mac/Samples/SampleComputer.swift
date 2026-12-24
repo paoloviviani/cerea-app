@@ -24,6 +24,7 @@ extension Samples {
             ComputerState.Connector(id: "db", name: "Lab database", enabled: false,
                                     status: .failed("It did not start. Check its command in the connectors file.")),
         ]
+        state.coding = sampleCoding
         state.log = [
             "12:01:02 starting",
             "12:01:03 connected to chat.example.org",
@@ -31,6 +32,83 @@ extension Samples {
             "12:01:05 connector calendar needs a sign-in",
         ]
         return state
+    }
+
+    static var sampleCoding: ComputerCoding {
+        var coding = ComputerCoding()
+        coding.allowed = true
+        coding.changeable = true
+        coding.confirmation = .unknown
+        coding.engines = [
+            ComputerCoding.Engine(id: "opencode", name: "opencode", installed: true, installable: false),
+            ComputerCoding.Engine(id: "goose", name: "goose", installed: true, installable: true),
+            ComputerCoding.Engine(id: "vibe", name: "Vibe", installed: false, installable: true),
+        ]
+        coding.tools = [
+            ComputerCoding.Tool(id: "opencode", name: "opencode", installed: true, byDefault: false),
+            ComputerCoding.Tool(id: "goose", name: "goose", installed: true, byDefault: false),
+            ComputerCoding.Tool(id: "vibe", name: "Vibe", installed: false, byDefault: false),
+            ComputerCoding.Tool(id: "claude", name: "Claude Code", installed: true, byDefault: false),
+        ]
+        coding.options.folders = ["/Users/ada/Projects/launch"]
+        coding.shimDirectory = "/Users/ada/Library/Application Support/Cerea/computer/shims/galopin-shims"
+        coding.confirmationURL = URL(string: "https://chat.example.org/code")
+        return coding
+    }
+
+    /// Coding agents in every state.
+    static var codingStates: [(String, ComputerState)] {
+        func state(agents: Bool, _ change: (inout ComputerCoding) -> Void = { _ in }) -> ComputerState {
+            var out = computerState(.connected(.running(online: true)))
+            out.folders = []
+            out.connectors = []
+            out.log = []
+            out.codingAgents = agents
+            change(&out.coding)
+            return out
+        }
+        var failed = state(agents: false)
+        failed.problem = .agents("opencode is not installed on this Mac. Install it first, or choose another engine.")
+        return [
+            ("off", state(agents: false)),
+            ("not-available", state(agents: false) { $0.allowed = false }),
+            ("installing", state(agents: false) { $0.switching = .installing(engine: "goose", line: "Installing goose 1.9.0 (this can take a few minutes)…") }),
+            ("signing-in", state(agents: false) { $0.switching = .signingIn }),
+            ("waiting", state(agents: true) { $0.confirmation = .waiting }),
+            ("confirmed", state(agents: true) { $0.confirmation = .confirmed }),
+            ("switched-off", state(agents: true) { $0.confirmation = .switchedOff }),
+            ("another-app", state(agents: true) { $0.confirmation = .confirmed; $0.changeable = false }),
+            ("failed", failed),
+        ]
+    }
+
+    /// An engine being installed, and one that could not be.
+    static var engineStates: [(String, ComputerState)] {
+        var installing = codingStates[0].1
+        installing.coding.engines[2].working = "Installing Mistral Vibe 2.3.0 (this can take a few minutes)…"
+        var failed = codingStates[0].1
+        failed.problem = .engine("Vibe could not be installed. Mistral Vibe needs the program uv. Install it from docs.astral.sh/uv, then try again.")
+        return [("installing", installing), ("failed", failed)]
+    }
+
+    /// The coding tools, one of them set up to always use Cerea.
+    static var toolStates: [(String, ComputerState)] {
+        var plain = codingStates[5].1
+        plain.coding.engines = []
+        var always = plain
+        always.coding.tools[3].byDefault = true
+        return [("plain", plain), ("always", always)]
+    }
+
+    /// The question about an old background service, and about the retired connector app.
+    static var leftoverStates: [(String, ComputerState)] {
+        [("service", ComputerState.Leftovers(service: true, connector: false)),
+         ("connector", ComputerState.Leftovers(service: true, connector: true))].map { name, found in
+            var state = codingStates[0].1
+            state.leftovers = found
+            state.version = "0.69.0"
+            return (name, state)
+        }
     }
 
     static var computerStates: [(String, ComputerState)] {
@@ -111,6 +189,26 @@ extension SampleDriver: ComputerActions {
     }
 
     func connectorsFile() -> String? { nil }
+
+    func enableAgents(_ options: ComputerCoding.Options) {
+        store.computer.codingAgents = true
+        store.computer.coding.confirmation = .waiting
+    }
+
+    func disableAgents() { store.computer.codingAgents = false }
+    func cancelAgents() { store.computer.coding.switching = nil }
+    func installEngine(_ id: String) {
+        if let i = store.computer.coding.engines.firstIndex(where: { $0.id == id }) { store.computer.coding.engines[i].installed = true }
+    }
+    func launchTool(_ id: String, folder: String) {}
+    func answerLeftovers(remove: Bool) { store.computer.leftovers = nil }
+    func setToolDefault(_ id: String, _ on: Bool) {
+        if let i = store.computer.coding.tools.firstIndex(where: { $0.id == id }) { store.computer.coding.tools[i].byDefault = on }
+    }
+
+    func stopEngineInstall() {
+        for i in store.computer.coding.engines.indices { store.computer.coding.engines[i].working = nil }
+    }
     func dismissProblem() { store.computer.problem = nil }
 }
 #endif

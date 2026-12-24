@@ -499,6 +499,43 @@ enum PictureRunner {
                     await pause(0.8)
                     try capture(settings, to: folder, name: "41-computer-\(name)-\(look)")
                 }
+                // Coding agents, under the folders and connectors.
+                for (index, (name, state)) in Samples.codingStates.enumerated() {
+                    store.computer = state
+                    await pause(0.8)
+                    scroll(settings, to: 1)
+                    await pause(0.5)
+                    try capture(settings, to: folder, name: "\(240 + index)-agents-\(name)-\(look)")
+                }
+                store.computer = Samples.codingStates[0].1
+                var form = store.computer.coding.options
+                form.billing = .group("lab-budget")
+                store.computerAgentsForm = form
+                await pause(1.2)
+                if let sheet = settings.attachedSheet { try capture(sheet, to: folder, name: "249-agents-choices-\(look)") }
+                store.computerAgentsForm = nil
+                await pause(0.8)
+                for (name, state) in Samples.engineStates {
+                    store.computer = state
+                    await pause(0.8)
+                    scroll(settings, to: name == "failed" ? 0 : 1)
+                    await pause(0.5)
+                    try capture(settings, to: folder, name: "250-engines-\(name)-\(look)")
+                }
+                for (name, state) in Samples.toolStates {
+                    store.computer = state
+                    await pause(0.8)
+                    scroll(settings, to: 1)
+                    await pause(0.5)
+                    try capture(settings, to: folder, name: "252-tools-\(name)-\(look)")
+                }
+                for (name, state) in Samples.leftoverStates {
+                    store.computer = state
+                    await pause(0.8)
+                    scroll(settings, to: 0)
+                    await pause(0.5)
+                    try capture(settings, to: folder, name: "253-leftovers-\(name)-\(look)")
+                }
                 store.computer = Samples.computer
                 store.computerLogOpen = true
                 await pause(1.0)

@@ -170,6 +170,8 @@ final class MacStore {
     /// "Sign In Again" there: what the user asked for goes on after it.
     @ObservationIgnored var signInForComputer: () -> Void = {}
     var computerLogOpen = false
+    /// The choices for coding agents while their sheet is open.
+    var computerAgentsForm: ComputerCoding.Options?
     /// Agent sessions, as the engine sees them. What the user does there goes to `agentsActions`.
     var agents = AgentsViewState() {
         didSet { agentsChanged(oldValue) }

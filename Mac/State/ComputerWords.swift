@@ -58,6 +58,17 @@ enum ComputerWords {
         return out + text[done...]
     }
 
+    /// The question about what an earlier setup left, asked once.
+    static func leftovers(_ found: ComputerState.Leftovers) -> (title: String, detail: String) {
+        if found.connector {
+            let detail = L("The Cerea connector app is retired: Cerea does its work now. Removing it stops it and moves it to the Trash.")
+            return (L("Remove the old Cerea connector?"),
+                    found.service ? detail + " " + L("The background service it installed is removed too.") : detail)
+        }
+        return (L("Remove the old background service?"),
+                L("Cerea now connects this Mac itself while it is open, so the background service isn't needed. If you set it up in Terminal for something else, keep it."))
+    }
+
     /// What went wrong, and what to do about it.
     static func problem(_ problem: ComputerState.Problem) -> (title: String, detail: String) {
         switch problem {
@@ -84,6 +95,14 @@ enum ComputerWords {
             (L("The folder couldn't be changed."), words(why, or: L("Try again.")))
         case .connector(let why):
             (L("Couldn't change the connector."), words(why, or: L("Try again.")))
+        case .agents(let why):
+            (L("Coding agents weren't changed."), words(why, or: L("Try again.")))
+        case .engine(let why):
+            (L("The engine wasn't installed."), words(why, or: L("Try again.")))
+        case .tool(let why):
+            (L("The coding tool couldn't be set up."), words(why, or: L("Try again.")))
+        case .leftovers(let why):
+            (L("The old setup wasn't removed."), words(why, or: L("Try again.")))
         case .other:
             (L("Something went wrong."), L("Try again."))
         }

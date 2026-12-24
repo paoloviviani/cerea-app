@@ -83,7 +83,8 @@ final class ComputerRealTests: XCTestCase {
         return (reply, cards.count)
     }
 
-    func testThisComputerAgainstARealServerAndGalopin() async throws {
+    /// The app signed in to the server of the run, with a galopin of its own and nothing connected.
+    private func signedIn(opencode: String? = nil) async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let address = environment["CEREA_API_SERVER"],
               let control = environment["CEREA_API_CONTROL"].flatMap(URL.init(string:)),
@@ -91,13 +92,15 @@ final class ComputerRealTests: XCTestCase {
             throw XCTSkip("run through scripts/real-server/run.mjs, with CEREA_GALOPIN_BIN")
         }
         self.control = control
-        let watchdog = Watchdog(name, seconds: 180)
         // As galopin writes paths.
         dir = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().path
             + "/cereacomputer-" + UUID().uuidString
         let fm = FileManager.default
-        for sub in ["home", "chat", "shared", "node/bin"] {
+        for sub in ["home/.opencode/bin", "chat", "shared", "node/bin"] {
             try fm.createDirectory(atPath: dir + "/" + sub, withIntermediateDirectories: true)
+        }
+        if let opencode {
+            try fm.createSymbolicLink(atPath: dir + "/home/.opencode/bin/opencode", withDestinationPath: opencode)
         }
         // The folders connector needs no Node: a stand-in tree, as the app's has one.
         try Data("node".utf8).write(to: URL(fileURLWithPath: dir + "/node/bin/node"))
@@ -112,29 +115,105 @@ final class ComputerRealTests: XCTestCase {
         var base = environment
         base["HOME"] = dir + "/home"
         base["XDG_CONFIG_HOME"] = nil
-        computer = ComputerEngine(environment: ComputerEnvironment(
+        base["XDG_DATA_HOME"] = nil
+        base["XDG_CACHE_HOME"] = nil
+        base["XDG_STATE_HOME"] = nil
+        var made = ComputerEnvironment(
             bundledGalopin: galopin, bundledNode: dir + "/node", supportDirectory: dir + "/support",
-            homeDirectory: dir + "/home", processEnvironment: base, isMac: false, openBrowser: browse))
+            homeDirectory: dir + "/home", processEnvironment: base, isMac: false, openBrowser: browse)
+        made.toolDirectories = [dir + "/home/.opencode/bin"]
+        computer = ComputerEngine(environment: made)
         var live = LiveEnvironment(directory: dir + "/chat", downloads: dir + "/chat/downloads",
                                    deviceName: "Test computer", preferences: MemoryPreferences(), openBrowser: browse)
         live.appName = "Cerea core test"
         chat = ChatEngine(environment: live)
         chat.computer = computer
-        let folder = dir
-        defer {
-            watchdog.stop()
-            chat.suspend()
-            computer.shutdown()
-            try? FileManager.default.removeItem(atPath: folder)
-        }
-
-        try await ask("manual")
         chat.submitServer(address)
         try await wait("signed in", 60) {
             chat.state.phase == .signedIn && chat.state.sidebar.phase == .loaded && !chat.state.composer.models.isEmpty
         }
         computer.refresh()
         try await wait("this computer is not connected") { computer.state.phase == .notConnected(existing: nil) }
+    }
+
+    private func end() {
+        chat.suspend()
+        computer.shutdown()
+        try? FileManager.default.removeItem(atPath: dir)
+    }
+
+    /// Coding agents switched on, confirmed as the web interface does, and off again.
+    func testCodingAgentsOnConfirmedAndOffAgainstARealServer() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let opencode = environment["CEREA_OPENCODE_BIN"], !opencode.isEmpty, environment["CEREA_AGENT_COMPUTER"] != nil
+        else { throw XCTSkip("run through run.mjs --agent, with CEREA_GALOPIN_BIN and CEREA_OPENCODE_BIN") }
+        let watchdog = Watchdog(name, seconds: 240)
+        defer { watchdog.stop() }
+        try await signedIn(opencode: opencode)
+        defer { end() }
+        let before = Set(try await listed("computers").compactMap { $0["id"] as? String })
+        func mine() async throws -> [[String: Any]] {
+            try await listed("computers").filter { !before.contains($0["id"] as? String ?? "") }
+        }
+        computer.connect()
+        try await wait("connected and online", 45) { computer.state.phase == .connected(.running(online: true)) && !computer.state.busy }
+        XCTAssertEqual(computer.state.coding.allowed, true)
+        XCTAssertEqual(computer.state.coding.engines.first?.installed, true)
+        let first = try await mine()
+        let id = try XCTUnwrap(first.first?["id"] as? String)
+
+        let code = dir + "/code"
+        try FileManager.default.createDirectory(atPath: code, withIntermediateDirectories: true)
+        var options = computer.state.coding.options
+        XCTAssertFalse(options.anyFolder)
+        options.folders = [code]
+        options.terminals = false
+        computer.enableAgents(options)
+        try await wait("waiting for the confirmation", 90) {
+            computer.state.coding.confirmation == .waiting && computer.state.coding.switching == nil && !computer.state.busy
+        }
+        var row = try await mine()
+        XCTAssertEqual(row.count, 1, "the same computer: \(row)")
+        XCTAssertEqual(row.first?["id"] as? String, id)
+        XCTAssertEqual(row.first?["pending"] as? Bool, true)
+        let policy = try String(contentsOfFile: dir + "/support/galopin/policy.json", encoding: .utf8)
+        XCTAssertTrue(policy.contains("cereacomputer-") && policy.contains("\"denied\""), policy)
+
+        try await ask("confirmComputer", ["id": id])
+        computer.computerFeed()
+        try await wait("the confirmation is noticed", 90) { computer.state.coding.confirmation == .confirmed }
+        XCTAssertNil(computer.state.problem)
+
+        computer.disableAgents()
+        try await wait("off again", 90) {
+            !computer.state.codingAgents && computer.state.coding.switching == nil && !computer.state.busy
+                && computer.state.phase == .connected(.running(online: true))
+        }
+        try await wait("the server has shown it", 60) {
+            (try? String(contentsOfFile: dir + "/support/this-computer.json", encoding: .utf8))?.contains("proving") == false
+        }
+        row = try await mine()
+        XCTAssertEqual(row.count, 1, "no second computer is left: \(row)")
+        XCTAssertEqual(row.first?["id"] as? String, id)
+        XCTAssertEqual((row.first?["agents"] as? [String: Any])?["used"] as? Bool, false)
+        XCTAssertNil(computer.state.problem)
+
+        computer.disconnect()
+        try await wait("disconnected") { computer.state.phase == .notConnected(existing: nil) && !computer.state.busy }
+        try await wait("no galopin is left", 15) { galopins.isEmpty }
+    }
+
+    func testThisComputerAgainstARealServerAndGalopin() async throws {
+        guard ProcessInfo.processInfo.environment["CEREA_API_CONTROL"] != nil else {
+            throw XCTSkip("run through scripts/real-server/run.mjs, with CEREA_GALOPIN_BIN")
+        }
+        let watchdog = Watchdog(name, seconds: 180)
+        defer { watchdog.stop() }
+        try await signedIn()
+        defer { end() }
+        let folder = dir
+
+        try await ask("manual")
         let before = Set(try await listed("computers").compactMap { $0["id"] as? String })
 
         computer.connect()

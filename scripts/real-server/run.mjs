@@ -322,6 +322,11 @@ const actions = {
 	/** The user's computers and connectors, as the web has them. */
 	computers: () => get("/api/v3/computers"),
 	connectors: () => get("/api/v3/connectors?include=detail"),
+	/** The user's Confirm of a computer with coding agents, which only the web interface can give. */
+	confirmComputer: async ({ id }) => {
+		await post("/api/v3/computers/confirm", { headers: { "content-type": "application/json" }, data: { id } });
+		return {};
+	},
 	/** What the mock model answers next. */
 	async scenario({ key, scenario: value }) {
 		await scenario(key, value);

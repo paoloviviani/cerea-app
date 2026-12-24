@@ -27,64 +27,70 @@ public final class ComputerEngine: ComputerActions {
     /// Called after one or more changes.
     public var onChange: (() -> Void)?
     /// Set with the problem `.signInAgain`.
-    public private(set) var reauthentication: Reauthentication?
+    public internal(set) var reauthentication: Reauthentication?
 
-    private var account: ComputerAccount?
+    var account: ComputerAccount?
     /// Counts accounts: late work of an earlier one does nothing.
-    private var epoch = 0
+    var epoch = 0
     /// Counts Stop and Cancel.
-    private var stops = 0
-    private var cancels = 0
-    private var closed = false
+    var stops = 0
+    var cancels = 0
+    var closed = false
 
-    private var binaries: (galopin: String, node: String, version: String)?
-    private var unavailable = false
-    private var owner = ""
-    private var server: Pairing.Server?
-    private var allowed: Bool?
-    private var choices: ComputerChoices
-    private var checked = false
-    private var client: GalopinClient?
-    private var existing: (directory: String, pairing: ComputerState.ExistingPairing)?
-    private var computer: Computer?
-    private var folders: [ComputerState.Folder] = []
-    private var files: Connector?
-    private var listed: [Connector] = []
-    private var codingAgents = false
-    private var run = ComputerState.Run.off
-    private var signingIn = false
-    private var connectorSignIns: [String: Task<Void, Never>] = [:]
-    private var changing: Set<String> = []
+    var binaries: (galopin: String, node: String, version: String)?
+    var leftovers: ComputerState.Leftovers?
+    var unavailable = false
+    var owner = ""
+    var server: Pairing.Server?
+    var allowed: Bool?
+    var choices: ComputerChoices
+    var checked = false
+    var client: GalopinClient?
+    var existing: (directory: String, pairing: ComputerState.ExistingPairing)?
+    var computer: Computer?
+    var folders: [ComputerState.Folder] = []
+    var files: Connector?
+    var listed: [Connector] = []
+    var codingAgents = false
+    var coding = ComputerCoding()
+    /// The engine install under way, apart from the connection so that it can be stopped alone.
+    var engineInstall: GalopinClient?
+    /// Since when galopin has run a pairing made again that the server does not show yet.
+    var unprovenSince: TimeInterval?
+    var run = ComputerState.Run.off
+    var signingIn = false
+    var connectorSignIns: [String: Task<Void, Never>] = [:]
+    var changing: Set<String> = []
     /// Switches asked for while one of the same connector was being changed.
-    private var next: [String: Bool] = [:]
+    var next: [String: Bool] = [:]
     /// Counted answers, without one listing it in between, that did not list the taken-over computer.
-    private var misses = 0
-    private var missedAt: TimeInterval = 0
+    var misses = 0
+    var missedAt: TimeInterval = 0
     /// Since when the server has answered without listing the new pairing, galopin running.
-    private var unlistedSince: TimeInterval?
+    var unlistedSince: TimeInterval?
     /// Since when galopin has run without its connection, and whether the user was told.
-    private var unlinked: (since: TimeInterval, told: Bool)?
+    var unlinked: (since: TimeInterval, told: Bool)?
     /// Counts recent sign-ins made here: a refusal of an earlier request asks for none.
-    private var signIns = 0
+    var signIns = 0
     /// Ends this app's own galopins that an earlier launch left running.
-    private var orphans: Task<Void, Never>?
+    var orphans: Task<Void, Never>?
     /// An enrolment under way or finished and not yet recorded: what it saves must not be left.
-    private var enrolling: (number: Int, file: String, before: Data?)?
-    private var enrolments = 0
+    var enrolling: (number: Int, file: String, before: Data?)?
+    var enrolments = 0
     /// Switches the server refused for want of a recent sign-in, to set after it.
-    private var wanted: [String: Bool] = [:]
-    private var problem: ComputerState.Problem?
-    private var working = 0
+    var wanted: [String: Bool] = [:]
+    var problem: ComputerState.Problem?
+    var working = 0
 
-    private var tail: Task<Void, Never>?
-    private var refreshQueued = false
-    private var serverRead: Task<Void, Never>?
-    private var serverReadAgain = false
-    private var poll: Task<Void, Never>?
-    private let stopping = DispatchGroup()
-    private var changeScheduled = false
-    private var log: ComputerLog!
-    private let link = ComputerLink()
+    var tail: Task<Void, Never>?
+    var refreshQueued = false
+    var serverRead: Task<Void, Never>?
+    var serverReadAgain = false
+    var poll: Task<Void, Never>?
+    let stopping = DispatchGroup()
+    var changeScheduled = false
+    var log: ComputerLog!
+    let link = ComputerLink()
 
     public init(environment: ComputerEnvironment) {
         env = environment
@@ -94,7 +100,7 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// At launch, whoever is signed in: every recorded pairing, taken-over ones too.
-    private func endOrphans() {
+    func endOrphans() {
         let files = choices.accounts.values.map { $0.directory + "/credentials.json" }
         if files.isEmpty { return }
         let (processes, app, isMac) = (env.processes, env.appExecutable, env.isMac)
@@ -132,7 +138,9 @@ public final class ComputerEngine: ComputerActions {
                          enabled: item.enabled, status: status, changing: changing.contains(item.id))
         }
         out.codingAgents = codingAgents
+        out.coding = codingState
         out.version = binaries?.version ?? ""
+        out.leftovers = leftovers
         out.log = log.lines
         out.problem = problem
         // Waiting for the server to list a new pairing: the folders wait, Stop does not.
@@ -141,12 +149,12 @@ public final class ComputerEngine: ComputerActions {
         return out
     }
 
-    private var record: ComputerChoices.Record? { choices.accounts[owner] }
+    var record: ComputerChoices.Record? { choices.accounts[owner] }
 
-    private var verifying: Bool { listingAwaited && problem != .offline }
+    var verifying: Bool { listingAwaited && problem != .offline }
 
     /// A new pairing whose galopin is up or coming up, not yet listed by the server.
-    private var listingAwaited: Bool {
+    var listingAwaited: Bool {
         guard connected?.unverified == true else { return false }
         switch run {
         case .starting, .running: return true
@@ -155,13 +163,13 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// Paired by this account, or taken over by it, and the pairing is still there.
-    private var connected: ComputerChoices.Record? {
+    var connected: ComputerChoices.Record? {
         guard let server, let record,
               Pairing.check(credentialsFile: record.directory + "/credentials.json", server: server) == .ok else { return nil }
         return record
     }
 
-    private var phase: ComputerState.Phase {
+    var phase: ComputerState.Phase {
         if unavailable { return .unavailable }
         if account == nil { return .checking }
         if allowed == false { return .notAllowed }
@@ -174,7 +182,7 @@ public final class ComputerEngine: ComputerActions {
         return .notConnected(existing: existing?.pairing)
     }
 
-    private func changed() {
+    func changed() {
         guard !changeScheduled else { return }
         changeScheduled = true
         Task { @MainActor [weak self] in
@@ -201,9 +209,11 @@ public final class ComputerEngine: ComputerActions {
         if new != nil { refresh() }
     }
 
-    private func reset() {
+    func reset() {
         epoch += 1
         retire()
+        engineInstall?.shutdown(); engineInstall = nil
+        coding = ComputerCoding(); unprovenSince = nil; leftovers = nil
         tail = nil
         refreshQueued = false
         serverRead?.cancel(); serverRead = nil
@@ -219,7 +229,7 @@ public final class ComputerEngine: ComputerActions {
     // MARK: Turns
 
     /// Runs after what was asked before. `busy`: the buttons wait.
-    private func enqueue(busy: Bool = true, _ body: @escaping @MainActor () async -> Void) {
+    func enqueue(busy: Bool = true, _ body: @escaping @MainActor () async -> Void) {
         if closed || account == nil { return }
         if busy { working += 1; changed() }
         let before = tail
@@ -235,25 +245,25 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// Blocking work, off the main actor.
-    private func offMain<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
+    func offMain<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
         await withCheckedContinuation { done in
             DispatchQueue.global().async { done.resume(returning: body()) }
         }
     }
 
     /// Ends the client with its commands and galopin. It takes a moment: `stopped()` waits for it.
-    private func retire() {
+    func retire() {
         guard let old = client else { return }
         client = nil
         DispatchQueue.global().async(group: stopping) { old.shutdown() }
     }
 
-    private func stopped() async {
+    func stopped() async {
         let group = stopping
         await offMain { group.wait() }
     }
 
-    private func client(for record: ComputerChoices.Record) -> GalopinClient? {
+    func client(for record: ComputerChoices.Record) -> GalopinClient? {
         if let client, client.home.galopinDirectory == record.directory { return client }
         retire()
         guard let binaries else { return nil }
@@ -269,33 +279,34 @@ public final class ComputerEngine: ComputerActions {
         log.hide(credentialsFile: home.credentialsFile)
         let log = log!
         let made = GalopinClient(executable: binaries.galopin, home: home,
-                                 environment: home.environment(base: env.processEnvironment, nodeBinDirectory: binaries.node),
+                                 environment: withToolDirectories(home.environment(base: env.processEnvironment,
+                                                                                  nodeBinDirectory: binaries.node)),
                                  onLine: { [link] in log.add($0); link.received($0) })
         client = made
         return made
     }
 
-    private func home(_ directory: String, takenOver: Bool) -> GalopinHome {
+    func home(_ directory: String, takenOver: Bool) -> GalopinHome {
         takenOver ? GalopinHome(support: env.supportDirectory, takingOver: directory)
             : GalopinHome(support: env.supportDirectory, directory: directory)
     }
 
-    private var ownerHash: String { Digest256.hex(of: Data(owner.utf8)) }
+    var ownerHash: String { Digest256.hex(of: Data(owner.utf8)) }
 
     /// The app's own places for this account's pairing: the usual one, or one beside it.
-    private var ownPlaces: [String] {
+    var ownPlaces: [String] {
         let main = env.supportDirectory + "/galopin"
         return [main, main + "-" + ownerHash.prefix(12)]
     }
 
-    private func isMarkedOurs(_ directory: String) -> Bool {
+    func isMarkedOurs(_ directory: String) -> Bool {
         (try? String(contentsOfFile: directory + "/" + Self.accountFile, encoding: .utf8)) == ownerHash
     }
 
     /// Where a new pairing of this account goes: where its files already are, else the app's own
     /// folder, or one beside it when that holds another account's or server's pairing, shared
     /// folders or connectors, which are left as they are.
-    private var ownDirectory: String {
+    var ownDirectory: String {
         if let record, !record.takenOver { return record.directory }
         if let ours = ownPlaces.first(where: isMarkedOurs) { return ours }
         let main = ownPlaces[0]
@@ -307,7 +318,7 @@ public final class ComputerEngine: ComputerActions {
 
     /// A pairing of this account and server that is in the app's own place with no record of it
     /// (a lost or damaged this-computer.json) is used, not made again.
-    private func adopt() {
+    func adopt() {
         guard connected == nil, let server, !owner.isEmpty else { return }
         let found = ownPlaces.first {
             let file = $0 + "/credentials.json"
@@ -321,24 +332,24 @@ public final class ComputerEngine: ComputerActions {
         save()
     }
 
-    private func mark(_ directory: String) throws {
+    func mark(_ directory: String) throws {
         try Data(ownerHash.utf8).write(to: URL(fileURLWithPath: directory + "/" + Self.accountFile), options: .atomic)
     }
 
-    private func rename(aside path: String) throws {
+    func rename(aside path: String) throws {
         let stamp = Int(env.pacing.now().timeIntervalSince1970 * 1000)
         try FileManager.default.moveItem(atPath: path, toPath: "\(path).unpaired-\(stamp)")
     }
 
     /// The user disconnected. The app's own directory is set aside whole, so that the next pairing
     /// does not get its shared folders and connectors; of another app's, only the credentials.
-    private func setAside(_ record: ComputerChoices.Record) throws {
+    func setAside(_ record: ComputerChoices.Record) throws {
         try rename(aside: record.takenOver ? record.directory + "/credentials.json" : record.directory)
     }
 
     /// The server ended the pairing: only the credentials (and the marker saying so) are set aside,
     /// so that this account finds its folders and connectors when it connects again.
-    private func setAsideCredentials(_ record: ComputerChoices.Record) throws {
+    func setAsideCredentials(_ record: ComputerChoices.Record) throws {
         if !record.takenOver { try mark(record.directory) }
         try rename(aside: record.directory + "/credentials.json")
         let revoked = record.directory + "/revoked"
@@ -346,21 +357,22 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// Nothing of the pairing is remembered or shown any more.
-    private func drop() {
+    func drop() {
         choices.accounts[owner] = nil
         save()
         computer = nil; folders = []; files = nil; listed = []; codingAgents = false
+        coding.confirmation = .unknown; unprovenSince = nil
         wanted = [:]; next = [:]; misses = 0; unlistedSince = nil
     }
 
     /// The computer was removed or revoked on the server: galopin says so for good.
-    private var isRemoved: Bool {
+    var isRemoved: Bool {
         guard let record = connected else { return false }
         return client?.run?.exitedRevoked == true || Pairing.revoked(credentialsFile: record.directory + "/credentials.json")
     }
 
     /// Lets go of a removed pairing. Its galopin has ended.
-    private func forgetRemoved(_ record: ComputerChoices.Record) {
+    func forgetRemoved(_ record: ComputerChoices.Record) {
         poll?.cancel()
         retire()
         run = .off
@@ -374,7 +386,7 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// The same when its galopin may still run: the marker is there before it has ended.
-    private func endRemoved() async {
+    func endRemoved() async {
         guard isRemoved, let record = connected else { return }
         let mine = epoch
         poll?.cancel()
@@ -385,11 +397,11 @@ public final class ComputerEngine: ComputerActions {
         forgetRemoved(record)
     }
 
-    private func save() {
+    func save() {
         do { try choices.write(env.supportDirectory) } catch { problem = .other }
     }
 
-    private func update(_ change: (inout ComputerChoices.Record) -> Void) {
+    func update(_ change: (inout ComputerChoices.Record) -> Void) {
         guard var record else { return }
         change(&record)
         choices.accounts[owner] = record
@@ -408,7 +420,7 @@ public final class ComputerEngine: ComputerActions {
         }
     }
 
-    private func prepareBinaries() async {
+    func prepareBinaries() async {
         if binaries != nil { return }
         let (galopin, node, support) = (env.bundledGalopin, env.bundledNode, env.supportDirectory)
         let base = env.processEnvironment
@@ -424,10 +436,11 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// Reads everything again and brings galopin to what it should be.
-    private func check() async {
+    func check() async {
         let mine = epoch
         await prepareBinaries()
         guard mine == epoch, binaries != nil, let account else { return }
+        readLeftovers()
         // Who and where.
         if server == nil {
             let address = account.client.session.server.absoluteString
@@ -442,6 +455,7 @@ public final class ComputerEngine: ComputerActions {
             let discovery = try await account.client.session.discovery()
             guard mine == epoch else { return }
             allowed = discovery.revision >= Self.revision && me.features["localConnectors"] == true
+            coding.allowed = me.features["agents"] == true
             if owner.isEmpty {
                 // As `ChatEngine` makes the key, for when it does not have one yet.
                 let user = me.user.flatMap { $0.id ?? $0.username ?? $0.email } ?? ""
@@ -463,6 +477,13 @@ public final class ComputerEngine: ComputerActions {
             problem = .offline
             return
         }
+        // A switch the app did not finish (a crash): the pairing from before is put back.
+        if record?.switching != nil {
+            await orphans?.value
+            await stopped()
+            guard mine == epoch else { return }
+            restorePairing(owner)
+        }
         await endRemoved()
         guard mine == epoch else { return }
         adopt()
@@ -470,6 +491,7 @@ public final class ComputerEngine: ComputerActions {
             existing = nil
             checked = true
             readPairing()
+            readCoding()
             await readFolders()
             guard mine == epoch else { return }
             await startIfWanted()
@@ -484,15 +506,15 @@ public final class ComputerEngine: ComputerActions {
         }
     }
 
-    private func readPairing() {
+    func readPairing() {
         guard let record = connected else { return }
         let c = Pairing.Credentials.read(record.directory + "/credentials.json")
-        codingAgents = c?.mode != "connectors"
+        codingAgents = c != nil && c?.mode != "connectors"
     }
 
     /// Whether this account's computers on the server include that pairing; nil when the server
     /// did not say.
-    private func listedMachines() async -> Set<String>? {
+    func listedMachines() async -> Set<String>? {
         guard let api = account?.client else { return nil }
         let mine = epoch
         do {
@@ -504,7 +526,7 @@ public final class ComputerEngine: ComputerActions {
         }
     }
 
-    private func findExisting() async {
+    func findExisting() async {
         guard let server else { return }
         let env = env
         let mine = epoch
@@ -533,7 +555,7 @@ public final class ComputerEngine: ComputerActions {
         existing = one.map { ($0.0, .init(codingAgents: $0.1, inUse: $0.2)) }
     }
 
-    private func note(_ error: any Error) {
+    func note(_ error: any Error) {
         if let error = error as? SignInError {
             if case .unavailable = error { problem = .offline }
         } else if let error = error as? APIError, [502, 503, 504].contains(error.status) {
@@ -541,7 +563,7 @@ public final class ComputerEngine: ComputerActions {
         }
     }
 
-    private func pages<Item>(_ fetch: (String?) async throws -> Page<Item>) async throws -> [Item] {
+    func pages<Item>(_ fetch: (String?) async throws -> Page<Item>) async throws -> [Item] {
         var out: [Item] = [], cursor: String?
         for _ in 0..<50 {
             let page = try await fetch(cursor)
@@ -552,12 +574,12 @@ public final class ComputerEngine: ComputerActions {
         return out
     }
 
-    private var machineID: String? {
+    var machineID: String? {
         connected.flatMap { Pairing.machineID(credentialsFile: $0.directory + "/credentials.json") }
     }
 
     /// The computer and its connectors as the server has them. One read at a time.
-    private func readServer() async {
+    func readServer() async {
         if let serverRead {
             serverReadAgain = true
             return await serverRead.value
@@ -573,7 +595,7 @@ public final class ComputerEngine: ComputerActions {
         await task.value
     }
 
-    private func readServerOnce() async {
+    func readServerOnce() async {
         let mine = epoch
         guard let client = account?.client, allowed != false, connected != nil else { return }
         do {
@@ -600,6 +622,8 @@ public final class ComputerEngine: ComputerActions {
             checkLink()
             await verify()
             guard mine == epoch else { return }
+            await readConfirmation()
+            guard mine == epoch else { return }
         } catch {
             guard mine == epoch else { return }
             // Only answers count.
@@ -619,7 +643,7 @@ public final class ComputerEngine: ComputerActions {
 
     /// A new pairing counts once the server lists its computer for the account signed in here: the
     /// browser may have been signed in as someone else. One it does not list is set aside.
-    private func verify() async {
+    func verify() async {
         guard let record = connected, record.unverified else {
             unlistedSince = nil
             return
@@ -661,7 +685,7 @@ public final class ComputerEngine: ComputerActions {
 
     /// The server answered this app: when galopin still has no connection after a while, something
     /// between them stands in the way, and only the user can look into it.
-    private func checkLink() {
+    func checkLink() {
         guard case .running = run, connected != nil, !link.isUp, computer?.online != true else {
             unlinked = nil
             if problem == .noLink { problem = nil }
@@ -680,7 +704,7 @@ public final class ComputerEngine: ComputerActions {
 
     /// A taken-over pairing the server keeps not listing is not this account's: it is let go, and
     /// left where it is.
-    private func checkOwner(id: String?) {
+    func checkOwner(id: String?) {
         guard let record = connected, record.takenOver, let id, computer == nil,
               !Pairing.revoked(credentialsFile: record.directory + "/credentials.json"), !id.isEmpty else {
             misses = 0
@@ -708,7 +732,7 @@ public final class ComputerEngine: ComputerActions {
     // MARK: galopin
 
     /// This app's own galopin, left running by an earlier launch that ended without stopping it.
-    private nonisolated static func isOwn(_ command: String, galopin: String, credentials: String) -> Bool {
+    nonisolated static func isOwn(_ command: String, galopin: String, credentials: String) -> Bool {
         let own = galopin + " " + GalopinArguments.withCredentials(["run"], credentials).joined(separator: " ")
         return command == own || command.hasSuffix(" " + own)
     }
@@ -722,7 +746,7 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// Ends the holder of this pairing when it is this app's own galopin and its app is gone. Blocks.
-    private nonisolated static func endOwnOrphan(credentials: String, galopin: String, app: String, isMac: Bool,
+    nonisolated static func endOwnOrphan(credentials: String, galopin: String, app: String, isMac: Bool,
                                                  processes: () -> [ProcessScan.Row]) -> Bool {
         guard let pid = InstanceLock.holder(credentialsFile: credentials)?.pid else { return false }
         let rows = processes()
@@ -732,7 +756,7 @@ public final class ComputerEngine: ComputerActions {
         return InstanceLock.stopHolder(credentialsFile: credentials, processes: processes)
     }
 
-    private func startIfWanted() async {
+    func startIfWanted() async {
         await endRemoved()
         guard let record = connected, !record.off, allowed != false, let server else {
             if connected != nil { run = .off }
@@ -772,7 +796,7 @@ public final class ComputerEngine: ComputerActions {
         watch()
     }
 
-    private func supervisorChanged() {
+    func supervisorChanged() {
         guard let supervisor = client?.run else { return }
         switch supervisor.state {
         case .running: run = .running(online: false)
@@ -796,7 +820,7 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// The server learns of a galopin a little after it starts: looked for a few times.
-    private func watch() {
+    func watch() {
         poll?.cancel()
         let pacing = env.pacing
         poll = Task { @MainActor [weak self] in
@@ -804,11 +828,12 @@ public final class ComputerEngine: ComputerActions {
                 do { try await pacing.sleep(wait) } catch { return }
                 guard let self, connected != nil else { return }
                 await readServer()
-                if computer?.online == true, record?.foldersPending != true, record?.unverified != true { return }
+                if computer?.online == true, record?.foldersPending != true, record?.unverified != true, !awaitingAgents { return }
             }
             // A new pairing is looked for until the server lists it or it is given up.
-            while let self, listingAwaited {
-                do { try await pacing.sleep(10) } catch { return }
+            // A pairing with coding agents, until the user has confirmed it in the web interface.
+            while let self, listingAwaited || awaitingAgents {
+                do { try await pacing.sleep(listingAwaited || record?.proving != nil ? 10 : 20) } catch { return }
                 await readServer()
             }
         }
@@ -831,6 +856,7 @@ public final class ComputerEngine: ComputerActions {
     public func stop() {
         stops += 1
         if signingIn { cancelConnect() }
+        cancelAgents()
         update { $0.off = true }
         poll?.cancel()
         retire()
@@ -848,7 +874,7 @@ public final class ComputerEngine: ComputerActions {
         enqueue { [weak self] in await self?.pair(asked: asked) }
     }
 
-    private func pair(asked: (cancels: Int, stops: Int)) async {
+    func pair(asked: (cancels: Int, stops: Int)) async {
         if server == nil { await check() }
         let mine = epoch
         await endRemoved()
@@ -915,6 +941,7 @@ public final class ComputerEngine: ComputerActions {
         checked = true
         run = .off
         readPairing()
+        readCoding()
         await readFolders()
         await startIfWanted()
         await readServer()
@@ -923,7 +950,7 @@ public final class ComputerEngine: ComputerActions {
     /// Sets aside the credentials an enrolment saved and nothing recorded. Returns the machine id
     /// they were for.
     @discardableResult
-    private func setAsideUnrecorded() -> String? {
+    func setAsideUnrecorded() -> String? {
         guard let found = enrolling else { return nil }
         enrolling = nil
         guard let now = try? Data(contentsOf: URL(fileURLWithPath: found.file)), now != found.before else { return nil }
@@ -933,7 +960,7 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// The same for one enrolment, then asks the server to remove its computer, if it has it.
-    private func abandon(_ number: Int, api: CereaClient?) async {
+    func abandon(_ number: Int, api: CereaClient?) async {
         guard enrolling?.number == number, let id = setAsideUnrecorded(), let api else { return }
         guard let all = try? await pages({ try await api.computers(cursor: $0) }) else { return }
         for found in all where found.machineId == id { try? await api.remove(computer: found.id) }
@@ -954,7 +981,7 @@ public final class ComputerEngine: ComputerActions {
         enqueue { [weak self] in await self?.take(stopOther: stopOther, since: since) }
     }
 
-    private func take(stopOther: Bool, since: Int) async {
+    func take(stopOther: Bool, since: Int) async {
         let mine = epoch
         guard let server, !owner.isEmpty, allowed != false, binaries != nil else { return }
         // Again for one already taken over that another galopin holds.
@@ -994,6 +1021,7 @@ public final class ComputerEngine: ComputerActions {
         existing = nil
         checked = true
         readPairing()
+        readCoding()
         retire()
         await stopped()
         guard mine == epoch else { return }
@@ -1023,13 +1051,14 @@ public final class ComputerEngine: ComputerActions {
         stops += 1
         problem = nil
         poll?.cancel()
+        cancelAgents()
         update { $0.off = true }
         retire()
         run = .off
         enqueue { [weak self] in await self?.forget() }
     }
 
-    private func forget() async {
+    func forget() async {
         let mine = epoch
         await stopped()
         guard mine == epoch, let record = connected, let api = account?.client else { return }
@@ -1050,6 +1079,10 @@ public final class ComputerEngine: ComputerActions {
             return
         }
         guard mine == epoch else { return }
+        await removeToolDefaults()
+        retire()
+        await stopped()
+        guard mine == epoch else { return }
         do {
             try setAside(record)
         } catch {
@@ -1062,7 +1095,7 @@ public final class ComputerEngine: ComputerActions {
 
     // MARK: Folders
 
-    private struct Listing: Decodable {
+    struct Listing: Decodable {
         struct Entry: Decodable {
             var path: String
             var write: Bool?
@@ -1072,13 +1105,13 @@ public final class ComputerEngine: ComputerActions {
         var folders: [Entry]
     }
 
-    private func files(_ arguments: [String]) async -> RunResult? {
+    func files(_ arguments: [String]) async -> RunResult? {
         guard let record = connected, let client = client(for: record) else { return nil }
         let args = ["files"] + arguments
         return await offMain { client.exec(args, timeout: 60) }
     }
 
-    private func readFolders() async {
+    func readFolders() async {
         let mine = epoch
         guard let r = await files(["list", "--json"]), mine == epoch else { return }
         // Only what is printed as one object; galopin's notes come before it.
@@ -1097,7 +1130,7 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// `also`: a second command, run when the first one worked.
-    private func changeFolders(_ arguments: [String], also: [String]? = nil,
+    func changeFolders(_ arguments: [String], also: [String]? = nil,
                                then: @escaping @MainActor () async -> Void = {}) {
         guard connected != nil else { return }
         problem = nil
@@ -1120,7 +1153,7 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// Absolute or from "~": anything else could be read as a flag.
-    private func folder(_ path: String) -> String? {
+    func folder(_ path: String) -> String? {
         let full = GalopinArguments.expandHome(path, home: env.homeDirectory)
         return full.hasPrefix("/") ? full : nil
     }
@@ -1142,7 +1175,7 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// No folder is shared before the server has listed this computer for this account.
-    private func waitsForServer() -> Bool {
+    func waitsForServer() -> Bool {
         guard connected?.unverified == true else { return false }
         problem = .folder("Your server doesn't list this computer yet. Try again when it is connected.")
         changed()
@@ -1160,7 +1193,7 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// The first folder's switch, once the server lists the folders connector.
-    private func turnOnFolders() async {
+    func turnOnFolders() async {
         guard record?.foldersPending == true, record?.foldersWaiting != true, let files, !changing.contains(files.id), wanted[files.id] == nil else { return }
         if files.enabled {
             update { $0.foldersDecided = true; $0.foldersPending = false }
@@ -1190,7 +1223,7 @@ public final class ComputerEngine: ComputerActions {
         Task { await set(id, enabled: enabled) }
     }
 
-    private func set(_ id: String, enabled: Bool) async {
+    func set(_ id: String, enabled: Bool) async {
         let mine = epoch
         guard let api = account?.client else { return }
         // One at a time: the last asked for is set after the one under way.
@@ -1355,21 +1388,28 @@ public final class ComputerEngine: ComputerActions {
     /// For quit: stops galopin and waits, at most about 25 seconds. Nothing starts afterwards.
     public func shutdown() {
         endAll()
-        if stopping.wait(timeout: .now() + 25) == .success { setAsideUnrecorded() }
+        if stopping.wait(timeout: .now() + 25) == .success { putBack() }
     }
 
     /// The same without holding up the main thread, so that the app can stop waiting.
     public func shutdownInBackground() async {
         endAll()
         await stopped()
-        setAsideUnrecorded()
+        putBack()
     }
 
-    private func endAll() {
+    /// Once galopin has ended: what an unfinished connection or switch saved.
+    private func putBack() {
+        setAsideUnrecorded()
+        restorePairing(owner)
+    }
+
+    func endAll() {
         closed = true
         epoch += 1
         poll?.cancel()
         connectorSignIns.values.forEach { $0.cancel() }
+        engineInstall?.shutdown()
         retire()
     }
 }

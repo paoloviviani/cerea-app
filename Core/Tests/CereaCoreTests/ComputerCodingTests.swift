@@ -1,0 +1,414 @@
+#if os(macOS) || os(Linux)
+import XCTest
+@testable import CereaCore
+
+/// Coding agents, engines and coding tools, with the stand-ins of `ComputerEngineTests`.
+extension ComputerEngineTests {
+    private var credentialsFile: String { own + "/credentials.json" }
+    private var runsAgents: Bool { exists(credentialsFile) && !read(credentialsFile).contains("connectors") }
+
+    /// The account may use coding agents, and opencode is installed.
+    private func codingWorld(opencode: Bool = true) throws {
+        fake.set { $0.meExtra = #"{"user":{"id":"u1","name":"Ada"},"features":{"localConnectors":true,"agents":true}}"# }
+        try FileManager.default.createDirectory(atPath: home + "/code", withIntermediateDirectories: true)
+        if opencode { try write("#!/bin/sh\n", to: home + "/.opencode/bin/opencode", mode: 0o700) }
+    }
+
+    /// The machine's usual programs are not looked at: only those of the test's home.
+    private func codingEnvironment(signsIn: Bool = true) -> ComputerEnvironment {
+        var env = environment(signsIn: signsIn)
+        env.toolDirectories = [home + "/.opencode/bin", home + "/tools"]
+        return env
+    }
+
+    private var options: ComputerCoding.Options {
+        var o = ComputerCoding.Options()
+        o.folders = [home + "/code"]
+        return o
+    }
+
+    private func row(pending: Bool, used: Bool, switchable: Bool = false) {
+        server.set { $0.agents["c1"] = (pending, used, switchable) }
+    }
+
+    private func switchedOn(_ env: ComputerEnvironment? = nil) async throws -> ComputerEngine {
+        let e = await connected(env ?? codingEnvironment())
+        row(pending: true, used: true)
+        e.enableAgents(options)
+        await until("switched on") { e.state.codingAgents && e.state.coding.confirmation == .waiting && !e.state.busy
+            && e.state.coding.switching == nil && e.state.phase == online }
+        return e
+    }
+
+    func testSwitchingCodingAgentsOnConnectsAgainAndWaitsForTheConfirmation() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        XCTAssertEqual(e.state.coding.allowed, true)
+        XCTAssertFalse(e.state.coding.options.anyFolder, "everything is never the starting choice")
+        XCTAssertEqual(e.state.coding.options.folders, [])
+        // Without a folder there is nothing to switch on.
+        e.enableAgents(ComputerCoding.Options())
+        XCTAssertNil(e.state.coding.switching)
+        row(pending: true, used: true)
+        e.enableAgents(options)
+        await until("waiting") { e.state.coding.confirmation == .waiting && e.state.coding.switching == nil && !e.state.busy }
+        XCTAssertTrue(e.state.codingAgents)
+        XCTAssertEqual(enrolls.count, 2)
+        for flag in ["--yes", "--engine opencode", "--default-group", "--no-file-write", "--allow-terminal",
+                     "--workspace-root \(home)/code", "--creds \(credentialsFile)", "--loopback"] {
+            XCTAssertTrue(enrolls[1].contains(flag), "\(flag): \(enrolls[1])")
+        }
+        XCTAssertFalse(enrolls[1].contains("--connectors-only"))
+        XCTAssertFalse(enrolls[1].contains("--no-terminal"))
+        XCTAssertEqual(e.state.coding.confirmationURL?.absoluteString, fake.address.appendingPathComponent("code").absoluteString)
+        await until("one galopin") { alive.count == 1 }
+        await until("the copy is gone") { !exists(own + "/before-switch") }
+        // Confirmed in the web interface.
+        row(pending: false, used: true)
+        e.computerFeed()
+        await until("confirmed") { e.state.coding.confirmation == .confirmed }
+        // Switched off for this computer on the server.
+        row(pending: false, used: false, switchable: true)
+        e.computerFeed()
+        await until("switched off there") { e.state.coding.confirmation == .switchedOff }
+    }
+
+    func testSwitchingOnIsRefusedWithoutAnEngineAndNothingChanges() async throws {
+        try codingWorld(opencode: false)
+        let e = await connected(codingEnvironment())
+        XCTAssertEqual(e.state.coding.engines.map(\.installed), [false, false, false])
+        e.enableAgents(options)
+        await until("refused") { e.state.problem != nil && !e.state.busy }
+        guard case .agents(let why) = e.state.problem else { return XCTFail("\(e.state.problem as Any)") }
+        XCTAssertTrue(why.contains("opencode is not installed"), why)
+        XCTAssertEqual(enrolls.count, 1)
+        XCTAssertEqual(e.state.phase, online)
+        XCTAssertNil(e.state.coding.switching)
+    }
+
+    func testAFailedSwitchPutsTheConnectionBack() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        let before = read(credentialsFile)
+        try write("", to: dir + "/enrollfails")
+        e.enableAgents(options)
+        await until("failed") { e.state.problem != nil && !e.state.busy && e.state.phase == online }
+        XCTAssertEqual(e.state.problem, .agents("model discovery failed"))
+        XCTAssertFalse(e.state.codingAgents)
+        XCTAssertEqual(read(credentialsFile), before)
+        XCTAssertFalse(exists(own + "/before-switch"))
+        await until("one galopin") { alive.count == 1 }
+    }
+
+    func testCancellingASwitchAtTheSignInKeepsTheConnection() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        let before = read(credentialsFile)
+        try FileManager.default.removeItem(atPath: dir + "/signed")
+        // The browser stays open: the sign-in is not made.
+        var env = codingEnvironment(signsIn: false)
+        env.toolDirectories = [home + "/.opencode/bin"]
+        e.shutdown()
+        let again = engine(env)
+        await until("online") { again.state.phase == online && !again.state.busy }
+        again.enableAgents(options)
+        await until("signing in") { again.state.coding.switching == .signingIn && opened.count == 2 }
+        again.cancelAgents()
+        await until("cancelled") { again.state.coding.switching == nil && !again.state.busy && again.state.phase == online }
+        XCTAssertNil(again.state.problem)
+        XCTAssertFalse(again.state.codingAgents)
+        XCTAssertEqual(read(credentialsFile), before)
+        await until("one galopin") { alive.count == 1 }
+    }
+
+    func testQuittingWhileASwitchIsBeingSavedPutsTheConnectionBack() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        let before = read(credentialsFile)
+        try write("", to: dir + "/linger")
+        e.enableAgents(options)
+        await until("saved") { runsAgents }
+        await e.shutdownInBackground()
+        XCTAssertEqual(read(credentialsFile), before)
+        XCTAssertFalse(exists(own + "/policy.json"), "there was none before")
+        XCTAssertEqual(alive, [])
+    }
+
+    func testASwitchTheAppDidNotFinishIsPutBackAtTheNextLaunch() async throws {
+        try codingWorld()
+        let first = await connected(codingEnvironment())
+        let before = read(credentialsFile)
+        first.shutdown()
+        // As a crash leaves it: the copy, the note of the switch, and half of the new pairing.
+        try PairingBackup.save(own)
+        var choices = ComputerChoices.read(support)
+        choices.accounts["s\nu1"]?.switching = "on"
+        try choices.write(support)
+        try write(read(dir + "/agentcreds.json"), to: credentialsFile)
+        let e = engine(codingEnvironment())
+        await until("online") { e.state.phase == online && !e.state.busy }
+        XCTAssertEqual(read(credentialsFile), before)
+        XCTAssertFalse(e.state.codingAgents)
+        XCTAssertNil(ComputerChoices.read(support).accounts["s\nu1"]?.switching)
+    }
+
+    func testSwitchingOffKeepsTheSameComputer() async throws {
+        try codingWorld()
+        let e = try await switchedOn()
+        row(pending: false, used: false)
+        e.disableAgents()
+        await until("off") { !e.state.codingAgents && e.state.coding.switching == nil && !e.state.busy && e.state.phase == online }
+        XCTAssertTrue(enrolls.last?.contains("--connectors-only") == true)
+        XCTAssertEqual(Pairing.machineID(credentialsFile: credentialsFile), Self.machine)
+        await until("proven") { ComputerChoices.read(support).accounts["s\nu1"]?.proving == nil }
+        XCTAssertEqual(server.removed, [])
+        XCTAssertNil(e.state.problem)
+    }
+
+    func testASignInForAnotherAccountIsUndone() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        let before = read(credentialsFile)
+        // The list of this account goes on saying the computer has no coding agents.
+        row(pending: false, used: false)
+        e.enableAgents(options)
+        await until("waiting for the server") { e.state.codingAgents && e.state.coding.switching == nil && !e.state.busy
+            && e.state.phase == online }
+        try await look(e)
+        uptime.advance(ComputerEngine.missSpacing + 1)
+        e.computerFeed()
+        await until("put back") { !e.state.codingAgents && e.state.phase == online && e.state.problem != nil }
+        XCTAssertEqual(read(credentialsFile), before)
+    }
+
+    func testAConnectionOfAnotherAppIsNotMadeAgain() async throws {
+        try codingWorld()
+        try write(credentials(origin), to: defaultDirectory + "/credentials.json")
+        try write(Self.machine, to: defaultDirectory + "/machine-id")
+        let e = engine(codingEnvironment())
+        await until("offered") { e.state.phase == .notConnected(existing: .init(codingAgents: false, inUse: false)) }
+        e.takeOver(stopOther: false)
+        await until("online") { e.state.phase == online && !e.state.busy }
+        XCTAssertFalse(e.state.coding.changeable)
+        e.enableAgents(options)
+        XCTAssertNil(e.state.coding.switching)
+        XCTAssertEqual(enrolls, [])
+    }
+
+    func testAPolicyKeepsWhatTheFormDoesNotShow() throws {
+        try write(#"{"files":"off","projectConfig":"allowed","workspaceRoots":["/a"],"permission":{"deny":["web"]},"terminal":"denied"}"#,
+                  to: own + "/policy.json")
+        let read = AgentPolicy.options(directory: own, fallbackEngine: "goose")
+        XCTAssertEqual(read.folders, ["/a"])
+        XCTAssertFalse(read.files)
+        XCTAssertFalse(read.terminals)
+        var chosen = read
+        chosen.files = true
+        chosen.projectConfig = false
+        chosen.anyFolder = true
+        try AgentPolicy.align(directory: own, with: chosen)
+        let text = try String(contentsOfFile: own + "/policy.json", encoding: .utf8)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        XCTAssertEqual(object["files"] as? String, "read")
+        XCTAssertEqual(object["projectConfig"] as? String, "denied")
+        XCTAssertEqual(object["workspaceRoots"] as? [String], [])
+        XCTAssertEqual((object["permission"] as? [String: Any])?["deny"] as? [String], ["web"])
+        XCTAssertEqual(object["terminal"] as? String, "denied")
+    }
+
+    private func engineState(_ e: ComputerEngine, _ id: String) -> ComputerCoding.Engine? {
+        e.state.coding.engines.first { $0.id == id }
+    }
+
+    func testAnEngineIsInstalledWithItsProgressAndCanBeStopped() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        XCTAssertEqual(engineState(e, "goose")?.installed, false)
+        try write("", to: dir + "/slowengine")
+        e.installEngine("goose")
+        await until("its line") { engineState(e, "goose")?.working?.hasPrefix("Installing goose") == true }
+        XCTAssertEqual(e.state.phase, online, "the connection goes on")
+        e.stopEngineInstall()
+        await until("stopped") { engineState(e, "goose")?.working == nil && e.engineInstall == nil }
+        XCTAssertNil(e.state.problem, "stopping is not a failure")
+        XCTAssertEqual(engineState(e, "goose")?.installed, false)
+        try FileManager.default.removeItem(atPath: dir + "/slowengine")
+        e.installEngine("goose")
+        await until("installed") { engineState(e, "goose")?.installed == true && engineState(e, "goose")?.working == nil }
+        XCTAssertEqual(engineState(e, "goose")?.note, "Installed goose 1.0.")
+    }
+
+    func testAnInstallThatFailsSaysWhy() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        try write("", to: dir + "/nouv")
+        e.installEngine("vibe")
+        await until("failed") { e.state.problem != nil }
+        XCTAssertEqual(e.state.problem, .engine("Vibe could not be installed. Mistral Vibe needs the program uv. "
+            + "Install it from docs.astral.sh/uv, then try again."))
+        XCTAssertEqual(engineState(e, "vibe")?.installed, false)
+        // Only what galopin installs.
+        e.installEngine("opencode")
+        XCTAssertNil(e.engineInstall)
+    }
+
+    func testSwitchingOnInstallsTheEngineFirstAndCancelLeavesTheConnection() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        let before = read(credentialsFile)
+        let running = alive
+        try write("", to: dir + "/slowengine")
+        var chosen = options
+        chosen.engine = "goose"
+        e.enableAgents(chosen)
+        await until("installing") {
+            if case .installing(_, let line) = e.state.coding.switching { return line.hasPrefix("Installing goose") }
+            return false
+        }
+        e.cancelAgents()
+        await until("cancelled") { e.state.coding.switching == nil && !e.state.busy }
+        XCTAssertNil(e.state.problem)
+        XCTAssertEqual(read(credentialsFile), before)
+        XCTAssertEqual(alive, running, "galopin was not touched")
+        XCTAssertEqual(enrolls.count, 1)
+    }
+
+    private func tool(_ e: ComputerEngine, _ id: String) -> ComputerCoding.Tool? {
+        e.state.coding.tools.first { $0.id == id }
+    }
+
+    func testAToolOpensInATerminalThroughThisPairing() async throws {
+        try codingWorld()
+        try write("#!/bin/sh\n", to: home + "/tools/claude", mode: 0o700)
+        var env = codingEnvironment()
+        var scripts: [URL] = []
+        env.openTerminal = { scripts.append($0); return true }
+        let e = try await switchedOn(env)
+        XCTAssertEqual(tool(e, "claude")?.installed, true)
+        XCTAssertEqual(tool(e, "goose")?.installed, false)
+        let folder = home + "/code/it's here"
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        e.launchTool("claude", folder: folder)
+        XCTAssertNil(e.state.problem)
+        let script = try XCTUnwrap(scripts.first)
+        let text = read(script.path)
+        XCTAssertFalse(text.contains("refresh_token") || text.contains(Self.machine), text)
+        // As Terminal runs it.
+        let run = Process()
+        run.executableURL = script
+        run.environment = ["PATH": "/usr/bin:/bin", "HOME": home]
+        try run.run()
+        run.waitUntilExit()
+        XCTAssertEqual(run.terminationStatus, 0)
+        XCTAssertEqual(read(dir + "/launched").trimmingCharacters(in: .newlines),
+                       "\(folder)|launch claude --creds \(credentialsFile)")
+        XCTAssertFalse(exists(script.path), "it takes itself away")
+        e.launchTool("claude", folder: home + "/nowhere")
+        XCTAssertEqual(e.state.problem, .tool("The folder is not there."))
+    }
+
+    func testAToolSetUpToAlwaysUseCereaUsesThisPairing() async throws {
+        try codingWorld()
+        try write("#!/bin/sh\n", to: home + "/tools/claude", mode: 0o700)
+        let e = try await switchedOn()
+        e.setToolDefault("claude", true)
+        await until("set up") { tool(e, "claude")?.byDefault == true && !e.state.busy }
+        let shim = e.state.coding.shimDirectory + "/claude"
+        XCTAssertTrue(read(shim).contains("launch claude --creds '\(credentialsFile)' -- "), read(shim))
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: shim))
+        // The command runs this pairing, with the user's arguments after it.
+        let run = Process()
+        run.executableURL = URL(fileURLWithPath: shim)
+        run.arguments = ["--help"]
+        try run.run()
+        run.waitUntilExit()
+        XCTAssertTrue(read(dir + "/launched").contains("launch claude --creds \(credentialsFile) -- --help"),
+                      read(dir + "/launched"))
+        e.setToolDefault("claude", false)
+        await until("removed") { tool(e, "claude")?.byDefault == false && !e.state.busy }
+        XCTAssertFalse(exists(shim))
+
+        // Switching coding agents off takes the commands away.
+        e.setToolDefault("claude", true)
+        await until("set up again") { tool(e, "claude")?.byDefault == true && !e.state.busy }
+        row(pending: false, used: false)
+        e.disableAgents()
+        await until("off") { !e.state.codingAgents && e.state.coding.switching == nil && !e.state.busy }
+        XCTAssertFalse(exists(shim))
+    }
+
+    func testAFileOfTheUsersIsSaidAndLeft() async throws {
+        try codingWorld()
+        let e = try await switchedOn()
+        try write("", to: dir + "/foreign")
+        e.setToolDefault("claude", true)
+        await until("refused") { e.state.problem != nil && !e.state.busy }
+        guard case .tool(let why) = e.state.problem else { return XCTFail("\(e.state.problem as Any)") }
+        XCTAssertTrue(why.contains("not written by galopin"), why)
+    }
+
+    private func leftoversEnvironment() throws -> ComputerEnvironment {
+        var env = codingEnvironment()
+        env.isMac = true
+        env.processEnvironment["HOME"] = home
+        env.applicationDirectories = [home + "/Applications"]
+        try write("#!/bin/sh\necho \"$*\" >> \(dir)/launchctl\necho 'Boot-out failed: 113: Could not find service' >&2\nexit 113\n",
+                  to: dir + "/fake-launchctl", mode: 0o700)
+        env.launchctl = dir + "/fake-launchctl"
+        let trashed = dir + "/trash"
+        env.trash = { (try? FileManager.default.moveItem(atPath: $0.path, toPath: trashed)) != nil }
+        return env
+    }
+
+    private var servicePlist: String { home + "/Library/LaunchAgents/org.cerea.galopin.plist" }
+    private var connectorAgent: String { home + "/Library/LaunchAgents/org.cerea.connector.plist" }
+
+    func testAnOldServiceIsAskedAboutOnceAndKept() async throws {
+        try codingWorld()
+        try write("", to: servicePlist)
+        let env = try leftoversEnvironment()
+        let e = try await switchedOn(env)
+        XCTAssertEqual(e.state.leftovers, .init(service: true, connector: false))
+        e.answerLeftovers(remove: false)
+        XCTAssertNil(e.state.leftovers)
+        e.refresh()
+        await until("read again") { !e.state.busy }
+        XCTAssertNil(e.state.leftovers)
+        XCTAssertTrue(exists(servicePlist))
+        XCTAssertFalse(exists(dir + "/uninstalled"))
+        XCTAssertTrue(ComputerChoices.read(env.supportDirectory).serviceAnswered)
+    }
+
+    func testTheConnectorAndTheServiceAreRemovedWhenTheUserSaysSo() async throws {
+        try codingWorld()
+        try write("", to: servicePlist)
+        try write("", to: connectorAgent)
+        try FileManager.default.createDirectory(atPath: home + "/Applications/Cerea connector.app",
+                                                withIntermediateDirectories: true)
+        let e = try await switchedOn(try leftoversEnvironment())
+        XCTAssertEqual(e.state.leftovers, .init(service: true, connector: true))
+        e.answerLeftovers(remove: true)
+        await until("removed") { e.state.leftovers == nil && !e.state.busy }
+        XCTAssertNil(e.state.problem)
+        XCTAssertFalse(exists(servicePlist))
+        XCTAssertFalse(exists(connectorAgent))
+        XCTAssertFalse(exists(home + "/Applications/Cerea connector.app"))
+        XCTAssertTrue(exists(dir + "/trash"))
+        XCTAssertTrue(read(dir + "/launchctl").contains("bootout gui/"))
+    }
+
+    func testAServiceThatStaysIsSaidAndOfferedAgain() async throws {
+        try codingWorld()
+        try write("", to: servicePlist)
+        try write("", to: dir + "/servicefails")
+        let env = try leftoversEnvironment()
+        let e = try await switchedOn(env)
+        e.answerLeftovers(remove: true)
+        await until("failed") { e.state.problem != nil && !e.state.busy }
+        guard case .leftovers = e.state.problem else { return XCTFail("\(e.state.problem as Any)") }
+        XCTAssertEqual(e.state.leftovers, .init(service: true, connector: false))
+        XCTAssertFalse(ComputerChoices.read(env.supportDirectory).serviceAnswered)
+    }
+
+}
+#endif

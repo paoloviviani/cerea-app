@@ -29,12 +29,24 @@ public struct ComputerEnvironment: Sendable {
     public var appExecutable = Bundle.main.executablePath ?? CommandLine.arguments.first ?? ""
     /// After another galopin was stopped, how long it is given to come back.
     public var settle: TimeInterval = 3
+    /// Where programs are installed that an app opened from the Finder does not have on its PATH.
+    /// galopin looks in the same places (addToolDirsToPath).
+    public var toolDirectories: [String] = []
+    /// Opens a script in the terminal app. Nil: this system can't.
+    public var openTerminal: (@MainActor @Sendable (URL) -> Bool)?
+    /// Moves a file to the Trash. Nil: this system can't.
+    public var trash: (@MainActor @Sendable (URL) -> Bool)?
+    public var launchctl = "/bin/launchctl"
+    /// Where the retired connector app may be.
+    public var applicationDirectories: [String] = []
 
     public init(bundledGalopin: String?, bundledNode: String?, supportDirectory: String, homeDirectory: String,
                 processEnvironment: [String: String], isMac: Bool, openBrowser: @escaping @MainActor @Sendable (URL) -> Void) {
         self.bundledGalopin = bundledGalopin; self.bundledNode = bundledNode; self.supportDirectory = supportDirectory
         self.homeDirectory = homeDirectory; self.processEnvironment = processEnvironment; self.isMac = isMac
         self.openBrowser = openBrowser
+        toolDirectories = [homeDirectory + "/.opencode/bin", homeDirectory + "/.local/bin",
+                           "/opt/homebrew/bin", "/usr/local/bin", homeDirectory + "/.claude/local"]
     }
 
     public static func ps() -> [ProcessScan.Row] {
@@ -90,6 +102,11 @@ struct ComputerChoices: Codable, Equatable {
         var foldersWaiting = false
         /// A new pairing the server has not yet listed for this account: no folders are added.
         var unverified = false
+        /// Being made again with (`on`) or without (`off`) coding agents: until galopin has saved
+        /// the new pairing, the one from before is put back.
+        var switching: String?
+        /// Made again and not yet shown by the server for this account.
+        var proving: String?
         var server: Server
 
         init(directory: String, takenOver: Bool = false, server: Server) {
@@ -107,16 +124,21 @@ struct ComputerChoices: Codable, Equatable {
             foldersPending = try c.decodeIfPresent(Bool.self, forKey: .foldersPending) ?? false
             foldersWaiting = try c.decodeIfPresent(Bool.self, forKey: .foldersWaiting) ?? false
             unverified = try c.decodeIfPresent(Bool.self, forKey: .unverified) ?? false
+            switching = try c.decodeIfPresent(String.self, forKey: .switching)
+            proving = try c.decodeIfPresent(String.self, forKey: .proving)
             server = try c.decodeIfPresent(Server.self, forKey: .server)
                 ?? Server(Pairing.Server(address: "", origin: "", identityProvider: ""))
         }
     }
 
     var accounts: [String: Record] = [:]
+    /// The user was asked about the old background service, or the retired connector app.
+    var serviceAnswered = false
+    var connectorAnswered = false
     /// Records of the file that could not be read.
     private(set) var unreadable = 0
 
-    enum CodingKeys: String, CodingKey { case accounts }
+    enum CodingKeys: String, CodingKey { case accounts, serviceAnswered, connectorAnswered }
 
     init() {}
 
@@ -130,6 +152,8 @@ struct ComputerChoices: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let found = try c.decodeIfPresent([String: Attempt].self, forKey: .accounts) ?? [:]
         accounts = found.compactMapValues(\.record)
+        serviceAnswered = try c.decodeIfPresent(Bool.self, forKey: .serviceAnswered) ?? false
+        connectorAnswered = try c.decodeIfPresent(Bool.self, forKey: .connectorAnswered) ?? false
         unreadable = found.count - accounts.count
     }
 

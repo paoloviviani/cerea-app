@@ -54,7 +54,8 @@ state, so the same transcript, cards and composer draw both. Whoever makes the e
 - Agent sessions that are absent (`hidden`) show nothing anywhere.
 
 ## This computer
-Settings, "This Computer" connects the Mac so that chats can use its shared folders and connectors. The screen
+Settings, "This Computer" connects the Mac so that chats can use its shared folders and connectors, and can
+switch coding agents on for it (docs/this-computer.md). The screen
 draws `ComputerState` (Core/Sources/CereaCore/Computer) and calls `ComputerActions`; the app adds `ComputerHost`
 (`Mac/Live/ComputerHost.swift`: shutdown, sleep, wake, network). The engine is made in `LiveDriver.startComputer`.
 - Closing the window keeps the app and the connection running. Quitting waits up to 10 seconds for them to stop.

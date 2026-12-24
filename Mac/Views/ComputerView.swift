@@ -46,11 +46,19 @@ struct ComputerSettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 4)
             }
+            if let found = computer.leftovers, !needsSignIn { ComputerLeftoversSection(store: store, found: found) }
             if connected && !needsSignIn {
                 folders
                 connectors
+                ComputerCodingSections(store: store)
             }
             if !computer.log.isEmpty { log }
+            if !computer.version.isEmpty && !needsSignIn {
+                Section {
+                    Text(L("Connection software \(computer.version), updated with the app."))
+                        .textFont(11).foregroundStyle(Color.inkFaint).textSelection(.enabled)
+                }
+            }
         }
         .formStyle(.grouped)
         // One height for every state, so the window does not jump.
@@ -193,7 +201,6 @@ struct ComputerSettingsView: View {
         default:
             EmptyView()
         }
-        if computer.codingAgents { explanation(L("This Mac also runs coding agents.")) }
         Flow(spacing: 8) {
             switch run {
             case .off, .failed:

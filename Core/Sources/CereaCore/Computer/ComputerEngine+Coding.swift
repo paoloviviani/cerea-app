@@ -1,0 +1,273 @@
+#if os(macOS) || os(Linux)
+import Foundation
+
+/// Coding agents on this computer: switched on and off by connecting again, and whether the user
+/// has confirmed it in the web interface.
+extension ComputerEngine {
+    var codingState: ComputerCoding {
+        var out = coding
+        out.changeable = connected.map { !$0.takenOver } ?? false
+        out.shimDirectory = shimsDirectory
+        out.confirmationURL = account.map { $0.client.session.server.appendingPathComponent("code") }
+        return out
+    }
+
+    var shimsDirectory: String { env.supportDirectory + "/shims/galopin-shims" }
+
+    /// galopin's PATH: the app's Node first, then the user's, then where tools are usually installed.
+    func withToolDirectories(_ environment: [String: String]) -> [String: String] {
+        var out = environment
+        let listed = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        let more = env.toolDirectories.filter { !listed.contains($0) && FileManager.default.fileExists(atPath: $0) }
+        out["PATH"] = (listed + more).joined(separator: ":")
+        return out
+    }
+
+    /// What is on this computer, and what was chosen before.
+    func readCoding() {
+        readEngines()
+        readTools()
+        guard let record = connected else { return }
+        let fallback = coding.engines.first { $0.installed }?.id ?? "opencode"
+        coding.options = AgentPolicy.options(directory: record.directory, fallbackEngine: fallback)
+        if !codingAgents { coding.confirmation = .unknown }
+    }
+
+    // MARK: Switching
+
+    public func enableAgents(_ options: ComputerCoding.Options) {
+        guard options.isComplete, coding.allowed == true else { return }
+        switchAgents(options)
+    }
+
+    public func disableAgents() { switchAgents(nil) }
+
+    public func cancelAgents() {
+        guard coding.switching != nil else { return }
+        cancels += 1
+        engineInstall?.shutdown()
+        // A sign-in under way ends with its command; the work under way puts the pairing back.
+        if case .installing = coding.switching {} else { retire() }
+        changed()
+    }
+
+    private func switchAgents(_ options: ComputerCoding.Options?) {
+        guard let record = connected, !record.takenOver, !signingIn, coding.switching == nil, record.unverified == false,
+              options != nil || codingAgents else { return }
+        problem = nil
+        coding.switching = options.map { .installing(engine: $0.engine, line: "") } ?? .finishing
+        let asked = cancels
+        enqueue { [weak self] in
+            guard let self else { return }
+            let mine = epoch
+            await makeAgain(options, asked: asked)
+            guard mine == epoch else { return }
+            coding.switching = nil
+        }
+    }
+
+    /// Why this choice can't be made here, in words for the user.
+    private func refusal(_ options: ComputerCoding.Options) -> String? {
+        if !options.anyFolder {
+            for folder in options.folders {
+                var isDirectory: ObjCBool = false
+                let full = GalopinArguments.expandHome(folder, home: env.homeDirectory)
+                guard full.hasPrefix("/"), FileManager.default.fileExists(atPath: full, isDirectory: &isDirectory),
+                      isDirectory.boolValue else { return "The folder \(folder) is not there." }
+            }
+        }
+        if options.engine == "opencode" && findProgram("opencode") == nil {
+            return "opencode is not installed on this Mac. Install it first, or choose another engine."
+        }
+        return nil
+    }
+
+    /// `options` nil: folders and connectors only. The pairing that works is kept until the new
+    /// one is saved, and until the server has shown that it belongs to this account.
+    private func makeAgain(_ options: ComputerCoding.Options?, asked: Int) async {
+        let mine = epoch
+        guard let record = connected, !record.takenOver, let server, binaries != nil, asked == cancels else { return }
+        let directory = record.directory
+        let account = owner
+        if let options {
+            if let why = refusal(options) {
+                problem = .agents(why)
+                return
+            }
+            if GalopinArguments.ownEngines.contains(options.engine) {
+                // With the connection still up: a download takes minutes.
+                let failure = await install(options.engine)
+                guard mine == epoch, asked == cancels else { return }
+                if let failure {
+                    problem = .agents(failure)
+                    return
+                }
+            }
+        }
+        coding.switching = .finishing
+        changed()
+        // Switched off, the tools no longer work through this pairing.
+        if options == nil { await removeToolDefaults() }
+        guard mine == epoch, asked == cancels else { return }
+        poll?.cancel()
+        retire()
+        run = .off
+        await stopped()
+        guard mine == epoch, asked == cancels, connected?.directory == directory else { return await startIfWanted() }
+        do {
+            try PairingBackup.save(directory)
+            choices.accounts[account]?.switching = options == nil ? "off" : "on"
+            try choices.write(env.supportDirectory)
+            if let options { try AgentPolicy.align(directory: directory, with: options) }
+        } catch {
+            restorePairing(account)
+            problem = .agents("The connection's files could not be written.")
+            return await startIfWanted()
+        }
+        guard let client = client(for: record) else {
+            restorePairing(account)
+            return
+        }
+        coding.switching = .signingIn
+        changed()
+        let pairOptions = options.map(Self.pairOptions) ?? .init(agent: false)
+        let userHome = env.homeDirectory
+        let open = env.openBrowser
+        let signIn: @Sendable (URL) -> Void = { [weak self] url in
+            Task { @MainActor [weak self] in
+                guard let self, epoch == mine, cancels == asked else { return }
+                open(url)
+            }
+        }
+        let result = await offMain {
+            client.enroll(server: server, options: pairOptions, userHome: userHome, replace: true, openSignIn: signIn)
+        }
+        retire()
+        await stopped()
+        // Cancelled or signed out just as it finished counts as cancelled: nothing changes.
+        let kept = mine == epoch && asked == cancels
+        let saved = Pairing.check(credentialsFile: directory + "/credentials.json", server: server) == .ok
+        var failure: String?
+        if case .failed(let why) = result { failure = log.redact(why) } else if !saved { failure = "The connection was not saved." }
+        guard kept, failure == nil else {
+            restorePairing(account)
+            guard mine == epoch else { return }
+            if let failure, kept { problem = .agents(failure) }
+            readPairing()
+            readCoding()
+            return await startIfWanted()
+        }
+        // The same computer to the server, so that what was set up for it stays.
+        if options == nil { try? PairingBackup.restore("machine-id", in: directory) }
+        choices.accounts[account]?.switching = nil
+        choices.accounts[account]?.proving = options == nil ? "off" : "on"
+        save()
+        coding.switching = .finishing
+        readPairing()
+        readCoding()
+        unprovenSince = nil
+        await readFolders()
+        guard mine == epoch else { return }
+        await startIfWanted()
+        await readServer()
+        watch()
+    }
+
+    private static func pairOptions(_ o: ComputerCoding.Options) -> GalopinArguments.PairOptions {
+        var out = GalopinArguments.PairOptions(agent: true, engine: o.engine)
+        switch o.billing {
+        case .defaultGroup: out.defaultGroup = true
+        case .group(let name): out.group = name.trimmingCharacters(in: .whitespaces)
+        }
+        out.noTerminal = !o.terminals
+        out.allowTerminal = o.terminals
+        out.noFiles = !o.files
+        out.saveFiles = o.files && o.saveFiles
+        out.allowProjectConfig = o.projectConfig
+        out.workspaceRoots = o.anyFolder ? [] : o.folders
+        return out
+    }
+
+    /// Back to the pairing from before a switch that was not finished. Only files: safe at quit.
+    func restorePairing(_ account: String) {
+        guard let record = choices.accounts[account], record.switching != nil else { return }
+        do {
+            try PairingBackup.restore(record.directory)
+        } catch {
+            // Left as it is, to be tried at the next launch.
+            problem = .agents("The earlier connection could not be put back.")
+            return
+        }
+        choices.accounts[account]?.switching = nil
+        save()
+    }
+
+    // MARK: The server's word
+
+    var awaitingAgents: Bool {
+        guard let record = connected else { return false }
+        if record.proving != nil { return true }
+        return codingAgents && !record.off && (coding.confirmation == .unknown || coding.confirmation == .waiting)
+    }
+
+    /// Whether the server still waits for the user's confirmation, and whether a new pairing is
+    /// this account's: the browser may have been signed in as someone else.
+    func readConfirmation() async {
+        let mine = epoch
+        guard let api = account?.client, let record = connected, codingAgents || record.proving != nil else { return }
+        let rows: [ComputerAgentRow]
+        do {
+            rows = try await pages { try await api.ownComputers(cursor: $0) }
+        } catch {
+            if mine == epoch {
+                unprovenSince = nil
+                note(error)
+            }
+            return
+        }
+        guard mine == epoch, connected?.directory == record.directory, let id = machineID else { return }
+        let row = rows.first { $0.machineId == id }
+        if !codingAgents {
+            coding.confirmation = .unknown
+        } else if row?.pending == true {
+            coding.confirmation = .waiting
+        } else if row?.agents?.used == true {
+            coding.confirmation = .confirmed
+        } else {
+            coding.confirmation = row?.agents?.switchable == true ? .switchedOff : .unknown
+        }
+        guard let proving = self.record?.proving else { return }
+        let shown = proving == "on"
+            ? row != nil && (row?.pending == true || row?.agents?.used == true || row?.agents?.switchable == true)
+            : row != nil && row?.agents?.used != true && row?.online == true
+        if shown {
+            update { $0.proving = nil }
+            PairingBackup.discard(record.directory)
+            unprovenSince = nil
+            return
+        }
+        guard case .running = run, link.isUp else {
+            unprovenSince = nil
+            return
+        }
+        let now = env.pacing.uptime()
+        guard let since = unprovenSince else {
+            unprovenSince = now
+            return
+        }
+        guard now - since >= Self.missSpacing else { return }
+        unprovenSince = nil
+        poll?.cancel()
+        retire()
+        run = .off
+        await stopped()
+        guard mine == epoch, connected?.directory == record.directory else { return }
+        update { $0.proving = nil; $0.switching = proving }
+        restorePairing(owner)
+        problem = .agents("Your server doesn't list this change for your account. The connection is as it was before.")
+        readPairing()
+        readCoding()
+        await startIfWanted()
+    }
+}
+#endif
