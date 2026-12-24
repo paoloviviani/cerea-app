@@ -13,7 +13,7 @@ struct ConnectorFormView: View {
         @Bindable var form = open.form
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: adding ? L("All Connectors") : L("Back")) { close() }
+                ResourceBackButton(title: adding ? L("All Connectors") : L("Back"), asks: form.dirty) { close() }
                 Text(verbatim: adding ? L("Add Connector") : L("Edit Connector")).textFont(17, .semibold)
                 ResourceFormField(title: L("Name"),
                                   problem: form.refused("name") ? L("Choose another name.") : nil) {

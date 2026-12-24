@@ -152,6 +152,16 @@ final class SchedulesTests: APITestCase {
         XCTAssertFalse(server.sent.last!.contains("maxOccurrences"))
     }
 
+    func testLeavingAFormAsksOnlyForWhatTheUserWrote() async {
+        let model = SchedulesModel(PageContext(client: client, engine: nil))
+        model.new()
+        let editor = model.editor!
+        await editor.load()
+        XCTAssertFalse(editor.unsaved)
+        editor.draft.prompt = "Sum up the week"
+        XCTAssertTrue(editor.unsaved)
+    }
+
     func testThePreviewSaysWhenTheTimetableIsRefused() async {
         let model = SchedulesModel(context)
         model.new()

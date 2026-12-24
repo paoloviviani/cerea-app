@@ -236,8 +236,15 @@ public final class ScheduleEditorModel {
     init(_ context: PageContext, draft: ScheduleDraft, editing: Schedule?, chooseKind: Bool) {
         self.context = context
         self.draft = draft
+        initial = draft
         self.editing = editing
         self.chooseKind = chooseKind && context.has("schedules") && context.has("agentSchedules")
+    }
+
+    @ObservationIgnored private let initial: ScheduleDraft
+    /// What the user wrote would be lost by leaving. What loading fills in does not count.
+    public var unsaved: Bool {
+        draft.name != initial.name || draft.prompt != initial.prompt || draft.recurrence != initial.recurrence
     }
 
     public var grantMissing: Bool { access.map { $0.required && !$0.granted } ?? false }

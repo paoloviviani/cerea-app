@@ -111,7 +111,10 @@ private struct KnowledgeCreateView: View {
         let named = !form.value.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: L("All Knowledge Bases")) { store.resourceView.knowledgeForm = nil }
+                ResourceBackButton(title: L("All Knowledge Bases"),
+                                   asks: form.dirty || !open.files.isEmpty || !open.note.isEmpty) {
+                    store.resourceView.knowledgeForm = nil
+                }
                 Text(L("New Knowledge Base")).textFont(17, .semibold)
                 KnowledgeNotice(status: page.status)
                 ResourceFormField(title: L("Name"), problem: form.refused("name") ? L("Give it another name.") : nil) {

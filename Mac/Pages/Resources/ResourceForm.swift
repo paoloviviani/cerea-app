@@ -139,11 +139,20 @@ extension ResourceRow where Trailing == EmptyView {
 /// "‹ All models" above a detail.
 struct ResourceBackButton: View {
     let title: String
+    /// Going back drops something the user wrote: ask first.
+    var asks = false
     let back: () -> Void
+    @State private var asking = false
 
     var body: some View {
-        Button(action: back) { Label(title, systemImage: "chevron.left").textFont(12) }
-            .buttonStyle(.link)
-            .keyboardShortcut("[", modifiers: .command)
+        Button(action: { if asks { asking = true } else { back() } }) {
+            Label(title, systemImage: "chevron.left").textFont(12)
+        }
+        .buttonStyle(.link)
+        .keyboardShortcut("[", modifiers: .command)
+        .confirmationDialog(L("Discard your changes?"), isPresented: $asking) {
+            Button(L("Discard"), role: .destructive, action: back)
+            Button(L("Keep Editing"), role: .cancel) {}
+        }
     }
 }
