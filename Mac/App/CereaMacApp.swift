@@ -47,7 +47,7 @@ struct CereaMacApp: App {
                 .background(WindowOpener())
         }
         .defaultSize(width: 1180, height: 780)
-        .windowToolbarStyle(.unified)
+        .windowStyle(.hiddenTitleBar)
         .commands { MacCommands(store: store) }
         Settings {
             MacSettingsView(store: store)
@@ -106,7 +106,11 @@ struct MacCommands: Commands {
 
 
     var body: some Commands {
-        SidebarCommands()
+        // Our own sidebar: the system's command only reaches a split view.
+        CommandGroup(replacing: .sidebar) {
+            Button(store.sidebarShown ? L("Hide Sidebar") : L("Show Sidebar")) { show { store.toggleSidebar() } }
+                .keyboardShortcut("s", modifiers: [.control, .command]).disabled(!signedIn)
+        }
         CommandGroup(replacing: .newItem) {
             Button(L("New Chat")) { show { store.newChat() } }.keyboardShortcut("n").disabled(!signedIn)
             Button(L("Attach Files…")) { show { pickFiles(store) } }.keyboardShortcut("o").disabled(!signedIn)

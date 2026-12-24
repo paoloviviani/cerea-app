@@ -8,7 +8,8 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SearchField(text: $store.search, placeholder: L("Search chats"), focus: store.focusSearch)
+            SearchField(text: $store.search, placeholder: L("Search chats"), focus: store.focusSearch,
+                        served: store.servedSearchFocus) { store.servedSearchFocus = $0 }
                 .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 8)
             content
             Divider()
@@ -71,7 +72,8 @@ struct SidebarView: View {
             .focusEffectDisabled()
             // A row asked to be renamed may be out of sight.
             .onChange(of: store.renaming) { _, id in if let id { proxy.scrollTo(id) } }
-            .onAppear { if let id = store.renaming { proxy.scrollTo(id) } }
+            // A sidebar shown again starts at the top.
+            .onAppear { if let id = store.renaming ?? store.selection { proxy.scrollTo(id) } }
             // As key presses: a focused scroll view keeps the arrows from `onMoveCommand`.
             .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                 guard store.renaming == nil, press.modifiers.isDisjoint(with: [.command, .option, .control, .shift])

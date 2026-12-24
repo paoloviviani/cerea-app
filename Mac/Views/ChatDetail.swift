@@ -14,6 +14,7 @@ struct ChatDetail: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            header
             if store.connection != .online { ConnectionBanner(store: store) }
             if isNew {
                 NewChatView(store: store)
@@ -46,20 +47,38 @@ struct ChatDetail: View {
             store.attach(urls)
             return true
         } isTargeted: { dropping = $0 }
+        // Not drawn: the window's name in the Window menu and Mission Control.
         .navigationTitle(title)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    if let row = store.selectedRow { ChatMenu(store: store, chat: row) }
-                } label: {
-                    Label(L("Chat actions"), systemImage: "ellipsis")
-                }
-                .menuIndicator(.hidden)
-                .tint(.ink)
-                .disabled(store.selectedRow == nil)
-                .help(L("Chat actions"))
+    }
+
+    /// The window's top row, in place of a toolbar.
+    private var header: some View {
+        HStack(spacing: 8) {
+            if !store.sidebarShown { SidebarToggle(store: store).buttonStyle(HeaderButtonStyle()) }
+            Button { store.newChat() } label: { Image(systemName: "square.and.pencil").textFont(14) }
+                .buttonStyle(HeaderButtonStyle())
+                .help(L("New Chat (⌘N)"))
+                .accessibilityLabel(L("New Chat"))
+            Text(verbatim: title).textFont(15, .semibold).foregroundStyle(Color.ink)
+                .lineLimit(1).truncationMode(.tail)
+                .padding(.leading, 4)
+                .accessibilityAddTraits(.isHeader)
+                .allowsHitTesting(false)
+            Spacer(minLength: 8)
+            Menu {
+                if let row = store.selectedRow { ChatMenu(store: store, chat: row) }
+            } label: {
+                Image(systemName: "ellipsis").textFont(14, .medium)
             }
+            .menuStyle(.button).buttonStyle(HeaderButtonStyle()).menuIndicator(.hidden).fixedSize()
+            .disabled(store.selectedRow == nil)
+            .help(L("Chat actions"))
+            .accessibilityLabel(L("Chat actions"))
         }
+        .padding(.leading, store.sidebarShown || store.fullScreen ? 12 : Chrome.lightsSpace)
+        .padding(.trailing, 10)
+        .frame(height: Chrome.headerHeight)
+        .background(WindowDragArea())
     }
 }
 

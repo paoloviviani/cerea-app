@@ -6,6 +6,9 @@ struct SearchField: NSViewRepresentable {
     @Binding var text: String
     var placeholder: String
     var focus: Int
+    /// The last request answered, by this field or one before it.
+    var served: Int
+    var onFocus: (Int) -> Void
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
@@ -14,7 +17,7 @@ struct SearchField: NSViewRepresentable {
         field.controlSize = .large
         field.sendsSearchStringImmediately = true
         field.setAccessibilityLabel(placeholder)
-        context.coordinator.focus = focus
+        context.coordinator.focus = served
         // A new window hands the keyboard to its first field: here that is the composer's to take.
         field.refusesFirstResponder = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak field] in field?.refusesFirstResponder = false }
@@ -26,6 +29,7 @@ struct SearchField: NSViewRepresentable {
         if field.stringValue != text { field.stringValue = text }
         if context.coordinator.focus != focus {
             context.coordinator.focus = focus
+            onFocus(focus)
             DispatchQueue.main.async { field.window?.makeFirstResponder(field) }
             // A sidebar that was hidden is still sliding in.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

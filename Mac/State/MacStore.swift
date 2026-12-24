@@ -119,6 +119,9 @@ final class MacStore {
     var openProjects: Set<String> = []
     @ObservationIgnored private var revealedProject: String?
     var columns = NavigationSplitViewVisibility.automatic
+    var sidebarShown: Bool { columns != .detailOnly }
+    /// Set by the window: no traffic lights then.
+    var fullScreen = false
 
     /// Kept apart from the transcript, so that the menu bar does not follow every word of a reply.
     private(set) var lastReply: String?
@@ -133,6 +136,8 @@ final class MacStore {
     /// The last request the composer answered: one made before it appeared is still due.
     @ObservationIgnored var servedComposerFocus = 0
     var focusSearch = 0
+    /// The last request the search field answered: a sidebar that was hidden makes a new field.
+    @ObservationIgnored var servedSearchFocus = 0
     var toBottom = 0
 
     /// Only for pictures: the message whose hover actions are shown.
@@ -214,6 +219,10 @@ final class MacStore {
         if let project = sidebar.chats.first(where: { $0.id == id })?.projectID { openProjects.insert(project) }
         keyboard.wentElsewhere()
         renaming = id
+    }
+
+    func toggleSidebar() {
+        columns = sidebarShown ? .detailOnly : .all
     }
 
     func showSearch() {

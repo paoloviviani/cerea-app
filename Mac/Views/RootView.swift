@@ -14,6 +14,7 @@ struct MacRootView: View {
             case .signedIn: MainWindow(store: store)
             }
         }
+        .background(WindowChrome(store: store))
         .environment(store)
         .environment(\.textScale, (TextSize(rawValue: textSize) ?? .normal).scale)
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
@@ -28,27 +29,38 @@ struct MacRootView: View {
 
 private struct MainWindow: View {
     @Bindable var store: MacStore
+    @AppStorage("sidebarWidth", store: AppDefaults.current) private var sidebarWidth = Chrome.sidebarWidth
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var width: Binding<Double> {
+        Binding(get: { min(max(sidebarWidth, Chrome.sidebarWidths.lowerBound), Chrome.sidebarWidths.upperBound) },
+                set: { sidebarWidth = $0 })
+    }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $store.columns) {
-            SidebarView(store: store)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 264, max: 380)
-        } detail: {
+        HStack(spacing: 0) {
+            if store.sidebarShown {
+                // Over the content, so that its shadow falls on it.
+                SidebarPanel(store: store, width: width)
+                    .transition(.move(edge: .leading))
+                    .zIndex(1)
+            }
             ChatDetail(store: store)
                 .overlay(alignment: .top) {
-                    if let hint = store.hint { NoticeBar(text: hint) { store.hint = nil } }
-                    else if let notice = store.notice { NoticeBar(text: notice.text) { store.actions.dismissNotice() } }
+                    Group {
+                        if let hint = store.hint { NoticeBar(text: hint) { store.hint = nil } }
+                        else if let notice = store.notice { NoticeBar(text: notice.text) { store.actions.dismissNotice() } }
+                    }
+                    .padding(.top, Chrome.headerHeight)
                 }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.sidebarShown)
+        // The header row is the title bar.
+        .ignoresSafeArea(.container, edges: .top)
+        .background(Color.page)
         .environment(\.showArtifact) { store.shownArtifact = $0 }
         .sheet(item: $store.shownArtifact) { artifact in
             ArtifactSheet(artifact: artifact) { store.shownArtifact = nil }.environment(store)
-        }
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button { store.newChat() } label: { Label(L("New Chat"), systemImage: "square.and.pencil") }
-                    .help(L("New Chat (⌘N)"))
-            }
         }
         .confirmationDialog(L("Delete this chat?"),
                             isPresented: Binding(get: { store.confirmingDelete != nil },

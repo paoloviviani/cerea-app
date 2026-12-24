@@ -609,6 +609,11 @@ private struct Walk {
         store.shownArtifact = nil
         try await wait("the sheet is closed") { window?.attachedSheet == nil }
         try await composerHasKeyboard("after the sheet")
+
+        // The header lies where a title bar would: a click there still reaches its buttons. New Chat
+        // is past the sidebar at its first width, level with the traffic lights.
+        click(Chrome.panelInset + CGFloat(Chrome.sidebarWidth) + 28, Chrome.headerHeight / 2)
+        try await wait("New Chat in the header takes a click") { store.selection == nil }
     }
 
     /// The second run: signed in, on the chat left open, with what was typed.

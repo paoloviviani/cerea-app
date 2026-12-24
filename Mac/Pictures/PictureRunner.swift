@@ -153,7 +153,7 @@ enum PictureRunner {
         let manager = FileManager.default
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         let defaults = UserDefaults.standard
-        for key in ["textSize", "appearance"] { defaults.removeObject(forKey: key) }
+        for key in ["textSize", "appearance", "sidebarWidth"] { defaults.removeObject(forKey: key) }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         await pause(2)
@@ -183,6 +183,9 @@ enum PictureRunner {
                 }
             }
         }
+
+        try await mainWindow(window, store: store, driver: driver, sizes: [("", large), ("-min", small)],
+                             looks: looks, folder: folder)
 
         // Variations: more contrast, larger text.
         let variants: [(String, NSAppearance.Name, Bool, TextSize)] = [
@@ -249,6 +252,35 @@ enum PictureRunner {
         }
 
         NSApp.appearance = nil
+    }
+
+    /// The window's frame and sidebar: shown and hidden, active and not (another window is key).
+    private static func mainWindow(_ window: NSWindow, store: MacStore, driver: SampleDriver,
+                                   sizes: [(String, NSSize)], looks: [(String, NSAppearance.Name)],
+                                   folder: URL) async throws {
+        let other = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 80), styleMask: [.titled],
+                             backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        for (look, appearance) in looks {
+            NSApp.appearance = NSAppearance(named: appearance)
+            for (label, size) in sizes {
+                for hidden in [false, true] {
+                    driver.reset()
+                    await pause(0.15)
+                    resize(window, to: size)
+                    store.select("markdown")
+                    if hidden { store.columns = .detailOnly }
+                    await pause(1.2)
+                    let name = "50-window-\(hidden ? "hidden" : "shown")"
+                    try capture(window, to: folder, name: "\(name)-active-\(look)\(label)")
+                    other.makeKeyAndOrderFront(nil)
+                    await pause(0.8)
+                    try capture(window, to: folder, name: "\(name)-inactive-\(look)\(label)")
+                    other.orderOut(nil)
+                    window.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
     }
 
     private static func resize(_ window: NSWindow, to size: NSSize) {

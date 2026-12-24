@@ -38,8 +38,10 @@ test hooks: `--pictures`, `--e2e` and the sample data are in debug builds only.
 
 ## Look
 Cerea's own design language on native controls: tokens in Cerea's src/styles/tokens.css and docs/dev/design-tokens.md
-(light and dark). Blue is for actions, never for "selected". Native where macOS has an answer: NavigationSplitView with
-a real sidebar material, toolbar, Settings scene, menus, context menus, sheets, popovers, focus rings, SF Symbols.
+(light and dark). Blue is for actions, never for "selected". Native where macOS has an answer: Settings scene, menus,
+context menus, sheets, popovers, focus rings, SF Symbols. The main window's frame is our own, the same on macOS 14 to
+27: a floating sidebar panel (Liquid Glass from macOS 26, the sidebar material before) and a header row in place of the
+title bar and toolbar (`Views/SidebarPanel.swift`, `Views/WindowChrome.swift`, which also places the traffic lights).
 UI text: short, user-side, says "users" not "people", no marketing.
 
 ## The screens (Mac/)
@@ -53,7 +55,7 @@ UI text: short, user-side, says "users" not "people", no marketing.
 
 ## Pictures
 `Cerea --pictures <folder>` writes every screen and state as PNG (light, dark, 1280x800 and minimum size, more
-contrast, larger text) and quits. They are what the window server shows of the app's own windows (no permission
+contrast, larger text; the main window also inactive and without its sidebar) and quits. They are what the window server shows of the app's own windows (no permission
 needed), at the screen's scale: the Mac job adds a 2x virtual display (`scripts/retina-display.m`) and uploads them
 as the `mac-pictures` artifact. The app's own drawing (`cacheDisplay`) is not used: on macOS 26 it loses the glass
 sidebar. Menus and context menus are not pictured; "more contrast" shows the app's colours, not the system controls'.
