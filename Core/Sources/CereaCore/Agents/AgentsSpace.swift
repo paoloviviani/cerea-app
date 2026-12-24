@@ -356,6 +356,7 @@ final class AgentsSpace {
     private func read(_ tree: ComputerTree, _ computer: String) async {
         let client = client
         tree.touched = [:]
+        let marks = views.compactMapValues { $0.ref.computer == computer ? $0.permissions.mark : nil }
         // One given up leaves it to the read that took its place.
         defer { if !Task.isCancelled { tree.touched = nil } }
         let found = await attempt {
@@ -371,6 +372,9 @@ final class AgentsSpace {
             for agent in agents { next[agent.id] = agent }
             for (id, state) in tree.touched ?? [:] { Self.set(state, of: &next[id]) }
             tree.agents = next
+            for (ref, mark) in marks {
+                if let view = views[ref], let record = next[ref.agent] { permissionsSeen(view, record, since: mark) }
+            }
             tree.loaded = true
             tree.failed = false
             let unknown = agents.contains { !linksAsked.contains(AgentRef(computer: computer, agent: $0.id)) }

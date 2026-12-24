@@ -14,6 +14,8 @@ struct AgentPendingSend {
     var unsure = false
     /// What the session's permissions must be set to before it is sent.
     var needs: AgentPermissions?
+    /// `needs` is only because it is not known what the computer has.
+    var doubtful = false
     /// Handed to the server, which has not refused it.
     var posted = false
     /// The command it runs, while it waits for the user's word.
@@ -186,9 +188,10 @@ extension AgentsSpace {
     func readDetail(_ view: SessionView) {
         view.details.run(pacing, every: 2) { [weak self, weak view] in
             guard let self, let view, !closed, !lapsed, !engine.suspended, shown(view) else { return false }
-            let client = client, ref = view.ref
+            let client = client, ref = view.ref, mark = view.permissions.mark
             guard case .success(let detail)? = await attempt({ try await client.agentDetail(ref) }) else { return !closed }
             view.record = detail.agent
+            permissionsSeen(view, detail.agent, since: mark)
             view.cwd = detail.cwd
             view.parent = detail.agent.parentId.map { AgentRef(computer: ref.computer, agent: $0) }
             if trees[ref.computer]?.agents[ref.agent] != nil {

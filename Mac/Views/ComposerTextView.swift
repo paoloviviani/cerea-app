@@ -63,9 +63,13 @@ struct ComposerTextView: NSViewRepresentable {
         view.onPicture = onPicture
         // Disabled where a panel covers it: a request for the keyboard then waits until it is seen again.
         let enabled = context.environment.isEnabled
-        view.isEditable = enabled
-        view.isSelectable = enabled
+        let uncovered = enabled && !view.isEditable
+        if view.isEditable != enabled {
+            view.isEditable = enabled
+            view.isSelectable = enabled
+        }
         if !enabled, let window = view.window, window.firstResponder === view {
+            coordinator.gaveUp = true
             DispatchQueue.main.async {
                 if !view.isEditable, window.firstResponder === view { window.makeFirstResponder(nil) }
             }
@@ -82,7 +86,18 @@ struct ComposerTextView: NSViewRepresentable {
         } else if other {
             coordinator.undo.removeAllActions()
         }
-        if enabled, focus > served {
+        if uncovered, view.window?.firstResponder is TextView {
+            // The user writes elsewhere by now: neither what was asked for meanwhile nor what it had.
+            coordinator.gaveUp = false
+            if focus > served { DispatchQueue.main.async { onFocus(focus) } }
+        } else if uncovered, coordinator.gaveUp, focus <= served {
+            coordinator.gaveUp = false
+            DispatchQueue.main.async {
+                // Only what nobody else has taken.
+                if view.isEditable, let window = view.window, window.firstResponder === window { view.takeKeyboard() }
+            }
+        } else if enabled, focus > served {
+            coordinator.gaveUp = false
             DispatchQueue.main.async {
                 // A field on its way out leaves the request to the next one.
                 guard view.window != nil, view.isEditable else { return }
@@ -100,6 +115,8 @@ struct ComposerTextView: NSViewRepresentable {
         var parent: ComposerTextView
         weak var view: TextView?
         var chat = ""
+        /// It had the keyboard when a panel covered it.
+        var gaveUp = false
         /// The field's own, emptied whenever its text is replaced.
         let undo = UndoManager()
         init(_ parent: ComposerTextView) { self.parent = parent }
