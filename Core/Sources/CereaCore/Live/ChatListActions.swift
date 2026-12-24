@@ -9,12 +9,6 @@ public enum ChatAction: Equatable, Sendable {
 }
 
 extension ChatEngine {
-    /// Every chat of the user's, archived and project ones included. False when it failed.
-    @discardableResult
-    public func deleteAllChats() async -> Bool {
-        await account?.deleteAll() ?? false
-    }
-
     /// Opens the chat on the branch that holds `message`. False when it cannot be shown.
     public func reveal(_ message: String, in conversation: String) async -> Bool {
         await account?.reveal(message, in: conversation) ?? false
@@ -132,21 +126,6 @@ extension Account {
         }
     }
 
-    func deleteAll() async -> Bool {
-        switch await attempt({ try await self.client.deleteAllConversations() }) {
-        case .success:
-            for chat in chats.values where !chat.isNew { chats.removeValue(forKey: chat.id)?.cancel() }
-            openID = openID.flatMap { chats[$0] == nil ? nil : $0 }
-            rows = []
-            searchResults = searchResults.map { _ in [] }
-            chatsChanged()
-            return true
-        case .failure(let error):
-            engine.show(.delete, engine.problem(error))
-            return false
-        case nil: return false
-        }
-    }
 
     func reveal(_ message: String, in id: String) async -> Bool {
         guard openID == id, let chat = chats[id] else { return false }

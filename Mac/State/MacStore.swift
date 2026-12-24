@@ -28,7 +28,6 @@ struct MacActions {
     var regenerateTitle: (String) -> Void = { _ in }
     /// Opens a chat at a message a search found.
     var reveal: (String, String) -> Void = { _, _ in }
-    var deleteAllChats: () -> Void = {}
     /// One thing done to several chats; the answer is the ids it failed for.
     var act: (ChatAction, [String], @escaping ([String]) -> Void) -> Void = { _, _, done in done([]) }
     var search: (String) -> Void = { _ in }
@@ -149,8 +148,10 @@ final class MacStore {
     }
     /// What the pages work with; another one for each sign-in.
     var pages: PageContext? {
-        didSet { if pages !== oldValue { page = nil } }
+        didSet { if pages !== oldValue { page = nil; resourceView.forget() } }
     }
+    /// What is open and typed on the Resources pages.
+    let resourceView = ResourceViewState()
     /// A new chat gets its id from the server after it starts: the views keep their state.
     var renamedChats: [String: String] = [:]
     /// This computer, as the engine sees it. What the user does there goes to `computerActions`.
@@ -407,7 +408,7 @@ extension BlockState {
     }
 }
 
-enum SettingsTab: Hashable { case general, computer, appearance, notifications, about }
+enum SettingsTab: Hashable { case general, computer, chats, appearance, notifications, usage, sharedLinks, about }
 
 /// Whether macOS starts Cerea at login.
 enum LoginItemState: Equatable {

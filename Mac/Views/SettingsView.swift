@@ -12,11 +12,21 @@ struct MacSettingsView: View {
             general.tabItem { Label(L("General"), systemImage: "gearshape") }.tag(SettingsTab.general)
             ComputerSettingsView(store: store)
                 .tabItem { Label(L("This Computer"), systemImage: "laptopcomputer") }.tag(SettingsTab.computer)
+            ChatSettingsView(store: store)
+                .tabItem { Label(L("Chats"), systemImage: "bubble.left") }.tag(SettingsTab.chats)
             look.tabItem { Label(L("Appearance"), systemImage: "circle.lefthalf.filled") }.tag(SettingsTab.appearance)
             notifications.tabItem { Label(L("Notifications"), systemImage: "bell") }.tag(SettingsTab.notifications)
+            if let context = store.pages, context.revision >= 1 {
+                if context.has("usage") {
+                    UsageSettingsView(store: store, context: context)
+                        .tabItem { Label(L("Usage"), systemImage: "gauge") }.tag(SettingsTab.usage)
+                }
+                SharedLinksSettingsView(store: store, context: context)
+                    .tabItem { Label(L("Shared Links"), systemImage: "link") }.tag(SettingsTab.sharedLinks)
+            }
             about.tabItem { Label(L("About"), systemImage: "info.circle") }.tag(SettingsTab.about)
         }
-        .frame(width: 480)
+        .frame(width: 600)
         .environment(\.textScale, (TextSize(rawValue: textSize) ?? .normal).scale)
         .tint(.brandSolid)
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
@@ -44,10 +54,10 @@ struct MacSettingsView: View {
                 }
             }
             startAtLogin
-            if store.phase == .signedIn { DeleteAllChatsSection(store: store) }
+            if let context = store.pages { GeneralAccountSections(context: context) }
         }
         .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(height: 560)
         .onAppear { store.actions.readLoginItem() }
         // The user may have changed it in System Settings.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -121,9 +131,10 @@ struct MacSettingsView: View {
             Section {
                 Toggle(L("Play a sound"), isOn: $store.notifications.sound)
             }
+            if let context = store.pages { BrowserNotificationSections(context: context) }
         }
         .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(height: 560)
     }
 
     private var about: some View {

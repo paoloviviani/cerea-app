@@ -18,6 +18,10 @@ public struct CereaClient: Sendable {
     public let session: SignInSession
     /// Shared by the copies of this value, so by the followers of one client.
     let replyStreams = StreamPlaces()
+    #if DEBUG
+    /// For the app's pictures: answers in place of a server.
+    var stand: (@Sendable (_ method: String, _ path: String, _ query: [String: String]) -> (status: Int, body: String))?
+    #endif
 
     public init(session: SignInSession) { self.session = session }
 
@@ -59,12 +63,29 @@ public struct CereaClient: Sendable {
     /// Sends and refuses what the server refused.
     @discardableResult
     func perform(_ call: Call) async throws -> (Data, HTTPURLResponse) {
+        #if DEBUG
+        if let stand { return try standing(stand, call) }
+        #endif
         let (data, response) = try await session.send(try await request(call))
         guard response.statusCode < 400 else {
             throw APIError.from(status: response.statusCode, data: data, retryAfter: retryAfter(response))
         }
         return (data, response)
     }
+
+    #if DEBUG
+    private func standing(_ stand: @Sendable (String, String, [String: String]) -> (status: Int, body: String),
+                          _ call: Call) throws -> (Data, HTTPURLResponse) {
+        var query: [String: String] = [:]
+        for (name, value) in call.query { query[name] = value }
+        let answer = stand(call.method, call.path.joined(separator: "/"), query)
+        let data = Data(answer.body.utf8)
+        guard let response = HTTPURLResponse(url: session.server, statusCode: answer.status, httpVersion: nil,
+                                             headerFields: nil) else { throw SignInError.unsafeAddress }
+        guard answer.status < 400 else { throw APIError.from(status: answer.status, data: data, retryAfter: nil) }
+        return (data, response)
+    }
+    #endif
 
     func decode<T: Decodable>(_ call: Call) async throws -> T {
         let (data, response) = try await perform(call)

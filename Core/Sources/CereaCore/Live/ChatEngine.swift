@@ -36,6 +36,8 @@ public struct LiveEnvironment {
     /// Why a server did not answer, when the system can tell (a certificate it does not trust).
     public var diagnose: @Sendable (String) async -> LiveSetupProblem? = { _ in nil }
     public var pacing: Pacing = .real
+    /// Where this device is, asked only while the user's setting says to share it.
+    public var deviceLocation: (@MainActor () async -> DeviceLocation?)? = nil
 
     public init(directory: String, downloads: String, deviceName: String, preferences: any LivePreferences,
                 openBrowser: @escaping @MainActor (URL) -> Void) {
@@ -576,6 +578,10 @@ public final class ChatEngine {
             }
         }
         guard let error = error as? APIError else { return .other }
+        return Self.problem(of: error)
+    }
+
+    nonisolated static func problem(of error: APIError) -> LiveProblem {
         switch error.code.known {
         case .model_gone: return .modelGone
         case .message_not_found: return .chatChanged

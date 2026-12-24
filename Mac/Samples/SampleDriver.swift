@@ -52,6 +52,7 @@ final class SampleDriver {
         store.chatsTab = nil
         store.deletingChats = nil
         store.archivingChats = nil
+        store.pages = nil
         store.computer = Samples.computer
         store.computerActions = self
         store.computerLogOpen = false
@@ -135,10 +136,6 @@ final class SampleDriver {
         actions.reveal = { [weak self] chat, message in
             self?.store.select(chat)
             self?.store.scrollTarget = message
-        }
-        actions.deleteAllChats = { [weak self] in
-            self?.store.sidebar.chats = []
-            self?.store.select(nil)
         }
         actions.regenerateTitle = { [weak self] id in self?.chat(id) { $0.title = "A new title for this chat" } }
         actions.act = { [weak self] action, ids, done in

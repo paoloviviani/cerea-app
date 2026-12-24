@@ -79,6 +79,7 @@ public struct Computer: Decodable, Sendable, Identifiable, Redacted {
 
 public struct Settings: Decodable, Equatable, Sendable {
     public struct Notifications: Decodable, Equatable, Sendable {
+        public init() {}
         public var permission: Bool?
         public var agentTurn: Bool?
         public var scheduleRun: Bool?

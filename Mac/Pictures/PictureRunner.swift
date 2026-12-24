@@ -121,7 +121,7 @@ enum PictureRunner {
         }),
     ]
 
-    private static let shots: [Shot] = chatShots + agentShots + fileShots + navShots
+    private static let shots: [Shot] = chatShots + agentShots + fileShots + navShots + resourceShots
 
     /// The panel of the chat that made one of each.
     private static func panel(_ content: PanelContent?) -> (MacStore) -> Void {
@@ -169,6 +169,77 @@ enum PictureRunner {
             store.artifactFills = true
         }),
         Shot(name: "119-not-loaded", prepare: panel(.artifact("gone", version: nil))),
+    ]
+
+    /// A Resources page with sample answers.
+    private static func resources(_ kind: ResourcePage, empty: Bool = false,
+                                  _ then: @escaping (MacStore, PageContext) -> Void = { _, _ in }) -> (MacStore) -> Void {
+        { store in
+            guard let context = SamplePages.context(empty: empty) else { return }
+            store.pages = context
+            store.page = .resources(kind)
+            then(store, context)
+        }
+    }
+
+    private static let resourceShots: [Shot] = [
+        Shot(name: "160-models", prepare: resources(.models)),
+        Shot(name: "161-model-settings", prepare: resources(.models) { store, _ in
+            store.resourceView.openModel = "example/careful"
+        }),
+        Shot(name: "162-assistants", prepare: resources(.models) { store, _ in store.resourceView.modelsTab = .assistants }),
+        Shot(name: "162-assistants-empty", both: false, prepare: resources(.models, empty: true) { store, _ in
+            store.resourceView.modelsTab = .assistants
+        }),
+        Shot(name: "163-assistant-form", prepare: resources(.models) { store, context in
+            store.resourceView.modelsTab = .assistants
+            store.resourceView.assistantForm = AssistantForm(id: nil, form: ResourceForm(context,
+                CustomModelDraft(name: "Menu helper", baseModelID: "example/swift-mini",
+                                 instructions: "You are a menu planner.")))
+        }),
+        Shot(name: "164-instructions", both: false, prepare: resources(.models) { store, _ in
+            store.resourceView.modelsTab = .instructions
+        }),
+        Shot(name: "165-connectors", prepare: resources(.connectors)),
+        Shot(name: "166-connectors-empty", both: false, prepare: resources(.connectors, empty: true)),
+        Shot(name: "167-connector-detail", prepare: resources(.connectors) { store, _ in
+            store.resourceView.openConnector = "connector:tracker"
+        }),
+        Shot(name: "168-connector-add", prepare: resources(.connectors) { store, context in
+            var draft = ConnectorDraft()
+            draft.name = "Wiki"
+            draft.url = "https://wiki.example.org/mcp"
+            draft.kind = .ownApp
+            store.resourceView.connectorForm = ConnectorForm(id: nil, before: ConnectorDraft(),
+                                                             form: ResourceForm(context, draft))
+        }),
+        Shot(name: "169-computers", both: false, prepare: resources(.connectors), after: { scroll($0, to: 1) }),
+        Shot(name: "170-knowledge", prepare: resources(.knowledge)),
+        Shot(name: "171-knowledge-empty", both: false, prepare: resources(.knowledge, empty: true)),
+        Shot(name: "172-knowledge-base", settle: 1.2, prepare: resources(.knowledge) { store, context in
+            store.resourceView.model(context, "knowledge") { KnowledgePageModel($0) }.show("kb1")
+        }),
+        Shot(name: "173-knowledge-sharing", both: false, settle: 1.2, prepare: resources(.knowledge) { store, context in
+            store.resourceView.model(context, "knowledge") { KnowledgePageModel($0) }.show("kb1")
+        }, after: { scroll($0, to: 1) }),
+        Shot(name: "174-knowledge-new", prepare: resources(.knowledge) { store, context in
+            store.resourceView.knowledgeForm = KnowledgeForm(form: ResourceForm(context, KnowledgeBaseDraft()),
+                                                             files: [URL(fileURLWithPath: "/tmp/protocol.pdf")])
+        }),
+        Shot(name: "175-memory", prepare: resources(.memory)),
+        Shot(name: "176-memory-empty", both: false, prepare: resources(.memory, empty: true)),
+        Shot(name: "177-skills", prepare: resources(.skills)),
+        Shot(name: "178-skill", prepare: resources(.skills) { store, context in
+            let page = store.resourceView.model(context, "skills") { SkillsPageModel($0) }
+            Task { @MainActor in await page.load(); await page.show("s1") }
+        }),
+        Shot(name: "179-skill-new", both: false, prepare: resources(.skills) { store, context in
+            store.resourceView.skillForm = SkillForm(id: nil, form: ResourceForm(context, SkillsPageModel.template))
+        }),
+        Shot(name: "180-agents", prepare: resources(.agents)),
+        Shot(name: "181-agents-reviewer", both: false, prepare: resources(.agents), after: { scroll($0, to: 0.5) }),
+        Shot(name: "182-agents-connectors", both: false, prepare: resources(.agents), after: { scroll($0, to: 1) }),
+        Shot(name: "183-review-log", prepare: resources(.agents) { store, _ in store.resourceView.showsReviewLog = true }),
     ]
 
     private static let chatShots: [Shot] = [
@@ -389,6 +460,14 @@ enum PictureRunner {
                 }
                 store.loginItem = .off
                 store.loginItemRefused = false
+                store.pages = SamplePages.context()
+                for (name, tab) in [("chats", SettingsTab.chats), ("general", .general), ("notifications", .notifications),
+                                    ("usage", .usage), ("shared-links", .sharedLinks)] {
+                    store.settingsTab = tab
+                    await pause(1.0)
+                    try capture(settings, to: folder, name: "185-settings-\(name)-\(look)")
+                }
+                store.pages = nil
                 store.settingsTab = .computer
                 for (name, state) in Samples.computerStates {
                     store.computer = state

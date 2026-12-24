@@ -34,6 +34,7 @@ final class LiveDriver {
         environment.diagnose = { await LiveSystem.diagnose($0) }
         environment.pasted = system.pasted
         environment.quarantine = { try LiveSystem.quarantine($0) }
+        environment.deviceLocation = { await LocationReader.shared.read() }
         environment.forgetAccount = { system.forgetNotifications() }
         environment.returnUnsent = { texts in
             for unsent in texts { store.drafts.giveBack(unsent.text, to: unsent.chatID) }
@@ -174,14 +175,6 @@ final class LiveDriver {
             self?.store.select(chat)
             Task { @MainActor in
                 if await engine.reveal(message, in: chat), self?.store.selection == chat { self?.store.scrollTarget = message }
-            }
-        }
-        actions.deleteAllChats = { [weak self] in
-            Task { @MainActor in
-                if await engine.deleteAllChats() {
-                    self?.store.drafts = Drafts()
-                    self?.store.select(nil)
-                }
             }
         }
         actions.act = { [weak self] action, ids, done in

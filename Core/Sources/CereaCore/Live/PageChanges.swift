@@ -1,0 +1,29 @@
+#if os(macOS) || os(Linux)
+import Foundation
+
+/// What a page changed that the chats show too.
+extension ChatEngine {
+    func adopt(_ settings: Settings) {
+        guard let account else { return }
+        account.settings = settings
+        changed()
+    }
+
+    func rereadChoices() {
+        guard let account else { return }
+        Task { await account.readChoices() }
+    }
+
+    func forgetAllChats() {
+        guard let account else { return }
+        for chat in account.chats.values { chat.cancel() }
+        account.chats = [:]
+        account.openID = nil
+        account.rows = []
+        account.searchResults = nil
+        account.approvals = []
+        changed()
+        account.refreshList()
+    }
+}
+#endif

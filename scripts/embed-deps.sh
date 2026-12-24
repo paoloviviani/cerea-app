@@ -40,7 +40,8 @@ identifier=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Conten
 find "$app/Contents/MacOS" -type f -name '*.dylib' -exec codesign "${sign[@]}" {} \;
 codesign "${sign[@]}" --identifier "$identifier.galopin" "$galopin"
 codesign --verify --strict "$node/bin/node" || die "Node's own signature no longer verifies"
-codesign "${sign[@]}" ${runtime[@]+"${runtime[@]}"} "$app"
+# The app keeps the rights its build gave it, such as reading the location.
+codesign "${sign[@]}" --preserve-metadata=entitlements ${runtime[@]+"${runtime[@]}"} "$app"
 
 codesign --verify --strict "$galopin"
 # macOS remembers permissions by this requirement: with our certificate it stays the same in every build.

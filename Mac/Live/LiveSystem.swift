@@ -162,8 +162,10 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
         try file.setResourceValues(values)
     }
 
-    func open(_ url: URL) {
-        if Self.opens.contains(url.pathExtension.lowercased()) { NSWorkspace.shared.open(url) }
+    func open(_ url: URL) { Self.openDownloaded(url) }
+
+    static func openDownloaded(_ url: URL) {
+        if opens.contains(url.pathExtension.lowercased()) { NSWorkspace.shared.open(url) }
         else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
     }
 

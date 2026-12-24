@@ -206,7 +206,11 @@ struct ComposerTextView: NSViewRepresentable {
         private func take(_ board: NSPasteboard) -> Bool {
             let found = files(board)
             if !found.isEmpty { onFiles(found); return true }
-            guard board.string(forType: .string) == nil else { return false }
+            if let text = board.string(forType: .string) {
+                // A long paste is a file, as in the web interface, unless the user chose otherwise.
+                if LongPaste.attaches(text) { onPicture(Data(text.utf8), LongPaste.fileName(text)); return true }
+                return false
+            }
             if let png = board.data(forType: .png) ?? board.data(forType: .tiff)
                 .flatMap({ NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }) {
                 onPicture(png, L("Pasted picture.png"))
