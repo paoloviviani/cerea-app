@@ -44,11 +44,11 @@ extension Samples {
             SearchHit(title: "Quotas that people understand", url: URL(string: "https://blog.example.net/quotas")!),
         ]
         search.startsOpen = true
-        var code = tool("w4", "execute_code", .executeCode, "", state: .running)
+        var code = tool("w4", "execute_code", .runCode, "", state: .running)
         code.progress = LiveProgress(done: 3, total: 8, lines: ["reading contract.pdf", "page 3 of 8"])
         code.nested = [tool("n1", "read_file", .readFile, "contract.pdf"),
                        tool("n2", "search_files", .searchFiles, "retry")]
-        var writing = tool("w5", "create_artifact", .other, "", state: .running)
+        var writing = tool("w5", "create_artifact", .createArtifact, "", state: .running)
         writing.step = nil
         writing.writingBytes = 12_600
         return TranscriptState(messages: [
@@ -58,7 +58,7 @@ extension Samples {
                 .tool(search),
                 .markdown("Most gateways use three layers【https://docs.example.org/limits】. I am checking the contract."),
                 .tool(tool("w2", "read_file", .readFile, "contract.pdf")),
-                .tool(tool("w3", "fetch_url", .fetchURL, "docs.example.org", state: .failed)),
+                .tool(tool("w3", "fetch_url", .webRead, "docs.example.org", state: .failed)),
                 .tool(code),
                 .tool(writing),
             ]),
