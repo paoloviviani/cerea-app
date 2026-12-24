@@ -12,6 +12,15 @@ final class ChatMessageTests: XCTestCase {
         XCTAssertEqual(html.components(separatedBy: "<ul>").count, html.components(separatedBy: "</ul>").count, html)
     }
 
+    func testALongTextWithManyLinksIsCopiedQuickly() {
+        let text = String(repeating: "see [a page](https://example.com/x) and more words here. ", count: 8000)
+        let start = Date()
+        let html = RichText.html(text)
+        // Under a second here; searching the rest again after each link took about ten.
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+        XCTAssertEqual(html.components(separatedBy: "<a href=").count, 8001)
+    }
+
     func testRichTextTable() {
         let html = RichText.html("| a | b |\n|---|---|\n| <x> | 2 |")
         XCTAssertTrue(html.contains("<th>a</th>"), html)
