@@ -136,8 +136,8 @@ the local file read. The bundle id prefix is at the top of `project.yml`.
 swift test --package-path Core      # macOS or Linux
 ```
 
-GitHub Actions (`.github/workflows/app.yml`) runs these tests, builds both apps, pictures the Mac
-app's screens, walks through it against a real Cerea, and zips it for Apple silicon and Intel
+GitHub Actions (`.github/workflows/app.yml`) runs these tests, builds both apps, loads hostile pages in
+the sealed view, pictures the Mac app's screens, walks through it against a real Cerea, and zips it for Apple silicon and Intel
 (artifact `Cerea-mac`). See [docs/mac-app.md](docs/mac-app.md).
 
 ## Layout
@@ -146,6 +146,7 @@ app's screens, walks through it against a real Cerea, and zips it for Apple sili
 Core/       CereaCore package: API client, sign-in, the Mac app's state and logic, and their tests
 Mac/        the Mac app's screens
 Shared/     the sealed web view
+MacTests/   the sealed web view against hostile pages (macOS)
 Sources/    the iPhone and iPad app
 Resources/  asset catalog
 docs/       how the Mac app, the API client and the sign-in work
