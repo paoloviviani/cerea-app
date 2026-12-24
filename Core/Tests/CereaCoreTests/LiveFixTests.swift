@@ -88,6 +88,31 @@ final class SendFixTests: LiveFixCase {
         XCTAssertEqual(engine.state.composer.modelID, "m1")
     }
 
+    /// The first message with a model of the user's own chosen, written while those are being read.
+    private func sendBeforeTheOwnModelsAreRead() async {
+        chats.customModels = [["id": "c9", "name": "Mine", "baseModelId": "m1"]]
+        let gate = await held("custom") { self.engine.submitServer(self.fake.issuer) }
+        defer { gate.signal() }
+        await until { $0.phase == .signedIn && !$0.composer.models.isEmpty }
+        engine.open(nil)
+        engine.selectModel("custom:c9")
+        XCTAssertTrue(engine.send("first"))
+        await until { !$0.composer.streaming && Self.texts($0) == ["first", "Hello world."] }
+    }
+
+    func testAChosenModelOfTheUsersOwnIsReadBeforeTheFirstMessage() async throws {
+        await sendBeforeTheOwnModelsAreRead()
+        XCTAssertEqual(chats.made, ["custom:c9"])
+        XCTAssertEqual(count("GET /custom-models"), 2)
+    }
+
+    func testAModelOfTheUsersOwnThatCannotBeReadIsNotReplaced() async throws {
+        // Both reads of them fail: the one after signing in, and the one before the message.
+        chats.customFailures = 2
+        await sendBeforeTheOwnModelsAreRead()
+        XCTAssertEqual(chats.made, ["custom:c9"])
+    }
+
     /// B1: and the same for the first message of a new chat.
     func testAFailedFirstMessageDoesNotBlockTheNewChat() async throws {
         await signIn()

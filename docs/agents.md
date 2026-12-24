@@ -44,13 +44,16 @@ Everything read with one sign-in is in one `AgentsSpace`, dropped whole with it.
 - A prompt never runs under looser permissions than the last choice, unless the user sends it
   knowing that. A new session's permissions are set before its first message. A message written
   while permissions are being set, or after one held for them, waits for them too; a later choice
-  replaces the one a message waits for. Requests for permissions go one after another.
+  replaces the one a message waits for, also one whose arrival is not known. It is looked at again
+  just before the post. Requests for permissions go one after another; only the answer to the last
+  says where the session stands. A refused one puts back what the computer last took.
 - If they are not taken, the message is kept as not sent (`LiveProblem.permissionsNotSet`); Try
   Again sets them first. If the sign-in lapses meanwhile, it is kept as not sent too.
 - A computer with no permissions setting (an old galopin: `not_supported_by_computer`, and the
   session names no `permissions`) can never take them. What waits is held once
   (`LiveProblem.noPermissionsSetting`); Try Again sends anyway, and later messages of that session
-  are not held. A computer that names no permissions is asked for them only when Plan or Ask was
+  are not held. Once the session names its `permissions` (galopin was updated), Try Again asks for
+  them first. A computer that names no permissions is asked for them only when Plan or Ask was
   chosen.
 - `plan` is the mode a new session starts with under Plan, `build` under the others, else the
   computer's first.

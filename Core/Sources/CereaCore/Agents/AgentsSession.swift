@@ -52,13 +52,7 @@ final class SessionView {
     var pending: [AgentPendingSend] = []
     /// The send before the next one.
     var sending: Task<Void, Never>?
-    /// The last request for permissions, and how many there were.
-    var changing: Task<Void, Never>?
-    var asked = 0
-    /// Permissions chosen that the next message still has to wait for.
-    var choice: AgentPermissions?
-    /// The computer has no permissions setting, and a message was held to say so.
-    var noSetting = false
+    var permissions = PermissionRequests()
     var loadingEarlier = false
     var earlierFailed = false
 

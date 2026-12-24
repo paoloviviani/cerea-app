@@ -15,6 +15,8 @@ final class Account {
     var me: Me?
     var models: [ChatModel] = []
     var customModels: [CustomModel] = []
+    /// None in the list then means there are none.
+    var customModelsRead = false
     var settings: Settings?
     var projects: [Project] = []
     var connectors: [Connector] = []
@@ -145,6 +147,7 @@ final class Account {
         }
         if case .success(let page) = await attempt({ try await self.all { try await self.client.customModels(cursor: $0) } }) {
             customModels = page
+            customModelsRead = true
             changed()
         }
         if case .success(let found) = await attempt({ try await self.client.settings() }) {
@@ -169,6 +172,14 @@ final class Account {
             switch await attempt({ try await self.all { try await self.client.models(cursor: $0) } }) {
             case .success(let page): models = page
             case .failure(let error): problem = engine.problem(error)
+            case nil: return .other
+            }
+        }
+        if !customModelsRead, draftModel?.hasPrefix("custom:") == true {
+            // Where this fails, the chosen id is used as it is.
+            switch await attempt({ try await self.all { try await self.client.customModels(cursor: $0) } }) {
+            case .success(let page): (customModels, customModelsRead) = (page, true)
+            case .failure(let error): _ = engine.problem(error)
             case nil: return .other
             }
         }

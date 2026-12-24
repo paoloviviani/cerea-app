@@ -82,7 +82,9 @@ extension Account {
 
     var defaultModel: String? {
         let known = Set(models.map(\.id) + customModels.map { "custom:" + $0.id })
-        if let chosen = draftModel, models.isEmpty || known.contains(chosen) { return chosen }
+        // One of the user's own that is not read yet, or could not be, is still the one chosen.
+        if let chosen = draftModel, known.contains(chosen)
+            || (chosen.hasPrefix("custom:") ? !customModelsRead : models.isEmpty) { return chosen }
         return settings?.defaultModelId ?? models.first { $0.isDefault == true }?.id ?? models.first?.id
     }
 
@@ -445,7 +447,9 @@ extension Account {
     /// The new chat on the server, with the choices made for it. Nil when it is made.
     private func make(_ chat: Chat) async -> LiveProblem? {
         // Written before the choices were read, just after signing in: with the user's own model, not a guess.
-        if draftModel == nil || !models.isEmpty, models.isEmpty || settings == nil {
+        let custom = draftModel?.hasPrefix("custom:") == true
+        if draftModel == nil || custom || !models.isEmpty,
+           models.isEmpty || settings == nil || custom && !customModelsRead {
             if let problem = await readModels() { return problem }
         }
         guard let model = defaultModel else {

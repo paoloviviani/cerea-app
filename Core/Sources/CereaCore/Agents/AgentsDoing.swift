@@ -11,6 +11,33 @@ struct UnsureStart {
     var before: Set<String>
 }
 
+/// A session's permissions between the user's choices and the computer's answers.
+struct PermissionRequests {
+    /// The last request, done when it is answered. They go one after another.
+    var last: Task<Void, Never>?
+    private var made = 0
+    private var answered = 0
+    /// The last the computer is known to have, to go back to.
+    var confirmed: Open<AgentPermissionWire>?
+    /// Chosen and not answered: what the next message waits for.
+    var choice: AgentPermissions?
+    /// The computer has no permissions setting, and a message was held to say so.
+    var noSetting = false
+
+    /// The number of a new request. `shown` is the computer's own while none is under way.
+    mutating func begin(shown: Open<AgentPermissionWire>?) -> Int {
+        if answered == made { confirmed = shown }
+        made += 1
+        return made
+    }
+
+    /// Whether no later one was made: only that one's answer says where the session stands.
+    mutating func end(_ number: Int) -> Bool {
+        answered = number
+        return number == made
+    }
+}
+
 extension AgentsSpace {
     // MARK: Sending
 
@@ -40,7 +67,8 @@ extension AgentsSpace {
         pending.attached = view.attachments
         // One written while permissions are being set, or after a message that was held for them,
         // waits for them too.
-        pending.needs = lacksSetting(view) ? nil : view.choice ?? view.pending.last { $0.needs != nil }?.needs
+        let held = view.pending.last { $0.needs != nil && (!$0.posted || $0.problem != nil) }
+        pending.needs = lacksSetting(view) ? nil : view.permissions.choice ?? held?.needs
         // Sent: the files the app made for this are no longer needed, their uploads are.
         for attachment in view.attachments where attachment.temporary {
             try? FileManager.default.removeItem(at: attachment.file)
@@ -62,10 +90,11 @@ extension AgentsSpace {
         }
     }
 
-    private func set(_ id: String, _ view: SessionView, problem: LiveProblem?, unsure: Bool = false) {
+    /// `unsure` nil leaves what is known of whether it arrived.
+    private func set(_ id: String, _ view: SessionView, problem: LiveProblem, unsure: Bool? = nil) {
         guard let i = view.pending.firstIndex(where: { $0.id == id }) else { return }
         view.pending[i].problem = problem
-        view.pending[i].unsure = unsure
+        if let unsure { view.pending[i].unsure = unsure }
         changed()
     }
 
@@ -109,26 +138,33 @@ extension AgentsSpace {
         return pending.text
     }
 
-    private func post(_ id: String, _ view: SessionView) async {
-        guard view.pending.contains(where: { $0.id == id && $0.confirm == nil }), !view.has(id) else { return }
-        // Not before what it needs is set, by the last choice made.
-        var ready: AgentPendingSend?
-        while ready == nil {
-            await view.changing?.value
+    /// The message, once what it needs is set, by the last choice made. Nil when it is not to go.
+    private func cleared(_ id: String, _ view: SessionView) async -> AgentPendingSend? {
+        while true {
+            await view.permissions.last?.value
             // Held meanwhile: it says why, and waits for the user.
-            guard !closed, let pending = view.pending.first(where: { $0.id == id }), pending.problem == nil else { return }
-            guard !lapsed else { return set(id, view, problem: .other) }
-            guard let wanted = pending.needs else { ready = pending; continue }
-            guard let done = await ask(wanted, of: view, for: id).value else { return }
+            guard !closed, let pending = view.pending.first(where: { $0.id == id }), pending.problem == nil else { return nil }
+            guard !lapsed else {
+                set(id, view, problem: .other)
+                return nil
+            }
+            guard let wanted = pending.needs else { return pending }
+            guard let done = await ask(wanted, of: view, for: id).value else { return nil }
             switch done {
             case .success: refreshTree(view.ref.computer)
             case .failure(let error): show(.setting, error: error)
             }
         }
-        guard let pending = ready else { return }
+    }
+
+    private func post(_ id: String, _ view: SessionView) async {
+        guard view.pending.contains(where: { $0.id == id && $0.confirm == nil }), !view.has(id) else { return }
         let client = client, ref = view.ref
         var command: (name: String, arguments: String, templateHash: String?)?
-        if let typed = Self.command(pending.text) {
+        repeat {
+            guard let pending = await cleared(id, view) else { return }
+            command = nil
+            guard let typed = Self.command(pending.text) else { break }
             var known = view.commands?.first { $0.name == typed.name }
             // A name that is not held may be new.
             if known == nil {
@@ -155,11 +191,12 @@ extension AgentsSpace {
                 }
                 command = (typed.name, typed.arguments, known.templateHash)
             }
-        }
+            // Permissions may have been chosen while the list was read.
+        } while view.pending.contains { $0.id == id && ($0.needs != nil || $0.problem != nil) }
         // Withdrawn meanwhile.
         guard let i = view.pending.firstIndex(where: { $0.id == id }) else { return }
         view.pending[i].posted = true
-        let run = command
+        let pending = view.pending[i], run = command
         let sent = await attempt {
             try await client.sendToAgent(ref, text: run == nil ? pending.text : nil, command: run, messageID: id,
                                          uploads: pending.uploads)
@@ -171,7 +208,7 @@ extension AgentsSpace {
         case .failure(let error):
             guard Self.unsure(error) else {
                 if let i = view.pending.firstIndex(where: { $0.id == id }) { view.pending[i].posted = false }
-                set(id, view, problem: Self.sendProblem(error))
+                set(id, view, problem: Self.sendProblem(error), unsure: false)
                 return show(.send, error: error)
             }
             // It may have arrived: look before saying that it did not.
@@ -200,15 +237,29 @@ extension AgentsSpace {
     }
 
     func retry(_ id: String, of ref: AgentRef) {
-        guard !lapsed, let view = views[ref], let pending = view.pending.first(where: { $0.id == id }),
-              pending.problem != nil else { return }
-        set(id, view, problem: nil)
+        guard !lapsed, let view = views[ref], let i = view.pending.firstIndex(where: { $0.id == id }),
+              view.pending[i].problem != nil else { return }
+        view.pending[i].problem = nil
+        // A choice made from here on is what it goes under.
+        view.pending[i].posted = false
+        // The user was told that there is no setting, and sends it all the same.
+        if lacksSetting(view) { view.pending[i].needs = nil }
+        let unsure = view.pending[i].unsure
+        changed()
         let previous = view.sending
         view.sending = Task { [weak self, weak view] in
             await previous?.value
             guard let self, let view, !closed else { return }
-            if pending.unsure, await arrived(id, view, waits: [0]) { return }
-            if let i = view.pending.firstIndex(where: { $0.id == id }) { view.pending[i].posted = false }
+            if unsure, await arrived(id, view, waits: [0]) {
+                // It is there: nothing holds it any more.
+                if let i = view.pending.firstIndex(where: { $0.id == id }) {
+                    view.pending[i].problem = nil
+                    view.pending[i].needs = nil
+                    view.pending[i].posted = true
+                    changed()
+                }
+                return
+            }
             await post(id, view)
         }
     }
@@ -370,23 +421,20 @@ extension AgentsSpace {
 
     func setPermissions(_ permissions: AgentPermissions, of ref: AgentRef) {
         guard !lapsed, let view = views[ref], let before = record(ref) ?? view.record else { return }
-        if !lacksSetting(view) {
-            view.choice = permissions
-            // What has not gone out yet goes under this choice, not an earlier one.
-            for i in view.pending.indices where view.pending[i].needs != nil || !view.pending[i].posted {
-                view.pending[i].needs = permissions
-            }
+        let lacking = lacksSetting(view)
+        if !lacking { view.permissions.choice = permissions }
+        // Whatever goes, or goes again, goes under this choice, not an earlier one. Where there is no
+        // setting, only what still waits for one is told.
+        for i in view.pending.indices where !lacking || view.pending[i].needs != nil {
+            view.pending[i].needs = permissions
         }
+        let asked = ask(permissions, of: view, for: nil)
         // A computer that names none is not shown as having taken one.
         if before.permissions != nil { edit(ref) { $0.permissions = Open(Self.wire(permissions)) } }
         changed()
-        let asked = ask(permissions, of: view, for: nil)
         Task { [weak self] in
             guard let done = await asked.value, let self else { return }
-            if case .failure(let error) = done {
-                edit(ref) { $0.permissions = before.permissions }
-                show(.setting, error: error)
-            }
+            if case .failure(let error) = done { show(.setting, error: error) }
             refreshTree(ref.computer)
             readDetail(view)
             changed()
@@ -395,7 +443,7 @@ extension AgentsSpace {
 
     /// Whether the computer has said that it cannot set permissions, and the user was told.
     private func lacksSetting(_ view: SessionView) -> Bool {
-        view.noSetting && (record(view.ref) ?? view.record)?.permissions == nil
+        view.permissions.noSetting && (record(view.ref) ?? view.record)?.permissions == nil
     }
 
     /// Asks the computer for permissions, one request after another, so that it ends with the last
@@ -403,26 +451,34 @@ extension AgentsSpace {
     /// choice made in the session (`only` nil), else the one that asked. Nil when the account is gone.
     private func ask(_ wanted: AgentPermissions, of view: SessionView,
                      for only: String?) -> Task<Result<Void, any Error>?, Never> {
-        let previous = view.changing
-        view.asked += 1
-        let number = view.asked
+        let previous = view.permissions.last
+        let number = view.permissions.begin(shown: (record(view.ref) ?? view.record)?.permissions)
         let client = client, ref = view.ref, wire = Self.wire(wanted)
         let task = Task { [weak self] () -> Result<Void, any Error>? in
             await previous?.value
-            guard let self, let done = await attempt({
+            guard let self else { return nil }
+            let done = await attempt({
                 try await client.updateAgent(ref, field: "permissions", value: .string(wire.rawValue))
-            }) else { return nil }
-            if number == view.asked { view.choice = nil }
+            })
+            let newest = view.permissions.end(number)
+            if case .success? = done { view.permissions.confirmed = Open(wire) }
+            // An earlier answer changes nothing: the last choice is still to be answered.
+            guard newest else { return done }
+            // What was not taken is not shown.
+            if let confirmed = view.permissions.confirmed { edit(ref) { $0.permissions = confirmed } }
             switch done {
             case .success:
-                edit(ref) { $0.permissions = Open(wire) }
+                view.permissions.choice = nil
                 for i in view.pending.indices where view.pending[i].needs == wanted { view.pending[i].needs = nil }
-            case .failure(let error): notTaken(wanted, view, error, only: only)
+            case .failure(let error):
+                view.permissions.choice = nil
+                notTaken(wanted, view, error, only: only)
+            case nil: return nil
             }
             changed()
             return done
         }
-        view.changing = Task { _ = await task.value }
+        view.permissions.last = Task { _ = await task.value }
         return task
     }
 
@@ -433,17 +489,13 @@ extension AgentsSpace {
         let record = record(view.ref) ?? view.record
         // No setting to hold the agent to: said once, and then the user decides.
         if (error as? APIError)?.code.known == .not_supported_by_computer, let record, record.permissions == nil {
-            var held = false
-            for i in view.pending.indices where view.pending[i].confirm == nil {
-                if view.pending[i].needs != nil, waiting(view.pending[i]) {
-                    view.pending[i].problem = .noPermissionsSetting
-                    held = true
-                }
-                view.pending[i].needs = nil
+            // They go on needing it: the computer may have the setting by the next try.
+            for i in view.pending.indices where view.pending[i].needs != nil && waiting(view.pending[i]) {
+                view.pending[i].problem = .noPermissionsSetting
+                view.permissions.noSetting = true
             }
-            view.noSetting = held
             // Nothing to say it on yet: the next message says it.
-            view.choice = held ? nil : wanted
+            view.permissions.choice = view.permissions.noSetting ? nil : wanted
             return
         }
         var problem = Self.sendProblem(error)

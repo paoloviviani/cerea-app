@@ -46,10 +46,14 @@ final class FakeChats: @unchecked Sendable {
     private(set) var posts: [String] = []
     private(set) var stops: [String] = []
     private(set) var answers: [String] = []
+    /// The models asked for by the chats that were made.
+    private(set) var made: [String] = []
+    var customModels: [[String: Any]] = []
+    var customFailures = 0
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
-    /// Holds the next call of this kind: "messages", "post", "patch", "create", "models".
+    /// Holds the next call of this kind: "messages", "post", "patch", "create", "models", "custom".
     func hold(_ kind: String, arrived: @escaping @Sendable () -> Void) -> DispatchSemaphore {
         let hold = Hold(arrived: arrived)
         locked { holds[kind] = hold }
@@ -126,6 +130,7 @@ final class FakeChats: @unchecked Sendable {
             return .json(json(["items": locked { chats.filter { q == nil || $0.title.contains(q!) }.map { conversation($0.id, $0.title) } }]))
         case ("POST", 1, "conversations"):
             let made = json(locked {
+                self.made.append(body["model"] as? String ?? "")
                 next += 1
                 let id = "new\(next)"
                 chats.insert((id, "A new chat"), at: 0)
@@ -189,7 +194,13 @@ final class FakeChats: @unchecked Sendable {
             return .json(json(["items": [["id": "m1", "name": "Model One", "isDefault": true,
                                           "abilities": ["reasoningEfforts": ["low", "high"]]]]]))
         case ("GET", 1, "settings"): return .json("{}")
-        case ("GET", 1, "projects"), ("GET", 1, "connectors"), ("GET", 1, "custom-models"): return .json(#"{"items":[]}"#)
+        case ("GET", 1, "projects"), ("GET", 1, "connectors"): return .json(#"{"items":[]}"#)
+        case ("GET", 1, "custom-models"):
+            wait("custom")
+            if locked({ let fail = customFailures > 0; if fail { customFailures -= 1 }; return fail }) {
+                return problem(500, "internal")
+            }
+            return .json(json(["items": locked { customModels }]))
         case ("GET", 1, "events"):
             var reply = FakeCerea.Reply(headers: ["Content-Type: text/event-stream"])
             reply.stream = { out in

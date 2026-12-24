@@ -726,6 +726,95 @@ final class AgentsReviewTests: AgentsEngineCase {
         XCTAssertTrue(sends.isEmpty)
     }
 
+    func testAChoiceMadeWhileTheCommandsAreReadIsSetBeforeThePost() async throws {
+        let listing = DispatchSemaphore(value: 0), setting = DispatchSemaphore(value: 0)
+        agents.commands = [command("ship", "h1")]
+        agents.gates["GET /agents/commands"] = listing
+        agents.gates["PATCH /agents"] = setting
+        serve(); make()
+        await openSession()
+        XCTAssertTrue(engine.send("/ship", to: ref))
+        await wait("the list") { !agents.calls("GET /agents/commands").isEmpty }
+        engine.setPermissions(.plan, of: ref)
+        listing.signal()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(sends.isEmpty, "Plan is not answered yet")
+        setting.signal()
+        await wait("sent") { sends.count == 1 }
+    }
+
+    func testRefusedChoicesGoBackToWhatTheComputerHas() async throws {
+        agents.agents["c1"]![0]["permissions"] = "allow"
+        serve(); make()
+        await openSession()
+        await until { $0.open?.permissions == .allow }
+        // Nothing can be read either: what is shown is what the engine put back.
+        agents.edit { $0.refuse = self.refusedOnce }
+        engine.setPermissions(.plan, of: ref)
+        engine.setPermissions(.ask, of: ref)
+        XCTAssertEqual(engine.state.open?.permissions, .ask)
+        await wait("both") { asked.count == 2 }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(engine.state.open?.permissions, .allow)
+    }
+
+    func testAnEarlierAnswerDoesNotFreeAMessageThatWaitsForTheLast() async throws {
+        let gates = (0..<3).map { _ in DispatchSemaphore(value: 0) }
+        agents.gates["PATCH /agents"] = gates[0]
+        serve(); make()
+        await openSession()
+        engine.setPermissions(.plan, of: ref)
+        XCTAssertTrue(engine.send("Look only", to: ref))
+        engine.setPermissions(.ask, of: ref)
+        engine.setPermissions(.plan, of: ref)
+        for i in 0..<3 {
+            await wait("request \(i)") { asked.count == i + 1 }
+            agents.edit {
+                if i < 2 { $0.gates["PATCH /agents"] = gates[i + 1] }
+                else { $0.fail["PATCH /agents"] = self.refusedOnce }
+            }
+            gates[i].signal()
+        }
+        await until { _ in notSent == [.permissionsNotSet] }
+        XCTAssertTrue(sends.isEmpty)
+    }
+
+    func testAHeldMessageAsksFirstOnceTheComputerHasTheSetting() async throws {
+        agents.noPermissions = true
+        agents.fail["PATCH /agents"] = notSetting
+        serve(); make()
+        await start("Look only", .plan)
+        await until { _ in notSent == [.noPermissionsSetting] }
+        // galopin is updated: the session now names its permissions.
+        agents.edit { $0.agents["c1"]![$0.agents["c1"]!.count - 1]["permissions"] = "allow" }
+        engine.reload()
+        await until { $0.open?.permissions == .allow }
+        engine.retry(try XCTUnwrap(engine.state.open?.messages.last?.id), of: ref(of: engine.state))
+        await wait("sent") { sends.count == 1 }
+        XCTAssertEqual(asked, ["deny", "deny"])
+    }
+
+    func testAChoiceReachesAMessageWhoseArrivalIsNotKnown() async throws {
+        agents.fail["POST /agents/messages"] = .init(status: 504, code: "computer_did_not_answer")
+        serve(); make()
+        await openSession()
+        XCTAssertTrue(engine.send("Look only", to: ref))
+        await until { _ in notSent == [.offline] }
+        let gate = DispatchSemaphore(value: 0)
+        agents.edit {
+            $0.gates["PATCH /agents"] = gate
+            $0.fail["PATCH /agents"] = self.refusedOnce
+        }
+        engine.setPermissions(.plan, of: ref)
+        engine.retry(try XCTUnwrap(engine.state.open?.messages.last?.id), of: ref)
+        gate.signal()
+        await until { _ in notSent == [.permissionsNotSet] }
+        XCTAssertEqual(sends.count, 1, "not again under the old permissions")
+        engine.retry(try XCTUnwrap(engine.state.open?.messages.last?.id), of: ref)
+        await wait("sent again") { sends.count == 2 }
+        XCTAssertEqual(asked, ["deny", "deny"])
+    }
+
     func testALapseWhileThePermissionsAreSetKeepsTheMessageToTryAgain() async throws {
         let gate = DispatchSemaphore(value: 0)
         agents.gates["PATCH /agents"] = gate
