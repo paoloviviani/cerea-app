@@ -20,7 +20,8 @@ extension AppPage {
     /// Each page adds itself here once it works.
     @MainActor func available(_ context: PageContext) -> Bool {
         switch self {
-        case .chats, .project, .tools, .resources: false
+        case .resources(let kind): kind.available(context)
+        case .chats, .project, .tools: false
         }
     }
 }
@@ -35,4 +36,14 @@ extension MacStore {
     }
 
     @MainActor func can(_ page: AppPage) -> Bool { pages.map { page.available($0) } ?? false }
+}
+
+extension ResourcePage {
+    /// Each kind adds itself once it works.
+    @MainActor func available(_ context: PageContext) -> Bool {
+        switch self {
+        case .models: true
+        case .knowledge, .memory, .skills, .connectors, .agents: false
+        }
+    }
 }

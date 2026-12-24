@@ -55,6 +55,18 @@ public final class SettingsStore {
         }
     }
 
+    /// For a form with Save: the server's answer is waited for, and its refusal thrown.
+    public func saveInstructions(_ text: String) async throws -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var patch = SettingsPatch()
+        patch.setInstructions(trimmed.isEmpty ? nil : trimmed)
+        try await context.client.setSettings(patch)
+        confirmed?.instructions = trimmed.isEmpty ? nil : trimmed
+        publish()
+        context.settingsChanged(confirmed)
+        return trimmed
+    }
+
     /// Every chat, those in projects too. What went wrong, or nil.
     public func deleteAllChats() async -> LiveProblem? {
         guard !deletingChats else { return nil }

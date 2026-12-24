@@ -117,8 +117,10 @@ final class MacStore {
     }
     /// What the pages work with; another one for each sign-in.
     var pages: PageContext? {
-        didSet { if pages !== oldValue { page = nil } }
+        didSet { if pages !== oldValue { page = nil; resourceView.forget() } }
     }
+    /// What is open and typed on the Resources pages.
+    let resourceView = ResourceViewState()
     /// A new chat gets its id from the server after it starts: the views keep their state.
     var renamedChats: [String: String] = [:]
     /// This computer, as the engine sees it. What the user does there goes to `computerActions`.
