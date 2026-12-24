@@ -18,7 +18,7 @@ chat.computer = computer                        // who is signed in, and the fee
 
 - "Sign in again" (`problem == .signInAgain`): `chat.signInForComputer()`.
 - Before sleep `suspend()`, after it `resume()`, another network `networkChanged()`.
-- On quit `shutdown()`: it stops galopin and waits (at most about 25 seconds).
+- On quit `shutdownInBackground()`: it stops galopin; the app waits at most 10 seconds for it.
 
 ## How it works
 

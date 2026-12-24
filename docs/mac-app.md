@@ -29,7 +29,7 @@ separate target.
 ## This computer
 Settings, "This Computer" connects the Mac so that chats can use its shared folders and connectors. The screen
 draws `ComputerState` (Core/Sources/CereaCore/Computer) and calls `ComputerActions`; the app adds `ComputerHost`
-(`Mac/Live/ComputerHost.swift`: shutdown, sleep, wake, network). The engine is made in `LiveDriver.makeComputer`.
+(`Mac/Live/ComputerHost.swift`: shutdown, sleep, wake, network). The engine is made in `LiveDriver.startComputer`.
 - Closing the window keeps the app and the connection running. Quitting waits up to 5 seconds for them to stop.
 - The menu bar item shows the state, starts and stops, and opens the screen.
 - "Start Cerea when you log in" (General, off by default) uses `SMAppService`. Started that way the app opens no
