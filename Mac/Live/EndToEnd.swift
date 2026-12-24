@@ -563,6 +563,14 @@ private struct Walk {
             store.transcript.chat == store.selection && store.transcript.phase == .ready
         }
         try await stays("choosing a chat leaves the keyboard in the sidebar") { !inComposer }
+        // Down and back up, or up and back down from the last chat.
+        let down = (clicked.flatMap { store.chatOrder.firstIndex(of: $0) } ?? 0) + 1 < store.chatOrder.count
+        let arrows: [(code: UInt16, key: String)] = [(125, "\u{F701}"), (126, "\u{F700}")]
+        let there = arrows[down ? 0 : 1], back = arrows[down ? 1 : 0]
+        press(there.code, there.key, [.numericPad, .function])
+        try await wait("an arrow key moves to the next chat") { store.selection != clicked }
+        press(back.code, back.key, [.numericPad, .function])
+        try await wait("and the other arrow moves back") { store.selection == clicked }
         // Return renames only while the list has the keyboard.
         press(36, "\r")
         try await wait("Return in the sidebar renames the chat") { store.renaming == clicked }
