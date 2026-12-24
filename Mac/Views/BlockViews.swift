@@ -27,7 +27,7 @@ struct BlockView: View {
         switch block {
         case .markdown(let text): MarkdownText(text: text, streaming: streaming)
         case .reasoning(let reasoning): ReasoningView(state: reasoning)
-        case .tool(let tool): ToolRow(tool: tool)
+        case .tool(let tool): ToolRow(tool: tool).environment(\.toolMessage, messageID)
         case .sources(let sources): SourcesView(sources: sources)
         case .images(let images): ImagesView(images: images, actions: actions)
         case .files(let files): MadeFilesView(files: files, actions: actions)
@@ -124,37 +124,6 @@ struct RunIcon: View {
         case .waiting: Image(systemName: "hand.raised").foregroundStyle(Color.warn).accessibilityLabel(L("Waiting for you"))
         case .done: Image(systemName: idle).accessibilityLabel(L("Done"))
         case .failed: Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.danger).accessibilityLabel(L("Failed"))
-        }
-    }
-}
-
-private func toolVerb(_ state: RunState) -> String {
-    switch state {
-    case .running: L("Using")
-    case .waiting: L("Waiting to use")
-    case .done: L("Used")
-    case .failed: L("Failed to use")
-    }
-}
-
-struct ToolRow: View {
-    let tool: ToolCallState
-    var body: some View {
-        FoldRow(startsOpen: tool.startsOpen, opens: tool.arguments != nil || tool.result != nil) {
-            RunIcon(state: tool.state).textFont(11).frame(width: 14)
-            Text(toolVerb(tool.state)).textFont(12).fixedSize()
-            Text(verbatim: tool.name).textFont(11, design: .monospaced)
-                .padding(.horizontal, 5).padding(.vertical, 1)
-                .background(Color.hoverFill, in: RoundedRectangle(cornerRadius: 4))
-                .lineLimit(1)
-            if let summary = tool.summary {
-                Text(verbatim: summary).textFont(12).foregroundStyle(Color.inkFaint).lineLimit(1).truncationMode(.tail)
-            }
-        } content: {
-            VStack(alignment: .leading, spacing: 8) {
-                if let arguments = tool.arguments { MonoBox(title: L("Arguments"), text: arguments).foldPlace("arguments") }
-                if let result = tool.result { MonoBox(title: L("Result"), text: result).foldPlace("result") }
-            }
         }
     }
 }

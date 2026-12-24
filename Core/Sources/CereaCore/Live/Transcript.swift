@@ -170,9 +170,20 @@ struct TranscriptBuilder {
         // How often each file was made; its card is where it was made last.
         var madeCount: [String: Int] = [:]
 
+        // Calls a code run made: they sit under the run, not among the reply's own.
+        var parents: [String: String] = [:]
+        var children: [String: [String]] = [:]
+        for update in updates {
+            if let tool = update.tool, let parent = tool.parentUuid, parents[tool.uuid] == nil {
+                parents[tool.uuid] = parent
+                children[parent, default: []].append(tool.uuid)
+            }
+        }
+        var called: [String: String] = [:]
+
         // Gathered first: a tool's call, progress and result are separate updates.
         for update in updates {
-            if let tool = update.tool { merge(tool, subtype: update.subtype, into: &tools) }
+            if let tool = update.tool { merge(tool, subtype: update.subtype, into: &tools, called: &called) }
             if let run = update.codeExecution {
                 merge(run, into: &tools)
                 if let call = run.toolUuid { runCalls.insert(call) }
@@ -187,18 +198,28 @@ struct TranscriptBuilder {
 
         var madeSoFar: [String: Int] = [:]
 
+        func finished(_ uuid: String) -> LiveTool? {
+            guard var tool = tools[uuid] else { return nil }
+            if tool.state == .running, !streaming { tool.state = .failed }
+            if tool.state != .running { tool.progress = nil }
+            tool.nested = (children[uuid] ?? []).compactMap { finished($0) }
+            return tool
+        }
+
         func place(_ update: ReplyUpdate) {
             switch update.type.known {
             case .tool:
-                guard let uuid = update.tool?.uuid, update.tool?.parentUuid == nil,
+                guard let uuid = update.tool?.uuid, parents[uuid] == nil,
                       !runCalls.contains(uuid) || update.subtype == "error",
-                      placed.insert(uuid).inserted, var tool = tools[uuid] else { return }
-                if tool.state == .running, !streaming { tool.state = .failed }
+                      placed.insert(uuid).inserted, let tool = finished(uuid) else { return }
                 blocks.append(.tool(tool))
             case .codeExecution:
                 guard let run = update.codeExecution else { return }
-                if let id = run.executionId, placed.insert(id).inserted, var tool = tools[id] {
-                    if tool.state == .running, !streaming { tool.state = .failed }
+                if let id = run.executionId, placed.insert(id).inserted, var tool = finished(id) {
+                    // The calls name the call that started the run.
+                    let call = run.toolUuid ?? updates.first { $0.codeExecution?.executionId == id && $0.codeExecution?.toolUuid != nil }?.codeExecution?.toolUuid
+                    if let call { tool.nested += (children[call] ?? []).compactMap { finished($0) } }
+                    tool.step = ToolStep(words: .runCode)
                     blocks.append(.tool(tool))
                 }
                 var last: [(file: ProducedFile, turn: Int)] = []
@@ -278,7 +299,8 @@ struct TranscriptBuilder {
             case .artifact:
                 blocks.append(.artifact(artifact(part, message: message.id, contents: &artifacts)))
             default:
-                if !part.text.isEmpty { blocks.append(.markdown(part.text)) }
+                let text = Citations.replaced(in: part.text, growing: streaming && !part.complete)
+                if !text.isEmpty { blocks.append(.markdown(text)) }
             }
         }
         while next < sorted.count { place(sorted[next]); next += 1 }
@@ -289,6 +311,14 @@ struct TranscriptBuilder {
             blocks.append(.artifact(LiveArtifact(id: "\(message.id)/draft-\(draft.id)",
                                                  title: made.title ?? made.identifier ?? "",
                                                  kind: made.artifactType ?? "code", content: made.content, complete: false)))
+        }
+
+        // A call too long to be there yet says that it is being written.
+        for draft in streaming ? drafts[message.id] ?? [] : [] {
+            guard let writing = draft.toolDraft, draft.artifactDraft == nil, tools[writing.toolCallId] == nil else { continue }
+            var tool = LiveTool(id: "draft/" + draft.id, name: writing.name, state: .running)
+            tool.writingBytes = writing.bytes ?? 0
+            blocks.append(.tool(tool))
         }
 
         let produced = made.filter { file in !file.name.isEmpty && madeCount[file.name] == nil }
@@ -334,18 +364,35 @@ struct TranscriptBuilder {
         }
     }
 
-    private func merge(_ update: ToolUpdate, subtype: String?, into tools: inout [String: LiveTool]) {
+    /// `called`: by call, the name of one of Cerea's own tools; its words come from its input.
+    private func merge(_ update: ToolUpdate, subtype: String?, into tools: inout [String: LiveTool],
+                       called: inout [String: String]) {
         var tool = tools[update.uuid] ?? LiveTool(id: update.uuid, name: "", state: .running)
+        if update.truncated == true { tool.truncated = true }
         if let call = update.call ?? update.result?.call {
             if tool.name.isEmpty { tool.name = call.name }
+            if update.builtin == true { called[update.uuid] = call.name }
             if let parameters = call.parameters, !parameters.isEmpty, tool.arguments == nil {
                 tool.arguments = Self.pretty(.object(parameters))
                 tool.summary = Self.summary(parameters)
+                if let name = called[update.uuid] { tool.step = ToolSteps.step(name: name, parameters: parameters) }
             }
+            if tool.step == nil, let name = called[update.uuid] { tool.step = ToolSteps.step(name: name, parameters: [:]) }
+        }
+        if subtype == "progress", let done = update.progress {
+            let lines = (update.message ?? "").split(separator: "\n").map { ToolSteps.line(String($0), max: 200) }
+            tool.progress = LiveProgress(done: done, total: update.total, lines: lines.filter { !$0.isEmpty })
         }
         if let result = update.result {
             tool.state = result.status == "success" ? .done : .failed
             tool.result = result.message ?? result.outputs.flatMap(Self.text)
+            if tool.state == .done, let text = tool.result {
+                switch tool.step?.words {
+                case .webSearch: tool.hits = ToolResults.webHits(text)
+                case .searchKnowledge: tool.passages = ToolResults.passages(text)
+                default: break
+                }
+            }
         } else if subtype == "error" {
             tool.state = .failed
             tool.result = update.message

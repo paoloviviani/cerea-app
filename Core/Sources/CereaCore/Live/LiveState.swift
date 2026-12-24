@@ -147,6 +147,25 @@ public struct LiveTool: Identifiable, Equatable, Sendable {
     public var summary: String? = nil
     public var arguments: String? = nil
     public var result: String? = nil
+    /// Set for one of Cerea's own tools that the app has words for.
+    public var step: ToolStep? = nil
+    /// What a web search found, and passages of the knowledge: the result made readable.
+    public var hits: [SearchHit] = []
+    public var passages: [KnowledgePassage] = []
+    /// Of a running call.
+    public var progress: LiveProgress? = nil
+    /// Calls a code run made through its tools.
+    public var nested: [LiveTool] = []
+    /// The server keeps more of its input or output than it sent.
+    public var truncated = false
+    /// Bytes of a long call that is still being written.
+    public var writingBytes: Int? = nil
+}
+
+public struct LiveProgress: Equatable, Sendable {
+    public var done: Double
+    public var total: Double? = nil
+    public var lines: [String] = []
 }
 
 public struct LiveSubAgent: Identifiable, Equatable, Sendable {

@@ -195,6 +195,7 @@ final class LiveDriver {
         }
         actions.removeAttachment = { engine.removeAttachment($0) }
         actions.openLink = { [system] in system.openLink($0) }
+        store.chatActions = ChatWiring.actions(engine)
         actions.attachToSession = { [weak self] urls, ref in
             self?.store.agentsActions?.attach(urls, temporary: false, to: ref)
         }

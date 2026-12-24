@@ -147,8 +147,16 @@ struct LiveMapping {
     }
 
     private func tool(_ tool: LiveTool) -> ToolCallState {
-        ToolCallState(id: tool.id, name: tool.name, state: run(tool.state), summary: tool.summary,
-                      arguments: tool.arguments, result: tool.result)
+        var out = ToolCallState(id: tool.id, name: tool.name, state: run(tool.state), summary: tool.summary,
+                                arguments: tool.arguments, result: tool.result)
+        out.step = tool.step
+        out.hits = tool.hits
+        out.passages = tool.passages
+        out.progress = tool.progress
+        out.nested = tool.nested.map { self.tool($0) }
+        out.truncated = tool.truncated
+        out.writingBytes = tool.writingBytes
+        return out
     }
 
     private func detail(_ file: LiveFile) -> String {

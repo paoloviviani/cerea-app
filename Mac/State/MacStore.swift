@@ -91,6 +91,7 @@ final class MacStore {
         didSet { summarize() }
     }
     var composer = ComposerState()
+    @ObservationIgnored var chatActions = ChatActions()
     var starters: [StarterState] = []
     var notifications = NotificationSettings() {
         didSet { if notifications != oldValue { actions.notificationsChanged() } }

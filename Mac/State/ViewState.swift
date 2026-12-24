@@ -175,6 +175,13 @@ struct ToolCallState: Identifiable, Equatable {
     var arguments: String? = nil
     var result: String? = nil
     var startsOpen = false
+    var step: ToolStep? = nil
+    var hits: [SearchHit] = []
+    var passages: [KnowledgePassage] = []
+    var progress: LiveProgress? = nil
+    var nested: [ToolCallState] = []
+    var truncated = false
+    var writingBytes: Int? = nil
 }
 
 struct SourceState: Identifiable, Equatable {

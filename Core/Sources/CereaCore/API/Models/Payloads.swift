@@ -28,6 +28,8 @@ public struct ToolUpdate: Decodable, Hashable, Sendable {
     }
     public var uuid: String
     public var call: ToolCall?
+    /// Cerea's own tool, not one a connector offers.
+    public var builtin: Bool?
     public var readOnlyNoAsk: Bool?
     public var parentUuid: String?
     public var result: Result?

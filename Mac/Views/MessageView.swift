@@ -107,10 +107,17 @@ struct MessageView: View {
 
     private var reply: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(blocks, id: \.key) { item in
-                BlockView(block: item.block, messageID: message.id, streaming: message.streaming,
-                          retryBlocked: message.retryBlocked, store: store)
-                    .foldPlace(message.id + "/" + item.key)
+            ForEach(FoldedBlocks.of(blocks, streaming: message.streaming)) { item in
+                switch item.kind {
+                case .summary(let tools):
+                    RunSummary(tools: tools, place: message.id + "/" + item.id)
+                case .block(let block, let fold):
+                    FoldedBlock(place: fold.map { message.id + "/" + $0 }) {
+                        BlockView(block: block, messageID: message.id, streaming: message.streaming,
+                                  retryBlocked: message.retryBlocked, store: store)
+                            .foldPlace(message.id + "/" + item.id)
+                    }
+                }
             }
             if message.streaming, waitingForText {
                 HStack(spacing: 6) {
