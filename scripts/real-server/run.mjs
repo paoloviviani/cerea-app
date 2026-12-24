@@ -7,12 +7,13 @@
 // The app under test sits behind a small TCP proxy, so that a test can cut every open connection.
 // A second server runs behind a TLS proxy with a self-signed certificate, which `swap` replaces.
 // A control address lets the Swift test seed data and start a reply through the web's own routes.
+// The model sits behind a proxy too: the mock can't answer with what a tool returned, `echo` can.
 // Only processes started here are stopped.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createServer as tlsServer } from "node:tls";
 import { execFileSync, spawn } from "node:child_process";
-import { createServer as httpServer } from "node:http";
+import { createServer as httpServer, request as httpRequest } from "node:http";
 import { createConnection, createServer as tcpServer } from "node:net";
 import { randomUUID } from "node:crypto";
 import { MongoClient, ObjectId } from "mongodb";
@@ -90,6 +91,41 @@ const closeSecure = async () => {
 	await closed;
 };
 
+// The way to the mock model. With `echo` on, a turn that has a tool's result is answered here, with
+// that result as the reply; everything else goes to the mock as it is.
+const MODEL_PORT = 5325;
+let echoing = false;
+/** The newest result a tool gave since the last thing the user said. */
+const toolResult = (messages) => {
+	const after = messages.slice(messages.findLastIndex((m) => m.role === "user") + 1);
+	const content = after.findLast((m) => m.role === "tool")?.content;
+	if (content === undefined) return undefined;
+	return Array.isArray(content) ? content.map((part) => part.text ?? "").join("") : String(content);
+};
+const model = httpServer(async (req, res) => {
+	const chunks = [];
+	for await (const chunk of req) chunks.push(chunk);
+	const body = Buffer.concat(chunks);
+	if (echoing && req.method === "POST" && req.url.endsWith("/chat/completions")) {
+		const asked = JSON.parse(body.toString());
+		const result = asked.stream ? toolResult(asked.messages ?? []) : undefined;
+		if (result !== undefined) {
+			const chunk = (delta, finish_reason = null) =>
+				`data: ${JSON.stringify({ id: "chatcmpl-echo", object: "chat.completion.chunk", created: 0, model: asked.model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			res.end(chunk({ role: "assistant", content: `The tool returned: ${result}` }) + chunk({}, "stop") + "data: [DONE]\n\n");
+			return;
+		}
+	}
+	const upstream = httpRequest(new URL(req.url, MOCK_OPENAI_ORIGIN), { method: req.method, headers: req.headers }, (answer) => {
+		res.writeHead(answer.statusCode, answer.headers);
+		answer.pipe(res);
+	});
+	upstream.on("error", () => res.destroy());
+	res.on("close", () => upstream.destroy());
+	upstream.end(body);
+});
+
 let oidc, browser, control, web, app, serve;
 let mongoClient, db;
 let code = 1;
@@ -103,6 +139,12 @@ const post = async (path, options) => {
 	});
 	if (!res.ok()) throw new Error(`${path}: ${res.status()} ${(await res.text()).slice(0, 300)}`);
 	return res;
+};
+const get = async (path) => {
+	const res = await web.request.get(`http://127.0.0.1:${APP_PORT}${path}`, { timeout: 30_000 });
+	if (!res.ok()) throw new Error(`${path}: ${res.status()} ${(await res.text()).slice(0, 300)}`);
+	const body = await res.json();
+	return body.json ?? body;
 };
 const scenario = async (key, value) => {
 	await fetch(`${MOCK_OPENAI_ORIGIN}/__control/scenario`, {
@@ -215,6 +257,21 @@ const actions = {
 		});
 		return {};
 	},
+	/** Tool calls ask the user first. */
+	async manual() {
+		const user = await db.collection("users").findOne({ hfUserId: "core-1" });
+		const set = await db.collection("settings").updateMany({ userId: user._id }, { $set: { toolApprovalPolicy: "manual" } });
+		if (!set.matchedCount) await db.collection("settings").insertOne({ userId: user._id, toolApprovalPolicy: "manual" });
+		return {};
+	},
+	/** The reply after a tool call is what the tool returned. */
+	echo({ on }) {
+		echoing = on;
+		return {};
+	},
+	/** The user's computers and connectors, as the web has them. */
+	computers: () => get("/api/v3/computers"),
+	connectors: () => get("/api/v3/connectors?include=detail"),
 	/** What the mock model answers next. */
 	async scenario({ key, scenario: value }) {
 		await scenario(key, value);
@@ -282,9 +339,13 @@ try {
 			MONGODB_URL: mongo, MONGODB_DB_NAME: database,
 			COOKIE_NAME: "api-real",
 			OPENID_CLIENT_ID: "cerea-e2e", OPENID_CLIENT_SECRET: "cerea-e2e-secret",
+			OPENAI_BASE_URL: `http://127.0.0.1:${MODEL_PORT}${new URL(env.OPENAI_BASE_URL).pathname}`,
+			// A computer pairs with the same stand-in provider, whose tokens are for the client that asked.
+			CODE_MACHINE_ISSUER: oidc.issuer, CODE_MACHINE_AUDIENCE: "opencode-enrollment",
 			OPENID_PROVIDER_URL: oidc.issuer, OPENID_SCOPES: "openid profile email", OPENID_NAME_CLAIM: "name",
 			CHAT_SECRET_KEY: "app-sign-in-e2e-secret-key",
 		});
+	await new Promise((r) => model.listen(MODEL_PORT, "127.0.0.1", r));
 	serve = () => (app = server(APP_PORT, origin));
 	serve();
 	if (process.env.CEREA_TLS) {
@@ -345,6 +406,8 @@ try {
 	await mongoClient?.close();
 	control?.close();
 	proxy.close();
+	model.close();
+	model.closeAllConnections();
 	for (const socket of sockets) socket.destroy();
 	await closeSecure();
 	rmSync(certificates, { recursive: true, force: true });

@@ -9,7 +9,8 @@ import WebKit
 /// the browser, `--data <folder>` keeps everything there, and `--e2e <folder> --control <address>`
 /// walks through the app, pictures its window and quits, still signed in; `--again` is the second
 /// run, which starts from what the first one left; `--keys on|off` is a relaunch that checks where the
-/// keyboard goes, with macOS keyboard navigation as said; `--certificate` walks through a self-signed server.
+/// keyboard goes, with macOS keyboard navigation as said; `--certificate` walks through a self-signed server;
+/// `--this-computer` connects this Mac with the galopin in the app and uses a folder of it in a chat.
 @MainActor
 enum EndToEnd {
     nonisolated static func value(_ name: String) -> String? {
@@ -34,7 +35,14 @@ enum EndToEnd {
                 let walk = Walk(store: store, folder: URL(fileURLWithPath: folder, isDirectory: true),
                                 control: value("--control") ?? "")
                 do {
-                    if CommandLine.arguments.contains("--certificate") {
+                    if CommandLine.arguments.contains("--this-computer") {
+                        try await walk.thisComputer(server: server, data: value("--data") ?? "")
+                        print("e2e: this computer done")
+                        // Quit as a user would, so that galopin is stopped on the way out. From the run loop:
+                        // from inside this task, what the quit waits for could not run.
+                        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0.1)
+                        return
+                    } else if CommandLine.arguments.contains("--certificate") {
                         try await walk.certificate(server: server)
                         print("e2e: certificate run done")
                     } else if let keys = value("--keys") {
@@ -52,8 +60,11 @@ enum EndToEnd {
                     exit(0)
                 } catch {
                     print("e2e: \(error)")
+                    let computer = CommandLine.arguments.contains("--this-computer")
                     try? walk.picture(value("--keys").map { "99-keys-\($0)-stopped" }
-                        ?? (again ? "99-again-stopped" : "99-where-it-stopped"))
+                        ?? (again ? "99-again-stopped" : computer ? "99-this-computer-stopped" : "99-where-it-stopped"))
+                    // No galopin is left behind.
+                    if computer { await MacDelegate.shutdown?() }
                     exit(1)
                 }
             }
@@ -820,6 +831,216 @@ private struct Walk {
             // The second run starts on this chat.
             try await shown(main)
         }
+    }
+}
+
+// MARK: This computer
+
+extension Walk {
+    private var settings: NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.contains("Settings") == true && $0.isVisible }
+    }
+
+    private var computerNow: String {
+        "this computer: \(store.computer.phase), busy \(store.computer.busy), "
+            + "problem \(String(describing: store.computer.problem)), folders \(store.computer.folders), "
+            + "on \(store.computer.foldersOn), galopin said \(store.computer.log.suffix(12)); "
+            + "last reply \(replyText.prefix(600))"
+    }
+
+    /// As `wait`, saying also what became of this computer.
+    private func computerWait(_ what: String, _ seconds: Double = 30, _ check: () -> Bool) async throws {
+        do {
+            try await wait(what, seconds, check)
+        } catch {
+            throw Failure(description: "\(error); \(computerNow)")
+        }
+    }
+
+    /// The Settings window on This Computer, pictured. It stays open.
+    private func pictureSettings(_ name: String) async throws {
+        store.settingsTab = .computer
+        settings?.makeKeyAndOrderFront(nil)
+        await pause(0.8)
+        guard let settings else { throw Failure(description: "no Settings window") }
+        try PictureRunner.capture(settings, to: folder, name: name)
+    }
+
+    /// The items of the server's list of computers or connectors, as the web has them.
+    private func listed(_ what: String) async throws -> [[String: Any]] {
+        guard let items = try await ask(what)["items"] as? [[String: Any]] else {
+            throw Failure(description: "the server gave no list of \(what)")
+        }
+        return items
+    }
+
+    private func listedComputer(_ id: String) async throws -> [String: Any]? {
+        try await listed("computers").first { $0["id"] as? String == id }
+    }
+
+    /// The galopin processes that run from the app's own support directory, as `ps` has them.
+    private func galopins(_ support: String) async -> [Int32] {
+        await Task.detached {
+            ComputerEnvironment.ps().filter { $0.command.contains(support + "/") }.map(\.pid)
+        }.value
+    }
+
+    private func noGalopin(_ support: String, _ when: String) async throws {
+        var left: [Int32] = []
+        for _ in 0..<30 {
+            left = await galopins(support)
+            if left.isEmpty { print("e2e: \(when) no galopin process is left"); return }
+            await pause(0.5)
+        }
+        throw Failure(description: "\(when) galopin still runs, processes \(left)")
+    }
+
+    /// The model calls a tool in the chat, what has to be allowed is allowed on its card, and the reply
+    /// says what the tool returned. Returns how many cards there were.
+    @discardableResult
+    private func toolTurn(_ tool: String, _ arguments: [String: Any], saying text: String, expecting: String,
+                          card name: String? = nil) async throws -> Int {
+        let encoded = String(decoding: try JSONSerialization.data(withJSONObject: arguments), as: UTF8.self)
+        try await answer(["content": ["The tool did not run."], "finishReason": "tool_calls",
+                          "toolCalls": [["id": "call-\(tool)", "name": tool, "arguments": encoded]]])
+        send(text)
+        var cards: Set<String> = []
+        var pictured = false
+        for _ in 0..<450 {
+            if !store.composer.streaming && replyText.contains(expecting) {
+                print("e2e: the reply to \(tool) says \(expecting)")
+                return cards.count
+            }
+            let open = blocks.compactMap { if case .approval(let a) = $0, a.status == .open { a } else { nil } }
+            if let card = open.first(where: { !cards.contains($0.id) }),
+               let allow = card.actions.first(where: { $0.role == .primary }) {
+                cards.insert(card.id)
+                if let name, !pictured {
+                    await pause(1)
+                    try picture(name)
+                    pictured = true
+                }
+                print("e2e: allowed on the card “\(card.title)”")
+                store.actions.answer(card.id, allow.id, [:])
+            }
+            await pause(0.1)
+        }
+        throw Failure(description: "waited 45 s for: the reply to \(tool) says \(expecting); \(computerNow)")
+    }
+
+    /// Connect, share a folder, read it in a chat, a refused write, stop and start, disconnect, and
+    /// quit while connected.
+    func thisComputer(server: String, data: String) async throws {
+        // Every step has its own limit; this is for one that hangs where no limit reaches.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 150) {
+            print("e2e: this computer took more than 150 s")
+            exit(1)
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSApp.setActivationPolicy(.regular)
+        await pause(2)
+        NSApp.activate(ignoringOtherApps: true)
+        window?.setFrame(NSRect(x: 0, y: 40, width: 1180, height: 760), display: true)
+        window?.makeKeyAndOrderFront(nil)
+        try check("the app has a data folder of its own", !data.isEmpty)
+        let support = data + "/computer"
+        try await ask("manual")
+
+        store.actions.submitServer(server)
+        try await wait("signed in through the browser step", 60) {
+            store.phase == .signedIn && store.sidebar.phase == .loaded && !store.composer.models.isEmpty
+        }
+        guard let computer = store.computerActions else { throw Failure(description: "no computer actions") }
+        PictureRunner.openSettings?()
+        try await wait("Settings is open", 10) { settings != nil }
+        store.settingsTab = .computer
+        try await computerWait("This Computer says it is not connected", 60) {
+            store.computer.phase == .notConnected(existing: nil) && !store.computer.busy
+        }
+        try await pictureSettings("62-computer-not-connected")
+
+        let before = Set(try await listed("computers").compactMap { $0["id"] as? String })
+        computer.connect()
+        try await computerWait("connected and online", 45) {
+            store.computer.phase == .connected(.running(online: true)) && !store.computer.busy
+        }
+        let added = try await listed("computers").filter { !before.contains($0["id"] as? String ?? "") }
+        try check("the server lists one new computer, online", added.count == 1 && added[0]["online"] as? Bool == true)
+        guard let id = added[0]["id"] as? String else { throw Failure(description: "the computer has no id") }
+        let running = await galopins(support)
+        try check("a galopin of the app's runs", !running.isEmpty)
+        try await pictureSettings("63-computer-connected")
+
+        // Beside the app's data, not inside it, and with no symbolic link in the way.
+        let shared = URL(fileURLWithPath: data).resolvingSymlinksInPath().deletingLastPathComponent()
+            .appendingPathComponent("cerea-e2e-shared-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: shared) }
+        let word = "quince" + UUID().uuidString.prefix(8).lowercased()
+        let file = shared.appendingPathComponent("word.txt")
+        let contents = "The word is \(word).\n"
+        try Data(contents.utf8).write(to: file)
+        computer.addFolder(shared.path, write: false)
+        try await computerWait("the folder is shared read only, and shared folders are on") {
+            store.computer.folders.count == 1 && !store.computer.folders[0].write && !store.computer.folders[0].missing
+                && URL(fileURLWithPath: store.computer.folders[0].path).resolvingSymlinksInPath().path
+                    == shared.resolvingSymlinksInPath().path
+                && store.computer.foldersOn && !store.computer.busy
+        }
+        let files = try await listed("connectors").filter {
+            let place = $0["computer"] as? [String: Any]
+            return place?["id"] as? String == id && place?["server"] as? String == "cerea-files"
+        }
+        try check("on the server the folders switch is on", files.count == 1 && files[0]["enabled"] as? Bool == true)
+        try await pictureSettings("64-computer-folder")
+
+        window?.makeKeyAndOrderFront(nil)
+        try await ask("echo", ["on": true])
+        store.newChat()
+        store.actions.selectModel("test-org/test-model")
+        // Loaded first: the server doesn't load a computer's connector for a call to one of its tools.
+        try await toolTurn("load_tools", ["connectors": ["cerea-files"]], saying: "Use my files",
+                           expecting: "read_text_file")
+        try await toolTurn("read_text_file", ["path": file.path], saying: "What is the word in my file?",
+                           expecting: word, card: "65-computer-approval")
+        await pause(1)
+        try picture("66-computer-read")
+        let asked = try await toolTurn("write_file", ["path": file.path, "content": "changed", "overwrite": true],
+                                       saying: "Change the word", expecting: "does not allow changes")
+        try check("the write asked first", asked == 1)
+        try check("and the file is unchanged", (try? String(contentsOf: file, encoding: .utf8)) == contents)
+        await pause(1)
+        try picture("67-computer-write-refused")
+        try await ask("echo", ["on": false])
+
+        computer.stop()
+        try await computerWait("stopped") { store.computer.phase == .connected(.off) && !store.computer.busy }
+        try await noGalopin(support, "after Stop")
+        try await pictureSettings("68-computer-stopped")
+        computer.start()
+        try await computerWait("online again", 45) {
+            store.computer.phase == .connected(.running(online: true)) && !store.computer.busy
+        }
+        let again = try await listedComputer(id)
+        try check("the server has it online", again?["online"] as? Bool == true)
+
+        computer.disconnect()
+        try await computerWait("disconnected") {
+            store.computer.phase == .notConnected(existing: nil) && !store.computer.busy
+        }
+        try check("with no problem", store.computer.problem == nil)
+        let gone = try await listedComputer(id)
+        try check("the server no longer lists this computer", gone == nil)
+        try await noGalopin(support, "after Disconnect")
+        try await pictureSettings("69-computer-disconnected")
+
+        // Connected once more, so that quitting has a galopin to stop. The workflow looks afterwards.
+        computer.connect()
+        try await computerWait("connected again", 45) {
+            store.computer.phase == .connected(.running(online: true)) && !store.computer.busy
+        }
+        let last = await galopins(support)
+        try check("a galopin runs as the app quits", !last.isEmpty)
     }
 }
 #endif
