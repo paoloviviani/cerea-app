@@ -347,6 +347,10 @@ extension AgentsSpace {
         out.workspaceID = record?.workspaceId ?? ""
         out.engineID = record?.engineId ?? ""
         out.abilities = abilities(ref.computer, engine: record?.engineId)
+        // The engine's snapshots are git's: files come back only in a repository.
+        if trees[ref.computer]?.folders.first(where: { $0.id == record?.workspaceId })?.isGitRepo != true {
+            out.abilities.restoresFiles = false
+        }
         out.undone = view.undone
         out.staleDeny = record?.staleDeny == true
         out.stalePolicy = record?.stalePolicy == true

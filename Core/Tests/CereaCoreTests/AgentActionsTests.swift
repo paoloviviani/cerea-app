@@ -5,6 +5,8 @@ import XCTest
 /// The session actions of one call each.
 @MainActor
 final class AgentActionsTests: AgentsEngineCase {
+    private var repository = true
+
     private func ready() async {
         agents.edit { fake in
             var computer = FakeAgents.computer("c1", "Laptop")
@@ -14,6 +16,7 @@ final class AgentActionsTests: AgentsEngineCase {
                 "engines": [["id": "claude", "capabilities": ["compact": true, "revert": true, "revertFiles": true]]],
             ]]
             fake.computers = [computer]
+            fake.folders["c1"] = [["id": "w1", "name": "code", "path": "/home/ada/code", "isGitRepo": self.repository]]
             fake.other = { route, _, _ in
                 ["POST /agents/compact", "POST /agents/revert"].contains(route) ? .init(status: 204) : nil
             }
@@ -35,6 +38,13 @@ final class AgentActionsTests: AgentsEngineCase {
         XCTAssertFalse(computer.abilities.download)
         XCTAssertEqual(engine.state.open?.abilities,
                        SessionAbilities(compact: true, undo: true, restoresFiles: true, redo: true))
+    }
+
+    func testUndoRestoresFilesOnlyInARepository() async {
+        repository = false
+        await ready()
+        XCTAssertEqual(engine.state.open?.abilities,
+                       SessionAbilities(compact: true, undo: true, restoresFiles: false, redo: true))
     }
 
     func testAChosenModeIsSent() async {
