@@ -50,7 +50,14 @@ public final class ChildProcess: @unchecked Sendable {
             // A grandchild that keeps the pipes open must not keep the exit from being reported.
             DispatchQueue.global().asyncAfter(deadline: .now() + 1) { self.finishIfDone(force: true) }
         }
-        try process.run()
+        do { try process.run() } catch {
+            // Nothing will read them.
+            for pipe in [outPipe, errPipe] {
+                try? pipe.fileHandleForReading.close()
+                try? pipe.fileHandleForWriting.close()
+            }
+            throw error
+        }
         read(outPipe.fileHandleForReading)
         read(errPipe.fileHandleForReading)
     }
@@ -64,6 +71,8 @@ public final class ChildProcess: @unchecked Sendable {
                 splitter.feed(data).forEach(self.onLine)
             }
             splitter.finish().forEach(self.onLine)
+            // Foundation does not close it by itself: without this every command leaves one open.
+            try? handle.close()
             self.lock.lock()
             self.openStreams -= 1
             self.lock.unlock()
