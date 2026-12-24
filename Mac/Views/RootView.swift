@@ -72,6 +72,7 @@ private struct MainWindow: View {
             NewSessionSheet(store: store).environment(store)
         }
         .environment(\.showArtifact) { store.shownArtifact = $0 }
+        .modifier(ChatQuestions(store: store))
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { store.newChat() } label: { Label(L("New Chat"), systemImage: "square.and.pencil") }

@@ -26,6 +26,9 @@ struct MacActions {
     var reload: () -> Void = {}
     var loadMoreChats: () -> Void = {}
     var regenerateTitle: (String) -> Void = { _ in }
+    /// Opens a chat at a message a search found.
+    var reveal: (String, String) -> Void = { _, _ in }
+    var deleteAllChats: () -> Void = {}
     /// One thing done to several chats; the answer is the ids it failed for.
     var act: (ChatAction, [String], @escaping ([String]) -> Void) -> Void = { _, _, done in done([]) }
     var search: (String) -> Void = { _ in }
@@ -204,6 +207,8 @@ final class MacStore {
     /// Chats to delete, and chats that leave their project when archived: asked about first.
     var deletingChats: [ChatRowState]? = nil
     var archivingChats: [ChatRowState]? = nil
+    /// A message the transcript is to scroll to, once it is there.
+    var scrollTarget: String? = nil
     /// The user message being edited in place, and its new words. Here, not in the row, which may
     /// be thrown away while scrolled out of sight.
     var editing: String? = nil

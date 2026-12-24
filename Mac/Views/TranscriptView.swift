@@ -23,6 +23,11 @@ struct TranscriptView: View {
     }
     /// A reply is being written.
     private var live: Bool { place == nil ? store.composer.streaming : session?.turn == .running }
+    /// The message a search found, once it is listed.
+    private var target: String? {
+        guard place == nil, let wanted = store.scrollTarget, state.messages.contains(where: { $0.id == wanted }) else { return nil }
+        return wanted
+    }
     private var sent: Int {
         switch place {
         case nil: store.toBottom
@@ -59,6 +64,15 @@ struct TranscriptView: View {
                 .frame(maxWidth: .infinity)
                 .background(ScrollFollower(jump: jumps + sent, live: live, stamp: stamp,
                                            hold: holds, onResized: { proxy.scrollTo(Self.end, anchor: .bottom) }) { offersJump = $0 })
+            }
+            .onChange(of: target, initial: true) { _, found in
+                guard let found else { return }
+                holds += 1
+                // After the list, which starts at its end, has settled; and once more when rows above are measured.
+                for delay in [0.1, 0.5] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { proxy.scrollTo(found, anchor: .top) }
+                }
+                store.scrollTarget = nil
             }
             .onChange(of: state.messages.first?.id) { _, first in
                 guard let kept = anchor, first != kept else { return }

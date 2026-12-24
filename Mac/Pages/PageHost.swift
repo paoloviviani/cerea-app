@@ -17,8 +17,9 @@ struct PageHost: View {
             case .resources(let kind): ResourcesPage(store: store, context: context, kind: kind)
             }
         }
-        // A page, or another project, starts anew.
+        // A page, or another project or account, starts anew.
         .id(page)
+        .id(ObjectIdentifier(context))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.page)
     }
@@ -74,7 +75,8 @@ struct PageFrame<Actions: View, Content: View>: View {
 
 /// A list that is loading, empty or not to be had; `content` when there is something to show.
 struct ListStates<Content: View>: View {
-    let phase: ListPhase
+    /// The pages' phase: the sidebar has one of its own by the same name.
+    let phase: CereaCore.ListPhase
     let empty: Bool
     /// What an empty list says.
     let nothing: String

@@ -4,7 +4,27 @@ import SwiftUI
 
 /// Finding things and projects: pictures 140 to 159.
 extension PictureRunner {
+    private static func chats(_ fill: @escaping (ChatsModel) -> Void) -> (MacStore) -> Void {
+        { store in
+            PageSamples.chats = fill
+            store.pages = PageSamples.context()
+            store.page = .chats
+        }
+    }
+
     static let navShots: [Shot] = [
+        Shot(name: "141-all-chats", prepare: chats { $0.fill(PageSamples.chatRows(), hasMore: true) }),
+        Shot(name: "141-all-chats-search", both: false,
+             prepare: chats { $0.fill(PageSamples.chatRows(found: true), words: "retry") }),
+        Shot(name: "141-all-chats-selected", prepare: chats {
+            $0.fill(PageSamples.chatRows())
+            $0.picked.select(["c0", "c2"])
+        }),
+        Shot(name: "142-all-chats-archived", both: false,
+             prepare: chats { $0.fill(PageSamples.chatRows(archived: true), tab: .archived) }),
+        Shot(name: "142-all-chats-nothing", both: false, prepare: chats { $0.fill([], words: "zzz") }),
+        Shot(name: "142-all-chats-loading", both: false, prepare: chats { $0.fill([], phase: .loading) }),
+        Shot(name: "142-all-chats-failed", both: false, prepare: chats { $0.fill([], phase: .failed(.offline)) }),
         Shot(name: "140-sidebar-unread-and-projects") { store in
             store.select("launch-1")
             store.sidebar.chats.insert(ChatRowState(id: "new-unread", title: "Nightly report", projectID: "p-infra",

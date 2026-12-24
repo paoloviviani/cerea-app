@@ -170,6 +170,20 @@ final class LiveDriver {
         actions.reload = { engine.reload() }
         actions.loadMoreChats = { engine.loadMoreChats() }
         actions.regenerateTitle = { engine.regenerateTitle($0) }
+        actions.reveal = { [weak self] chat, message in
+            self?.store.select(chat)
+            Task { @MainActor in
+                if await engine.reveal(message, in: chat), self?.store.selection == chat { self?.store.scrollTarget = message }
+            }
+        }
+        actions.deleteAllChats = { [weak self] in
+            Task { @MainActor in
+                if await engine.deleteAllChats() {
+                    self?.store.drafts = Drafts()
+                    self?.store.select(nil)
+                }
+            }
+        }
         actions.act = { [weak self] action, ids, done in
             Task { @MainActor in
                 let failed = await engine.act(action, on: ids)

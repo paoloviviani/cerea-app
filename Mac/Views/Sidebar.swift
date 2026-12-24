@@ -21,7 +21,6 @@ struct SidebarView: View {
             Divider()
             AccountRow(store: store)
         }
-        .modifier(ChatQuestions(store: store))
         // What is no longer listed is no longer chosen.
         .onChange(of: store.sidebar.chats.map(\.id)) { _, _ in if store.search.isEmpty { store.picked.keep(only: store.sidebar.chats.map(\.id)) } }
         .onChange(of: store.search) { _, _ in store.picked.clear() }

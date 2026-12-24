@@ -27,6 +27,11 @@ public final class PageContext {
 
     public func has(_ feature: String) -> Bool { features[feature] == true }
 
+    /// As from the sidebar, which follows at once. Returns the ids it failed for.
+    public func act(_ action: ChatAction, on ids: [String]) async -> [String] {
+        await engine?.act(action, on: ids) ?? ids
+    }
+
     /// Runs a request. Nil when the account is gone or the task was cancelled: then nothing is shown.
     public func attempt<T: Sendable>(_ body: () async throws -> T) async -> Result<T, LiveProblem>? {
         do {

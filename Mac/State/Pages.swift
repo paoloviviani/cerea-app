@@ -20,7 +20,8 @@ extension AppPage {
     /// Each page adds itself here once it works.
     @MainActor func available(_ context: PageContext) -> Bool {
         switch self {
-        case .chats, .project, .tools, .resources: false
+        case .chats: true
+        case .project, .tools, .resources: false
         }
     }
 }

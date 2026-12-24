@@ -44,6 +44,7 @@ struct MacSettingsView: View {
                 }
             }
             startAtLogin
+            if store.phase == .signedIn { DeleteAllChatsSection(store: store) }
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
