@@ -569,7 +569,7 @@ final class ComputerEngineTests: APITestCase {
         e.connect()
         await until { e.state.phase == online && !e.state.busy }
         XCTAssertEqual(read(own + "/credentials.json"), first)
-        XCTAssertEqual(alive.count, 1)
+        await until("its galopin runs") { alive.count == 1 }
 
         // Back to the first: its own pairing again, and only its galopin.
         e.setAccount(ComputerAccount(client: client, key: "s\nu1"))

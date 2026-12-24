@@ -303,7 +303,7 @@ const actions = {
 		if (!set.matchedCount) await db.collection("settings").insertOne({ userId: user._id, toolApprovalPolicy: "manual" });
 		await db.collection("codeDevices").insertOne({
 			_id: new ObjectId(), userId: user._id, machineId: `m-${randomUUID()}`, name: "a-paired-box", status: "paired",
-			sub: "s", iss: "i", backends: [], policy: {}, credentialState: "ok", createdAt: new Date(),
+			sub: "s", iss: "i", backends: [], policy: {}, credentialState: "ok", createdAt: new Date(), updatedAt: new Date(),
 		});
 		return {};
 	},
