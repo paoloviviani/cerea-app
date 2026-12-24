@@ -5,8 +5,16 @@ public struct FeedState: Sendable, Equatable {
     public var replies: [FeedReply] = []
     public var approvals: [FeedApproval] = []
     public var tasks: [FeedTask] = []
+    /// The agent sessions that were not idle at the last `snapshot`, and their asks; nil when it
+    /// had neither.
+    public var agents: FeedAgents? = nil
     /// False until the first snapshot, and while the connection is lost.
     public var connected = false
+}
+
+public struct FeedAgents: Sendable, Equatable {
+    public var states: [FeedAgent] = []
+    public var asks: [FeedAgentAsk] = []
 }
 
 public enum FeedEvent: Sendable, Equatable {
@@ -22,6 +30,10 @@ public enum FeedEvent: Sendable, Equatable {
     case computer(id: String)
     /// A connector of the user's changed. Computers' connectors are not reported.
     case connector(id: String)
+    case agent(FeedAgent)
+    case agentAsk(FeedAgentAsk, open: Bool)
+    /// The sign-in is too old for agents: no more of their events come on this stream.
+    case agentsLapsed
     case disconnected
     /// It stopped for good.
     case failed(FollowFailure)
@@ -106,7 +118,17 @@ public actor FeedFollower {
             guard let found = read(FeedSnapshot.self) else { return true }
             heardSnapshot = true
             state = FeedState(replies: found.replies, approvals: found.approvals, tasks: found.tasks, connected: true)
+            if found.agents != nil || found.agentApprovals != nil {
+                state.agents = FeedAgents(states: found.agents ?? [], asks: found.agentApprovals ?? [])
+            }
             emit(.snapshot)
+        case "agent":
+            if let found = read(FeedAgent.self), found.state.known != nil { emit(.agent(found)) }
+        case "agent_approval":
+            guard let ask = read(FeedAgentAsk.self), let now = ask.state, now == "open" || now == "closed" else { return true }
+            emit(.agentAsk(ask, open: now == "open"))
+        case "reauth_required":
+            emit(.agentsLapsed)
         case "reply":
             guard let reply = read(FeedReply.self), let known = reply.state.known else { return true }
             state.replies.removeAll { $0.conversationId == reply.conversationId && $0.messageId == reply.messageId }

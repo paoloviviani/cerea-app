@@ -88,6 +88,26 @@ public final class ChatEngine {
         computer?.setAccount(account.map { ComputerAccount(client: $0.client, key: $0.key) })
     }
 
+    /// The coding agents on the user's computers: told who is signed in, and of the feed's news.
+    public var agents: AgentsEngine? {
+        didSet {
+            agents?.signInEnded = { [weak self] in self?.signInEnded() }
+            agents?.setActive(appActive)
+            tellAgents()
+        }
+    }
+
+    func tellAgents() {
+        agents?.setAccount(account.map { AgentsAccount(client: $0.client, key: $0.key) })
+    }
+
+    /// "Sign in again" on the agent screens: the server wants a recent sign-in there.
+    public func signInForAgents() {
+        guard let wanted = agents?.reauthentication else { return }
+        // What goes on afterwards is done for every recent sign-in.
+        renew(wanted) {}
+    }
+
     /// "Sign in again" on This computer: the server wants a recent sign-in there.
     public func signInForComputer() {
         guard let wanted = computer?.reauthentication else { return }
@@ -181,6 +201,7 @@ public final class ChatEngine {
         phase = .signedIn
         reached = true
         tellComputer()
+        tellAgents()
         changed()
         account.load()
     }
@@ -198,6 +219,7 @@ public final class ChatEngine {
         if account.key != key {
             account.key = key
             tellComputer()
+            tellAgents()
         }
     }
 
@@ -255,6 +277,11 @@ public final class ChatEngine {
                     wipe()
                 }
                 await enter(made)
+                if renewing != nil, let agents {
+                    agents.signedInAgain()
+                    // The feed says nothing more of agents until it is opened anew.
+                    account?.restartFeed()
+                }
                 let again = afterRenewal
                 afterRenewal = nil
                 again?()
@@ -467,6 +494,7 @@ public final class ChatEngine {
         account?.close()
         account = nil
         tellComputer()
+        tellAgents()
         accountInfo = LiveAccount()
         notice = nil
         reached = true
@@ -545,6 +573,7 @@ public final class ChatEngine {
     /// The app came to the front or left it.
     public func setActive(_ active: Bool) {
         appActive = active
+        agents?.setActive(active)
         if active { account?.refreshShown() }
     }
 
@@ -552,7 +581,10 @@ public final class ChatEngine {
         guard up != networkUp else { return }
         networkUp = up
         // Asleep, the wake reconnects.
-        if up, !suspended { retryNow() }
+        if up, !suspended {
+            retryNow()
+            agents?.reload()
+        }
         changed()
     }
 
@@ -561,23 +593,27 @@ public final class ChatEngine {
         guard !suspended else { return }
         account?.stopStreams()
         retryNow()
+        agents?.networkChanged()
     }
 
     /// Before sleep: the streams are dropped rather than left to time out.
     public func suspend() {
         suspended = true
         account?.stopStreams()
+        agents?.suspend()
     }
 
     public func resume() {
         guard suspended else { return }
         suspended = false
         retryNow()
+        agents?.resume()
     }
 
     public func reload() {
         dismissedCertificate = nil
         retryNow()
+        agents?.reload()
     }
 
     func retryNow() {

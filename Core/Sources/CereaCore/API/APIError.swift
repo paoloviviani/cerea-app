@@ -7,6 +7,10 @@ public enum ErrorCode: String, Sendable {
          precondition_failed, already_answered, no_longer_waiting, limit_reached, body_too_large,
          file_too_large, unsupported_media_type, unsupported_file_type, range_not_satisfiable, rate_limited,
          `internal`, upstream_error, unavailable, gateway_unavailable, upstream_timeout, settings_too_large
+    /// Of the user's computers. `computer_offline`: nothing was done; `computer_did_not_answer`: it
+    /// may have been.
+    case computer_offline, computer_did_not_answer, computer_not_confirmed, not_supported_by_computer,
+         refused_by_computer, approval_changed
     /// Of sending (ADR 0169, section 7).
     case reply_running, send_mismatch, id_in_use, message_not_found, model_gone
     /// The app's own: an answer it could not read.

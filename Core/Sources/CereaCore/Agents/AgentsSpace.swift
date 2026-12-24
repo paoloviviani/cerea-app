@@ -1,0 +1,684 @@
+#if os(macOS) || os(Linux)
+import Foundation
+
+/// Runs one read at a time; what is asked meanwhile makes one more after it, not sooner than
+/// `interval` after the last began. So a burst of events costs two reads.
+@MainActor
+final class Coalesced {
+    private var running = false
+    private var again = false
+    private var last: TimeInterval?
+
+    func run(_ pacing: Pacing, every interval: TimeInterval, _ body: @escaping @MainActor () async -> Bool) {
+        if running { again = true; return }
+        running = true
+        Task { @MainActor in
+            var more = true
+            while more {
+                again = false
+                if let last {
+                    let left = min(interval, last + interval - pacing.uptime())
+                    if left > 0 { try? await pacing.sleep(left) }
+                }
+                last = pacing.uptime()
+                more = await body() && again
+            }
+            running = false
+        }
+    }
+}
+
+/// One computer's folders and sessions.
+@MainActor
+final class ComputerTree {
+    var folders: [WorkspaceRecord] = []
+    /// Sub-agents included.
+    var agents: [String: AgentRecord] = [:]
+    var loaded = false
+    var failed = false
+    let reads = Coalesced()
+    /// What the feed said while a read was under way, to put over what it brings.
+    var touched: [String: Open<AgentState>]?
+
+    func folder(_ id: String) -> WorkspaceRecord? { folders.first { $0.id == id } }
+}
+
+/// Everything read with one sign-in.
+@MainActor
+final class AgentsSpace {
+    var client: CereaClient
+    var key: String
+    unowned let engine: AgentsEngine
+    /// Kept here: a task can outlive the engine by a moment.
+    private let env: AgentsEnvironment
+    private(set) var closed = false
+
+    var reauthentication: Reauthentication?
+    /// Counts recent sign-ins: a refusal of an earlier request asks for none.
+    var signIns = 0
+
+    var phase = AgentsState.Phase.loading
+    var machines: [AgentMachine] = []
+    var trees: [String: ComputerTree] = [:]
+    let machineReads = Coalesced()
+
+    /// Which chat started, or last prompted, a session.
+    var links: [AgentRef: String] = [:]
+    /// Sessions a finished read of the links covered; the others have no row yet.
+    var linksAsked: Set<AgentRef> = []
+    var linksFailed = false
+    let linkReads = Coalesced()
+    var linkRetries = 0
+    var linkRetry: Task<Void, Never>?
+    /// Chats with a reply being written.
+    var generating: Set<String> = []
+
+    /// What waits to be answered, by computer.
+    var asks: [String: [AgentAsk]] = [:]
+    var askReads: [String: Coalesced] = [:]
+    /// Asks to tell of once they are read.
+    var announcing: Set<String> = []
+    /// Asks told of, or there when the app connected.
+    var announced: Set<String> = []
+    /// The feed's states of the top sessions.
+    var feedStates: [AgentRef: AgentState] = [:]
+    var heardSnapshot = false
+
+    var views: [AgentRef: SessionView] = [:]
+    var openRef: AgentRef?
+    var besideRef: AgentRef?
+    var viewUses = 0
+
+    var changes: AgentChanges?
+    var changesRef: AgentRef?
+    var changesNumber = 0
+    /// Raised when the new-session sheet is opened or closed.
+    var sheetNumber = 0
+    var permissionsSet: Task<Void, Never>?
+
+    var draft: AgentStart?
+    var startNumber = 0
+    /// A session asked for that may be there: looked for before anything is made again.
+    var unsureStart: UnsureStart?
+
+    var notice: AgentsNotice?
+    var noticeCount = 0
+
+    var pacing: Pacing { env.pacing }
+    var lapsed: Bool { reauthentication != nil }
+
+    init(account: AgentsAccount, engine: AgentsEngine) {
+        client = account.client
+        key = account.key
+        self.engine = engine
+        env = engine.env
+    }
+
+    func start() {
+        refreshMachines()
+        refreshLinks()
+    }
+
+    func close() {
+        closed = true
+        linkRetry?.cancel()
+        stopStreams()
+        for view in views.values { view.close() }
+        views = [:]
+    }
+
+    func changed() {
+        guard !closed else { return }
+        engine.changed()
+    }
+
+    // MARK: Problems
+
+    /// Runs a request. Nil when the account is gone; a refusal for want of a recent sign-in is
+    /// acted on here.
+    func attempt<T: Sendable>(_ body: () async throws -> T) async -> Result<T, any Error>? {
+        let signIn = signIns
+        do {
+            let value = try await body()
+            guard !closed else { return nil }
+            return .success(value)
+        } catch {
+            guard !closed, !(error is CancellationError) else { return nil }
+            act(on: error, signIn: signIn)
+            return .failure(error)
+        }
+    }
+
+    func act(on error: any Error, signIn: Int) {
+        switch error as? SignInError {
+        case .reauthRequired(let renewal)?:
+            if signIn == signIns { lapse(renewal) }
+        case .signInRequired?, .notSignedIn?:
+            engine.signInEnded?()
+        default: break
+        }
+    }
+
+    static func problem(_ error: any Error) -> AgentsProblem {
+        if let error = error as? SignInError {
+            if case .unavailable = error { return .offline }
+            return .other
+        }
+        guard let error = error as? APIError else { return .other }
+        switch error.code.known {
+        case .computer_offline: return .computerOffline
+        case .computer_did_not_answer: return .unsure
+        case .not_supported_by_computer: return .notSupported
+        case .approval_changed: return .askChanged
+        case .already_answered: return .alreadyAnswered
+        default:
+            if error.status == 504 { return .unsure }
+            return error.detail.isEmpty ? .other : .server(error.detail)
+        }
+    }
+
+    /// Whether what was asked may have been done although it failed.
+    static func unsure(_ error: any Error) -> Bool {
+        if let error = error as? SignInError {
+            if case .unavailable = error { return true }
+            return false
+        }
+        guard let error = error as? APIError else { return true }
+        switch error.code.known {
+        case .computer_did_not_answer, .upstream_error, .upstream_timeout, .internal: return true
+        case .computer_offline, .unavailable: return false
+        default: return error.status >= 500
+        }
+    }
+
+    func show(_ what: AgentsNotice.What, _ problem: AgentsProblem) {
+        noticeCount += 1
+        notice = AgentsNotice(id: noticeCount, what: what, problem: problem)
+        changed()
+    }
+
+    func show(_ what: AgentsNotice.What, error: any Error) {
+        // Said by the phase.
+        if case .reauthRequired? = error as? SignInError { return }
+        show(what, Self.problem(error))
+    }
+
+    func dismissNotice() { notice = nil; changed() }
+
+    // MARK: The recent sign-in
+
+    /// Nil when only a stream said so: asking again says how to sign in.
+    func lapse(_ renewal: Reauthentication?) {
+        guard let renewal else { return refreshMachines() }
+        reauthentication = renewal
+        stopStreams()
+        changed()
+    }
+
+    func signedInAgain() {
+        signIns += 1
+        reauthentication = nil
+        reload()
+        changed()
+    }
+
+    func stopStreams() {
+        for view in views.values { view.stopFollowing() }
+    }
+
+    func reload() {
+        guard !closed else { return }
+        if phase == .failed { phase = .loading }
+        refreshMachines()
+        refreshLinks()
+        for ref in [openRef, besideRef].compactMap({ $0 }) {
+            if let view = views[ref] { load(view) }
+        }
+        if changes != nil { readChanges() }
+        changed()
+    }
+
+    // MARK: Computers and their sessions
+
+    static func status(_ machine: AgentMachine) -> AgentComputer.Status {
+        if machine.pending == true { return .unconfirmed }
+        if machine.enrollAgain != nil || machine.agents?.detail?.credential == "expired" { return .expired }
+        return machine.online ? .online : .offline
+    }
+
+    func isOnline(_ computer: String) -> Bool {
+        machines.first { $0.id == computer }.map { Self.status($0) == .online } ?? false
+    }
+
+    private func allMachines() async throws -> [AgentMachine] {
+        var out: [AgentMachine] = [], cursor: String?
+        for _ in 0..<20 {
+            let page = try await client.agentMachines(cursor: cursor)
+            out += page.items
+            cursor = page.nextCursor
+            if cursor == nil { break }
+        }
+        return out
+    }
+
+    /// The computers, and then the sessions of each that is online, all at once: none waits for
+    /// another.
+    func refreshMachines() {
+        guard !closed else { return }
+        machineReads.run(pacing, every: 2) { [weak self] in
+            guard let self, !closed, !engine.suspended else { return false }
+            switch await attempt({ try await self.allMachines() }) {
+            case .success(let found):
+                machines = found.filter { $0.agents?.used == true && $0.kind != "browser" }
+                phase = machines.isEmpty ? .hidden : .ready
+                for id in trees.keys where !machines.contains(where: { $0.id == id }) {
+                    trees[id] = nil
+                    asks[id] = nil
+                }
+                for machine in machines where Self.status(machine) == .online {
+                    refreshTree(machine.id)
+                }
+                for ref in [openRef, besideRef].compactMap({ $0 }) {
+                    if let view = views[ref], view.follower == nil { follow(view) }
+                }
+            case .failure(let error):
+                switch (error as? APIError)?.code.known {
+                case .forbidden?, .not_found?:
+                    machines = []; trees = [:]; asks = [:]
+                    phase = .hidden
+                default:
+                    if phase == .loading, !lapsed { phase = .failed }
+                }
+            case nil: return false
+            }
+            changed()
+            return true
+        }
+    }
+
+    func refreshTree(_ computer: String) {
+        guard !closed, !lapsed, isOnline(computer) else { return }
+        let tree = trees[computer] ?? ComputerTree()
+        trees[computer] = tree
+        tree.reads.run(pacing, every: 2) { [weak self] in
+            guard let self, !closed, !engine.suspended, !lapsed, trees[computer] === tree, isOnline(computer) else {
+                return false
+            }
+            await read(tree, computer)
+            return !closed
+        }
+    }
+
+    private func read(_ tree: ComputerTree, _ computer: String) async {
+        let client = client
+        tree.touched = [:]
+        defer { tree.touched = nil }
+        let found = await attempt {
+            async let folders = Self.folders(client, computer)
+            async let agents = Self.agents(client, computer)
+            return (try await folders, try await agents)
+        }
+        guard trees[computer] === tree else { return }
+        switch found {
+        case .success(let (folders, (agents, complete))):
+            tree.folders = folders
+            var next = complete ? [:] : tree.agents
+            for agent in agents { next[agent.id] = agent }
+            for (id, state) in tree.touched ?? [:] { Self.set(state, of: &next[id]) }
+            tree.agents = next
+            tree.loaded = true
+            tree.failed = false
+            let unknown = agents.contains { !linksAsked.contains(AgentRef(computer: computer, agent: $0.id)) }
+            if unknown { refreshLinks() }
+        case .failure:
+            tree.failed = true
+        case nil: return
+        }
+        changed()
+    }
+
+    private static func folders(_ client: CereaClient, _ computer: String) async throws -> [WorkspaceRecord] {
+        var out: [WorkspaceRecord] = [], cursor: String?
+        for _ in 0..<20 {
+            let page = try await client.workspaces(computer: computer, cursor: cursor)
+            out += page.items
+            cursor = page.nextCursor
+            if cursor == nil { break }
+        }
+        return out
+    }
+
+    /// False when a session that is missing may still be there.
+    private static func agents(_ client: CereaClient, _ computer: String) async throws -> ([AgentRecord], Bool) {
+        var out: [AgentRecord] = [], cursor: String?, complete = true
+        for _ in 0..<40 {
+            let page = try await client.agents(computer: computer, cursor: cursor)
+            out += page.items
+            complete = complete && page.complete != false
+            cursor = page.nextCursor
+            if cursor == nil { return (out, complete) }
+        }
+        return (out, false)
+    }
+
+    /// The feed's word on a top session, in the tree's terms.
+    private static func set(_ state: Open<AgentState>, of record: inout AgentRecord?) {
+        guard record != nil, record?.parentId == nil else { return }
+        switch state.known {
+        case .running, .waiting_approval, .error: record?.treeState = state
+        case .idle, .gone: record?.treeState = nil
+        case nil: break
+        }
+    }
+
+    func record(_ ref: AgentRef) -> AgentRecord? { trees[ref.computer]?.agents[ref.agent] }
+
+    /// The top session of a session's tree, as far as what is held tells.
+    func root(of ref: AgentRef) -> AgentRef {
+        var at = ref
+        var seen: Set<AgentRef> = []
+        while seen.insert(at).inserted {
+            guard let parent = record(at)?.parentId ?? views[at]?.parent?.agent else { break }
+            at = AgentRef(computer: at.computer, agent: parent)
+        }
+        return at
+    }
+
+    // MARK: Chats
+
+    /// The chat of a session: its own link, else that of the nearest session above it.
+    func chat(of ref: AgentRef) -> String? {
+        var at = ref
+        var seen: Set<AgentRef> = []
+        while seen.insert(at).inserted {
+            if let chat = links[at] { return chat }
+            let record = record(at)
+            let starter = record?.startedBy
+            guard let up = record?.parentId ?? (starter?.computerId == nil ? starter?.agentId : nil) else { break }
+            at = AgentRef(computer: at.computer, agent: up)
+        }
+        return nil
+    }
+
+    private var knownRefs: Set<AgentRef> {
+        Set(trees.flatMap { computer, tree in tree.agents.keys.map { AgentRef(computer: computer, agent: $0) } })
+    }
+
+    func refreshLinks() {
+        guard !closed else { return }
+        linkReads.run(pacing, every: 1) { [weak self] in
+            guard let self, !closed, !engine.suspended else { return false }
+            await readLinks()
+            return !closed
+        }
+    }
+
+    func readLinks() async {
+        let covered = knownRefs
+        let client = client
+        let found = await attempt { () -> [AgentChatLink] in
+            var out: [AgentChatLink] = [], cursor: String?
+            for _ in 0..<40 {
+                let page = try await client.agentChatLinks(cursor: cursor)
+                out += page.items
+                cursor = page.nextCursor
+                if cursor == nil { break }
+            }
+            return out
+        }
+        switch found {
+        case .success(let found):
+            links = Dictionary(found.map { (AgentRef(computer: $0.computerId, agent: $0.agentId), $0.conversationId) },
+                               uniquingKeysWith: { _, new in new })
+            linksAsked = covered
+            linksFailed = false
+            if !knownRefs.subtracting(covered).isEmpty { refreshLinks() }
+            holdOn()
+        case .failure: linksFailed = true
+        case nil: return
+        }
+        changed()
+    }
+
+    /// A link is written once the chat's prompt is sent: while one is being written, a session with
+    /// none is asked about again.
+    private func holdOn() {
+        guard !generating.isEmpty, linkRetry == nil, linkRetries < 6 else { return }
+        linkRetries += 1
+        let sleep = pacing.sleep
+        linkRetry = Task { [weak self] in
+            try? await sleep(5)
+            guard let self, !closed, !Task.isCancelled else { return }
+            linkRetry = nil
+            refreshLinks()
+        }
+    }
+
+    // MARK: The feed
+
+    func take(_ event: FeedEvent) {
+        guard !closed else { return }
+        switch event {
+        case .snapshot:
+            refreshMachines()
+            refreshLinks()
+        case .agent(let agent): take(agent)
+        case .agentAsk(let ask, let open): take(ask, open: open)
+        case .agentsLapsed: refreshMachines()
+        case .computer: refreshMachines()
+        case .conversation: if !linksAsked.isEmpty { refreshLinks() }
+        case .reply(let reply):
+            if reply.state.known?.isUnfinished == true {
+                if generating.insert(reply.conversationId).inserted { linkRetries = 0 }
+            } else if generating.remove(reply.conversationId) != nil {
+                refreshLinks()
+            }
+        default: break
+        }
+    }
+
+    private static func key(_ computer: String, _ agent: String, _ id: String) -> String {
+        computer + "\n" + agent + "\n" + id
+    }
+
+    /// What is there when the app connects is not news.
+    func take(_ found: FeedAgents) {
+        guard !closed else { return }
+        let agents = found.states, waiting = found.asks
+        var states: [AgentRef: AgentState] = [:]
+        for agent in agents { if let state = agent.state.known { states[agent.ref] = state } }
+        feedStates = states
+        for (computer, tree) in trees where isOnline(computer) {
+            // One that is not listed is idle.
+            for id in Array(tree.agents.keys) {
+                let state = states[AgentRef(computer: computer, agent: id)]
+                Self.set(Open(state ?? .idle), of: &tree.agents[id])
+            }
+        }
+        for ask in waiting {
+            let key = Self.key(ask.computerId, ask.agentId, ask.id)
+            // After a reconnect, one not heard of is new.
+            if heardSnapshot, !announced.contains(key) { announcing.insert(key) }
+            announced.insert(key)
+        }
+        heardSnapshot = true
+        for computer in Set(waiting.map(\.computerId)) { refreshAsks(computer) }
+        for ref in [openRef, besideRef].compactMap({ $0 }) { refreshAsks(ref.computer) }
+        changed()
+    }
+
+    private func take(_ agent: FeedAgent) {
+        guard let state = agent.state.known else { return }
+        let ref = agent.ref
+        let held = record(ref)
+        let previous = feedStates[ref] ?? held?.treeState?.known
+        feedStates[ref] = state == .gone || state == .idle ? nil : state
+        if let tree = trees[ref.computer] {
+            Self.set(agent.state, of: &tree.agents[ref.agent])
+            tree.touched?[ref.agent] = agent.state
+        }
+        // Only a turn that was seen at work has ended: one that comes back after a lost
+        // connection is not new.
+        if previous == .running || previous == .waiting_approval, state == .idle || state == .error {
+            ended(ref, failed: state == .error)
+        }
+        // Also said when it was made, renamed or deleted: the lists say which.
+        refreshTree(ref.computer)
+        changed()
+    }
+
+    private func take(_ ask: FeedAgentAsk, open: Bool) {
+        let key = Self.key(ask.computerId, ask.agentId, ask.id)
+        if open {
+            if announced.insert(key).inserted { announcing.insert(key) }
+        } else {
+            announcing.remove(key)
+            asks[ask.computerId]?.removeAll { $0.agentId == ask.agentId && $0.id == ask.id }
+        }
+        refreshAsks(ask.computerId)
+        changed()
+    }
+
+    // MARK: Asks
+
+    /// An ask read from the computer, when one of its sessions is followed, or one is to be told of.
+    func refreshAsks(_ computer: String) {
+        guard !closed, !lapsed else { return }
+        let wanted = [openRef, besideRef].contains { $0?.computer == computer }
+            || announcing.contains { $0.hasPrefix(computer + "\n") }
+            || !(asks[computer] ?? []).isEmpty
+        guard wanted else { return }
+        let reads = askReads[computer] ?? Coalesced()
+        askReads[computer] = reads
+        reads.run(pacing, every: 1) { [weak self] in
+            guard let self, !closed, !engine.suspended, !lapsed else { return false }
+            let client = client
+            let found = await attempt { () -> ([AgentAsk], Bool) in
+                var out: [AgentAsk] = [], cursor: String?, complete = true
+                for _ in 0..<20 {
+                    let page = try await client.agentAsks(computer: computer, cursor: cursor)
+                    out += page.items
+                    complete = complete && page.complete != false
+                    cursor = page.nextCursor
+                    if cursor == nil { break }
+                }
+                return (out, complete)
+            }
+            guard case .success(let (found, complete))? = found else { return !closed }
+            var next = found
+            // Not known to be gone.
+            if !complete {
+                next += (asks[computer] ?? []).filter { old in
+                    !found.contains { $0.id == old.id && $0.agentId == old.agentId }
+                }
+            }
+            asks[computer] = next
+            for ask in next {
+                if announcing.remove(Self.key(computer, ask.agentId, ask.id)) != nil { announce(ask) }
+            }
+            changed()
+            return true
+        }
+    }
+
+    // MARK: Notifications
+
+    /// On screen, in the window or beside a chat: the user sees it for themselves.
+    private func onScreen(_ root: AgentRef) -> Bool {
+        engine.appActive && [openRef, besideRef].contains { ref in ref.map { self.root(of: $0) == root } ?? false }
+    }
+
+    private func announce(_ ask: AgentAsk) {
+        let root = AgentRef(computer: ask.computerId, agent: ask.rootAgentId)
+        guard !onScreen(root) else { return }
+        let title = record(root)?.title ?? ask.agentTitle ?? ""
+        engine.env.notify(LiveNotification(chatID: chat(of: root) ?? "", title: title, kind: .approval,
+                                           account: key, agent: root))
+    }
+
+    /// A turn that ended. A session a chat started is announced by that chat's reply, which the
+    /// server has it write when the session ends.
+    private func ended(_ ref: AgentRef, failed: Bool) {
+        guard !onScreen(ref) else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            // One just made may not have been asked about.
+            if !linksAsked.contains(ref) { await readLinks() }
+            guard !closed, !lapsed, !onScreen(ref), chat(of: ref) == nil, let record = record(ref),
+                  record.parentId == nil else { return }
+            engine.env.notify(LiveNotification(chatID: "", title: record.title, kind: failed ? .failed : .reply,
+                                               account: key, agent: ref))
+        }
+    }
+
+    // MARK: State
+
+    private static let strength: [AgentRow.Mark] = [.none, .failed, .working, .needsYou]
+
+    private func mark(_ record: AgentRecord, _ ref: AgentRef) -> AgentRow.Mark {
+        guard isOnline(ref.computer) else { return .none }
+        if record.treeState?.known == .waiting_approval
+            || asks[ref.computer]?.contains(where: { $0.rootAgentId == ref.agent }) == true { return .needsYou }
+        switch record.treeState?.known {
+        case .running: return .working
+        case .error: return .failed
+        default: return .none
+        }
+    }
+
+    func rows() -> [AgentRow] {
+        var out: [AgentRow] = []
+        for machine in machines {
+            guard let tree = trees[machine.id] else { continue }
+            for record in tree.agents.values where record.parentId == nil {
+                let ref = AgentRef(computer: machine.id, agent: record.id)
+                guard linksFailed || linksAsked.contains(ref) else { continue }
+                out.append(AgentRow(id: ref, title: record.title, computer: machine.name,
+                                    folder: tree.folder(record.workspaceId)?.name ?? "", folderID: record.workspaceId,
+                                    updated: parseDate(record.updatedAt), mark: mark(record, ref), chatID: chat(of: ref)))
+            }
+        }
+        return out.sorted {
+            let a = $0.updated ?? .distantPast, b = $1.updated ?? .distantPast
+            return a != b ? a > b : ($0.id.computer, $0.id.agent) < ($1.id.computer, $1.id.agent)
+        }
+    }
+
+    var state: AgentsState {
+        var out = AgentsState()
+        out.notice = notice
+        if lapsed {
+            out.phase = .signInAgain
+            // Where the user is stays; nothing of it is shown.
+            out.open = openRef.map(AgentSession.init(ref:))
+            out.beside = besideRef.map(AgentSession.init(ref:))
+            out.open?.link = .offline
+            out.beside?.link = .offline
+            return out
+        }
+        out.phase = phase
+        guard phase != .hidden else { return out }
+        out.computers = machines.map { machine in
+            let tree = trees[machine.id]
+            var computer = AgentComputer(
+                id: machine.id, name: machine.name, status: Self.status(machine),
+                cloud: machine.kind == "cloud_environment" || machine.agents?.detail?.cloudEnvironmentId != nil,
+                folders: tree?.folders.map { AgentFolder(id: $0.id, name: $0.name, path: $0.path) } ?? [])
+            computer.failed = tree?.failed ?? false
+            return computer
+        }
+        out.sessions = rows()
+        for row in out.sessions {
+            guard let chat = row.chatID, row.mark != .none else { continue }
+            if Self.strength.firstIndex(of: row.mark)! > Self.strength.firstIndex(of: out.chatMarks[chat] ?? .none)! {
+                out.chatMarks[chat] = row.mark
+            }
+        }
+        out.open = openRef.flatMap { views[$0] }.map(session)
+        out.beside = besideRef.flatMap { views[$0] }.map(session)
+        out.changes = changes
+        out.start = draft
+        return out
+    }
+}
+#endif

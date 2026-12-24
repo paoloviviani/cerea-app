@@ -1,0 +1,498 @@
+#if os(macOS) || os(Linux)
+import XCTest
+@testable import CereaCore
+
+@MainActor
+final class AgentsListTests: AgentsEngineCase {
+    func testSessionsOfOneComputerDoNotWaitForAnother() async throws {
+        agents.computers = [FakeAgents.computer("c1", "Laptop"), FakeAgents.computer("c2", "Server"),
+                            FakeAgents.computer("c3", "Away", online: false)]
+        agents.agents["c2"] = [FakeAgents.agent("s9", "Slow one")]
+        let gate = DispatchSemaphore(value: 0)
+        agents.gates["GET /agents c2"] = gate
+        serve(); make()
+        await until { $0.sessions.map(\.title) == ["Fix the build"] }
+        XCTAssertEqual(engine.state.computers.map(\.status), [.online, .online, .offline])
+        XCTAssertTrue(agents.calls("GET /agents").allSatisfy { $0.query["computerId"] != "c3" })
+        gate.signal()
+        await until { $0.sessions.count == 2 }
+    }
+
+    func testAListThatIsNotWholeKeepsWhatIsHeld() async throws {
+        agents.agents["c1"] = [FakeAgents.agent("s1", "One"), FakeAgents.agent("s2", "Two")]
+        serve(); make()
+        await until { $0.sessions.count == 2 }
+        agents.edit { $0.partial = ["c1"]; $0.agents["c1"] = [FakeAgents.agent("s1", "One, renamed")] }
+        engine.reload()
+        await until { $0.sessions.contains { $0.title == "One, renamed" } }
+        XCTAssertEqual(engine.state.sessions.count, 2)
+        agents.edit { $0.partial = [] }
+        engine.reload()
+        await until { $0.sessions.count == 1 }
+    }
+
+    func testMarksChatsAndSubAgents() async throws {
+        var started = FakeAgents.agent("s2", "Started by s1")
+        started["startedBy"] = ["agentId": "s1"]
+        var elsewhere = FakeAgents.agent("s3", "Started from another computer", state: "error")
+        elsewhere["startedBy"] = ["agentId": "s1", "computerId": "other"]
+        agents.agents["c1"] = [FakeAgents.agent("s1", "Root", state: "running"), started, elsewhere,
+                               FakeAgents.agent("sub", "Sub", parent: "s1")]
+        agents.links = [["computerId": "c1", "agentId": "s1", "conversationId": "chat1"]]
+        serve(); make()
+        await until { $0.sessions.count == 3 }
+        let rows = Dictionary(uniqueKeysWithValues: engine.state.sessions.map { ($0.id.agent, $0) })
+        XCTAssertNil(rows["sub"], "sub-agents have no row")
+        XCTAssertEqual(rows["s1"]?.chatID, "chat1")
+        XCTAssertEqual(rows["s2"]?.chatID, "chat1", "that of the one that started it")
+        XCTAssertNil(rows["s3"]?.chatID, "the starter is on another computer")
+        XCTAssertEqual(rows["s1"]?.mark, .working)
+        XCTAssertEqual(rows["s3"]?.mark, .failed)
+        XCTAssertEqual(rows["s1"]?.folder, "code")
+        XCTAssertEqual(engine.state.chatMarks, ["chat1": .working])
+    }
+
+    func testTheFeedUpdatesWithoutReadingForEveryEvent() async throws {
+        serve(); make()
+        await until { $0.sessions.count == 1 }
+        let reads = agents.calls("GET /agents").count
+        for _ in 0..<20 { engine.take(.agent(FeedAgent(computerId: "c1", agentId: "s1", state: Open(.running)))) }
+        await until { $0.sessions.first?.mark == .working }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertLessThanOrEqual(agents.calls("GET /agents").count - reads, 2)
+    }
+
+    func testNotAllowedHidesTheAreaAndOtherFailuresSaySo() async throws {
+        agents.refuse = .init(status: 403, code: "forbidden")
+        serve(); make()
+        await until { $0.phase == .hidden }
+        agents.edit { $0.refuse = .init(status: 500, code: "internal") }
+        engine.setAccount(nil)
+        engine.setAccount(AgentsAccount(client: client, key: "server\nada"))
+        await until { $0.phase == .failed }
+        agents.edit { $0.refuse = nil }
+        engine.reload()
+        await until { $0.phase == .ready }
+    }
+
+    func testAComputerThatNeverRanAnAgentIsNotOne() async throws {
+        agents.computers = [["id": "c1", "name": "Tools only", "online": true, "agents": ["used": false]]]
+        serve(); make()
+        await until { _ in !agents.calls("GET /computers").isEmpty }
+        await until { $0.phase == .hidden }
+    }
+
+    func testALateAnswerWritesNothingToTheNextAccount() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        agents.gates["GET /agents c1"] = gate
+        serve(); make()
+        await wait("the read") { !agents.calls("GET /agents").isEmpty }
+        agents.edit { $0.computers = [] }
+        engine.setAccount(AgentsAccount(client: client, key: "server\ngrace"))
+        gate.signal()
+        await until { $0.phase == .hidden }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(engine.state.sessions, [])
+        XCTAssertEqual(engine.state.computers, [])
+    }
+
+    func testAnOldSignInShowsNothingUntilTheNewOne() async throws {
+        serve(); make()
+        await openSession([Frames.assistant("a1", [Frames.part("p0", "Secret")])])
+        agents.edit { $0.refuse = .init(status: 401, code: "reauth_required") }
+        engine.reload()
+        await until { $0.phase == .signInAgain }
+        XCTAssertNotNil(engine.reauthentication)
+        XCTAssertEqual(engine.state.sessions, [])
+        XCTAssertEqual(engine.state.computers, [])
+        XCTAssertEqual(engine.state.open?.ref, ref)
+        XCTAssertEqual(engine.state.open?.messages, [])
+        XCTAssertFalse(engine.send("hello", to: ref))
+        agents.edit { $0.refuse = nil }
+        engine.signedInAgain()
+        await until { $0.phase == .ready && $0.open?.messages.isEmpty == false }
+        XCTAssertNil(engine.reauthentication)
+    }
+}
+
+@MainActor
+final class AgentsSessionTests: AgentsEngineCase {
+    func testAMessageIsSentOnceWithItsOwnID() async throws {
+        serve(); make()
+        await openSession()
+        XCTAssertTrue(engine.send("Hello", to: ref))
+        XCTAssertEqual(engine.state.open?.messages.last?.blocks, [.markdown("Hello")])
+        await wait("the post") { !agents.calls("POST /agents/messages").isEmpty }
+        let body = agents.calls("POST /agents/messages")[0].body
+        XCTAssertEqual(body["text"] as? String, "Hello")
+        XCTAssertNil(body["pasted"])
+        let id = try XCTUnwrap(body["messageId"] as? String)
+        XCTAssertEqual(engine.state.open?.messages.map(\.id), [id])
+        // The stream has it: it is shown once.
+        stream.add(Frames.text("message", ["message": Frames.user("u1", "Hello", messageId: id)]))
+        await until { $0.open?.messages.map(\.id) == ["u1"] }
+    }
+
+    func testAComputerThatDidNotAnswerIsAskedBeforeItIsSaidToHaveFailed() async throws {
+        agents.fail["POST /agents/messages"] = .init(status: 504, code: "computer_did_not_answer")
+        agents.lose = ["POST /agents/messages"]
+        serve(); make()
+        await openSession()
+        XCTAssertTrue(engine.send("Hello", to: ref))
+        await wait("the look") { !agents.calls("GET /agents/messages").isEmpty }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertNil(engine.state.notice)
+        XCTAssertEqual(engine.state.open?.messages.last?.blocks, [.markdown("Hello")])
+        XCTAssertEqual(agents.calls("POST /agents/messages").count, 1)
+    }
+
+    func testOneThatDidNotArriveIsSaidSoAndSentAgainOnlyByTheUser() async throws {
+        agents.fail["POST /agents/messages"] = .init(status: 504, code: "computer_did_not_answer")
+        serve(); make()
+        await openSession()
+        XCTAssertTrue(engine.send("Hello", to: ref))
+        await until { $0.open?.messages.last?.blocks.contains(.notSent(.offline)) == true }
+        XCTAssertEqual(engine.state.notice?.problem, .unsure)
+        XCTAssertEqual(agents.calls("POST /agents/messages").count, 1)
+        let id = try XCTUnwrap(engine.state.open?.messages.last?.id)
+        engine.retry(id, of: ref)
+        await wait("the second post") { agents.calls("POST /agents/messages").count == 2 }
+        XCTAssertEqual(agents.calls("POST /agents/messages")[1].body["messageId"] as? String, id)
+    }
+
+    func testSlashCommandsAreRunAndOtherSlashesAreWords() async throws {
+        agents.commands = [["name": "review", "templateHash": "h1"]]
+        serve(); make()
+        await openSession()
+        XCTAssertTrue(engine.send("/review the diff", to: ref))
+        XCTAssertTrue(engine.send("/etc/hosts is wrong", to: ref))
+        await wait("both") { agents.calls("POST /agents/messages").count == 2 }
+        let first = agents.calls("POST /agents/messages")[0].body
+        XCTAssertNil(first["text"])
+        XCTAssertEqual(first["command"] as? [String: String], ["name": "review", "arguments": "the diff", "templateHash": "h1"])
+        XCTAssertEqual(agents.calls("POST /agents/messages")[1].body["text"] as? String, "/etc/hosts is wrong")
+    }
+
+    func testAnAskShowsTheWholeCommandAndIsAnsweredWithWhatItListed() async throws {
+        agents.asks["c1"] = [FakeAgents.ask("q1", command: "rm -rf build && make")]
+        serve(); make()
+        await openSession([Frames.assistant("a1", updates: [Frames.ask("q1")])])
+        await until { _ in card != nil }
+        let ask = try XCTUnwrap(card)
+        XCTAssertEqual(ask.arguments, "rm -rf build && make")
+        XCTAssertEqual(ask.facts.last, ["Always allow", "rm *\nls *"])
+        XCTAssertNil(ask.askedBy)
+        engine.answer(ask.id, action: ask.actions[1].id, values: [:], of: ref)
+        await wait("the answer") { !agents.calls("POST /agents/approvals").isEmpty }
+        let body = agents.calls("POST /agents/approvals")[0].body
+        XCTAssertEqual(body["id"] as? String, "q1")
+        XCTAssertEqual(body["agentId"] as? String, "s1")
+        XCTAssertEqual(body["action"] as? String, "accept")
+        XCTAssertEqual(body["content"] as? [String: String], ["scope": "always", "shown": "d1"])
+        await until { _ in card?.status == .answered(.allowed) }
+    }
+
+    func testAnAskThatChangedIsReadAgainAndNotAnswered() async throws {
+        agents.asks["c1"] = [FakeAgents.ask("q1")]
+        serve(); make()
+        await openSession([Frames.assistant("a1", updates: [Frames.ask("q1")])])
+        await until { _ in card != nil }
+        let shown = try XCTUnwrap(card)
+        var changed = FakeAgents.ask("q1", command: "rm -rf /")
+        changed["actions"] = [["label": "Allow once", "action": "accept", "content": ["scope": "once", "shown": "d2"]]]
+        agents.edit { $0.asks["c1"] = [changed] }
+        engine.take(.agentAsk(FeedAgentAsk(id: "q1", computerId: "c1", agentId: "s1"), open: true))
+        await until { _ in card?.arguments == "rm -rf /" }
+        engine.answer(shown.id, action: shown.actions[0].id, values: [:], of: ref)
+        XCTAssertEqual(engine.state.notice?.problem, .askChanged)
+        XCTAssertTrue(agents.calls("POST /agents/approvals").isEmpty)
+        // And the server's own word for it.
+        agents.edit { $0.fail["POST /agents/approvals"] = .init(status: 409, code: "approval_changed") }
+        let now = try XCTUnwrap(card)
+        let reads = agents.calls("GET /agents/approvals").count
+        engine.answer(now.id, action: now.actions[0].id, values: [:], of: ref)
+        await until { $0.notice?.problem == .askChanged && $0.notice?.id == 2 }
+        await wait("read again") { agents.calls("GET /agents/approvals").count > reads }
+    }
+
+    func testSubAgentsAreBlocksAndTheirAsksAreOnTheRoot() async throws {
+        agents.agents["c1"]?.append(FakeAgents.agent("sub", "Explore", parent: "s1"))
+        agents.subagents = [["id": "sub", "title": "Explore", "status": "running", "toolCallId": "t1"]]
+        agents.asks["c1"] = [FakeAgents.ask("q9", agent: "sub", root: "s1")]
+        serve(); make()
+        await openSession([Frames.assistant("a1", updates: [Frames.call("t1", "task")])])
+        await until { _ in card != nil && blocks.contains(.subAgent(LiveSubAgent(id: "sub", title: "Explore", state: .running))) }
+        XCTAssertEqual(card?.askedBy, "Helper")
+        engine.open(AgentRef(computer: "c1", agent: "sub"), in: .window)
+        await until { $0.open?.ref.agent == "sub" && $0.open?.parent == ref }
+        XCTAssertFalse(engine.send("hello", to: AgentRef(computer: "c1", agent: "sub")))
+    }
+
+    func testSettingsAreShownAtOnceAndTakenBackWhenRefused() async throws {
+        agents.fail["PATCH /agents"] = .init(status: 409, code: "not_supported_by_computer")
+        serve(); make()
+        await openSession()
+        engine.setPermissions(.plan, of: ref)
+        XCTAssertEqual(engine.state.open?.permissions, .plan)
+        await until { $0.notice?.problem == .notSupported }
+        XCTAssertEqual(engine.state.open?.permissions, .ask)
+        XCTAssertEqual(agents.calls("PATCH /agents")[0].body["permissions"] as? String, "deny")
+    }
+
+    func testChangedFilesHaveHunksAndSayWhatIsHidden() async throws {
+        agents.changes = ["scope": "workspace", "truncated": true, "files": [
+            ["path": "a.txt", "oldText": "one\ntwo\n", "newText": "one\n2\n"],
+            ["path": "k.env", "status": "added", "oldText": "", "newText": "", "redacted": true],
+        ]]
+        serve(); make()
+        await openSession()
+        engine.showChanges(.session)
+        await until { $0.changes?.phase == .ready }
+        let changes = try XCTUnwrap(engine.state.changes)
+        XCTAssertTrue(changes.wider)
+        XCTAssertTrue(changes.truncated)
+        XCTAssertEqual(changes.files.map(\.hidden), [nil, .protected])
+        XCTAssertEqual([changes.files[0].added, changes.files[0].removed], [1, 1])
+        XCTAssertEqual(changes.files[1].kind, .added)
+        engine.showChanges(nil)
+        XCTAssertNil(engine.state.changes)
+    }
+
+    func testQueuedMessagesCanBeWithdrawnAndOlderOnesRead() async throws {
+        serve()
+        stream.add(Frames.text("reset", [:], id: "e:-1")
+            + Frames.text("message", ["message": Frames.assistant("a2", [Frames.part("p0", "Newer")])])
+            + Frames.text("queued", ["queued": [["messageId": "m1", "text": "Later", "files": 1]]])
+            + Frames.text("ready", ["hasMore": true, "before": "a2"], id: "e:1"))
+        agents.messages = [Frames.assistant("a1", [Frames.part("p0", "Older")])]
+        make()
+        await until { $0.sessions.count == 1 }
+        engine.open(ref, in: .window)
+        await until { $0.open?.phase == .ready }
+        XCTAssertEqual(engine.state.open?.queued, [AgentQueued(id: "m1", text: "Later", files: 1)])
+        engine.withdraw("m1", of: ref)
+        XCTAssertEqual(engine.state.open?.queued, [])
+        await wait("the delete") { agents.calls("DELETE /agents/messages").first?.query["messageId"] == "m1" }
+        engine.loadEarlier(ref)
+        await until { $0.open?.messages.map(\.id) == ["a1", "a2"] && $0.open?.hasEarlier == false }
+        XCTAssertEqual(agents.calls("GET /agents/messages").first?.query["before"], "a2")
+    }
+
+    func testASessionDeletedElsewhereSaysSo() async throws {
+        serve()
+        fake.set { state in
+            let others = state.routes
+            state.routes = { r in
+                r.route == "/agents/events" ? .json(#"{"code":"not_found"}"#, status: 404) : others?(r)
+            }
+        }
+        make()
+        await until { $0.sessions.count == 1 }
+        engine.open(ref, in: .window)
+        await until { $0.open?.phase == .failed }
+        XCTAssertFalse(engine.send("hello", to: ref))
+    }
+
+    func testAttachmentsGoThroughUploads() async throws {
+        serve()
+        // A file of five bytes, taken in one piece.
+        let fake = fake!
+        fake.set { state in
+            let others = state.routes
+            state.routes = { r in
+                let tus = ["Tus-Resumable: 1.0.0"]
+                if r.method == "POST", r.route == "/uploads" {
+                    return .init(status: 201, headers: tus + ["Location: /chat/api/v3/uploads/up1"])
+                }
+                if r.method == "PATCH" { return .init(status: 204, headers: tus + ["Upload-Offset: 5"]) }
+                if r.method == "GET", r.route == "/uploads/up1" {
+                    return .json(object(["id": "up1", "name": "notes.txt", "type": "text/plain", "size": 5, "offset": 5,
+                                         "state": "ready"]))
+                }
+                return others?(r)
+            }
+        }
+        make()
+        await openSession()
+        let file = URL(fileURLWithPath: dir + "/notes.txt")
+        try Data("notes".utf8).write(to: file)
+        engine.attach([file], temporary: false, to: ref)
+        await until { $0.open?.attachments.first.map { $0.sent == nil && $0.failed == nil } == true }
+        XCTAssertTrue(engine.send("Read it", to: ref))
+        await wait("the post") { !agents.calls("POST /agents/messages").isEmpty }
+        XCTAssertEqual(agents.calls("POST /agents/messages").first?.body["uploads"] as? [String], ["up1"])
+        XCTAssertEqual(engine.state.open?.attachments, [])
+    }
+}
+
+@MainActor
+final class AgentsNotificationTests: AgentsEngineCase {
+    private func state(_ state: AgentState, _ agent: String = "s1") -> FeedEvent {
+        .agent(FeedAgent(computerId: "c1", agentId: agent, state: Open(state)))
+    }
+
+    func testWhatIsThereAtTheStartIsNotNews() async throws {
+        agents.asks["c1"] = [FakeAgents.ask("q1")]
+        serve(); make()
+        await until { $0.sessions.count == 1 }
+        engine.take(FeedAgents(states: [FeedAgent(computerId: "c1", agentId: "s1", state: Open(.waiting_approval))],
+                               asks: [FeedAgentAsk(id: "q1", computerId: "c1", agentId: "s1")]))
+        engine.take(.agentAsk(FeedAgentAsk(id: "q1", computerId: "c1", agentId: "s1"), open: true))
+        await until { $0.sessions.first?.mark == .needsYou }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(notified, [])
+    }
+
+    func testAnAskAndAFinishedTurnAreToldOnce() async throws {
+        serve(); make()
+        await until { $0.sessions.count == 1 }
+        engine.take(FeedAgents())
+        agents.edit { $0.asks["c1"] = [FakeAgents.ask("q1")] }
+        let ask = FeedAgentAsk(id: "q1", computerId: "c1", agentId: "s1")
+        engine.take(.agentAsk(ask, open: true))
+        engine.take(.agentAsk(ask, open: true))
+        await wait("the ask") { !notified.isEmpty }
+        engine.take(state(.running))
+        engine.take(state(.idle))
+        await wait("the end") { notified.count == 2 }
+        engine.take(state(.idle))
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(notified.map(\.kind), [.approval, .reply])
+        XCTAssertEqual(notified.map(\.agent), [ref, ref])
+        XCTAssertEqual(notified.map(\.account), ["server\nada", "server\nada"])
+    }
+
+    func testAChatsSessionEndsWithoutASecondNotificationButStillAsks() async throws {
+        agents.links = [["computerId": "c1", "agentId": "s1", "conversationId": "chat1"]]
+        serve(); make()
+        await until { $0.sessions.count == 1 }
+        engine.take(state(.running))
+        engine.take(state(.error))
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(notified, [])
+        agents.edit { $0.asks["c1"] = [FakeAgents.ask("q1")] }
+        engine.take(.agentAsk(FeedAgentAsk(id: "q1", computerId: "c1", agentId: "s1"), open: true))
+        await wait("the ask") { notified.map(\.chatID) == ["chat1"] }
+    }
+
+    func testTheSessionOnScreenIsNotToldOf() async throws {
+        serve(); make()
+        await openSession()
+        engine.take(state(.running))
+        engine.take(state(.idle))
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(notified, [])
+        engine.setActive(false)
+        engine.take(state(.running))
+        engine.take(state(.error))
+        await wait("told when away") { notified.map(\.kind) == [.failed] }
+    }
+}
+
+@MainActor
+final class AgentsStartTests: AgentsEngineCase {
+    private func sheet() async {
+        await until { $0.sessions.count == 1 }
+        engine.beginStart(computer: nil, folder: nil)
+        await until { $0.start?.loading == false && $0.start?.engine != nil }
+    }
+
+    func testTheSheetLoadsForTheComputerAndFolderAndOpensWhatItMade() async throws {
+        serve(); make()
+        await sheet()
+        XCTAssertEqual(engine.state.start?.computer, "c1")
+        XCTAssertEqual(engine.state.start?.folder, "w1")
+        XCTAssertEqual(engine.state.start?.model, "m2", "the default")
+        XCTAssertEqual(agents.calls("GET /agents/engines/models")[0].query["workspaceId"], "w1")
+        engine.start("Add tests\nplease")
+        await until { $0.start == nil && $0.open != nil }
+        let body = agents.calls("POST /agents")[0].body
+        XCTAssertEqual(body["title"] as? String, "Add tests")
+        XCTAssertEqual(body["modelId"] as? String, "m2")
+        await wait("the prompt") { agents.calls("POST /agents/messages").count == 1 }
+        XCTAssertTrue(agents.calls("PATCH /agents").isEmpty)
+    }
+
+    func testAnUnansweredStartIsLookedForAndNotMadeTwice() async throws {
+        agents.fail["POST /agents"] = .init(status: 504, code: "computer_did_not_answer")
+        agents.lose = ["POST /agents"]
+        serve(); make()
+        await sheet()
+        engine.start("Add tests")
+        await until { $0.start == nil && $0.open?.title == "Add tests" }
+        XCTAssertEqual(agents.calls("POST /agents").count, 1)
+    }
+
+    func testOneThatWasNotMadeCanBeTriedAgainAfterAnotherLook() async throws {
+        agents.fail["POST /agents"] = .init(status: 504, code: "computer_did_not_answer")
+        serve(); make()
+        await sheet()
+        engine.start("Add tests")
+        await until { $0.start?.problem != nil && $0.start?.starting == false }
+        let looks = agents.calls("GET /agents").count
+        // It was made after all, later.
+        var made = FakeAgents.agent("late", "Add tests")
+        made["workspaceId"] = "w1"
+        agents.edit { $0.agents["c1"]?.append(made) }
+        engine.start("Add tests")
+        await until { $0.start == nil && $0.open?.ref.agent == "late" }
+        XCTAssertGreaterThan(agents.calls("GET /agents").count, looks)
+        XCTAssertEqual(agents.calls("POST /agents").count, 1)
+    }
+
+    func testMorePermissionsThanChosenNeverRunThePrompt() async throws {
+        agents.fail["PATCH /agents"] = .init(status: 409, code: "not_supported_by_computer")
+        serve(); make()
+        await sheet()
+        engine.updateStart { $0.permissions = .plan }
+        engine.start("Look only")
+        await until { $0.notice != nil && $0.open != nil }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(agents.calls("POST /agents/messages").isEmpty)
+    }
+}
+
+/// The agent screens' engine as the app attaches it to the chats'.
+@MainActor
+final class AgentsInChatEngineTests: EngineTestCase {
+    func testItIsToldWhoIsSignedInAndOfTheFeedsNews() async throws {
+        let agents = FakeAgents(), chats = chats
+        let say = Box<String>()
+        fake.set { state in
+            state.routes = { r in
+                if r.route == "/events" {
+                    return eventStream { out in
+                        out.write(frame("snapshot", #"{"replies":[],"approvals":[],"tasks":[],"agents":[],"agentApprovals":[]}"#))
+                        while !out.server.isStopping {
+                            if let text = say.all.first {
+                                out.write(text)
+                                return out.waitForHangUp()
+                            }
+                            Thread.sleep(forTimeInterval: 0.01)
+                        }
+                    }
+                }
+                return agents.handle(r) ?? chats.handle(r)
+            }
+        }
+        var told: [LiveNotification] = []
+        var environment = AgentsEnvironment { told.append($0) }
+        environment.pacing = TestPacing(holds: { $0 >= 10 }).pacing
+        let screens = AgentsEngine(environment: environment)
+        engine.agents = screens
+        XCTAssertEqual(screens.state.phase, .hidden)
+        await signIn()
+        for _ in 0..<1000 where screens.state.sessions.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(screens.state.sessions.map(\.title), ["Fix the build"])
+
+        agents.edit { $0.asks["c1"] = [FakeAgents.ask("q1")] }
+        say.add(frame("agent_approval", #"{"id":"q1","computerId":"c1","agentId":"s1","state":"open"}"#))
+        for _ in 0..<1000 where told.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(told.map(\.agent), [AgentRef(computer: "c1", agent: "s1")])
+        XCTAssertEqual(told.first?.account, engine.accountKey)
+
+        engine.signOut()
+        XCTAssertEqual(screens.state, AgentsState())
+    }
+}
+#endif

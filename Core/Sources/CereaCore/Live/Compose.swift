@@ -22,6 +22,52 @@ final class PendingFile {
     init(file: URL, name: String, type: String, size: Int, temporary: Bool) {
         self.file = file; self.name = name; self.type = type; self.size = size; self.temporary = temporary
     }
+
+    /// Sends the file to `/uploads`, for chats and agent sessions alike.
+    func upload(client: CereaClient, pacing: Pacing, closed: @escaping @MainActor () -> Bool,
+                changed: @escaping @MainActor () -> Void, problem: @escaping @MainActor (any Error) -> LiveProblem) {
+        let attachment = self
+        task = Task {
+            let created: @Sendable (String) -> Void = { id in
+                Task { @MainActor in
+                    attachment.uploadID = id
+                    if attachment.cancelled { try? await client.cancelUpload(id) }
+                }
+            }
+            let progress: @Sendable (Int, Int) -> Void = { sent, _ in
+                Task { @MainActor in
+                    guard sent > attachment.sent else { return }
+                    attachment.sent = sent
+                    changed()
+                }
+            }
+            do {
+                var upload = try await client.upload(file: attachment.file, name: attachment.name, type: attachment.type,
+                                                     pacing: pacing, created: created, progress: progress)
+                // A document is read on the server before it can be sent.
+                var waits = 0
+                while upload.state.known == .processing || upload.state.known == .uploading {
+                    guard waits < 600 else { throw APIError(status: 0, code: Open(.unavailable)) }
+                    try await pacing.sleep(min(0.2 * Double(waits + 1), 1))
+                    upload = try await client.upload(upload.id)
+                    waits += 1
+                }
+                guard !closed(), !Task.isCancelled else { return }
+                attachment.uploadID = upload.id
+                if upload.state.known == .ready { attachment.ready = true }
+                else { attachment.failed = upload.error.map { .server($0.detail) } ?? .other }
+                changed()
+            } catch {
+                guard !closed(), !Task.isCancelled else { return }
+                attachment.failed = problem(error)
+                changed()
+            }
+        }
+    }
+
+    var shown: LiveAttachment {
+        LiveAttachment(id: id, name: name, size: size, thumbnail: thumbnail, sent: ready ? nil : sent, failed: failed)
+    }
 }
 
 extension Account {
@@ -143,43 +189,9 @@ extension Account {
     }
 
     private func upload(_ attachment: PendingFile) {
-        let client = client, pacing = pacing
-        attachment.task = Task { [weak self] in
-            let created: @Sendable (String) -> Void = { id in
-                Task { @MainActor in
-                    attachment.uploadID = id
-                    if attachment.cancelled { try? await client.cancelUpload(id) }
-                }
-            }
-            let progress: @Sendable (Int, Int) -> Void = { sent, _ in
-                Task { @MainActor in
-                    guard sent > attachment.sent else { return }
-                    attachment.sent = sent
-                    self?.changed()
-                }
-            }
-            do {
-                var upload = try await client.upload(file: attachment.file, name: attachment.name, type: attachment.type,
-                                                     pacing: pacing, created: created, progress: progress)
-                // A document is read on the server before it can be sent.
-                var waits = 0
-                while upload.state.known == .processing || upload.state.known == .uploading {
-                    guard waits < 600 else { throw APIError(status: 0, code: Open(.unavailable)) }
-                    try await pacing.sleep(min(0.2 * Double(waits + 1), 1))
-                    upload = try await client.upload(upload.id)
-                    waits += 1
-                }
-                guard let self, !closed, !Task.isCancelled else { return }
-                attachment.uploadID = upload.id
-                if upload.state.known == .ready { attachment.ready = true }
-                else { attachment.failed = upload.error.map { .server($0.detail) } ?? .other }
-                changed()
-            } catch {
-                guard let self, !closed, !Task.isCancelled else { return }
-                attachment.failed = engine.problem(error)
-                changed()
-            }
-        }
+        attachment.upload(client: client, pacing: pacing, closed: { [weak self] in self?.closed ?? true },
+                          changed: { [weak self] in self?.changed() },
+                          problem: { [weak self] in self?.engine.problem($0) ?? .other })
     }
 
     func removeAttachment(_ id: String) {

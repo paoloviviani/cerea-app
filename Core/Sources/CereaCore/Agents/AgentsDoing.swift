@@ -1,0 +1,571 @@
+#if os(macOS) || os(Linux)
+import Foundation
+
+/// A session that was asked for and may have been made.
+struct UnsureStart {
+    var computer: String
+    var folder: String
+    var engine: String
+    var title: String?
+    /// The sessions there before it was asked for.
+    var before: Set<String>
+}
+
+extension AgentsSpace {
+    // MARK: Sending
+
+    static func sendProblem(_ error: any Error) -> LiveProblem {
+        if let error = error as? SignInError {
+            if case .unavailable = error { return .offline }
+            return .other
+        }
+        guard let error = error as? APIError else { return .other }
+        switch error.code.known {
+        case .computer_offline, .computer_did_not_answer, .unavailable: return .offline
+        case .body_too_large, .file_too_large: return .tooLarge
+        case .rate_limited: return .rateLimited
+        default: return error.detail.isEmpty ? .other : .server(error.detail)
+        }
+    }
+
+    func send(_ text: String, to ref: AgentRef) -> Bool {
+        guard !closed, !lapsed, let view = views[ref], !view.gone, view.parent == nil,
+              (record(ref) ?? view.record)?.parentId == nil,
+              view.attachments.allSatisfy({ $0.ready && $0.failed == nil }),
+              !text.allSatisfy(\.isWhitespace) || !view.attachments.isEmpty else { return false }
+        let files = view.attachments.map { LiveFile(id: $0.id, name: $0.name, mime: $0.type, size: $0.size) }
+        let pending = AgentPendingSend(id: UUID().uuidString.lowercased(), text: text, files: files,
+                                  uploads: view.attachments.compactMap(\.uploadID))
+        // Sent: the files the app made for this are no longer needed, their uploads are.
+        for attachment in view.attachments where attachment.temporary {
+            try? FileManager.default.removeItem(at: attachment.file)
+        }
+        view.attachments = []
+        view.pending.append(pending)
+        deliver(pending.id, in: view)
+        changed()
+        return true
+    }
+
+    /// One after another, in the order they were written.
+    private func deliver(_ id: String, in view: SessionView) {
+        let previous = view.sending
+        view.sending = Task { [weak self, weak view] in
+            await previous?.value
+            guard let self, let view, !closed else { return }
+            await post(id, view)
+        }
+    }
+
+    private func set(_ id: String, _ view: SessionView, problem: LiveProblem?, unsure: Bool = false) {
+        guard let i = view.pending.firstIndex(where: { $0.id == id }) else { return }
+        view.pending[i].problem = problem
+        view.pending[i].unsure = unsure
+        changed()
+    }
+
+    private func post(_ id: String, _ view: SessionView) async {
+        guard let pending = view.pending.first(where: { $0.id == id }), !view.has(id) else { return }
+        guard !lapsed else { return set(id, view, problem: .other) }
+        let client = client, ref = view.ref
+        var command: (name: String, arguments: String, templateHash: String?)?
+        if pending.text.hasPrefix("/") {
+            let rest = pending.text.dropFirst()
+            let name = String(rest.prefix { !$0.isWhitespace })
+            if view.commands == nil {
+                switch await attempt({ try await client.agentCommands(ref) }) {
+                case .success(let commands): view.commands = commands
+                // A command must not go as words.
+                case .failure(let error):
+                    set(id, view, problem: Self.sendProblem(error))
+                    return show(.send, error: error)
+                case nil: return
+                }
+            }
+            if let known = view.commands?.first(where: { $0.name == name }) {
+                let arguments = String(rest.dropFirst(name.count).drop { $0.isWhitespace })
+                command = (name, arguments, known.templateHash)
+            }
+        }
+        let run = command
+        let sent = await attempt {
+            try await client.sendToAgent(ref, text: run == nil ? pending.text : nil, command: run, messageID: id,
+                                         uploads: pending.uploads)
+        }
+        switch sent {
+        case .success: break
+        case .failure(let error):
+            guard Self.unsure(error) else {
+                set(id, view, problem: Self.sendProblem(error))
+                return show(.send, error: error)
+            }
+            // It may have arrived: look before saying that it did not.
+            guard await !arrived(id, view, waits: [2, 4, 8]), !closed else { return }
+            guard view.pending.contains(where: { $0.id == id }) else { return }
+            set(id, view, problem: .offline, unsure: true)
+            show(.send, .unsure)
+        case nil: return
+        }
+        changed()
+    }
+
+    private func arrived(_ id: String, _ view: SessionView, waits: [TimeInterval]) async -> Bool {
+        let client = client, ref = view.ref
+        for wait in waits {
+            try? await pacing.sleep(wait)
+            guard !closed, !lapsed else { return false }
+            if view.has(id) || !view.pending.contains(where: { $0.id == id }) { return true }
+            if case .success(let page)? = await attempt({ try await client.agentMessages(ref, limit: 30) }),
+               page.items.contains(where: { $0.messageId == id }) {
+                // The stream brings it; until then what was typed stays.
+                return true
+            }
+        }
+        return view.has(id)
+    }
+
+    func retry(_ id: String, of ref: AgentRef) {
+        guard !lapsed, let view = views[ref], let pending = view.pending.first(where: { $0.id == id }),
+              pending.problem != nil else { return }
+        set(id, view, problem: nil)
+        let previous = view.sending
+        view.sending = Task { [weak self, weak view] in
+            await previous?.value
+            guard let self, let view, !closed else { return }
+            if pending.unsure, await arrived(id, view, waits: [0]) { return }
+            await post(id, view)
+        }
+    }
+
+    func withdraw(_ id: String, of ref: AgentRef) {
+        guard let view = views[ref] else { return }
+        // One that was not sent is only forgotten.
+        if let i = view.pending.firstIndex(where: { $0.id == id && $0.problem != nil && !$0.unsure }) {
+            view.pending.remove(at: i)
+            return changed()
+        }
+        view.withdrawn.insert(id)
+        view.pending.removeAll { $0.id == id }
+        changed()
+        let client = client
+        Task { [weak self, weak view] in
+            let done = await self?.attempt { try await client.withdrawFromAgent(ref, messageID: id) }
+            guard let self, let view, case .failure(let error)? = done,
+                  (error as? APIError)?.code.known != .not_found else { return }
+            view.withdrawn.remove(id)
+            show(.withdraw, error: error)
+        }
+    }
+
+    func stop(_ ref: AgentRef) {
+        let client = client
+        Task { [weak self] in
+            guard let self, case .failure(let error)? = await attempt({ try await client.stopAgent(ref) }) else { return }
+            show(.stop, error: error)
+        }
+    }
+
+    // MARK: Attachments
+
+    func attach(_ files: [URL], temporary: Bool, to ref: AgentRef) {
+        guard !closed, !lapsed, let view = views[ref], view.parent == nil else { return }
+        for url in files {
+            let type = engine.env.mimeType(url)
+            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? nil
+            let attachment = PendingFile(file: url, name: url.lastPathComponent, type: type, size: size ?? 0,
+                                         temporary: temporary)
+            if type.hasPrefix("image/"), let size, size <= 4 << 20 { attachment.thumbnail = try? Data(contentsOf: url) }
+            if size == nil { attachment.failed = .other; show(.attach, .other) }
+            view.attachments.append(attachment)
+            guard attachment.failed == nil else { continue }
+            let signIn = signIns
+            attachment.upload(client: client, pacing: pacing, closed: { [weak self] in self?.closed ?? true },
+                              changed: { [weak self] in self?.changed() },
+                              problem: { [weak self] error in
+                                  self?.act(on: error, signIn: signIn)
+                                  return Self.sendProblem(error)
+                              })
+        }
+        changed()
+    }
+
+    func removeAttachment(_ id: String, of ref: AgentRef) {
+        guard let view = views[ref], let found = view.attachments.first(where: { $0.id == id }) else { return }
+        view.attachments.removeAll { $0.id == id }
+        view.drop(found)
+        if let upload = found.uploadID {
+            let client = client
+            Task { try? await client.cancelUpload(upload) }
+        }
+        changed()
+    }
+
+    // MARK: Approvals
+
+    func answer(_ askID: String, action: String, values: [String: [String]], of ref: AgentRef) {
+        guard !lapsed, let view = views[ref], !view.answering.contains(askID) else { return }
+        guard let ask = asks[ref.computer]?.first(where: { Self.askID($0) == askID }) else {
+            show(.answer, .alreadyAnswered)
+            return refreshAsks(ref.computer)
+        }
+        // Only what was on the card is sent.
+        guard let index = Int(action.prefix { $0 != "#" }), ask.card.actions.indices.contains(index),
+              Self.actionID(ask.card, index) == action,
+              let send = TranscriptBuilder.answer(ask.card, action: index, values: values) else {
+            show(.answer, .askChanged)
+            return refreshAsks(ref.computer)
+        }
+        view.answering.insert(askID)
+        changed()
+        let client = client
+        let asker = AgentRef(computer: ask.computerId, agent: ask.agentId)
+        Task { [weak self, weak view] in
+            let done = await self?.attempt {
+                try await client.answerAgentAsk(asker, ask: ask.id, action: send.action, content: send.content)
+            }
+            guard let self, let view else { return }
+            view.answering.remove(askID)
+            @MainActor func gone() { asks[ref.computer]?.removeAll { Self.askID($0) == askID } }
+            switch done {
+            case .success:
+                var card = ask.card
+                card.id = askID
+                card.messageId = view.fold.messages.last { $0.message.role.known == .assistant }?.id ?? "asks"
+                let answer: LiveAnswer = send.action != "accept" ? (send.action == "decline" ? .denied : .cancelled)
+                    : ask.card.fields.isEmpty ? .allowed : .answered
+                view.answered.append((card, answer))
+                gone()
+            case .failure(let error):
+                switch (error as? APIError)?.code.known {
+                case .already_answered, .not_found, .gone: gone(); show(.answer, .alreadyAnswered)
+                default: show(.answer, error: error)
+                }
+            case nil: break
+            }
+            refreshAsks(ref.computer)
+            changed()
+        }
+    }
+
+    // MARK: Settings
+
+    /// Shown at once, and taken back when the computer does not take it.
+    private func change(_ ref: AgentRef, _ field: String, _ value: JSONValue, what: AgentsNotice.What,
+                        _ apply: @escaping (inout AgentRecord) -> Void,
+                        undo: @escaping (inout AgentRecord, AgentRecord) -> Void) {
+        guard !lapsed, let before = record(ref) ?? views[ref]?.record else { return }
+        func edit(_ body: (inout AgentRecord) -> Void) {
+            if var record = trees[ref.computer]?.agents[ref.agent] { body(&record); trees[ref.computer]?.agents[ref.agent] = record }
+            if var record = views[ref]?.record { body(&record); views[ref]?.record = record }
+        }
+        edit(apply)
+        changed()
+        let client = client
+        let task = Task { [weak self] in
+            guard let self else { return }
+            switch await attempt({ try await client.updateAgent(ref, field: field, value: value) }) {
+            case .success: break
+            case .failure(let error):
+                if var record = trees[ref.computer]?.agents[ref.agent] { undo(&record, before); trees[ref.computer]?.agents[ref.agent] = record }
+                if var record = views[ref]?.record { undo(&record, before); views[ref]?.record = record }
+                show(what, error: error)
+            case nil: return
+            }
+            refreshTree(ref.computer)
+            if let view = views[ref] { readDetail(view) }
+            changed()
+        }
+        if field == "permissions" { permissionsSet = task }
+    }
+
+    func rename(_ ref: AgentRef, to title: String) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        change(ref, "name", .string(title), what: .rename, { $0.title = title }, undo: { $0.title = $1.title })
+    }
+
+    static func wire(_ permissions: AgentPermissions) -> AgentPermissionWire {
+        switch permissions {
+        case .plan: .deny
+        case .ask: .ask
+        case .auto: .auto
+        case .allow: .allow
+        }
+    }
+
+    func setPermissions(_ permissions: AgentPermissions, of ref: AgentRef) {
+        let wire = Self.wire(permissions)
+        change(ref, "permissions", .string(wire.rawValue), what: .setting, { $0.permissions = Open(wire) },
+               undo: { $0.permissions = $1.permissions })
+    }
+
+    func setModel(_ id: String, of ref: AgentRef) {
+        change(ref, "model", .string(id), what: .setting, { $0.modelId = id }, undo: { $0.modelId = $1.modelId })
+    }
+
+    func setEffort(_ effort: String?, of ref: AgentRef) {
+        change(ref, "effort", effort.map(JSONValue.string) ?? .null, what: .setting, { $0.effort = effort },
+               undo: { $0.effort = $1.effort })
+    }
+
+    func delete(_ ref: AgentRef) {
+        guard !lapsed else { return }
+        let client = client
+        Task { [weak self] in
+            guard let self else { return }
+            switch await attempt({ try await client.deleteAgent(ref) }) {
+            case .success: break
+            case .failure(let error): return show(.delete, error: error)
+            case nil: return
+            }
+            trees[ref.computer]?.agents[ref.agent] = nil
+            if openRef == ref { openRef = nil; closeChanges() }
+            if besideRef == ref { besideRef = nil }
+            views[ref]?.close()
+            views[ref] = nil
+            refreshTree(ref.computer)
+            changed()
+        }
+    }
+
+    // MARK: Changes
+
+    func closeChanges() {
+        changesNumber += 1
+        changes = nil
+        changesRef = nil
+    }
+
+    func showChanges(_ scope: AgentChanges.Scope?) {
+        guard let scope, let ref = openRef, !lapsed else {
+            closeChanges()
+            return changed()
+        }
+        var next = AgentChanges()
+        next.scope = scope
+        // The same ones read again stay while they are.
+        if let changes, changesRef == ref, changes.scope == scope, changes.phase == .ready { next = changes }
+        changes = next
+        changesRef = ref
+        changed()
+        readChanges()
+    }
+
+    func readChanges() {
+        guard let ref = changesRef, let scope = changes?.scope, !lapsed else { return }
+        changesNumber += 1
+        let number = changesNumber
+        let client = client
+        Task { [weak self] in
+            let found = await self?.attempt { () -> AgentChanges in
+                let record = try await client.agentChanges(ref, scope: scope == .session ? "session" : "uncommitted")
+                // A diff of large files takes a while.
+                return await Task.detached { AgentsSpace.changes(record, scope: scope) }.value
+            }
+            guard let self, let found, number == changesNumber else { return }
+            switch found {
+            case .success(let found): changes = found
+            case .failure: changes?.phase = .failed
+            }
+            changed()
+        }
+    }
+
+    nonisolated static func changes(_ record: AgentChangesRecord, scope: AgentChanges.Scope) -> AgentChanges {
+        var out = AgentChanges()
+        out.scope = scope
+        out.phase = .ready
+        out.truncated = record.truncated == true
+        out.wider = scope == .session
+            && (record.scope == "workspace" || record.source == "uncommitted" || record.computerOutdated == true)
+        out.files = record.files.map { file in
+            let kind: AgentFileChange.Kind = switch file.status {
+            case "added": .added
+            case "deleted": .deleted
+            case "modified": .modified
+            default: file.oldText.isEmpty && !file.newText.isEmpty ? .added
+                : file.newText.isEmpty && !file.oldText.isEmpty ? .deleted : .modified
+            }
+            var change = AgentFileChange(path: file.path, kind: kind)
+            if file.redacted == true { change.hidden = .protected }
+            else if file.binary == true { change.hidden = .binary }
+            else if file.large == true { change.hidden = .large }
+            else {
+                (change.hunks, change.added, change.removed) = LineDiff.hunks(old: file.oldText, new: file.newText)
+            }
+            return change
+        }
+        return out
+    }
+
+    // MARK: A new session
+
+    func beginStart(computer: String?, folder: String?) {
+        guard !closed, !lapsed else { return }
+        sheetNumber += 1
+        var start = AgentStart()
+        start.computer = computer ?? machines.first { Self.status($0) == .online }?.id
+        start.folder = folder ?? start.computer.flatMap { trees[$0]?.folders.first?.id }
+        draft = start
+        loadStart()
+    }
+
+    func cancelStart() {
+        sheetNumber += 1
+        startNumber += 1
+        draft = nil
+        changed()
+    }
+
+    func updateStart(_ change: (inout AgentStart) -> Void) {
+        guard let before = draft, !before.starting else { return }
+        var next = before
+        change(&next)
+        if next.computer != before.computer {
+            if next.folder == before.folder { next.folder = next.computer.flatMap { trees[$0]?.folders.first?.id } }
+            next.engines = []; next.engine = nil
+        }
+        let reload = next.computer != before.computer || next.folder != before.folder || next.engine != before.engine
+        if reload { next.models = []; next.model = nil; next.modes = []; next.mode = nil; next.problem = nil }
+        draft = next
+        if reload { loadStart() } else { changed() }
+    }
+
+    /// The engines of the computer, and the models and modes of the one chosen, in the folder.
+    private func loadStart() {
+        startNumber += 1
+        let number = startNumber
+        guard let computer = draft?.computer else {
+            draft?.loading = false
+            return changed()
+        }
+        draft?.loading = true
+        changed()
+        let client = client, folder = draft?.folder, wanted = draft?.engine
+        Task { [weak self] in
+            let engines = await self?.attempt { try await client.agentEngines(computer: computer) }
+            guard let self, let engines, number == startNumber else { return }
+            guard case .success(let engines) = engines else {
+                if case .failure(let error) = engines { draft?.problem = Self.sendProblem(error) }
+                draft?.loading = false
+                return changed()
+            }
+            draft?.engines = engines.map { AgentChoice(id: $0.id, name: $0.id, detail: $0.version ?? "") }
+            let engine = engines.first { $0.id == wanted }?.id ?? engines.first?.id
+            draft?.engine = engine
+            guard let engine else {
+                draft?.loading = false
+                return changed()
+            }
+            let found = await attempt {
+                async let models = client.agentModels(computer: computer, engine: engine, workspace: folder)
+                async let modes = client.agentModes(computer: computer, engine: engine, workspace: folder)
+                return (try await models, try await modes)
+            }
+            guard let found, number == startNumber else { return }
+            switch found {
+            case .success(let (models, modes)):
+                draft?.models = models.map { AgentChoice(id: $0.id, name: $0.label, efforts: $0.efforts) }
+                draft?.model = models.first { $0.isDefault == true }?.id ?? models.first?.id
+                draft?.modes = modes.map { AgentChoice(id: $0.id, name: $0.label, detail: $0.description ?? "") }
+                draft?.mode = modes.first?.id
+            case .failure(let error): draft?.problem = Self.sendProblem(error)
+            }
+            draft?.loading = false
+            changed()
+        }
+    }
+
+    func startSession(_ text: String) {
+        guard !lapsed, let start = draft, !start.starting, !start.loading, let computer = start.computer,
+              let folder = start.folder, let engineID = start.engine else { return }
+        draft?.starting = true
+        draft?.problem = nil
+        changed()
+        let sheet = sheetNumber
+        let line = text.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isNewline).first
+        let title = line.map { String($0.prefix(60)) }
+        let client = client
+        Task { [weak self] in
+            guard let self else { return }
+            let list: () async -> [AgentRecord]? = { [weak self] in
+                let found = await self?.attempt { try await client.agents(computer: computer, workspace: folder) }
+                if case .success(let page)? = found { return page.items }
+                return nil
+            }
+            func matching(_ found: [AgentRecord], _ asked: UnsureStart) -> AgentRecord? {
+                found.first { record in
+                    !asked.before.contains(record.id) && record.parentId == nil && record.workspaceId == asked.folder
+                        && record.engineId == asked.engine && (asked.title == nil || record.title == asked.title)
+                }
+            }
+            var made: AgentRecord?
+            var problem: (any Error)?
+            var asked: UnsureStart
+            if let earlier = unsureStart, earlier.computer == computer, earlier.folder == folder, earlier.engine == engineID {
+                // Asked before and not answered: look for it first.
+                guard let found = await list() else { return failStart(sheet, .offline) }
+                made = matching(found, earlier)
+                asked = earlier
+                asked.title = title
+                asked.before.formUnion(found.map(\.id))
+            } else {
+                let before: [AgentRecord]
+                if let tree = trees[computer], tree.loaded { before = Array(tree.agents.values) }
+                else if let found = await list() { before = found }
+                else { return failStart(sheet, .offline) }
+                asked = UnsureStart(computer: computer, folder: folder, engine: engineID, title: title,
+                                    before: Set(before.map(\.id)))
+            }
+            // Closed or given up before anything was asked of the computer.
+            guard !closed, sheet == sheetNumber else { return }
+            if made == nil {
+                let answer = await attempt {
+                    try await client.startAgent(computer: computer, workspace: folder, engine: engineID,
+                                                mode: start.mode, model: start.model, title: title)
+                }
+                switch answer {
+                case .success(let record): made = record
+                case .failure(let error):
+                    problem = error
+                    if Self.unsure(error) {
+                        unsureStart = asked
+                        if let found = await list() { made = matching(found, asked) }
+                    }
+                case nil: return
+                }
+            }
+            guard !closed else { return }
+            guard let made else {
+                return failStart(sheet, problem.map(Self.sendProblem) ?? .other)
+            }
+            unsureStart = nil
+            if trees[computer]?.agents[made.id] == nil { trees[computer]?.agents[made.id] = made }
+            refreshTree(computer)
+            // Given up meanwhile: it is in the list, and nothing else is done with it.
+            guard sheet == sheetNumber else { return changed() }
+            draft = nil
+            let ref = AgentRef(computer: computer, agent: made.id)
+            open(ref, in: .window)
+            views[ref]?.record = made
+            // Making one takes no permissions: they are set before the first prompt runs with them.
+            if let held = made.permissions?.known, held != Self.wire(start.permissions) {
+                setPermissions(start.permissions, of: ref)
+                await permissionsSet?.value
+                // Not with more than was chosen.
+                guard record(ref)?.permissions?.known ?? views[ref]?.record?.permissions?.known
+                        == Self.wire(start.permissions) else { return }
+            }
+            if !text.allSatisfy(\.isWhitespace) { _ = send(text, to: ref) }
+            changed()
+        }
+    }
+
+    private func failStart(_ sheet: Int, _ problem: LiveProblem) {
+        guard sheet == sheetNumber else { return }
+        draft?.starting = false
+        draft?.problem = problem
+        changed()
+    }
+}
+#endif

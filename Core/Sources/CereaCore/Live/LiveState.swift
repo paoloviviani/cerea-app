@@ -331,6 +331,8 @@ public struct LiveNotification: Equatable, Sendable {
     public var kind: Kind
     /// Whose chat it is: a click is ignored for another account.
     public var account = ""
+    /// Of an agent session: a click goes to it. `chatID` is then the chat that started it, or empty.
+    public var agent: AgentRef? = nil
 }
 
 /// Words that did not reach the server, to be put back where they were typed.
