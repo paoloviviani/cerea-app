@@ -286,6 +286,9 @@ final class Account {
             refreshList()
             refreshApprovals()
             refreshShown()
+            engine.computer?.computerFeed()
+        case .computer, .connector:
+            engine.computer?.computerFeed()
         case .reply(let reply):
             replyChanged(reply)
         case .approval(let approval, let open):

@@ -79,6 +79,21 @@ public final class ChatEngine {
     /// What to do again once a recent sign-in is done.
     var afterRenewal: (() -> Void)?
 
+    /// This computer: told who is signed in, and of the feed's news about computers and connectors.
+    public var computer: ComputerEngine? {
+        didSet { tellComputer() }
+    }
+
+    func tellComputer() {
+        computer?.setAccount(account.map { ComputerAccount(client: $0.client, key: $0.key) })
+    }
+
+    /// "Sign in again" on This computer: the server wants a recent sign-in there.
+    public func signInForComputer() {
+        guard let wanted = computer?.reauthentication else { return }
+        renew(wanted) { [weak self] in self?.computer?.signedInAgain() }
+    }
+
     public init(environment: LiveEnvironment) {
         env = environment
         if let server = env.preferences.string(Key.server) {
@@ -165,6 +180,7 @@ public final class ChatEngine {
         if let held = try? await session.signedInAccount() { apply(held) }
         phase = .signedIn
         reached = true
+        tellComputer()
         changed()
         account.load()
     }
@@ -179,7 +195,10 @@ public final class ChatEngine {
             wipe()
         }
         env.preferences.set(key, forKey: Key.account)
-        account.key = key
+        if account.key != key {
+            account.key = key
+            tellComputer()
+        }
     }
 
     // MARK: Signing in
@@ -447,6 +466,7 @@ public final class ChatEngine {
     private func dropAccount() {
         account?.close()
         account = nil
+        tellComputer()
         accountInfo = LiveAccount()
         notice = nil
         reached = true

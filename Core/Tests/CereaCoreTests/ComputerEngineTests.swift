@@ -1,0 +1,587 @@
+#if os(macOS) || os(Linux)
+import XCTest
+#if canImport(Glibc)
+import Glibc
+#endif
+@testable import CereaCore
+
+/// The server's side of one computer: the list, its connectors and the switches.
+private final class FakeComputers: @unchecked Sendable {
+    private let lock = NSLock()
+    var computers: [(id: String, name: String, machine: String)] = []
+    /// Connectors on the computers: (computer, name on it, enabled, status).
+    var connectors: [(computer: String, server: String, enabled: Bool, status: String)] = []
+    var reauth = false
+    var noComputers = false
+    var signInAddress = "https://id.example/authorize?x=1"
+    private var patched: [String] = []
+    private var deleted: [String] = []
+
+    var patches: [String] { locked { patched } }
+    var removed: [String] { locked { deleted } }
+    private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+    func set(_ change: (FakeComputers) -> Void) { locked { change(self) } }
+
+    private func json(_ value: Any, status: Int = 200) -> FakeCerea.Reply {
+        .json(String(decoding: try! JSONSerialization.data(withJSONObject: value), as: UTF8.self), status: status)
+    }
+
+    private func connector(_ c: (computer: String, server: String, enabled: Bool, status: String)) -> [String: Any] {
+        ["id": "local:\(c.computer):\(c.server)", "name": "\(c.server) · on it", "kind": "computer", "enabled": c.enabled,
+         "status": c.status, "tools": [Any](),
+         "computer": ["id": c.computer, "name": "it", "server": c.server, "position": 0, "transport": "stdio",
+                      "description": "About \(c.server)", "state": "ready"] as [String: Any]]
+    }
+
+    func handle(_ r: FakeCerea.Request) -> FakeCerea.Reply? {
+        locked {
+            switch (r.method, r.route) {
+            case ("GET", "/computers"):
+                if noComputers { return json(["code": "not_found", "status": 404], status: 404) }
+                return json(["items": computers.map { ["id": $0.id, "name": $0.name, "machineId": $0.machine, "online": true] },
+                             "nextCursor": NSNull()])
+            case ("DELETE", "/computers"):
+                deleted.append(r.query["id"] ?? "")
+                computers.removeAll { $0.id == r.query["id"] }
+                return FakeCerea.Reply(status: 204)
+            case ("GET", "/connectors"):
+                return json(["items": connectors.map(connector), "nextCursor": NSNull()])
+            case ("PATCH", "/connectors"):
+                let body = (try? JSONSerialization.jsonObject(with: r.data)) as? [String: Any]
+                let id = body?["id"] as? String ?? "", on = body?["enabled"] as? Bool ?? false
+                if on && reauth {
+                    var reply = json(["code": "reauth_required", "status": 401], status: 401)
+                    reply.headers.append("WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", max_age=\"600\"")
+                    return reply
+                }
+                guard let i = connectors.firstIndex(where: { "local:\($0.computer):\($0.server)" == id }) else {
+                    return json(["code": "not_found", "status": 404], status: 404)
+                }
+                patched.append("\(connectors[i].server)=\(on)")
+                connectors[i].enabled = on
+                return json(connector(connectors[i]))
+            case ("POST", "/connectors/sign-in"):
+                return json(["authorizeUrl": signInAddress])
+            default:
+                return nil
+            }
+        }
+    }
+}
+
+@MainActor
+final class ComputerEngineTests: APITestCase {
+    private static let machine = "0123456789abcdef0123456789abcdef"
+    private var server = FakeComputers()
+    private var opened: [URL] = []
+    private var engines: [ComputerEngine] = []
+    private var others: [Process] = []
+
+    private var home: String { dir + "/home" }
+    private var support: String { dir + "/support" }
+    private var own: String { support + "/galopin" }
+    private var defaultDirectory: String { home + "/.config/galopin" }
+    private var profile: String { home + "/.config/Cerea/profiles/0123456789ab/galopin" }
+    private var origin: String { "http://127.0.0.1:\(fake.port)" }
+
+    override func setUp() async throws {
+        try await super.setUp()
+        server = FakeComputers()
+        opened = []; engines = []; others = []
+        let server = server
+        server.set {
+            $0.computers = [("c1", "Laptop", Self.machine)]
+            $0.connectors = [("c1", "cerea-files", false, "ready"), ("c1", "cerea-playwright", false, "ready"),
+                             ("c1", "notes", false, "needs_sign_in")]
+        }
+        routes { server.handle($0) }
+        fake.set {
+            $0.revision = 2
+            $0.meExtra = #"{"user":{"id":"u1","name":"Ada"},"features":{"localConnectors":true}}"#
+        }
+        try rereadDiscovery()
+        try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: dir + "/node/bin", withIntermediateDirectories: true)
+        try write("node", to: dir + "/node/bin/node")
+        try write(Digest256.hex(of: Data("node".utf8)) + "\n24.0.0\n", to: dir + "/node/.node-sha256")
+        try write(credentials(origin), to: dir + "/creds.json")
+        try write(script, to: dir + "/galopin", mode: 0o700)
+        authorize("https://id.example/a?redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcallback&state=s3cret")
+    }
+
+    /// A session keeps what discovery said, so another is made to read it again.
+    private func rereadDiscovery() throws {
+        let clock = clock
+        session = try SignInSession(server: fake.address, store: TokenStore(directory: dir + "/sign-in"),
+                                    now: { clock.now }, sleep: { clock.sleep($0) })
+        client = CereaClient(session: session)
+    }
+
+    override func tearDown() async throws {
+        engines.forEach { $0.shutdown() }
+        others.forEach { kill($0.processIdentifier, SIGKILL) }
+        for pid in runs { kill(pid, SIGKILL) }
+        try await super.tearDown()
+    }
+
+    private var script: String {
+        """
+        #!/bin/sh
+        D="\(dir)"
+        creds=""; prev=""
+        for a in "$@"; do [ "$prev" = "--creds" ] && creds="$a"; prev="$a"; done
+        at=$(dirname "$creds")
+        case "$1" in
+        version) echo 1.2.3 ;;
+        enroll)
+          echo "$*" >> $D/enrolls
+          cat $D/authorize
+          while [ ! -f $D/signed ]; do sleep 0.05; done
+          mkdir -p "$at"
+          echo \(Self.machine) > "$at/machine-id"
+          cp $D/creds.json "$creds" ;;
+        run)
+          exec 9>>"$creds.running"
+          perl -e 'open(F, ">&=9"); exit(flock(F, 6) ? 0 : 1)' || { echo "error: another galopin is already running with this pairing (PID $(cat "$creds.running"))"; exit 1; }
+          echo $$ > "$creds.running"
+          echo $$ >> $D/runs
+          echo "paired as \(Self.machine) token=abc123"
+          trap 'exit 0' TERM
+          while :; do sleep 0.1 9>&-; done ;;
+        files)
+          list="$at/folders"
+          touch "$list"
+          case "$2" in
+          list)
+            out=""
+            while IFS='|' read -r p w; do out="$out${out:+,}{\\"path\\":\\"$p\\",\\"write\\":$w,\\"missing\\":false,\\"kind\\":\\"folder\\"}"; done < "$list"
+            echo "{\\"folders\\":[$out${out:+,}{\\"path\\":\\"/ws\\",\\"write\\":true,\\"kind\\":\\"workspace\\"}]}" ;;
+          add) [ "$5" = /nope ] && { echo "error: no such folder"; exit 1; }
+               w=false; [ "$6" = --write ] && w=true; echo "$5|$w" >> "$list" ;;
+          set) w=false; [ "$6" = --write ] && w=true; grep -v "^$5|" "$list" > "$list.n"; echo "$5|$w" >> "$list.n"; mv "$list.n" "$list" ;;
+          remove) grep -v "^$5|" "$list" > "$list.n"; mv "$list.n" "$list" ;;
+          esac ;;
+        esac
+        """
+    }
+
+    private func write(_ text: String, to path: String, mode: Int = 0o600) throws {
+        try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent,
+                                                withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: URL(fileURLWithPath: path))
+        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: path)
+    }
+
+    private func read(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
+    private func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
+    private func authorize(_ url: String) { try? write("authorize-url: \(url)\n", to: dir + "/authorize") }
+    private func credentials(_ cerea: String, mode: String = "connectors") -> String {
+        #"{"cerea_origin":"\#(cerea)","issuer":"https://id.example/realm","mode":"\#(mode)","refresh_token":"r"}"#
+    }
+    private var runs: [Int32] { read(dir + "/runs").split(separator: "\n").compactMap { Int32($0) } }
+    private var alive: [Int32] { runs.filter { kill($0, 0) == 0 } }
+    private var enrolls: [String] { read(dir + "/enrolls").split(separator: "\n").map(String.init) }
+
+    /// `signsIn`: the sign-in in the browser is made at once.
+    private func environment(signsIn: Bool = true) -> ComputerEnvironment {
+        let signed = dir + "/signed"
+        var env = ComputerEnvironment(
+            bundledGalopin: dir + "/galopin", bundledNode: dir + "/node", supportDirectory: support, homeDirectory: home,
+            processEnvironment: ["PATH": "/usr/bin:/bin", "HOME": home], isMac: false,
+            openBrowser: { [weak self] url in
+                self?.opened.append(url)
+                if signsIn { FileManager.default.createFile(atPath: signed, contents: Data()) }
+            })
+        let (address, origin) = (fake.address.absoluteString, origin)
+        env.findServer = { _ in Pairing.Server(address: address, origin: origin, identityProvider: "https://id.example") }
+        env.pacing = Pacing(now: { Date() }, sleep: { try await Task.sleep(nanoseconds: UInt64(min($0, 0.02) * 1e9)) },
+                            random: { 0 })
+        env.supervision = .init(quickExit: 1, retryBase: 0.05, stopGrace: 2)
+        env.settle = 0.2
+        return env
+    }
+
+    private func engine(_ env: ComputerEnvironment? = nil, key: String = "s\nu1") -> ComputerEngine {
+        let engine = ComputerEngine(environment: env ?? environment())
+        engines.append(engine)
+        engine.setAccount(ComputerAccount(client: client, key: key))
+        return engine
+    }
+
+    private func until(_ what: String = "", file: StaticString = #filePath, line: UInt = #line,
+                       _ condition: () -> Bool) async {
+        let end = Date().addingTimeInterval(15)
+        while Date() < end {
+            if condition() { return }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTFail("timed out \(what): \(engines.last.map { "\($0.state)" } ?? "")", file: file, line: line)
+    }
+
+    private let online = ComputerState.Phase.connected(.running(online: true))
+
+    private func connected(_ env: ComputerEnvironment? = nil) async -> ComputerEngine {
+        let e = engine(env)
+        await until("not connected") { e.state.phase == .notConnected(existing: nil) }
+        e.connect()
+        await until("online") { e.state.phase == online && !e.state.busy }
+        return e
+    }
+
+    /// A galopin of another app, holding the pairing in `directory`.
+    private func other(_ directory: String) async throws -> Process {
+        try write(script, to: dir + "/other/galopin", mode: 0o700)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: dir + "/other/galopin")
+        p.arguments = ["run", "--creds", directory + "/credentials.json"]
+        p.standardOutput = FileHandle.nullDevice
+        try p.run()
+        others.append(p)
+        await until("the other galopin") { InstanceLock.holder(credentialsFile: directory + "/credentials.json") != nil }
+        await until { !runs.isEmpty }
+        return p
+    }
+
+    // MARK: Pairing
+
+    func testPairingOpensTheBrowserRunsGalopinAndKeepsSecretsOutOfTheLog() async throws {
+        let e = await connected()
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertEqual(enrolls.count, 1)
+        for flag in ["--connectors-only", "--loopback", "--creds \(own)/credentials.json"] {
+            XCTAssertTrue(enrolls[0].contains(flag), enrolls[0])
+        }
+        XCTAssertEqual(e.state.name, "Laptop")
+        XCTAssertEqual(e.state.version, "1.2.3")
+        XCTAssertFalse(e.state.codingAgents)
+        XCTAssertEqual(e.state.connectors.map(\.name), ["notes"])
+        XCTAssertEqual(e.state.connectors.first?.status, .signInNeeded)
+        XCTAssertEqual(alive.count, 1)
+        await until { e.state.log.contains { $0.contains("paired as") } }
+        let log = e.state.log.joined(separator: "\n")
+        for secret in [Self.machine, "s3cret", "abc123"] { XCTAssertFalse(log.contains(secret), log) }
+        let choices = read(support + "/this-computer.json")
+        XCTAssertFalse(choices.contains(Self.machine) || choices.contains("refresh"), choices)
+        let mode = try FileManager.default.attributesOfItem(atPath: support + "/this-computer.json")[.posixPermissions]
+        XCTAssertEqual((mode as? NSNumber)?.intValue, 0o600)
+
+        // Quit and start again: galopin starts by itself, and stays off when switched off.
+        e.shutdown()
+        XCTAssertEqual(alive, [])
+        let again = engine()
+        await until { again.state.phase == online }
+        again.stop()
+        await until { alive.isEmpty }
+        XCTAssertEqual(again.state.phase, .connected(.off))
+        again.shutdown()
+        let third = engine()
+        await until { third.state.phase == .connected(.off) && !third.state.busy }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(alive, [])
+        third.start()
+        await until { third.state.phase == online }
+    }
+
+    func testASignInAddressElsewhereIsNotOpened() async throws {
+        authorize("https://evil.example/a?redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcallback")
+        let e = engine()
+        await until { e.state.phase == .notConnected(existing: nil) }
+        e.connect()
+        await until { e.state.problem != nil && !e.state.busy }
+        XCTAssertEqual(e.state.problem, .pairingFailed("The sign-in address was not on this server's sign-in provider."))
+        XCTAssertEqual(e.state.phase, .notConnected(existing: nil))
+        XCTAssertEqual(opened, [])
+    }
+
+    func testStopDuringPairing() async throws {
+        let e = engine(environment(signsIn: false))
+        await until { e.state.phase == .notConnected(existing: nil) }
+        e.connect()
+        await until { e.state.phase == .signingIn && !opened.isEmpty }
+        e.stop()
+        await until { e.state.phase == .notConnected(existing: nil) && !e.state.busy }
+        XCTAssertNil(e.state.problem)
+        FileManager.default.createFile(atPath: dir + "/signed", contents: Data())
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertFalse(exists(own + "/credentials.json"))
+        XCTAssertEqual(runs, [])
+        // And it can be asked again.
+        e.connect()
+        await until { e.state.phase == online }
+    }
+
+    // MARK: Other pairings
+
+    func testTakingOverWhileItsGalopinRuns() async throws {
+        try write(credentials(origin, mode: "agent"), to: defaultDirectory + "/credentials.json")
+        try write(Self.machine, to: defaultDirectory + "/machine-id")
+        let running = try await other(defaultDirectory)
+        let e = engine()
+        await until { e.state.phase == .notConnected(existing: .init(codingAgents: true, inUse: true)) }
+        XCTAssertEqual(alive.count, 1, "nothing is touched before the user's yes")
+        e.takeOver(stopOther: false)
+        await until { e.state.phase == .connected(.heldByAnother(pid: running.processIdentifier)) && !e.state.busy }
+        XCTAssertTrue(running.isRunning)
+        e.takeOver(stopOther: true)
+        await until { e.state.phase == online && !e.state.busy }
+        XCTAssertFalse(running.isRunning)
+        XCTAssertTrue(e.state.codingAgents)
+        XCTAssertEqual(enrolls, [])
+        XCTAssertFalse(exists(own + "/credentials.json"))
+        XCTAssertEqual(alive.count, 1)
+
+        // The choice is kept, and disconnect sets the pairing aside where it is.
+        e.shutdown()
+        let again = engine()
+        await until { again.state.phase == online }
+        again.disconnect()
+        await until { !again.state.busy && again.state.phase == .notConnected(existing: nil) }
+        XCTAssertEqual(server.removed, ["c1"])
+        XCTAssertFalse(exists(defaultDirectory + "/credentials.json"))
+        let kept = try FileManager.default.contentsOfDirectory(atPath: defaultDirectory)
+        XCTAssertEqual(kept.filter { $0.hasPrefix("credentials.json.unpaired-") }.count, 1, "\(kept)")
+        XCTAssertEqual(alive, [])
+    }
+
+    func testAProcessThatChangedIsNotEnded() async throws {
+        try write(credentials(origin), to: profile + "/credentials.json")
+        let running = try await other(profile)
+        var env = environment()
+        let looks = Counter()
+        env.processes = {
+            var rows = ComputerEnvironment.ps()
+            // The second look finds another process under that number.
+            if looks.next() > 1 {
+                for i in rows.indices { rows[i].started = "Thu Jan 1 00:00:00 1970" }
+            }
+            return rows
+        }
+        let e = engine(env)
+        await until { e.state.phase == .notConnected(existing: .init(codingAgents: false, inUse: true)) }
+        e.takeOver(stopOther: true)
+        await until { e.state.phase == .connected(.heldByAnother(pid: running.processIdentifier)) && !e.state.busy }
+        XCTAssertGreaterThan(looks.value, 1)
+        XCTAssertTrue(running.isRunning)
+    }
+
+    func testAnotherServersPairingIsLeftAlone() async throws {
+        let theirs = credentials("https://other.example")
+        try write(theirs, to: defaultDirectory + "/credentials.json")
+        try write(theirs, to: own + "/credentials.json")
+        let e = await connected()
+        XCTAssertEqual(read(defaultDirectory + "/credentials.json"), theirs)
+        XCTAssertEqual(read(own + "/credentials.json"), theirs)
+        XCTAssertFalse(enrolls[0].contains("--creds \(own)/credentials.json"), enrolls[0])
+        XCTAssertFalse(enrolls[0].contains("--yes"))
+        e.disconnect()
+        await until { !e.state.busy && e.state.phase == .notConnected(existing: nil) }
+        XCTAssertEqual(read(own + "/credentials.json"), theirs)
+        XCTAssertEqual(read(defaultDirectory + "/credentials.json"), theirs)
+    }
+
+    func testDisconnectFindsTheComputerByItsMachineID() async throws {
+        server.set { $0.computers.insert(("c0", "Laptop", "f".padding(toLength: 32, withPad: "f", startingAt: 0)), at: 0) }
+        let e = await connected()
+        e.disconnect()
+        await until { !e.state.busy && e.state.phase == .notConnected(existing: nil) }
+        XCTAssertEqual(server.removed, ["c1"])
+        XCTAssertFalse(exists(own + "/credentials.json"))
+        XCTAssertEqual(alive, [])
+    }
+
+    // MARK: Folders and connectors
+
+    func testTheFirstFolderTurnsSharedFoldersOnAfterARecentSignIn() async throws {
+        server.set { $0.reauth = true }
+        let e = await connected()
+        XCTAssertFalse(e.state.foldersOn)
+        e.addFolder("/data", write: false)
+        await until { e.state.problem == .signInAgain && !e.state.busy }
+        XCTAssertNotNil(e.reauthentication)
+        XCTAssertEqual(e.state.folders, [.init(path: "/data", write: false, missing: false)])
+        XCTAssertFalse(e.state.foldersOn)
+        server.set { $0.reauth = false }
+        e.signedInAgain()
+        await until { e.state.foldersOn }
+        XCTAssertNil(e.state.problem)
+        XCTAssertEqual(server.patches, ["cerea-files=true"])
+
+        e.setFolder("/data", write: true)
+        await until { e.state.folders == [.init(path: "/data", write: true, missing: false)] && !e.state.busy }
+        e.addFolder("/nope", write: false)
+        await until { e.state.problem == .folder("no such folder") && !e.state.busy }
+        e.dismissProblem()
+
+        // Switched off by the user: another folder leaves it off.
+        e.setFoldersOn(false)
+        await until { !e.state.foldersOn }
+        e.addFolder("/more", write: true)
+        await until { e.state.folders.count == 2 && !e.state.busy }
+        e.removeFolder("/data")
+        await until { e.state.folders.map(\.path) == ["/more"] && !e.state.busy }
+        XCTAssertFalse(e.state.foldersOn)
+        XCTAssertEqual(server.patches, ["cerea-files=true", "cerea-files=false"])
+    }
+
+    func testConnectorsAreSwitchedAndSignedIn() async throws {
+        let e = await connected()
+        let id = "local:c1:notes"
+        e.setConnector(id, enabled: true)
+        await until { e.state.connectors.first?.enabled == true && e.state.connectors.first?.changing == false }
+
+        server.set { $0.signInAddress = "http://evil.example/a" }
+        e.signInConnector(id)
+        await until { e.state.problem != nil }
+        XCTAssertEqual(opened.count, 1, "only the pairing's")
+
+        server.set { $0.signInAddress = "https://id.example/connector" }
+        e.signInConnector(id)
+        XCTAssertEqual(e.state.connectors.first?.status, .signingIn)
+        await until { opened.count == 2 }
+        server.set { $0.connectors[2].status = "ready" }
+        e.computerFeed()
+        await until { e.state.connectors.first?.status == .ready }
+
+        let path = try XCTUnwrap(e.connectorsFile())
+        XCTAssertEqual(path, own + "/mcp.json")
+        XCTAssertEqual(read(path), "{\"mcpServers\":{}}\n")
+        let mode = try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(mode?.intValue, 0o600)
+        try write("{\"mine\":1}", to: path)
+        XCTAssertEqual(e.connectorsFile(), path)
+        XCTAssertEqual(read(path), "{\"mine\":1}")
+    }
+
+    // MARK: Server and account
+
+    func testAServerWithoutItOrAUserWithoutTheRight() async throws {
+        fake.set { $0.revision = 1 }
+        let old = engine()
+        await until { old.state.phase == .notAllowed && !old.state.busy }
+        XCTAssertNil(old.state.problem)
+        old.shutdown()
+
+        fake.set {
+            $0.revision = 2
+            $0.meExtra = #"{"features":{"localConnectors":false}}"#
+        }
+        try rereadDiscovery()
+        let none = engine()
+        await until { none.state.phase == .notAllowed }
+        none.connect()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(enrolls, [])
+    }
+
+    func testSignOutStopsGalopinAndAnotherAccountDoesNotGetIt() async throws {
+        let e = await connected()
+        let first = read(own + "/credentials.json")
+        e.setAccount(nil)
+        XCTAssertEqual(e.state.phase, .checking)
+        XCTAssertEqual(e.state.log, [])
+        await until("signed out") { alive.isEmpty }
+
+        e.setAccount(ComputerAccount(client: client, key: "s\nu2"))
+        await until { e.state.phase == .notConnected(existing: nil) && !e.state.busy }
+        XCTAssertEqual(alive, [])
+        e.connect()
+        await until { e.state.phase == online && !e.state.busy }
+        XCTAssertEqual(read(own + "/credentials.json"), first)
+        XCTAssertEqual(alive.count, 1)
+
+        // Back to the first: its own pairing again, and only its galopin.
+        e.setAccount(ComputerAccount(client: client, key: "s\nu1"))
+        await until { e.state.phase == online && !e.state.busy }
+        await until { alive.count == 1 }
+        XCTAssertEqual(enrolls.count, 2)
+    }
+
+    private final class Preferences: LivePreferences {
+        var values: [String: String] = [:]
+        func string(_ key: String) -> String? { values[key] }
+        func set(_ value: String?, forKey key: String) { values[key] = value }
+    }
+
+    func testTheChatEngineSaysWhoIsSignedInAndSignOutStopsGalopin() async throws {
+        let preferences = Preferences()
+        preferences.values = ["server": fake.address.absoluteString, "signedIn": "1"]
+        let chat = ChatEngine(environment: LiveEnvironment(directory: dir, downloads: dir + "/downloads", deviceName: "Laptop",
+                                                           preferences: preferences) { _ in })
+        let computer = ComputerEngine(environment: environment())
+        engines.append(computer)
+        chat.computer = computer
+        chat.start()
+        await until("signed in") { computer.state.phase == .notConnected(existing: nil) }
+        computer.connect()
+        await until { computer.state.phase == online && !computer.state.busy }
+        chat.signOut()
+        XCTAssertEqual(computer.state.phase, .checking)
+        await until { alive.isEmpty }
+        chat.suspend()
+    }
+
+    func testWithoutGalopinInsideItIsUnavailable() async throws {
+        var env = environment()
+        env.bundledGalopin = nil
+        let e = engine(env)
+        await until { e.state.phase == .unavailable }
+    }
+
+    func testTheFeedTellsOfComputersAndConnectors() async throws {
+        routes { request in
+            guard request.route == "/events" else { return nil }
+            return eventStream { out in
+                out.write(frame("computer", #"{"computerId":"c1"}"#))
+                out.write(frame("connector", #"{"connectorId":"k","change":"changed"}"#))
+                out.waitForHangUp()
+            }
+        }
+        var seen: [FeedEvent] = []
+        for await update in FeedFollower(client: client).updates() {
+            seen.append(update.event)
+            if seen.count == 2 { break }
+        }
+        XCTAssertEqual(seen, [.computer(id: "c1"), .connector(id: "k")])
+    }
+
+    func testTheLogKeepsNoSecretsAndStaysShort() {
+        let log = ComputerLog {}
+        log.add("authorize-url: https://id.example/a?state=1")
+        log.add("GET https://c.example/x?code=2 Bearer abc cerea_rt_zzz {\"refresh_token\":\"qq\"} 6f1c2a9b0d3e4f5a6b7c8d9e")
+        XCTAssertEqual(log.lines[0], "authorize-url: [hidden]")
+        for secret in ["code=2", "abc", "zzz", "qq", "6f1c2a9b"] { XCTAssertFalse(log.lines[1].contains(secret), log.lines[1]) }
+        for i in 0..<300 { log.add("line \(i)") }
+        XCTAssertEqual(log.lines.count, 200)
+    }
+
+    // MARK: A real galopin
+
+    /// `galopin files` as it is. Skipped unless CEREA_GALOPIN_BIN names one.
+    func testFoldersWithARealGalopin() async throws {
+        guard let binary = ProcessInfo.processInfo.environment["CEREA_GALOPIN_BIN"], !binary.isEmpty else {
+            throw XCTSkip("CEREA_GALOPIN_BIN is not set")
+        }
+        var env = environment()
+        env.bundledGalopin = binary
+        // A connectors pairing whose server is not there: `run` stays up and retries.
+        try write(#"{"issuer":"https://id.example/realm","token_endpoint":"http://127.0.0.1:1/t","client_id":"t","refresh_token":"r","access_token":"a","expires_in":3600,"obtained_at_unix":1,"cerea_origin":"\#(origin)","mode":"connectors"}"#,
+                  to: defaultDirectory + "/credentials.json")
+        try write(Self.machine, to: defaultDirectory + "/machine-id")
+        let shared = dir + "/a shared folder"
+        try FileManager.default.createDirectory(atPath: shared, withIntermediateDirectories: true)
+        let e = engine(env)
+        await until { if case .notConnected(let found?) = e.state.phase { return !found.inUse }; return false }
+        e.takeOver(stopOther: false)
+        await until { if case .connected(.running) = e.state.phase { return !e.state.busy }; return false }
+        e.addFolder(shared, write: false)
+        await until { e.state.folders.count == 1 && !e.state.busy }
+        XCTAssertEqual(e.state.folders.first?.write, false)
+        let path = try XCTUnwrap(e.state.folders.first?.path)
+        e.setFolder(path, write: true)
+        await until { e.state.folders.first?.write == true && !e.state.busy }
+        e.removeFolder(path)
+        await until { e.state.folders.isEmpty && !e.state.busy }
+        XCTAssertNil(e.state.problem)
+    }
+}
+#endif
