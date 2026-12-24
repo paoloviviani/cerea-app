@@ -5,6 +5,10 @@ public struct SearchHit: Equatable, Sendable {
     public var title: String
     public var url: URL
     public var snippet: String
+
+    public init(title: String, url: URL, snippet: String = "") {
+        self.title = title; self.url = url; self.snippet = snippet
+    }
 }
 
 /// A passage a search of the knowledge found.
@@ -12,6 +16,10 @@ public struct KnowledgePassage: Equatable, Sendable {
     public var document: String
     public var base: String
     public var text: String
+
+    public init(document: String, base: String = "", text: String) {
+        self.document = document; self.base = base; self.text = text
+    }
 }
 
 /// Reads the text results of Cerea's own search tools. Anything that does not have the shape gives

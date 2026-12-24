@@ -46,7 +46,10 @@ struct ComposerView: View {
                     Text(problem).textFont(11).foregroundStyle(Color.warn)
                         .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
                 }
-                if dictation.busy { DictationBar(dictation: dictation) } else { chatControls }
+                if dictation.busy { DictationBar(dictation: dictation) }
+                else if store.sampleDictating {
+                    DictationRow(levels: (0..<40).map { 0.15 + Double(($0 * 7) % 11) / 14 }, seconds: 12, cancel: {}, done: {})
+                } else { chatControls }
             } else if let session {
                 // The narrow panel has less room for names.
                 ViewThatFits(in: .horizontal) {

@@ -175,6 +175,10 @@ public struct LiveProgress: Equatable, Sendable {
     public var done: Double
     public var total: Double? = nil
     public var lines: [String] = []
+
+    public init(done: Double, total: Double? = nil, lines: [String] = []) {
+        self.done = done; self.total = total; self.lines = lines
+    }
 }
 
 /// Where a helper stands, as the web says it.
@@ -206,6 +210,8 @@ public struct LiveStep: Equatable, Sendable {
     public enum State: Equatable, Sendable { case pending, running, done, skipped }
     public var label: String
     public var state: State
+
+    public init(label: String, state: State) { self.label = label; self.state = state }
 }
 
 public struct LiveTask: Identifiable, Equatable, Sendable {

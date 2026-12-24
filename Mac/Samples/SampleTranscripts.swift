@@ -30,6 +30,11 @@ extension Samples {
         case "long": long
         case "launch-1": attachmentsChat
         case "delegated": delegatedChat
+        case "tool-words": toolWords
+        case "formulas": formulas
+        case "helpers": helpers
+        case "details": details
+        case "refused": refused
         default:
             TranscriptState(messages: [
                 user("\(chat)-u", "Can you give me a short outline?"),

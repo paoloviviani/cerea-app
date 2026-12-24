@@ -26,6 +26,11 @@ final class SampleDriver {
         store.sidebar = SidebarState(projects: Samples.projects, chats: Samples.chats)
         store.starters = Samples.starters
         store.composer = Samples.composer
+        store.chatActions = Samples.chatActions
+        store.shownWork = nil
+        store.shownBackground = nil
+        store.sampleWork = nil
+        store.sampleDictating = false
         store.notifications = NotificationSettings()
         store.selection = nil
         store.transcript = TranscriptState()

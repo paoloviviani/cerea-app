@@ -121,7 +121,31 @@ enum PictureRunner {
         }),
     ]
 
-    private static let shots: [Shot] = chatShots + agentShots
+    private static let partShots: [Shot] = [
+        Shot(name: "120-tool-rows", prepare: open("tool-words")),
+        Shot(name: "121-formulas", settle: 1.4, prepare: open("formulas"), after: { scroll($0, to: 0) }),
+        Shot(name: "122-diagram", both: false, prepare: open("formulas")),
+        Shot(name: "123-helpers", prepare: open("helpers"), after: { scroll($0, to: 0) }),
+        Shot(name: "124-plan-and-memory", prepare: open("helpers")),
+        Shot(name: "125-transcript", settle: 1.4, sheet: true, prepare: { store in
+            store.select("helpers")
+            store.sampleWork = Samples.sampleWork
+            store.shownWork = ShownWork(chat: "helpers", subject: .subAgent("s1"))
+        }),
+        Shot(name: "126-details", prepare: open("details")),
+        Shot(name: "127-refused", prepare: open("refused")),
+        Shot(name: "128-composer-choices", prepare: { store in
+            store.select("markdown")
+            store.composer.choices = Samples.composerChoices
+        }),
+        Shot(name: "129-dictation", prepare: { store in
+            store.select("markdown")
+            store.composer.choices = Samples.composerChoices
+            store.sampleDictating = true
+        }),
+    ]
+
+    private static let shots: [Shot] = chatShots + partShots + agentShots
 
     private static let chatShots: [Shot] = [
         Shot(name: "01-new-chat") { $0.select(nil) },

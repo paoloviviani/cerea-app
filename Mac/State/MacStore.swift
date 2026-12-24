@@ -99,6 +99,8 @@ final class MacStore {
     @ObservationIgnored var composerCaret = Int.max
     /// For the pictures: what the transcript sheet shows without a server.
     var sampleWork: WorkTranscriptState?
+    /// For the pictures: the message box as while speaking.
+    var sampleDictating = false
     var starters: [StarterState] = []
     var notifications = NotificationSettings() {
         didSet { if notifications != oldValue { actions.notificationsChanged() } }
