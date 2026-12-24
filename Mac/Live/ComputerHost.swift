@@ -27,15 +27,16 @@ enum LoginItem {
         }
     }
 
-    static func set(_ on: Bool) -> LoginItemState {
+    /// What is true afterwards, and whether macOS refused the change.
+    static func set(_ on: Bool) -> (state: LoginItemState, refused: Bool) {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
             // macOS can refuse with an error and still list the app, waiting for the user.
             let now = state
-            return (now == .off) == on ? .failed : now
+            return (now, (now == .off) == on)
         }
-        return state
+        return (state, false)
     }
 
     static func openSystemSettings() { SMAppService.openSystemSettingsLoginItems() }

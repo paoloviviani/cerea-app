@@ -95,6 +95,8 @@ final class MacStore {
     @ObservationIgnored var signInForComputer: () -> Void = {}
     var computerLogOpen = false
     var loginItem = LoginItemState.off
+    /// macOS didn't accept the last change; `loginItem` still says what is true.
+    var loginItemRefused = false
     var about = AboutState(version: "0.1.0", project: URL(string: "https://github.com/marcoSanti/cerea-app")!)
 
     /// nil is a new chat.
@@ -282,5 +284,4 @@ enum LoginItemState: Equatable {
     case off, on
     /// Asked for, and the user has to allow it in System Settings.
     case needsApproval
-    case failed
 }

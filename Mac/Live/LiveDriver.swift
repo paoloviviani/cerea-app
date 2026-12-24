@@ -163,9 +163,16 @@ final class LiveDriver {
             guard let self else { return }
             let now = LoginItem.state
             // A refusal stays on screen until macOS says something else.
-            if !(store.loginItem == .failed && now == .off) && store.loginItem != now { store.loginItem = now }
+            if store.loginItem != now {
+                store.loginItem = now
+                store.loginItemRefused = false
+            }
         }
-        actions.setStartAtLogin = { [weak self] in self?.store.loginItem = LoginItem.set($0) }
+        actions.setStartAtLogin = { [weak self] on in
+            let result = LoginItem.set(on)
+            self?.store.loginItem = result.state
+            self?.store.loginItemRefused = result.refused
+        }
         actions.openLoginItems = { LoginItem.openSystemSettings() }
         actions.openFile = { [weak self] id in
             guard let self, let file = files[id] else { return }
