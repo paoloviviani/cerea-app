@@ -1,0 +1,48 @@
+import AppKit
+import CereaCore
+import ServiceManagement
+
+/// What the app asks of the engine behind "This Computer", beside what the screens ask.
+@MainActor
+protocol ComputerHost: ComputerActions {
+    /// The app quits: stops what runs for this computer, and returns when it has stopped.
+    func shutdown() async
+    /// The Mac goes to sleep.
+    func suspend()
+    func resume()
+    /// The network came back or is another one.
+    func networkChanged()
+}
+
+/// "Start Cerea when you log in", kept by macOS and not by the app.
+@MainActor
+enum LoginItem {
+    static var state: LoginItemState {
+        switch SMAppService.mainApp.status {
+        case .enabled: .on
+        case .requiresApproval: .needsApproval
+        default: .off
+        }
+    }
+
+    static func set(_ on: Bool) -> LoginItemState {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            // macOS can refuse with an error and still list the app, waiting for the user.
+            let now = state
+            return (now == .off) == on ? .failed : now
+        }
+        return state
+    }
+
+    static func openSystemSettings() { SMAppService.openSystemSettingsLoginItems() }
+
+    /// Whether macOS opened the app because the user logged in. Only right while the app is
+    /// still launching.
+    static var openedTheApp: Bool {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        return event?.eventID == kAEOpenApplication
+            && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+}

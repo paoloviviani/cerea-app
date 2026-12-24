@@ -27,6 +27,8 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
     private(set) var notificationSettings = NotificationSettings()
     private weak var store: MacStore?
     private weak var engine: ChatEngine?
+    private weak var computer: (any ComputerHost)?
+    private var wasUp = true
     private let monitor = NWPathMonitor()
     private var interfaces: [String] = []
     private var observers: [NSObjectProtocol] = []
@@ -53,7 +55,8 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
                                                     sessions: false, sound: on("notifySound", true), hasSessions: false)
     }
 
-    func start(engine: ChatEngine, store: MacStore) {
+    func start(engine: ChatEngine, store: MacStore, computer: (any ComputerHost)?) {
+        self.computer = computer
         self.store = store
         self.engine = engine
         if Bundle.main.bundleIdentifier != nil {
@@ -75,8 +78,14 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
         watch(center, NSApplication.didBecomeActiveNotification) { engine.setActive(true) }
         watch(center, NSApplication.didResignActiveNotification) { engine.setActive(false) }
         let workspace = NSWorkspace.shared.notificationCenter
-        watch(workspace, NSWorkspace.willSleepNotification) { engine.suspend() }
-        watch(workspace, NSWorkspace.didWakeNotification) { engine.resume() }
+        watch(workspace, NSWorkspace.willSleepNotification) { [weak self] in
+            engine.suspend()
+            self?.computer?.suspend()
+        }
+        watch(workspace, NSWorkspace.didWakeNotification) { [weak self] in
+            engine.resume()
+            self?.computer?.resume()
+        }
         monitor.pathUpdateHandler = { [weak self] path in
             let up = path.status == .satisfied
             let names = path.availableInterfaces.map(\.name)
@@ -87,6 +96,9 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
                 engine.setNetwork(up: up)
                 // Another network: the old streams are dead. Asleep, the wake does it.
                 if up && changed { engine.networkChanged() }
+                // This computer's connection also wants to know that the network is back.
+                if up && (changed || !self.wasUp) { self.computer?.networkChanged() }
+                self.wasUp = up
             }
         }
         monitor.start(queue: DispatchQueue(label: "org.cerea.network"))

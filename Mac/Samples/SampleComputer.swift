@@ -1,0 +1,103 @@
+#if DEBUG
+import CereaCore
+import Foundation
+
+/// This computer in every state, for the pictures and for trying the screen without a server.
+extension Samples {
+    static var computer: ComputerState { computerState(.connected(.running(online: true))) }
+
+    static func computerState(_ phase: ComputerState.Phase, problem: ComputerState.Problem? = nil) -> ComputerState {
+        var state = ComputerState()
+        state.phase = phase
+        state.problem = problem
+        guard case .connected = phase else { return state }
+        state.name = "Ada's MacBook Pro"
+        state.foldersOn = true
+        state.folders = [
+            ComputerState.Folder(path: "/Users/ada/Documents/Research notes", write: false, missing: false),
+            ComputerState.Folder(path: "/Users/ada/Projects/launch", write: true, missing: false),
+            ComputerState.Folder(path: "/Volumes/Archive/2025 reports", write: false, missing: true),
+        ]
+        state.connectors = [
+            ComputerState.Connector(id: "git", name: "GitLab", summary: "Issues and merge requests", enabled: true, status: .ready),
+            ComputerState.Connector(id: "cal", name: "Calendar", enabled: true, status: .signInNeeded),
+            ComputerState.Connector(id: "db", name: "Lab database", enabled: false,
+                                    status: .failed("It did not start. Check its command in the connectors file.")),
+        ]
+        state.log = [
+            "12:01:02 starting",
+            "12:01:03 connected to chat.example.org",
+            "12:01:05 connector gitlab ready",
+            "12:01:05 connector calendar needs a sign-in",
+        ]
+        return state
+    }
+
+    static var computerStates: [(String, ComputerState)] {
+        var empty = computerState(.connected(.running(online: true)))
+        empty.folders = []
+        empty.connectors = []
+        empty.foldersOn = false
+        var agents = computerState(.connected(.running(online: true)))
+        agents.codingAgents = true
+        var busy = computerState(.notConnected(existing: nil))
+        busy.busy = true
+        return [
+            ("checking", computerState(.checking)),
+            ("unavailable", computerState(.unavailable)),
+            ("not-allowed", computerState(.notAllowed)),
+            ("not-connected", computerState(.notConnected(existing: nil))),
+            ("connecting", busy),
+            ("existing", computerState(.notConnected(existing: ComputerState.ExistingPairing(codingAgents: false, inUse: false)))),
+            ("existing-in-use", computerState(.notConnected(existing: ComputerState.ExistingPairing(codingAgents: true, inUse: true)))),
+            ("signing-in", computerState(.signingIn)),
+            ("connected", computerState(.connected(.running(online: true)))),
+            ("waiting", computerState(.connected(.running(online: false)))),
+            ("starting", computerState(.connected(.starting))),
+            ("stopped", computerState(.connected(.off))),
+            ("held", computerState(.connected(.heldByAnother(pid: 4321)))),
+            ("failed", computerState(.connected(.failed("error: listen: address already in use")))),
+            ("empty", empty),
+            ("coding-agents", agents),
+            ("offline", computerState(.connected(.running(online: false)), problem: .offline)),
+            ("sign-in-again", computerState(.connected(.running(online: true)), problem: .signInAgain)),
+            ("pairing-failed", computerState(.notConnected(existing: nil), problem: .pairingFailed("The sign-in was not completed."))),
+        ]
+    }
+}
+
+/// The screen's actions on sample data.
+extension SampleDriver: ComputerActions {
+    func refresh() {}
+    func connect() { store.computer = Samples.computerState(.signingIn) }
+    func cancelConnect() { store.computer = Samples.computerState(.notConnected(existing: nil)) }
+    func takeOver(stopOther: Bool) { store.computer = Samples.computer }
+    func start() { store.computer.phase = .connected(.running(online: true)) }
+    func stop() { store.computer.phase = .connected(.off) }
+    func disconnect() { store.computer = Samples.computerState(.notConnected(existing: nil)) }
+
+    func addFolder(_ path: String, write: Bool) {
+        guard !store.computer.folders.contains(where: { $0.path == path }) else { return }
+        if store.computer.folders.isEmpty { store.computer.foldersOn = true }
+        store.computer.folders.append(ComputerState.Folder(path: path, write: write, missing: false))
+    }
+
+    func setFolder(_ path: String, write: Bool) {
+        if let i = store.computer.folders.firstIndex(where: { $0.path == path }) { store.computer.folders[i].write = write }
+    }
+
+    func removeFolder(_ path: String) { store.computer.folders.removeAll { $0.path == path } }
+    func setFoldersOn(_ on: Bool) { store.computer.foldersOn = on }
+
+    func setConnector(_ id: String, enabled: Bool) {
+        if let i = store.computer.connectors.firstIndex(where: { $0.id == id }) { store.computer.connectors[i].enabled = enabled }
+    }
+
+    func signInConnector(_ id: String) {
+        if let i = store.computer.connectors.firstIndex(where: { $0.id == id }) { store.computer.connectors[i].status = .ready }
+    }
+
+    func connectorsFile() -> String? { nil }
+    func dismissProblem() { store.computer.problem = nil }
+}
+#endif
