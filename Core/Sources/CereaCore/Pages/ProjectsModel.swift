@@ -1,0 +1,87 @@
+#if os(macOS) || os(Linux)
+import Foundation
+import Observation
+
+/// The list of projects: opening, creating, deleting several.
+@MainActor
+@Observable
+public final class ProjectsModel {
+    public let list: ListModel<Project>
+    public var picked = RowSelection()
+    /// A create or a delete is on its way.
+    public private(set) var busy = false
+    public var problem: LiveProblem?
+    /// The models a new project's past chats can be searched with; empty until asked.
+    public private(set) var pastModels: [String] = []
+    public private(set) var defaultPastModel: String?
+
+    @ObservationIgnored private let context: PageContext
+
+    public init(_ context: PageContext) {
+        self.context = context
+        let client = context.client
+        list = ListModel(context) { try await client.projects(cursor: $0) }
+    }
+
+    /// Creating and the rest came after 0.97.0; there the list and the chats are all there is.
+    public var canManage: Bool { context.revision >= 2 }
+
+    /// Only the owner deletes.
+    public func owned(_ project: Project) -> Bool { project.role != "member" }
+
+    public func load() async { await list.load() }
+
+    public func readPastModels() async {
+        guard canManage, pastModels.isEmpty, context.has("knowledge"),
+              case .success(let found)? = await context.attempt({ [client = context.client] in try await client.pastChatsModels() })
+        else { return }
+        pastModels = found.embeddingModelIds
+        defaultPastModel = found.defaultEmbeddingModelId
+    }
+
+    /// The new project's id.
+    public func create(_ draft: ProjectDraft, pastModel: String? = nil) async -> String? {
+        guard draft.valid, !busy else { return nil }
+        busy = true
+        defer { busy = false }
+        problem = nil
+        var patch = draft.patch(since: nil)
+        if draft.indexPastChats, let pastModel, !pastModel.isEmpty { patch.setPastChatsModel(pastModel) }
+        let answer = await context.attempt { [client = context.client, patch] in try await client.createProject(patch) }
+        switch answer {
+        case .success(let made):
+            await context.projectsChanged()
+            await list.load()
+            return made.id
+        case .failure(let error): problem = error
+        case nil: break
+        }
+        return nil
+    }
+
+    /// Deletes those of `ids` the user owns. What could not be deleted stays picked.
+    public func delete(_ ids: [String], keepChats: Bool) async {
+        let mine = list.items.filter { ids.contains($0.id) && owned($0) }.map(\.id)
+        guard !mine.isEmpty, !busy else { return }
+        busy = true
+        defer { busy = false }
+        problem = nil
+        var failed: [String] = []
+        for id in mine {
+            let answer = await context.attempt { [client = context.client] in
+                try await client.delete(project: id, keepConversations: keepChats)
+            }
+            switch answer {
+            case .success: list.items.removeAll { $0.id == id }
+            case .failure(let error):
+                // Already gone is done.
+                if error == .gone { list.items.removeAll { $0.id == id } } else { failed.append(id); problem = error }
+            case nil: return
+            }
+        }
+        picked.finished(failed: failed)
+        await context.projectsChanged()
+        await list.load()
+    }
+}
+#endif

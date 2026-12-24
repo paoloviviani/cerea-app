@@ -162,10 +162,7 @@ final class Account {
             settings = found
             changed()
         }
-        if case .success(let page) = await attempt({ try await self.all { try await self.client.projects(cursor: $0) } }) {
-            projects = page
-            changed()
-        }
+        await readProjects()
         if case .success(let page) = await attempt({ try await self.all { try await self.client.connectors(cursor: $0) } }) {
             connectors = page
             changed()

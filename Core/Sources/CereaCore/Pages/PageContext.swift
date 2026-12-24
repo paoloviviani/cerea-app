@@ -106,6 +106,8 @@ public final class ListModel<Item: Decodable & Sendable> {
     @ObservationIgnored private let fetch: @Sendable (String?) async throws -> Page<Item>
     @ObservationIgnored private var cursor: String?
     @ObservationIgnored private var reads = 0
+    /// Filled by hand, for pictures: nothing is read.
+    @ObservationIgnored private var fixed = false
 
     public init(_ context: PageContext, fetch: @escaping @Sendable (String?) async throws -> Page<Item>) {
         self.context = context; self.fetch = fetch
@@ -113,6 +115,7 @@ public final class ListModel<Item: Decodable & Sendable> {
 
     /// The first page, anew. What is shown stays until it is there.
     public func load() async {
+        guard !fixed else { return }
         reads += 1
         let read = reads
         if case .failed = phase { phase = .loading }
@@ -129,6 +132,16 @@ public final class ListModel<Item: Decodable & Sendable> {
             if phase != .loaded { phase = .failed(problem) }
         }
     }
+
+    #if DEBUG
+    /// Filled by hand, for pictures.
+    public func fill(_ items: [Item], phase: ListPhase = .loaded, hasMore: Bool = false) {
+        fixed = true
+        self.items = items
+        self.phase = phase
+        self.hasMore = hasMore
+    }
+    #endif
 
     public func more() async {
         guard hasMore, !readingMore, let from = cursor else { return }
