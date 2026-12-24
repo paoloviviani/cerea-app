@@ -127,6 +127,8 @@ struct TurnDetailsView: View {
     @State private var cost: MessageCost?
     @State private var reading = false
 
+    private var redaction: Redaction? { Redaction(message.stats?.redaction) }
+
     var body: some View {
         let stats = message.stats
         VStack(alignment: .leading, spacing: 10) {
