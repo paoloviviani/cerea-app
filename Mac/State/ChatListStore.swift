@@ -17,6 +17,20 @@ extension MacStore {
         return listed.filter { picked.contains($0.id) }
     }
 
+    /// A new chat made in the project and opened.
+    func newChat(inProject id: String) {
+        guard let pages else { return }
+        Task {
+            switch await pages.newChat(in: id, key: UUID().uuidString) {
+            case .success(let chat):
+                select(chat)
+                openProjects.insert(id)
+                focusComposer += 1
+            case .failure(let problem): hint = LiveMapping.words(problem)
+            }
+        }
+    }
+
     /// The project's page, or its folder in the sidebar where there is no page.
     func showProject(_ id: String) {
         if can(.project(id)) {

@@ -12,6 +12,7 @@ struct PageHost: View {
         Group {
             switch page {
             case .chats: ChatsPage(store: store, context: context)
+            case .projects: ProjectsPage(store: store, context: context)
             case .project(let id): ProjectPage(store: store, context: context, id: id)
             case .tools(let tool): ToolsPage(store: store, context: context, tool: tool)
             case .resources(let kind): ResourcesPage(store: store, context: context, kind: kind)
@@ -31,6 +32,9 @@ struct PageRows: View {
 
     var body: some View {
         if store.can(.chats) { row(L("All Chats"), "tray.full", .chats) { $0 == .chats } }
+        if store.can(.projects) {
+            row(L("Projects"), "folder", .projects) { if case .projects = $0 { true } else { false } }
+        }
         if let first = ToolPage.allCases.first(where: { store.can(.tools($0)) }) {
             row(L("Tools"), "wrench.and.screwdriver", .tools(first)) { if case .tools = $0 { true } else { false } }
         }

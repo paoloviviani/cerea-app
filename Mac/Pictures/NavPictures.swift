@@ -12,7 +12,38 @@ extension PictureRunner {
         }
     }
 
+    private static func projects(_ fill: @escaping (ProjectsModel) -> Void) -> (MacStore) -> Void {
+        { store in
+            PageSamples.projects = fill
+            store.pages = PageSamples.context()
+            store.page = .projects
+        }
+    }
+
+    private static func project(_ tab: ProjectTab, owner: Bool = true, chats: Bool = true) -> (MacStore) -> Void {
+        { store in
+            PageSamples.project = { model in
+                model.fill(PageSamples.projectDetail(owner: owner), name: "Infrastructure",
+                           chats: chats ? PageSamples.chatRows() : [], knowledgeBases: PageSamples.knowledgeBases())
+            }
+            PageSamples.projectParts = PageSamples.fillParts
+            PageSamples.projectTab = tab
+            store.pages = PageSamples.context()
+            store.page = .project("p-infra")
+        }
+    }
+
     static let navShots: [Shot] = [
+        Shot(name: "144-projects", prepare: projects { $0.list.fill(PageSamples.projectList()) }),
+        Shot(name: "144-projects-selected", both: false, prepare: projects {
+            $0.list.fill(PageSamples.projectList())
+            $0.picked.select(["p-infra"])
+        }),
+        Shot(name: "144-projects-none", both: false, prepare: projects { $0.list.fill([]) }),
+        Shot(name: "145-project-chats", prepare: project(.chats)),
+        Shot(name: "145-project-no-chats", both: false, prepare: project(.chats, chats: false)),
+        Shot(name: "146-project-settings", prepare: project(.settings)),
+        Shot(name: "146-project-shared-with-you", both: false, prepare: project(.settings, owner: false)),
         Shot(name: "141-all-chats", prepare: chats { $0.fill(PageSamples.chatRows(), hasMore: true) }),
         Shot(name: "141-all-chats-search", both: false,
              prepare: chats { $0.fill(PageSamples.chatRows(found: true), words: "retry") }),

@@ -195,25 +195,41 @@ private struct ProjectFolderRow: View {
 
     var body: some View {
         let open = store.openProjects.contains(project.id)
-        Button {
-            if open { store.openProjects.remove(project.id) } else { store.openProjects.insert(project.id) }
-        } label: {
-            HStack(spacing: 6) {
+        HStack(spacing: 0) {
+            Button { toggle(open) } label: {
                 Image(systemName: "chevron.right").textFont(9, .semibold).foregroundStyle(Color.inkFaint)
-                    .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
-                Image(systemName: "folder").textFont(13).foregroundStyle(Color.inkMuted)
-                Text(project.name).textFont(13).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 4)
-                let theirs = chats.compactMap { store.agents.chatMarks[$0.id] }
-                if !open, chats.contains(where: { $0.mark == .waiting }) || theirs.contains(.needsYou) {
-                    MarkView(mark: .waiting)
-                } else if !open, chats.contains(where: { $0.mark == .live }) || theirs.contains(.working) {
-                    MarkView(mark: .live)
-                }
+                    .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 22).frame(minHeight: 28)
+                    .contentShape(Rectangle())
             }
-            .padding(.horizontal, 6).frame(minHeight: 28)
+            .buttonStyle(.plain)
+            .accessibilityLabel(open ? L("Collapse \(project.name)") : L("Expand \(project.name)"))
+            Button {
+                // Where there are no pages the name opens and closes the folder.
+                if store.can(.project(project.id)) { store.showProject(project.id) } else { toggle(open) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder").textFont(13).foregroundStyle(Color.inkMuted)
+                    Text(project.name).textFont(13).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    let theirs = chats.compactMap { store.agents.chatMarks[$0.id] }
+                    if !open, chats.contains(where: { $0.mark == .waiting }) || theirs.contains(.needsYou) {
+                        MarkView(mark: .waiting)
+                    } else if !open, chats.contains(where: { $0.mark == .live }) || theirs.contains(.working) {
+                        MarkView(mark: .live)
+                    }
+                }
+                .padding(.trailing, 6).frame(minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(RowButtonStyle(selected: false))
+        .modifier(HoverRow(selected: store.page == .project(project.id)))
+        .contextMenu {
+            if store.can(.project(project.id)) {
+                Button(L("Open Project")) { store.showProject(project.id) }
+                Button(L("New Chat in Project")) { store.newChat(inProject: project.id) }
+            }
+        }
         .overlay {
             if dropping {
                 RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).strokeBorder(Color.brandSolid, lineWidth: 2)
@@ -225,7 +241,23 @@ private struct ProjectFolderRow: View {
             return true
         } isTargeted: { dropping = $0 }
         .help(project.name)
-        .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
+    }
+
+    private func toggle(_ open: Bool) {
+        if open { store.openProjects.remove(project.id) } else { store.openProjects.insert(project.id) }
+    }
+}
+
+/// The fill of a row that holds more than one button.
+private struct HoverRow: ViewModifier {
+    let selected: Bool
+    @State private var over = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(selected ? Color.selectedFill : over ? Color.hoverFill : .clear,
+                        in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+            .onHover { over = $0 }
     }
 }
 
