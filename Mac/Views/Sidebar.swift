@@ -705,6 +705,8 @@ private struct ComputersSection: View {
 private struct AccountRow: View {
     @Bindable var store: MacStore
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openURL) private var openURL
+    @State private var usage: UsageModel? = nil
 
     private var initials: String {
         let parts = store.account.name.split { $0 == " " || $0 == "." || $0 == "_" }
@@ -713,7 +715,19 @@ private struct AccountRow: View {
 
     var body: some View {
         Menu {
+            if let entry = usage?.summary, let client = store.pages?.client {
+                // A glance at the figure against its limit; the whole report is on the web.
+                Button { openURL(client.webPage("settings/usage")) } label: {
+                    if entry.nearLimit { Label(words(entry), systemImage: "exclamationmark.triangle") }
+                    else { Text(verbatim: words(entry)) }
+                }
+                Divider()
+            }
             Button(L("Settings…")) { openSettings() }
+            if let client = store.pages?.client {
+                Button(L("Open in Web Browser")) { openURL(client.webPage()) }
+                    .help(L("Administration and the rest the app does not do are in the web interface."))
+            }
             Divider()
             Button(L("Change Server…")) { store.actions.changeServer() }
             Button(L("Sign Out")) { store.actions.signOut() }
@@ -735,5 +749,25 @@ private struct AccountRow: View {
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         .padding(.horizontal, 14).padding(.vertical, 10)
         .accessibilityLabel(L("Account: \(store.account.name)"))
+        .onHover { if $0 { Task { await usage?.load() } } }
+        // Another sign-in has its own figures; what it offers is known a moment later.
+        .task(id: offeredUsage) {
+            if let pages = store.pages, usage?.context !== pages { usage = UsageModel(pages) }
+            await usage?.load()
+        }
+    }
+
+    private var offeredUsage: String {
+        guard let pages = store.pages else { return "" }
+        return "\(ObjectIdentifier(pages).hashValue) \(pages.revision) \(pages.has("usage"))"
+    }
+
+    private func words(_ entry: UsageReport.Entry) -> String {
+        func figure(_ value: Double) -> String {
+            entry.money ? value.formatted(.currency(code: entry.unit)) : value.formatted() + " " + entry.unit
+        }
+        let used = figure(entry.used ?? 0)
+        let text = if let limit = entry.limit { L("\(used) of \(figure(limit))") } else { L("\(used) spent") }
+        return entry.period.map { text + " " + $0 } ?? text
     }
 }
