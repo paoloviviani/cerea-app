@@ -136,9 +136,9 @@ struct ReviewView: View {
             CodeProblemLine(problem: problem).padding(.horizontal, 12).padding(.vertical, 4)
         }
         switch file.hidden {
-        case .binary: note(L("A binary file: there is no text to show."), symbol: "info.circle")
-        case .large: note(L("Too large to show."), symbol: "info.circle")
-        case .protected: note(L("Not shown: it may hold secrets."), symbol: "lock")
+        case .binary?: note(L("A binary file: there is no text to show."), symbol: "info.circle")
+        case .large?: note(L("Too large to show."), symbol: "info.circle")
+        case .protected?: note(L("Not shown: it may hold secrets."), symbol: "lock")
         case nil:
             let reverted = model.reverted(file)
             let ref = session.ref
