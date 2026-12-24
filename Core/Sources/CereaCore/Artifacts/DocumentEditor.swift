@@ -21,31 +21,48 @@ public final class DocumentEditor {
     public let kind: ArtifactKind
     public var text: String
     public private(set) var state = State.editing
-    /// The version the text started from.
+    /// The version the text is at: the session's start, or what its own save made of it.
     public private(set) var base: Int
     public private(set) var message: String
+    /// The assistant holds the document: nothing can be typed until it gives it back.
+    public private(set) var held = false
+    /// Takes into `text` what is still being typed somewhere else, such as a table's cell. While
+    /// it is set there is something unsaved.
+    public var pending: (@MainActor () -> Void)?
     @ObservationIgnored private var saved: String
-    @ObservationIgnored public let key = UUID().uuidString.lowercased()
-    @ObservationIgnored private let context: PageContext?
+    /// One for each editing session: the server keeps one version for each, and refuses a save
+    /// when the document moved on from `start`, the version that session began on.
+    @ObservationIgnored public private(set) var key = UUID().uuidString.lowercased()
+    @ObservationIgnored private var start: Int
+    @ObservationIgnored private var context: PageContext?
     @ObservationIgnored private var beating: Task<Void, Never>?
+    @ObservationIgnored private var sending: Task<Bool, Never>?
+    /// A newer version that arrived while a save was under way.
+    @ObservationIgnored private var later: ArtifactVersion?
     /// Called after a version was made: the chat is read again.
     @ObservationIgnored public var changed: () -> Void = {}
 
     public init(_ context: PageContext, conversation: String, identifier: String, version: ArtifactVersion) {
         self.context = context; self.conversation = conversation; self.identifier = identifier
         kind = version.type; text = version.content; saved = version.content
-        base = version.number; message = version.messageID
+        base = version.number; start = version.number; message = version.messageID
     }
 
     /// For sample screens: it saves nothing.
     public init(sample identifier: String, version: ArtifactVersion, state: State = .editing) {
         context = nil; conversation = ""; self.identifier = identifier
         kind = version.type; text = version.content; saved = version.content
-        base = version.number; message = version.messageID
+        base = version.number; start = version.number; message = version.messageID
         self.state = state
     }
 
-    public var dirty: Bool { text != saved }
+    public var dirty: Bool { pending != nil || text != saved }
+
+    public func takePending() {
+        let take = pending
+        pending = nil
+        take?()
+    }
 
     /// Says every few seconds that the editor is open, and hears whether the assistant took the turn.
     public func start(every interval: Duration = .seconds(3)) {
@@ -58,59 +75,111 @@ public final class DocumentEditor {
         }
     }
 
+    /// No more beats; `start` begins them again.
+    public func pause() {
+        beating?.cancel()
+        beating = nil
+    }
+
+    /// Goes on with the account signed in now, after the one it was made with was closed.
+    func rebind(_ context: PageContext) {
+        if self.context?.closed == true { self.context = context }
+    }
+
     public func beat() async {
         guard let context, !context.closed else { return }
         let client = context.client, conversation = conversation, identifier = identifier, key = key
         guard let answer = await context.attempt({
             try await client.documentEditor(conversation: conversation, identifier: identifier, key: key, .beat)
-        }), case .success(let held) = answer else { return }
-        if held, state == .editing {
-            // What was typed is saved before the assistant writes.
-            guard await save() else { return }
-            state = .locked
-            _ = await context.attempt {
-                try await client.documentEditor(conversation: conversation, identifier: identifier, key: key, .ack)
-            }
-        } else if !held, state == .locked {
-            state = .editing
+        }), case .success(let taken) = answer else { return }
+        guard taken else {
+            held = false
+            if state == .locked { state = .editing }
+            return
+        }
+        if !held {
+            // Nothing more is typed, and what was typed is saved before the assistant writes.
+            held = true
+            takePending()
+            if state != .conflict, await save(beforeAssistant: true) { state = .locked }
+        }
+        // Also when nothing could be saved, so that the assistant does not wait.
+        let current = self.key
+        _ = await context.attempt {
+            try await client.documentEditor(conversation: conversation, identifier: identifier, key: current, .ack)
         }
     }
 
     /// The assistant's newer version, shown once it gave the turn back and nothing is unsaved.
     public func follow(_ version: ArtifactVersion) {
         guard version.number > base, version.complete, !version.deleted else { return }
-        if text == version.content || !dirty {
+        if state == .saving {
+            later = version
+        } else if text == version.content || !dirty {
             text = version.content; saved = version.content
-            base = version.number; message = version.messageID
-        } else if state != .saving {
+            move(to: version)
+            if state == .conflict { state = .editing }
+        } else {
             state = .conflict
         }
     }
 
-    /// True when there is nothing left unsaved.
+    /// The text now starts from a version this session did not make: that is a session of its own.
+    private func move(to version: ArtifactVersion) {
+        base = version.number; start = version.number; message = version.messageID
+        let old = key
+        key = UUID().uuidString.lowercased()
+        if let context {
+            let client = context.client, conversation = conversation, identifier = identifier
+            Task {
+                _ = await context.attempt {
+                    try await client.documentEditor(conversation: conversation, identifier: identifier, key: old, .close)
+                }
+            }
+        }
+    }
+
+    /// True when there is nothing left unsaved. A save under way is waited for first.
+    /// `beforeAssistant`: the last words before the assistant's turn.
     @discardableResult
-    public func save() async -> Bool {
+    public func save(beforeAssistant: Bool = false) async -> Bool {
+        while let running = sending { _ = await running.value }
+        takePending()
         guard dirty else { return true }
-        guard state != .saving, let context else { return false }
+        guard context != nil else { return false }
+        let task = Task { () -> Bool in
+            defer { sending = nil }
+            return await send(beforeAssistant: beforeAssistant)
+        }
+        sending = task
+        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+
+    private func send(beforeAssistant: Bool) async -> Bool {
+        guard let context else { return false }
         let before = state
         state = .saving
         let client = context.client, conversation = conversation, identifier = identifier, key = key
-        let message = message, base = base, content = text
+        let message = message, start = start, content = text
         do {
             let answer = try await client.saveDocument(conversation: conversation, identifier: identifier, key: key,
-                                                       message: message, baseVersion: base, content: content)
-            guard !context.closed else { return false }
+                                                       message: message, baseVersion: start, content: content,
+                                                       beforeAssistant: beforeAssistant)
+            guard !context.closed else { state = before; return false }
             saved = content
-            self.base = answer.version ?? base
-            state = before == .locked ? .locked : .editing
+            base = answer.version ?? base
+            state = before == .locked || held ? .locked : .editing
             changed()
-            return text == content
+            if let version = later { later = nil; follow(version) }
+            return !dirty
         } catch let error as APIError where error.code.known == .conflict {
             state = .conflict
+            later = nil
             changed()
             return false
         } catch {
-            guard !context.closed else { return false }
+            later = nil
+            guard !context.closed else { state = before; return false }
             state = .failed(.other)
             // The words of the failure, as everywhere else.
             if case .failure(let problem)? = await context.attempt({ () -> Bool in throw error }) { state = .failed(problem) }
@@ -121,21 +190,73 @@ public final class DocumentEditor {
     /// Keeps what was typed on the newest version instead: the next save writes it over that one.
     public func keepMine(on version: ArtifactVersion) {
         saved = version.content
-        base = version.number; message = version.messageID
+        move(to: version)
         state = .editing
     }
 
     /// Ends the session. `saving` false throws away what is unsaved.
     public func close(saving: Bool) async -> Bool {
         if saving, !(await save()) { return false }
-        beating?.cancel()
-        beating = nil
+        pause()
+        pending = nil
         guard let context else { return true }
         let client = context.client, conversation = conversation, identifier = identifier, key = key
         _ = await context.attempt {
             try await client.documentEditor(conversation: conversation, identifier: identifier, key: key, .close)
         }
         return true
+    }
+}
+
+/// Edits the panel left that are not saved: while a save is under way, and after one that failed.
+/// The words stay until they are saved, taken up again or thrown away.
+@MainActor
+public final class UnsavedEdits {
+    private var kept: [String: DocumentEditor] = [:]
+    public init() {}
+
+    private func key(_ conversation: String, _ identifier: String) -> String { conversation + "\n" + identifier }
+
+    public var hasUnsaved: Bool { kept.values.contains { $0.dirty } }
+
+    /// Keeps the edit and saves it; once saved it is closed. False when it could not be saved.
+    @discardableResult
+    public func leave(_ editor: DocumentEditor) -> Task<Bool, Never> {
+        editor.pause()
+        let place = key(editor.conversation, editor.identifier)
+        kept[place] = editor
+        return Task {
+            let saved = await editor.save()
+            // Taken up again meanwhile: it is the panel's.
+            guard kept[place] === editor else { return true }
+            guard saved else { return false }
+            kept[place] = nil
+            _ = await editor.close(saving: false)
+            return true
+        }
+    }
+
+    /// The kept edit of this artifact, to go on with.
+    public func take(conversation: String, identifier: String, context: PageContext) -> DocumentEditor? {
+        guard let editor = kept.removeValue(forKey: key(conversation, identifier)) else { return nil }
+        editor.rebind(context)
+        return editor
+    }
+
+    /// True when nothing is left unsaved.
+    public func saveAll() async -> Bool {
+        for (place, editor) in kept {
+            guard await editor.save(), kept[place] === editor else { continue }
+            kept[place] = nil
+            _ = await editor.close(saving: false)
+        }
+        return !hasUnsaved
+    }
+
+    public func discardAll() {
+        let all = kept.values
+        kept = [:]
+        for editor in all { Task { _ = await editor.close(saving: false) } }
     }
 }
 #endif
