@@ -51,6 +51,10 @@ const until = async (url) => {
 	throw new Error(`not up: ${url}\n${output.join("").slice(-3000)}`);
 };
 
+// The database's files: it leaves them behind when it is stopped, some 300 MB a run.
+const databaseDir = mkdtempSync(`${tmpdir()}/cerea-db-`);
+const removeDatabase = () => rmSync(databaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+
 const sockets = new Set();
 const proxy = tcpServer((client) => {
 	const server = createConnection(APP_PORT, "127.0.0.1");
@@ -385,6 +389,7 @@ for (const [signal, status] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 12
 		await stopAgent?.();
 		for (const child of children) child.kill("SIGTERM");
 		rmSync(certificates, { recursive: true, force: true });
+		removeDatabase();
 		process.exit(status);
 	});
 }
@@ -392,7 +397,7 @@ for (const [signal, status] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 12
 try {
 	const env = [config.webServer].flat().find((s) => s?.env?.MONGODB_DB_NAME).env;
 	const node = ["--experimental-strip-types", "--no-warnings"];
-	start(process.execPath, [...node, "tests/fixtures.ts"]);
+	start(process.execPath, [...node, "tests/fixtures.ts"], { ...process.env, TMPDIR: databaseDir });
 	const dbEnd = Date.now() + 120_000;
 	while (!output.join("").includes("[e2e-db] listening on")) {
 		if (Date.now() > dbEnd) throw new Error("no database: " + output.join("").slice(-2000));
@@ -513,5 +518,6 @@ try {
 		clearTimeout(force);
 	}
 	await oidc?.close();
+	removeDatabase();
 }
 process.exit(code);
