@@ -31,7 +31,8 @@ struct BlockView: View {
         case .sources(let sources): SourcesView(sources: sources)
         case .images(let images): ImagesView(images: images, actions: actions)
         case .files(let files): MadeFilesView(files: files, actions: actions)
-        case .artifact(let artifact): ArtifactCard(artifact: artifact) { show(artifact) }
+        case .artifact(let artifact): ArtifactCard(artifact: artifact, store: store) { show(artifact) }
+        case .edited(let artifact): EditedCard(artifact: artifact) { show(artifact) }
         case .subAgent(let agent): SubAgentView(agent: agent)
         case .task(let task): TaskView(task: task)
         case .approval(let approval): ApprovalCard(approval: approval, actions: actions)
@@ -543,7 +544,7 @@ struct TaskView: View {
                 Button(L("Open Session")) { store.agentsActions?.open(session, in: agent.place) }
                     .buttonStyle(AppButtonStyle())
             } else {
-                if store.besideHead?.ref == session, store.shownArtifact == nil {
+                if store.besideHead?.ref == session, store.panel == nil {
                     Button(L("Close Panel")) { store.closeBeside() }.buttonStyle(AppButtonStyle())
                 } else {
                     Button(L("Follow Here")) { store.follow(session) }.buttonStyle(AppButtonStyle())

@@ -26,7 +26,7 @@ public final class DocumentEditor {
     public private(set) var message: String
     @ObservationIgnored private var saved: String
     @ObservationIgnored public let key = UUID().uuidString.lowercased()
-    @ObservationIgnored private let context: PageContext
+    @ObservationIgnored private let context: PageContext?
     @ObservationIgnored private var beating: Task<Void, Never>?
     /// Called after a version was made: the chat is read again.
     @ObservationIgnored public var changed: () -> Void = {}
@@ -35,6 +35,14 @@ public final class DocumentEditor {
         self.context = context; self.conversation = conversation; self.identifier = identifier
         kind = version.type; text = version.content; saved = version.content
         base = version.number; message = version.messageID
+    }
+
+    /// For sample screens: it saves nothing.
+    public init(sample identifier: String, version: ArtifactVersion, state: State = .editing) {
+        context = nil; conversation = ""; self.identifier = identifier
+        kind = version.type; text = version.content; saved = version.content
+        base = version.number; message = version.messageID
+        self.state = state
     }
 
     public var dirty: Bool { text != saved }
@@ -51,7 +59,7 @@ public final class DocumentEditor {
     }
 
     public func beat() async {
-        guard !context.closed else { return }
+        guard let context, !context.closed else { return }
         let client = context.client, conversation = conversation, identifier = identifier, key = key
         guard let answer = await context.attempt({
             try await client.documentEditor(conversation: conversation, identifier: identifier, key: key, .beat)
@@ -83,7 +91,7 @@ public final class DocumentEditor {
     @discardableResult
     public func save() async -> Bool {
         guard dirty else { return true }
-        guard state != .saving else { return false }
+        guard state != .saving, let context else { return false }
         let before = state
         state = .saving
         let client = context.client, conversation = conversation, identifier = identifier, key = key
@@ -122,6 +130,7 @@ public final class DocumentEditor {
         if saving, !(await save()) { return false }
         beating?.cancel()
         beating = nil
+        guard let context else { return true }
         let client = context.client, conversation = conversation, identifier = identifier, key = key
         _ = await context.attempt {
             try await client.documentEditor(conversation: conversation, identifier: identifier, key: key, .close)

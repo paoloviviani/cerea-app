@@ -17,6 +17,7 @@ struct MessageView: View {
     private var editing: Bool { agent == nil && store.editing == message.id }
     /// What keeps a user's bubble off the near edge.
     private var indent: CGFloat { agent?.place == .beside ? 32 : 96 }
+    @Environment(\.showArtifact) private var show
 
     var body: some View {
         Group {
@@ -50,6 +51,7 @@ struct MessageView: View {
                 switch item.block {
                 case .images(let images): ImagesView(images: images, actions: actions).frame(maxWidth: 420, alignment: .trailing)
                 case .files(let files): FilesView(files: files, alignment: .trailing, actions: actions)
+                case .edited(let artifact): EditedCard(artifact: artifact) { show(artifact) }
                 default: EmptyView()
                 }
             }

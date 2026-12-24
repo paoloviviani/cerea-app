@@ -109,6 +109,21 @@ extension ChatEngine {
         } catch { return nil }
     }
 
+    /// As `copy(named:of:)`, of a file that was fetched.
+    public func copy(of source: URL, named name: String) -> URL? {
+        let folder = URL(fileURLWithPath: env.downloads).appendingPathComponent("copies")
+            .appendingPathComponent(UUID().uuidString)
+        let file = folder.appendingPathComponent(Self.fileName(name))
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            try FileManager.default.copyItem(at: source, to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            try env.quarantine(file)
+            return file
+        } catch { return nil }
+    }
+
     /// Writes what the app made (an artifact, an export) where the user chose, marked in the same way.
     public func write(_ data: Data, to destination: URL) -> Bool {
         do {

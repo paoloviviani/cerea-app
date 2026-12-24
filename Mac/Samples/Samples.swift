@@ -28,6 +28,7 @@ enum Samples {
             row("browser", "Book the meeting room", 30),
             row("schedule", "Weekly status email", 75),
             row("long", "Incident review: the slow dashboard", 100),
+            row("artifacts", "Launch material", 24 * 11),
             row("old-1", "Onboarding checklist for new hires", 24 * 12),
             row("old-2", "Names for the usage dashboard", 24 * 20),
             row("old-3", "Regex to validate invoice numbers", 24 * 50),

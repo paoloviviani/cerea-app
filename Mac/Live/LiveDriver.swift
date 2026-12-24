@@ -226,14 +226,26 @@ final class LiveDriver {
         actions.openLoginItems = { LoginItem.openSystemSettings() }
         actions.openFile = { [weak self] id in
             guard let self, let file = files[id] ?? agentFiles[id] else { return }
-            Task { if let url = await engine.fetch(file) { self.system.open(url) } }
+            store.openFile(file)
         }
         actions.saveFile = { [weak self] id in
             guard let self, let file = files[id] ?? agentFiles[id] else { return }
-            system.chooseSave(ChatEngine.fileName(file.name)) { url in
-                Task { _ = await engine.save(file, to: url) }
+            store.actions.saveLive(file)
+        }
+        actions.saveLive = { [weak self] file in
+            guard let self else { return }
+            system.chooseSave(ChatEngine.fileName(file.name)) { [weak self] url in
+                Task { _ = await self?.engine.save(file, to: url) }
             }
         }
+        actions.saveData = { [weak self] name, data in
+            guard let self else { return }
+            system.chooseSave(ChatEngine.fileName(name)) { [weak self] url in _ = self?.engine.write(data, to: url) }
+        }
+        actions.fetch = { [weak self] file in await self?.engine.fetch(file) }
+        actions.copyData = { [weak self] name, data in self?.engine.copy(named: name, of: data) }
+        actions.copyFile = { [weak self] name, url in self?.engine.copy(of: url, named: name) }
+        actions.reread = { [weak self] in self?.engine.reread() }
         actions.notificationsChanged = { [weak self] in
             guard let self else { return }
             system.save(store.notifications) { blocked in
@@ -257,7 +269,7 @@ final class LiveDriver {
     }
 
     private func clearAgents() {
-        store.shownArtifact = nil
+        store.panel = nil
         store.agentSession = nil
         store.agentBeside = nil
         store.agentChanges = nil

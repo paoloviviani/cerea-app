@@ -29,6 +29,15 @@ struct MacActions {
     var dismissNotice: () -> Void = {}
     var openFile: (String) -> Void = { _ in }         // file or image id
     var saveFile: (String) -> Void = { _ in }
+    /// The panel's files: fetched into the app's own folder (marked as from the internet) and kept
+    /// read only; saved where the user chooses; copied for dragging out and sharing.
+    var fetch: (LiveFile) async -> URL? = { _ in nil }
+    var saveLive: (LiveFile) -> Void = { _ in }
+    var saveData: (String, Data) -> Void = { _, _ in }
+    var copyData: (String, Data) -> URL? = { _, _ in nil }
+    var copyFile: (String, URL) -> URL? = { _, _ in nil }
+    /// Something was saved into the chat.
+    var reread: () -> Void = {}
     var notificationsChanged: () -> Void = {}
     var loadEarlier: () -> Void = {}
 
@@ -88,7 +97,10 @@ final class MacStore {
         didSet { if oldValue.chats != sidebar.chats { revealSelection() } }
     }
     var transcript = TranscriptState() {
-        didSet { summarize() }
+        didSet {
+            summarize()
+            openNewArtifact()
+        }
     }
     var composer = ComposerState()
     var starters: [StarterState] = []
@@ -98,16 +110,30 @@ final class MacStore {
     var notice: NoticeState? = nil
     /// A message of the window's own, such as why a dropped folder was not attached.
     var hint: String? = nil
-    /// The page in the side panel, before anything else there.
-    var shownArtifact: ArtifactState? = nil {
-        didSet { if shownArtifact == nil { artifactFills = false } }
+    /// The side panel's artifact or file, before anything else there.
+    var panel: PanelContent? = nil {
+        didSet {
+            if panel == nil { artifactFills = false }
+            // Also where the panel is taken away, as by another chat: the edit is saved.
+            if panel != oldValue { endEditing(saving: true) }
+        }
     }
-    /// The page has the whole pane, not a side of it.
+    /// The panel has the whole pane, not a side of it.
     var artifactFills = false
+    /// The edit in the panel, if one is made.
+    var editor: DocumentEditor?
+    /// Leaving an edit that could not be saved: the user is asked first.
+    var discardAsked = false
+    @ObservationIgnored var panelAfterDiscard: PanelContent?
+    /// Sample screens: what a server would offer.
+    @ObservationIgnored var samplePanel = false
+    /// The window is wide enough for the panel to open by itself.
+    @ObservationIgnored var roomForPanel = true
+    @ObservationIgnored var autoOpen = AutoOpen()
 
-    /// The keyboard may have been in the page: it goes back to the message.
-    func closePage() {
-        shownArtifact = nil
+    /// The keyboard may have been in the panel: it goes back to the message.
+    @MainActor func closePage() {
+        present(nil)
         focusComposer += 1
     }
     /// A page instead of the chat or session: all chats, a project, the tools and so on. The chat
@@ -175,7 +201,8 @@ final class MacStore {
         didSet {
             if oldValue != selection {
                 editing = nil
-                shownArtifact = nil
+                panel = nil
+                autoOpen = AutoOpen()
                 hint = nil
                 revealedProject = nil
                 revealSelection()

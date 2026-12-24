@@ -1,0 +1,255 @@
+import AppKit
+import CereaCore
+import SwiftUI
+
+/// One artifact in the panel: its controls, then what it holds.
+struct ArtifactPane: View {
+    let store: MacStore
+    let artifact: Artifact
+    /// Nil follows the latest.
+    let chosen: Int?
+    @State private var source = false
+    @AppStorage("codeWrap", store: AppDefaults.current) private var wrap = false
+
+    private var version: ArtifactVersion { chosen.flatMap { artifact.version($0) } ?? artifact.latest }
+    private var count: Int { artifact.versions.count }
+    private var linked: Bool { !artifact.identifier.isEmpty }
+    private var editor: DocumentEditor? {
+        store.editor.flatMap { $0.identifier == artifact.identifier ? $0 : nil }
+    }
+
+    /// Markdown, tables and pages have a preview and their source; code is only source.
+    private var hasPreview: Bool { version.type != .code }
+    /// A page is drawn once it is whole.
+    private var waiting: Bool { !version.complete && version.type.isDrawn }
+    private var showsSource: Bool { source || waiting || version.type == .code }
+
+    private var codeLanguage: String {
+        switch version.type {
+        case .code: version.language ?? ""
+        case .html, .svg: "html"
+        case .react: "jsx"
+        case .markdown: "markdown"
+        case .slides: isHTMLDeck(version.content) ? "html" : "markdown"
+        case .mermaid, .table: ""
+        }
+    }
+
+    private var fileName: String {
+        artifactFileName(identifier: linked ? artifact.identifier : version.title, kind: version.type,
+                         language: version.language, content: version.content)
+    }
+
+    private var editable: Bool {
+        linked && chosen == nil && store.documentCalls && store.transcript.chat != nil
+            && store.transcript.items.editable(artifact.identifier) != nil
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let editor {
+                EditPane(store: store, editor: editor, latest: artifact.latest)
+            } else {
+                controls
+                bars
+                Divider()
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private var controls: some View {
+        Flow(spacing: 8) {
+            if hasPreview {
+                Picker(L("View"), selection: $source) {
+                    Text(L("Preview")).tag(false)
+                    Text(L("Source")).tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .disabled(waiting || version.deleted)
+            }
+            if count > 1 {
+                HStack(spacing: 2) {
+                    IconButton(symbol: "chevron.left", label: L("Earlier Version"), size: 10) { show(version.number - 1) }
+                        .disabled(version.number <= 1)
+                    Text(L("Version \(version.number) of \(count)")).textFont(11).foregroundStyle(Color.inkMuted)
+                        .monospacedDigit().fixedSize()
+                    IconButton(symbol: "chevron.right", label: L("Later Version"), size: 10) { show(version.number + 1) }
+                        .disabled(version.number >= count)
+                    if version.number < count {
+                        Button(L("Latest")) { show(count) }.controlSize(.small).padding(.leading, 4)
+                    }
+                }
+            }
+            HStack(spacing: 2) {
+                if showsSource {
+                    IconButton(symbol: wrap ? "arrow.turn.down.left" : "arrow.left.and.right",
+                               label: wrap ? L("Don't Wrap Lines") : L("Wrap Lines"), size: 11) { wrap.toggle() }
+                }
+                IconButton(symbol: "doc.on.doc", label: L("Copy"), size: 11) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(version.content, forType: .string)
+                }
+                .disabled(version.deleted)
+                IconButton(symbol: "arrow.down.circle", label: L("Save to This Mac…"), size: 12) {
+                    store.actions.saveData(fileName, Data(version.content.utf8))
+                }
+                .disabled(version.deleted || !version.complete)
+                ShareButton { store.actions.copyData(fileName, Data(version.content.utf8)) }
+                    .frame(width: 26, height: 24)
+                    .disabled(version.deleted || !version.complete)
+                if linked, !version.deleted, version.complete {
+                    ExportMenu(store: store, artifact: artifact, version: version)
+                }
+                if editable {
+                    Button(L("Edit")) { startEditing() }.controlSize(.small).padding(.leading, 4)
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var bars: some View {
+        if version.number < count {
+            PanelNote(text: L("This is an earlier version."), symbol: "clock.arrow.circlepath") {
+                Button(L("Open the Current Version")) { show(count) }.controlSize(.small)
+            }
+        }
+        if version.byUser { PanelNote(text: L("This version has your edits."), symbol: "pencil") }
+        if version.partial {
+            PanelNote(text: L("Parts of this version are missing: it builds on a deleted one."), symbol: "exclamationmark.triangle")
+        }
+        if version.failedPairs > 0 {
+            PanelNote(text: L("\(version.failedPairs) changes did not match and were left out."), symbol: "exclamationmark.triangle")
+        }
+        if version.interrupted {
+            PanelNote(text: L("The reply ended before this was finished."), symbol: "exclamationmark.triangle")
+        }
+        if !version.complete { PanelNote(text: L("Writing…"), symbol: "ellipsis") }
+    }
+
+    @ViewBuilder private var content: some View {
+        if version.deleted {
+            PanelMessage(text: L("This version was deleted."), symbol: "trash")
+        } else if version.content.isEmpty {
+            PanelMessage(text: version.complete ? L("There is nothing in it.") : L("Writing…"), symbol: version.type.symbol)
+        } else if showsSource {
+            CodeTextView(text: version.content, language: codeLanguage, wrap: wrap)
+        } else {
+            switch version.type {
+            case .markdown:
+                ScrollView {
+                    MarkdownText(text: version.content, streaming: !version.complete)
+                        .frame(maxWidth: Metrics.column, alignment: .leading)
+                        .padding(20)
+                        .frame(maxWidth: .infinity)
+                }
+            case .table: TableGrid(csv: version.content)
+            default:
+                SealedArtifactPane(store: store, kind: version.type, content: version.content)
+                    // Another version is another page.
+                    .id("\(version.type.rawValue)/\(version.content.hashValue)")
+            }
+        }
+    }
+
+    private func show(_ number: Int) {
+        guard number >= 1, number <= count else { return }
+        store.present(.artifact(artifact.identifier, version: number == count ? nil : number))
+    }
+
+    private func startEditing() {
+        guard let latest = store.transcript.items.editable(artifact.identifier), let chat = store.transcript.chat else { return }
+        #if DEBUG
+        if store.samplePanel {
+            store.editor = DocumentEditor(sample: artifact.identifier, version: latest)
+            return
+        }
+        #endif
+        guard let context = store.pages else { return }
+        let editor = DocumentEditor(context, conversation: chat, identifier: artifact.identifier, version: latest)
+        let actions = store.actions
+        editor.changed = { actions.reread() }
+        store.editor = editor
+        editor.start()
+    }
+}
+
+/// A line under the controls that says something about what is shown.
+struct PanelNote<Trailing: View>: View {
+    let text: String
+    var symbol = "info.circle"
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        Flow(spacing: 8) {
+            Label(text, systemImage: symbol).textFont(12).foregroundStyle(Color.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            trailing
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.sunken)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension PanelNote where Trailing == EmptyView {
+    init(text: String, symbol: String = "info.circle") {
+        self.init(text: text, symbol: symbol) { EmptyView() }
+    }
+}
+
+/// What stands in the panel when there is nothing to draw.
+struct PanelMessage<Actions: View>: View {
+    let text: String
+    var symbol = "doc"
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: symbol).textFont(24).foregroundStyle(Color.inkFaint).accessibilityHidden(true)
+            Text(verbatim: text).textFont(13).foregroundStyle(Color.inkMuted).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            actions
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension PanelMessage where Actions == EmptyView {
+    init(text: String, symbol: String = "doc") {
+        self.init(text: text, symbol: symbol) { EmptyView() }
+    }
+}
+
+/// The Mac's share menu for a copy made when it is asked for.
+struct ShareButton: NSViewRepresentable {
+    let file: () -> URL?
+
+    final class Holder: NSObject {
+        var file: () -> URL? = { nil }
+        @MainActor @objc func share(_ button: NSButton) {
+            guard let url = file() else { return }
+            NSSharingServicePicker(items: [url]).show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+    }
+
+    func makeCoordinator() -> Holder { Holder() }
+
+    func makeNSView(context: Context) -> NSButton {
+        let image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: L("Share")) ?? NSImage()
+        let button = NSButton(image: image, target: context.coordinator, action: #selector(Holder.share(_:)))
+        button.isBordered = false
+        button.toolTip = L("Share")
+        button.setAccessibilityLabel(L("Share"))
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.file = file
+        button.isEnabled = context.environment.isEnabled
+    }
+}

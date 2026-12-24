@@ -858,7 +858,7 @@ private struct Walk {
             // Several times: a page that is drawn only now and then would get by once.
             var blank: [String] = []
             for round in 1...4 {
-                store.shownArtifact = made
+                if let made { store.show(made) }
                 blank += try await openedPage(round)
                 if round == 1 { try await enlargedPage() }
                 weak var page = SealedWebView.latest?.webView

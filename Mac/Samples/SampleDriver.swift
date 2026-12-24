@@ -28,6 +28,11 @@ final class SampleDriver {
         store.composer = Samples.composer
         store.notifications = NotificationSettings()
         store.selection = nil
+        store.panel = nil
+        store.editor = nil
+        store.discardAsked = false
+        store.artifactFills = false
+        store.samplePanel = true
         store.transcript = TranscriptState()
         store.drafts = Drafts()
         store.search = ""
@@ -106,6 +111,12 @@ final class SampleDriver {
 
     private func wireActions() {
         var actions = MacActions()
+        actions.fetch = { SampleArtifacts.url(for: $0.name) }
+        actions.copyData = { name, data in
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent((name as NSString).lastPathComponent)
+            return (try? data.write(to: url)) == nil ? nil : url
+        }
+        actions.copyFile = { _, url in url }
         actions.open = { [weak self] in self?.show($0) }
         actions.rename = { [weak self] id, title in self?.chat(id) { $0.title = title } }
         actions.move = { [weak self] id, project in self?.chat(id) { $0.projectID = project } }

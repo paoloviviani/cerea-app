@@ -42,3 +42,34 @@ extension MadeVersion {
         return live
     }
 }
+
+extension Artifact {
+    /// One version of its own, for a card that is not one of a chat's items.
+    public static func loose(kind: String, title: String, language: String?, content: String, complete: Bool) -> Artifact {
+        Artifact(identifier: "", versions: [ArtifactVersion(type: .normalize(kind), title: title, language: language,
+                                                            content: content, complete: complete, change: .create,
+                                                            number: 1, messageID: "")])
+    }
+}
+
+extension MadeFile {
+    /// With the versions as the server lists them in place of those the messages name; one the
+    /// list does not have stays.
+    public func listed(by file: ConversationFile) -> MadeFile {
+        guard !file.versions.isEmpty else { return self }
+        let known = Set(file.versions.map(\.id))
+        let listed = file.versions.map { version in
+            MadeVersion(id: version.id, fileID: file.id, versionID: version.id, size: version.size,
+                        messageID: version.messageId ?? "")
+        }
+        return MadeFile(name: name, versions: versions.filter { !known.contains($0.id) && $0.versionID == nil } + listed)
+    }
+}
+
+extension LiveFile {
+    /// For sample screens and files that only have a name.
+    public init(named id: String, name: String, size: Int? = nil, ref: FileVersionRef? = nil) {
+        self.init(id: id, name: name, mime: FileKind.mime(of: name), size: size)
+        self.ref = ref
+    }
+}

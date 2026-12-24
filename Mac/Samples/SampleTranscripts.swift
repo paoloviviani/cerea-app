@@ -30,6 +30,8 @@ extension Samples {
         case "long": long
         case "launch-1": attachmentsChat
         case "delegated": delegatedChat
+        case SampleArtifacts.chat: SampleArtifacts.transcript
+        case SampleArtifacts.writingChat: SampleArtifacts.writing
         default:
             TranscriptState(messages: [
                 user("\(chat)-u", "Can you give me a short outline?"),

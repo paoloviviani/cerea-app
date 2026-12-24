@@ -121,7 +121,55 @@ enum PictureRunner {
         }),
     ]
 
-    private static let shots: [Shot] = chatShots + agentShots
+    private static let shots: [Shot] = chatShots + agentShots + fileShots
+
+    /// The panel of the chat that made one of each.
+    private static func panel(_ content: PanelContent?) -> (MacStore) -> Void {
+        { store in
+            store.select(SampleArtifacts.chat)
+            store.panel = content
+        }
+    }
+
+    private static func edit(_ identifier: String, _ state: DocumentEditor.State = .editing) -> (MacStore) -> Void {
+        { store in
+            panel(.artifact(identifier, version: nil))(store)
+            if let version = store.transcript.items.artifact(identifier)?.latest {
+                store.editor = DocumentEditor(sample: identifier, version: version, state: state)
+            }
+        }
+    }
+
+    private static func file(_ name: String, version: String? = nil) -> (MacStore) -> Void {
+        panel(.file(name, version: version))
+    }
+
+    private static let fileShots: [Shot] = [
+        Shot(name: "100-artifact-cards", prepare: panel(nil)),
+        Shot(name: "101-document", prepare: panel(.artifact("notes", version: nil))),
+        Shot(name: "102-code", prepare: panel(.artifact("rename", version: nil))),
+        Shot(name: "103-table", prepare: panel(.artifact("tiers", version: nil))),
+        Shot(name: "104-drawing", settle: 3, prepare: panel(.artifact("mark", version: nil))),
+        // Diagrams, slides and React load their libraries from the public sites.
+        Shot(name: "105-diagram", settle: 6, prepare: panel(.artifact("cache", version: nil))),
+        Shot(name: "106-slides", settle: 6, prepare: panel(.artifact("review", version: nil))),
+        Shot(name: "107-web-page", settle: 3, prepare: panel(.artifact("offsite", version: nil))),
+        Shot(name: "108-react", settle: 6, prepare: panel(.artifact("counter", version: nil))),
+        Shot(name: "109-earlier-version", prepare: panel(.artifact("notes", version: 1))),
+        Shot(name: "110-in-this-chat", prepare: panel(.list)),
+        Shot(name: "111-pdf", settle: 2, prepare: file("forecast.pdf")),
+        Shot(name: "112-picture", settle: 2, prepare: file("timeline.png")),
+        Shot(name: "113-csv-file", settle: 2, prepare: file("orders.csv")),
+        Shot(name: "114-edit-document", prepare: edit("notes")),
+        Shot(name: "115-edit-table", prepare: edit("tiers")),
+        Shot(name: "116-edit-conflict", prepare: edit("notes", .conflict)),
+        Shot(name: "117-writing", prepare: { $0.select(SampleArtifacts.writingChat) }),
+        Shot(name: "118-enlarged", prepare: { store in
+            panel(.artifact("tiers", version: nil))(store)
+            store.artifactFills = true
+        }),
+        Shot(name: "119-not-loaded", prepare: panel(.artifact("gone", version: nil))),
+    ]
 
     private static let chatShots: [Shot] = [
         Shot(name: "01-new-chat") { $0.select(nil) },
