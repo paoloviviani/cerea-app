@@ -22,6 +22,7 @@ final class SampleDriver {
         transcripts = [:]
         store.phase = .signedIn
         store.pages = nil
+        store.resourceView.forget()
         store.connection = .online
         store.account = Samples.account
         store.sidebar = SidebarState(projects: Samples.projects, chats: Samples.chats)

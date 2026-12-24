@@ -206,18 +206,39 @@ private struct PDFHolder: NSViewRepresentable {
 
 @MainActor
 private final class PictureState {
-    weak var scroll: NSScrollView?
+    weak var scroll: FittingScrollView?
 
     func zoom(_ by: CGFloat) {
         guard let scroll else { return }
+        scroll.fitted = false
         scroll.animator().magnification = min(scroll.maxMagnification, max(scroll.minMagnification, scroll.magnification * by))
     }
 
+    func fit() {
+        scroll?.fitted = true
+        scroll?.fit()
+    }
+}
+
+/// Shows its picture whole, also when its size changes, until the user zooms.
+private final class FittingScrollView: NSScrollView {
+    var fitted = true
+
     /// The whole picture, but not larger than it is.
     func fit() {
-        guard let scroll, let image = scroll.documentView, image.frame.width > 0, image.frame.height > 0 else { return }
-        let room = scroll.frame.size
-        scroll.magnification = min(1, room.width / image.frame.width, room.height / image.frame.height)
+        guard let image = documentView, image.frame.width > 0, image.frame.height > 0,
+              frame.width > 0, frame.height > 0 else { return }
+        magnification = min(1, frame.width / image.frame.width, frame.height / image.frame.height)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if fitted { fit() }
+    }
+
+    override func magnify(with event: NSEvent) {
+        fitted = false
+        super.magnify(with: event)
     }
 }
 
@@ -251,7 +272,7 @@ private struct PictureHolder: NSViewRepresentable {
     let state: PictureState
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+        let scroll = FittingScrollView()
         let view = NSImageView(image: image)
         view.frame = NSRect(origin: .zero, size: image.size)
         view.imageScaling = .scaleProportionallyUpOrDown
@@ -267,8 +288,6 @@ private struct PictureHolder: NSViewRepresentable {
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
         state.scroll = scroll
-        // Once it has its size.
-        Task { @MainActor in state.fit() }
         return scroll
     }
 

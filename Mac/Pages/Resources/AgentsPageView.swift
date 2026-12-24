@@ -201,23 +201,34 @@ private struct AutoApprovalSection: View {
         }
     }
 
+    @ViewBuilder private func answer(_ kind: String, _ draft: Binding<AutoApprovalDraft>) -> some View {
+        if kind == "loop" {
+            note(L("You · always: the reviewer cannot see the session's history to judge a repeat"))
+        } else {
+            Picker(AgentKindName.of(kind), selection: Binding(
+                get: { draft.wrappedValue.perClass[kind] ?? "you" },
+                set: { draft.wrappedValue.perClass[kind] = $0 })) {
+                ForEach(AgentPermissionKinds.offered(kind), id: \.self) { Text(verbatim: answerer($0)).tag($0) }
+            }
+            .labelsHidden().pickerStyle(.segmented).fixedSize()
+        }
+    }
+
     private func rows(_ draft: Binding<AutoApprovalDraft>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L("On Auto, per kind of action")).textFont(13, .semibold)
             note(L("Runs: no card. Reviewer: a reviewer answers, or you if it is off or unreachable. You: it comes to you. Secret rules: runs unless a secret would leave the computer."))
             if noModels { warn(L("Auto has no reviewer model set, so it asks you instead, like Ask.")) }
             ForEach(AgentPermissionKinds.all, id: \.self) { kind in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(verbatim: AgentKindName.of(kind)).textFont(12).frame(width: 130, alignment: .leading)
-                    if kind == "loop" {
-                        note(L("You · always: the reviewer cannot see the session's history to judge a repeat"))
-                    } else {
-                        Picker(AgentKindName.of(kind), selection: Binding(
-                            get: { draft.wrappedValue.perClass[kind] ?? "you" },
-                            set: { draft.wrappedValue.perClass[kind] = $0 })) {
-                            ForEach(AgentPermissionKinds.offered(kind), id: \.self) { Text(verbatim: answerer($0)).tag($0) }
-                        }
-                        .labelsHidden().pickerStyle(.segmented).fixedSize()
+                // The answers go under the kind's name where the window is narrow.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(verbatim: AgentKindName.of(kind)).textFont(12).frame(width: 130, alignment: .leading)
+                        answer(kind, draft)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: AgentKindName.of(kind)).textFont(12)
+                        answer(kind, draft)
                     }
                 }
             }

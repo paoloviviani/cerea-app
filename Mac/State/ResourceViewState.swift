@@ -35,6 +35,7 @@ final class ResourceViewState {
     func forget() {
         account = nil
         kept = [:]
+        modelsTab = .models
         openModel = nil
         assistantForm = nil
         instructionsForm = nil

@@ -45,7 +45,8 @@ struct PageRows: View {
 
     private func row(_ title: String, _ symbol: String, _ page: AppPage, selected: (AppPage) -> Bool) -> some View {
         Button { store.page = page } label: {
-            Label(title, systemImage: symbol).textFont(13).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Label(title, systemImage: symbol).textFont(13).lineLimit(1).padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
         }
         .buttonStyle(RowButtonStyle(selected: store.page.map(selected) ?? false))
         .accessibilityAddTraits(store.page.map(selected) == true ? .isSelected : [])
