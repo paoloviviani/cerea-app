@@ -15,6 +15,10 @@ struct GitView: View {
     @State private var branching = false
     @State private var newBranch = ""
 
+    /// The computer's owner lets nothing be written: it is looked at only.
+    private var readOnly: Bool { !computer.abilities.write }
+    private var why: String { L("This computer doesn't allow changes, so nothing can be staged, committed or switched.") }
+
     private var model: GitModel {
         let computer = computer.id, folder = folderID
         return store.code.model(context, "git/" + computer + "/" + folder) {
@@ -30,11 +34,16 @@ struct GitView: View {
             VStack(spacing: 0) {
                 bar(model)
                 Divider()
+                if readOnly {
+                    Text(verbatim: why).textFont(11).foregroundStyle(Color.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 4)
+                }
                 if let problem = model.problem { failure(problem) }
                 list(model)
                 Divider()
                 // A view of its own: typing the message redraws only it.
-                CommitBox(model: model)
+                CommitBox(model: model, readOnly: readOnly, why: why)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -57,7 +66,7 @@ struct GitView: View {
             } label: {
                 Label(PlainText.visible(model.state?.branch ?? L("No branch")), systemImage: "arrow.triangle.branch")
             }
-            .menuStyle(.button).fixedSize().disabled(model.busy)
+            .menuStyle(.button).fixedSize().disabled(model.busy || readOnly).help(readOnly ? why : "")
             .accessibilityLabel(L("Branch: \(model.state?.branch ?? L("No branch"))"))
             .popover(isPresented: $branching) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -144,7 +153,7 @@ struct GitView: View {
                     .foregroundStyle(Color.inkMuted).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(staged ? L("Unstage All") : L("Stage All")) { Task { await model.stage(changes, staged: !staged) } }
-                    .buttonStyle(AppButtonStyle()).disabled(model.busy)
+                    .buttonStyle(AppButtonStyle()).disabled(model.busy || readOnly).help(readOnly ? why : "")
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             ForEach(changes) { change in
@@ -180,7 +189,7 @@ struct GitView: View {
             .buttonStyle(.plain).help(change.path)
             .accessibilityValue(open.contains(key) ? L("Expanded") : L("Collapsed"))
             Button(staged ? L("Unstage") : L("Stage")) { Task { await model.stage([change], staged: !staged) } }
-                .buttonStyle(AppButtonStyle()).disabled(model.busy)
+                .buttonStyle(AppButtonStyle()).disabled(model.busy || readOnly).help(readOnly ? why : "")
         }
         .padding(.horizontal, 12).padding(.vertical, 3)
         .contextMenu { Button(L("Copy Path")) { copyToPasteboard(change.path) } }
@@ -236,6 +245,8 @@ struct GitView: View {
 
 private struct CommitBox: View {
     let model: GitModel
+    let readOnly: Bool
+    let why: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -248,7 +259,8 @@ private struct CommitBox: View {
                 }
                 Spacer()
                 Button(L("Commit")) { Task { await model.commit() } }
-                    .buttonStyle(AppButtonStyle(kind: .primary)).disabled(!model.canCommit)
+                    .buttonStyle(AppButtonStyle(kind: .primary)).disabled(!model.canCommit || readOnly)
+                    .help(readOnly ? why : "")
                     .keyboardShortcut(.return, modifiers: .command)
             }
         }

@@ -2,6 +2,15 @@
 import Foundation
 import Observation
 
+extension CodeCloudEnvironment {
+    /// Nothing can be deleted while it is being made.
+    public var canDelete: Bool { creating != true && state != "creating" }
+    /// Running, or on the way up and maybe never arriving.
+    public var canStop: Bool { canDelete && (state == "ready" || state == "starting") }
+    /// Neither being made nor on its way up or down.
+    public var settled: Bool { canDelete && state != "starting" && state != "stopping" }
+}
+
 /// The user's computers in the cloud. The feed says nothing about them, so the model asks again
 /// while one is on its way up.
 @MainActor

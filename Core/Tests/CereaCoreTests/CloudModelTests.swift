@@ -22,6 +22,15 @@ final class CloudModelTests: CodeModelCase {
         XCTAssertFalse(model.canCreate)
     }
 
+    func testWhatIsBeingMadeIsNotDeletedAndWhatIsStartingCanBeStopped() async {
+        server.on("GET /cloud-environments", listing(["creating", "starting", "stopped"]))
+        let model = CloudModel(context)
+        await model.load()
+        XCTAssertEqual(model.environments.map(\.canDelete), [false, true, true])
+        XCTAssertEqual(model.environments.map(\.canStop), [false, true, false])
+        XCTAssertEqual(model.environments.map(\.settled), [false, false, true])
+    }
+
     func testAFailedCreateReadsTheListAgain() async {
         server.on("GET /cloud-environments", listing([]), listing(["starting"]))
         server.on("POST /cloud-environments", Scripted.problem(504, "computer_did_not_answer"))

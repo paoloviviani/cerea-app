@@ -116,7 +116,11 @@ extension MacStore {
         case "/compact" where session.abilities.compact:
             agentsDo { $0.compact(session.ref) }
         case "/undo" where session.abilities.undo:
-            guard let last = session.lastSent else { return false }
+            // Never sent to the agent as words.
+            guard let last = session.lastSent else {
+                hint = L("There is nothing to undo.")
+                return true
+            }
             code.sheet = .undo(session.ref, message: last.id, text: last.text)
         default:
             return false
