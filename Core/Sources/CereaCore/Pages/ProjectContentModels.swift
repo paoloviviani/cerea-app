@@ -137,6 +137,10 @@ public final class ProjectNotesModel {
     public private(set) var maxPromptChars: Int?
     public private(set) var busy = false
     public var problem: LiveProblem?
+    /// What is being written: a new note, or one rewritten.
+    public var draft = ""
+    public var editing: String?
+    public var edited = ""
 
     @ObservationIgnored private var fixed = false
     @ObservationIgnored private let context: PageContext

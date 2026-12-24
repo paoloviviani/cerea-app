@@ -3,11 +3,8 @@ import SwiftUI
 
 /// Notes every chat of the project reads.
 struct ProjectNotesSection: View {
-    let model: ProjectNotesModel
+    @Bindable var model: ProjectNotesModel
     let openChat: (String) -> Void
-    @State private var draft = ""
-    @State private var editing: String? = nil
-    @State private var edited = ""
     @State private var deleting: ProjectNote? = nil
 
     var body: some View {
@@ -49,28 +46,28 @@ struct ProjectNotesSection: View {
 
     private var adding: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            TextField(L("Deploys go through the release branch; staging is reset every Monday"), text: $draft, axis: .vertical)
+            TextField(L("Deploys go through the release branch; staging is reset every Monday"), text: $model.draft, axis: .vertical)
                 .lineLimit(1...5).textFieldStyle(.roundedBorder).textFont(13).accessibilityLabel(L("New note"))
             Button(L("Add Note")) {
-                let text = draft
-                Task { if await model.add(text), draft == text { draft = "" } }
+                let text = model.draft
+                Task { if await model.add(text), model.draft == text { model.draft = "" } }
             }
-            .buttonStyle(AppButtonStyle()).disabled(model.busy || !model.fits(draft))
+            .buttonStyle(AppButtonStyle()).disabled(model.busy || !model.fits(model.draft))
         }
     }
 
     @ViewBuilder private func row(_ note: ProjectNote) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if editing == note.id {
-                TextField(L("Edit note"), text: $edited, axis: .vertical).lineLimit(1...10)
+            if model.editing == note.id {
+                TextField(L("Edit note"), text: $model.edited, axis: .vertical).lineLimit(1...10)
                     .textFieldStyle(.roundedBorder).textFont(13)
                 HStack(spacing: 8) {
                     Button(L("Save")) {
-                        let text = edited
-                        Task { if await model.change(note, text) { editing = nil } }
+                        let text = model.edited
+                        Task { if await model.change(note, text) { model.editing = nil } }
                     }
-                    .buttonStyle(AppButtonStyle(kind: .primary)).disabled(model.busy || !model.fits(edited))
-                    Button(L("Cancel")) { editing = nil }.buttonStyle(AppButtonStyle())
+                    .buttonStyle(AppButtonStyle(kind: .primary)).disabled(model.busy || !model.fits(model.edited))
+                    Button(L("Cancel")) { model.editing = nil }.buttonStyle(AppButtonStyle())
                 }
             } else {
                 Text(verbatim: note.text).textFont(13).textSelection(.enabled)
@@ -83,7 +80,7 @@ struct ProjectNotesSection: View {
                         Button(L("Open Chat")) { openChat(chat) }.buttonStyle(.link).textFont(12)
                     }
                     if note.canManage == true {
-                        Button(L("Edit")) { edited = note.text; editing = note.id }.buttonStyle(.link).textFont(12)
+                        Button(L("Edit")) { model.edited = note.text; model.editing = note.id }.buttonStyle(.link).textFont(12)
                         Button(L("Delete")) { deleting = note }.buttonStyle(.link).textFont(12).disabled(model.busy)
                     }
                 }

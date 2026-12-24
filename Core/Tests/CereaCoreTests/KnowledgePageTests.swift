@@ -103,9 +103,28 @@ final class KnowledgePageTests: APITestCase {
     }
 
     func testANoteIsNamedByItsFirstLine() async {
-        let done = await page.addNote("  Buffer recipe\nTris 1 M\n")
+        page.noteDraft = "  Buffer recipe\nTris 1 M\n"
+        let done = await page.addNote()
         XCTAssertTrue(done)
         XCTAssertTrue(server.sent.contains { $0.contains(#""title":"Buffer recipe""#) })
+        XCTAssertEqual(page.noteDraft, "")
+    }
+
+    func testOpeningAnotherBaseStopsNoUploadOfTheFirst() async throws {
+        let queue = try XCTUnwrap(page.uploads)
+        queue.add([try file("new.txt", "hello")])
+        page.show("other")
+        XCTAssertFalse(page.uploads === queue)
+        await until { queue.items.isEmpty && server.sent.contains { $0.hasPrefix("POST /knowledge-bases/k1/documents") } }
+        page.show("k1")
+        XCTAssertTrue(page.uploads === queue)
+    }
+
+    func testANoteThatCannotBeAddedStays() async {
+        await page.fill("gone", files: [], note: "Do not lose me")
+        XCTAssertNotNil(page.problem)
+        page.show("gone")
+        XCTAssertEqual(page.noteDraft, "Do not lose me")
     }
 }
 #endif

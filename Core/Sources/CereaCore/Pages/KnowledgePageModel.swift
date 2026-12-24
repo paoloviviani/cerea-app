@@ -19,6 +19,8 @@ public final class KnowledgePageModel {
     public private(set) var documentsPhase = ListPhase.loading
     public private(set) var shares: [KnowledgeShare] = []
     public private(set) var uploads: ResourceUploadQueue?
+    /// Notes typed and not yet added, by base.
+    public private(set) var noteDrafts: [String: String] = [:]
     /// What the last action was refused with.
     public private(set) var problem: LiveProblem?
     public private(set) var busy = false
@@ -29,6 +31,8 @@ public final class KnowledgePageModel {
 
     @ObservationIgnored public let context: PageContext
     @ObservationIgnored private let pacing: Pacing
+    /// One for each base files were added to, so that opening another stops none.
+    @ObservationIgnored private var queues: [String: ResourceUploadQueue] = [:]
 
     public init(_ context: PageContext, pacing: Pacing = .real) {
         self.context = context; self.pacing = pacing
@@ -50,7 +54,7 @@ public final class KnowledgePageModel {
         }
         if case .success(let found)? = await context.attempt({ try await client.knowledgeStatus() }) {
             status = found
-            uploads?.limit = found.maxDocumentBytes
+            for queue in queues.values { queue.limit = found.maxDocumentBytes }
         }
         if case .success(let found)? = await context.attempt({ try await context.all { try await client.documentReaders(cursor: $0) } }) {
             readers = found
@@ -61,26 +65,34 @@ public final class KnowledgePageModel {
 
     public func show(_ id: String?) {
         guard id != openID else { return }
-        uploads?.stop()
         openID = id
         documents = []
         shares = []
         documentsPhase = .loading
         problem = nil
         text = nil
-        uploads = id.map { id in
-            let client = context.client
-            let queue = ResourceUploadQueue(context, pacing: pacing, take: { upload, _ in
-                _ = try await client.addKnowledgeDocument(id, upload: upload)
-            }, added: { [weak self] in await self?.added(to: id) })
-            queue.limit = status?.maxDocumentBytes ?? context.limits?.maxDocumentBytes
-            return queue
-        }
+        uploads = id.map(queue)
+    }
+
+    private func queue(for id: String) -> ResourceUploadQueue {
+        if let found = queues[id] { return found }
+        let client = context.client
+        let queue = ResourceUploadQueue(context, pacing: pacing, take: { upload, _ in
+            _ = try await client.addKnowledgeDocument(id, upload: upload)
+        }, added: { [weak self] in await self?.added(to: id) })
+        queue.limit = status?.maxDocumentBytes ?? context.limits?.maxDocumentBytes
+        queues[id] = queue
+        return queue
     }
 
     private func added(to id: String) async {
-        await readDocuments()
-        if openID == id { work += 1 }
+        if openID == id {
+            await readDocuments()
+            if openID == id { work += 1 }
+        } else if case .success(let found)? = await context.attempt({ [client = context.client] in try await client.knowledgeBase(id) }),
+                  let i = bases.firstIndex(where: { $0.id == id }) {
+            bases[i] = found
+        }
     }
 
     /// The documents of the open base, and the base's counts.
@@ -142,6 +154,8 @@ public final class KnowledgePageModel {
         guard let id = openID else { return false }
         let done = await act { try await $0.deleteKnowledgeBase(id) }
         if done || problem == .gone {
+            queues.removeValue(forKey: id)?.stop()
+            noteDrafts[id] = nil
             show(nil)
             bases.removeAll { $0.id == id }
             return true
@@ -160,13 +174,36 @@ public final class KnowledgePageModel {
         await act { _ = try await $0.reindexKnowledgeBase(id, model: model) }
     }
 
-    /// A note as text: its first line names it. True when it was added.
-    public func addNote(_ text: String) async -> Bool {
+    /// The note being typed for the open base.
+    public var noteDraft: String {
+        get { openID.flatMap { noteDrafts[$0] } ?? "" }
+        set { if let openID { noteDrafts[openID] = newValue } }
+    }
+
+    /// Adds what is typed. It stays when it can't be added.
+    @discardableResult
+    public func addNote() async -> Bool {
         guard let id = openID else { return false }
-        let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return await addNote(to: id)
+    }
+
+    /// A note as text: its first line names it.
+    private func addNote(to id: String) async -> Bool {
+        let typed = noteDrafts[id] ?? ""
+        let note = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !note.isEmpty else { return false }
         let title = String((note.split(whereSeparator: \.isNewline).first ?? "").prefix(80))
-        return await act { _ = try await $0.addKnowledgeNote(id, text: note, title: title) }
+        let done = await act { _ = try await $0.addKnowledgeNote(id, text: note, title: title) }
+        if done, noteDrafts[id] == typed { noteDrafts[id] = nil }
+        return done
+    }
+
+    /// What goes into a base that was just made.
+    public func fill(_ id: String, files: [URL], note: String) async {
+        queue(for: id).add(files)
+        guard !note.allSatisfy(\.isWhitespace) else { return }
+        noteDrafts[id] = note
+        _ = await addNote(to: id)
     }
 
     public func remove(document: String) async {

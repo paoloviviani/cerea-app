@@ -119,6 +119,26 @@ final class ProjectsTests: EngineTestCase {
         XCTAssertEqual(files.items.first?.status.known, .ready)
     }
 
+    func testAnUploadAndWhatIsTypedOutliveThePage() async throws {
+        let pages = await context()
+        let small = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("kept-\(UUID().uuidString).txt")
+        try Data("hello".utf8).write(to: small)
+        defer { try? FileManager.default.removeItem(at: small) }
+        // The page holds its models only while it is shown.
+        var shown: ProjectFilesModel? = pages.projectFiles("p1")
+        shown?.add([small])
+        pages.projectNotes("p1").draft = "half a note"
+        pages.project("p1").draft.name = "half a name"
+        weak var held = shown
+        shown = nil
+        await held?.adder.finished()
+        XCTAssertEqual(pages.projectFiles("p1").items.map(\.id), ["f1"])
+        XCTAssertEqual(pages.projectNotes("p1").draft, "half a note")
+        XCTAssertEqual(pages.project("p1").draft.name, "half a name")
+        engine.signOut()
+        XCTAssertNil(held)
+    }
+
     func testMoreFilesThanThereIsRoomForAreRefused() async throws {
         let adder = FileAdder(await context()) { _ in nil }
         let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("room-\(UUID().uuidString).txt")

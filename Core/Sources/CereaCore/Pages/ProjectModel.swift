@@ -203,6 +203,7 @@ public final class ProjectModel {
         switch answer {
         case .success:
             deleted = true
+            context.forgetProject(id)
             await context.projectsChanged()
         case .failure(let error): problem = error
         case nil: break

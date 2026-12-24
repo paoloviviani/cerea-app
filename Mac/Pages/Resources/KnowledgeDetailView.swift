@@ -5,7 +5,7 @@ import SwiftUI
 struct KnowledgeDetailView: View {
     let store: MacStore
     let page: KnowledgePageModel
-    @State private var note = ""
+    @State private var noteShown = false
     @State private var removing: KnowledgeDocument?
     @State private var reindexing: Reindexing?
     @State private var confirmingDelete = false
@@ -93,19 +93,19 @@ struct KnowledgeDetailView: View {
                                    hint: L("Word, Excel, PowerPoint, or a PDF with real text in it.")) { queue.add($0) }
                 ResourceUploadList(queue: queue)
             }
-            DisclosureGroup(L("Add a note")) {
+            @Bindable var bound = page
+            DisclosureGroup(L("Add a note"), isExpanded: $noteShown) {
                 VStack(alignment: .leading, spacing: 6) {
-                    ResourceTextArea(label: L("Note"), text: $note, height: 100)
+                    ResourceTextArea(label: L("Note"), text: $bound.noteDraft, height: 100)
                     Text(L("Its first line becomes the title.")).textFont(11).foregroundStyle(Color.inkFaint)
-                    Button(L("Add Note")) {
-                        let text = note
-                        Task { @MainActor in if await page.addNote(text), note == text { note = "" } }
-                    }
-                    .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || page.busy)
+                    Button(L("Add Note")) { Task { await page.addNote() } }
+                    .disabled(page.noteDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || page.busy)
                 }
                 .padding(.top, 6)
             }
             .textFont(12)
+            // A note that is not added yet is shown.
+            .onChange(of: page.noteDraft, initial: true) { if !page.noteDraft.isEmpty { noteShown = true } }
         }
     }
 

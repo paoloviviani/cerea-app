@@ -20,20 +20,26 @@ public final class PageContext {
     public internal(set) var schedulesRevision = 0
     @ObservationIgnored public private(set) var closed = false
     @ObservationIgnored weak var engine: ChatEngine?
-    @ObservationIgnored private var kept: SettingsStore?
+    @ObservationIgnored private var keptSettings: SettingsStore?
+    /// See `KeptModels.swift`. Each holds the context: emptied when the account is left.
+    @ObservationIgnored private var models: [String: AnyObject] = [:]
     @ObservationIgnored private var downloads: [String: Task<Void, Never>] = [:]
 
     init(client: CereaClient, engine: ChatEngine?) {
         self.client = client; self.engine = engine
     }
 
-    func close() { closed = true; kept = nil }
+    func close() { closed = true; keptSettings = nil; models = [:] }
+
+    func kept(_ name: String) -> AnyObject? { models[name] }
+    func keep(_ model: AnyObject, as name: String) { if !closed { models[name] = model } }
+    func forget(_ name: String) { models[name] = nil }
 
     /// One for the account, so that every screen shows the same choices.
     public var userSettings: SettingsStore {
-        if let kept { return kept }
+        if let keptSettings { return keptSettings }
         let made = SettingsStore(self)
-        kept = made
+        keptSettings = made
         return made
     }
 

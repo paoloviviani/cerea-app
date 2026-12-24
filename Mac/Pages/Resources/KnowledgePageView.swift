@@ -171,12 +171,16 @@ private struct KnowledgeCreateView: View {
     private func create() {
         guard let open = store.resourceView.knowledgeForm else { return }
         Task { @MainActor in
-            guard await open.form.save({ try await page.create($0) }) else { return }
+            var made: String?
+            guard await open.form.save({ draft in
+                let kept = try await page.create(draft)
+                made = page.openID
+                return kept
+            }), let made else { return }
             // What was added while it was being made goes with it.
             let now = store.resourceView.knowledgeForm
             store.resourceView.knowledgeForm = nil
-            page.uploads?.add(now?.files ?? [])
-            _ = await page.addNote(now?.note ?? "")
+            await page.fill(made, files: now?.files ?? [], note: now?.note ?? "")
         }
     }
 }

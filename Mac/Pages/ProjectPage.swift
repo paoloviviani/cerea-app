@@ -15,7 +15,7 @@ struct ProjectPage: View {
         }
         .task {
             if model == nil {
-                model = ProjectModel(context, id: id, name: store.sidebar.projects.first { $0.id == id }?.name ?? "")
+                model = context.project(id, name: store.sidebar.projects.first { $0.id == id }?.name ?? "")
             }
             #if DEBUG
             if let fill = PageSamples.project, let model { fill(model) }
@@ -70,8 +70,10 @@ private struct ProjectContent: View {
         }
         .onAppear {
             guard files == nil else { return }
-            files = ProjectFilesModel(context, project: model.id)
-            notes = ProjectNotesModel(context, project: model.id)
+            files = context.projectFiles(model.id)
+            notes = context.projectNotes(model.id)
+            // Back to what was changed and not saved.
+            if model.dirty { tab = .settings }
             past = PastChatsModel(context, project: model.id)
             #if DEBUG
             if let files, let notes, let past { PageSamples.projectParts?(files, notes, past) }
