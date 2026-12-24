@@ -103,6 +103,8 @@ Against a real Cerea: build a checkout of it (`npm ci && npm run build`), copy
 `node --experimental-strip-types --no-warnings run.mjs /path/to/cerea-app`. It uses that checkout's
 e2e stand-ins (database, model, sign-in provider), seeds chats through the web's routes and runs
 `APIRealTests`. `CHROMIUM` and `SWIFT` say where those are.
+`ComputerRealTests` instead, with `CEREA_GALOPIN_BIN` naming a galopin built from that checkout, takes the
+steps of the app's `--this-computer` run through `ComputerEngine`. Run one of the three at a time.
 
 These tests run on Linux and macOS. Not covered by them: behaviour over sleep and network changes,
 HTTP/2 and a proxy that buffers events.

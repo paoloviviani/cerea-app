@@ -201,7 +201,7 @@ jobs:
             && { "$RUNNER_TEMP/retina" > "$out/logs/display.log" 2>&1 & display=$!; sleep 6; }
           sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
           # A screen that dozes off gives empty pictures.
-          caffeinate -d -i -u -t 1200 & awake=$!
+          caffeinate -d -i -u -t 1500 & awake=$!
           # The "browser" the app opens for sign-in.
           printf '#!/bin/sh\ncd "%s" && CHROMIUM= CEREA_APP_NAME=Cerea exec "%s" drive.mjs "$1" allow >> "%s" 2>&1\n' \
             "$PWD" "$(which node)" "$out/logs/browser.log" > "$RUNNER_TEMP/browser.sh"
@@ -211,13 +211,15 @@ jobs:
           : > "$out/logs/keys-on.log"
           : > "$out/logs/keys-off.log"
           : > "$out/logs/tls.log"
+          : > "$out/logs/this-computer.log"
           export CEREA_TLS=1
           # macOS keyboard navigation on for the first run (so Tab reaches buttons) and one relaunch,
           # off for the rest. A launch argument does nothing.
           defaults write -g AppleKeyboardUIMode -int 3
           export CHROMIUM=
           # The app is run several times: first signed out, then signed in, as it was left. Then once more
-          # against the HTTPS way in, with its self-signed certificate.
+          # against the HTTPS way in, with its self-signed certificate. Last, signed in afresh, it connects
+          # this Mac with the galopin inside it and uses a folder of it in a chat.
           # A flag with no value goes last: before another, AppKit takes the other's value for a file
           # to open, and then shows no window.
           run() {
@@ -227,12 +229,12 @@ jobs:
               --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/${4:-data}' \
               -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES $2"
           }
-          export CEREA_RUN="$(run app '') && $(run keys-on '--keys on') && defaults delete -g AppleKeyboardUIMode && $(run keys-off '--keys off') && $(run again --again) && $(run tls --certificate https://127.0.0.1:5443 data-tls)"
+          export CEREA_RUN="$(run app '') && $(run keys-on '--keys on') && defaults delete -g AppleKeyboardUIMode && $(run keys-off '--keys off') && $(run again --again) && $(run tls --certificate https://127.0.0.1:5443 data-tls) && $(run this-computer --this-computer '' data-computer)"
           export CEREA_SERVER_LOG="$out/logs/server.log"
           node --experimental-strip-types --no-warnings run.mjs "$GITHUB_WORKSPACE/app" || true
           kill "${display:-}" "$awake" 2>/dev/null || true
           cat "$out/logs/browser.log" || true
-          for log in app keys-on keys-off again tls; do
+          for log in app keys-on keys-off again tls this-computer; do
             echo "== $log"
             grep -E '^e2e:' "$out/logs/$log.log" || tail -60 "$out/logs/$log.log"
           done
@@ -242,6 +244,12 @@ jobs:
           grep -q '^e2e: keys off done' "$out/logs/keys-off.log"
           grep -q '^e2e: done' "$out/logs/again.log"
           grep -q '^e2e: certificate run done' "$out/logs/tls.log"
+          grep -q '^e2e: this computer done' "$out/logs/this-computer.log"
+          # The app has quit: nothing may still run from its own support directory.
+          if ps -axo pid=,command= | grep -F "$RUNNER_TEMP/data-computer/computer/" | grep -v grep; then
+            echo "galopin outlived the app"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

@@ -46,6 +46,10 @@ artifact, offline, edit, try again, versions, rename, projects, search, an attac
 approvals, then relaunches that must start signed in on the same chat (two check where the keyboard goes,
 with macOS keyboard navigation on and off), and one against a
 self-signed HTTPS proxy (asked, trusted, a streaming reply, then the certificate is swapped and refused).
+Last, `--this-computer` signs in afresh and connects the Mac with the galopin inside the app (Settings,
+This Computer): a folder shared read only, read from a chat through its approval card, a write to it refused,
+stop and start, disconnect, and a quit while connected, after which no galopin may be left. The stand-in model
+answers with what the tool returned (`run.mjs`, `echo`).
 The `package` job uploads `Cerea-arm64.zip` and `Cerea-x86_64.zip`, signed ad hoc: after unzipping,
 macOS asks to allow it in System Settings, Privacy & Security, the first time. Release builds have no
 test hooks: `--pictures`, `--e2e` and the sample data are in debug builds only.
