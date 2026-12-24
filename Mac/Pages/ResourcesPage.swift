@@ -18,7 +18,7 @@ struct ResourcesPage: View {
                 case .skills: SkillsPageView(store: store, context: context)
                 case .models: ModelsPageView(store: store, context: context)
                 case .connectors: ConnectorsPageView(store: store, context: context)
-                default: EmptyView()
+                case .agents: AgentsPageView(store: store, context: context)
                 }
             }
         }

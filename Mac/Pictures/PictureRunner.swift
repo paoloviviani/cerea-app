@@ -188,6 +188,10 @@ enum PictureRunner {
         Shot(name: "179-skill-new", both: false, prepare: resources(.skills) { store, context in
             store.resourceView.skillForm = SkillForm(id: nil, form: ResourceForm(context, SkillsPageModel.template))
         }),
+        Shot(name: "180-agents", prepare: resources(.agents)),
+        Shot(name: "181-agents-reviewer", both: false, prepare: resources(.agents), after: { scroll($0, to: 0.5) }),
+        Shot(name: "182-agents-connectors", both: false, prepare: resources(.agents), after: { scroll($0, to: 1) }),
+        Shot(name: "183-review-log", prepare: resources(.agents) { store, _ in store.resourceView.showsReviewLog = true }),
     ]
 
     private static let chatShots: [Shot] = [
@@ -409,7 +413,8 @@ enum PictureRunner {
                 store.loginItem = .off
                 store.loginItemRefused = false
                 store.pages = SamplePages.context()
-                for (name, tab) in [("chats", SettingsTab.chats), ("general", .general), ("notifications", .notifications)] {
+                for (name, tab) in [("chats", SettingsTab.chats), ("general", .general), ("notifications", .notifications),
+                                    ("usage", .usage), ("shared-links", .sharedLinks)] {
                     store.settingsTab = tab
                     await pause(1.0)
                     try capture(settings, to: folder, name: "185-settings-\(name)-\(look)")

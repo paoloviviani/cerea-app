@@ -46,7 +46,7 @@ extension ResourcePage {
         case .knowledge: context.has("knowledge") && context.revision >= 1
         case .memory: context.has("memory") && context.revision >= 1
         case .skills: context.revision >= 1
-        case .agents: false
+        case .agents: context.has("agents") && context.revision >= 1
         }
     }
 }

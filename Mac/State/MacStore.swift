@@ -366,7 +366,7 @@ extension BlockState {
     }
 }
 
-enum SettingsTab: Hashable { case general, computer, chats, appearance, notifications, about }
+enum SettingsTab: Hashable { case general, computer, chats, appearance, notifications, usage, sharedLinks, about }
 
 /// Whether macOS starts Cerea at login.
 enum LoginItemState: Equatable {

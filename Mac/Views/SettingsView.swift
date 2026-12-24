@@ -16,9 +16,17 @@ struct MacSettingsView: View {
                 .tabItem { Label(L("Chats"), systemImage: "bubble.left") }.tag(SettingsTab.chats)
             look.tabItem { Label(L("Appearance"), systemImage: "circle.lefthalf.filled") }.tag(SettingsTab.appearance)
             notifications.tabItem { Label(L("Notifications"), systemImage: "bell") }.tag(SettingsTab.notifications)
+            if let context = store.pages, context.revision >= 1 {
+                if context.has("usage") {
+                    UsageSettingsView(store: store, context: context)
+                        .tabItem { Label(L("Usage"), systemImage: "gauge") }.tag(SettingsTab.usage)
+                }
+                SharedLinksSettingsView(store: store, context: context)
+                    .tabItem { Label(L("Shared Links"), systemImage: "link") }.tag(SettingsTab.sharedLinks)
+            }
             about.tabItem { Label(L("About"), systemImage: "info.circle") }.tag(SettingsTab.about)
         }
-        .frame(width: 480)
+        .frame(width: 600)
         .environment(\.textScale, (TextSize(rawValue: textSize) ?? .normal).scale)
         .tint(.brandSolid)
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)

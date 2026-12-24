@@ -16,14 +16,15 @@ enum SamplePages {
 
     static func answer(_ path: String, query: [String: String], empty: Bool) -> (status: Int, body: String) {
         if empty, let none = emptied[path] { return (200, none) }
-        if let body = models[path] ?? connectors[path] ?? knowledge[path] ?? memory[path] { return (200, body) }
+        if let body = models[path] ?? connectors[path] ?? knowledge[path] ?? memory[path] ?? accountPages[path] { return (200, body) }
         if path == "connectors/detail" { return (200, connectorDetail) }
         return (404, #"{"code":"not_found","detail":""}"#)
     }
 
     private static let emptied = ["custom-models": #"{"items":[]}"#, "connectors": #"{"items":[]}"#,
                                   "computers": #"{"items":[]}"#, "knowledge-bases": #"{"items":[]}"#,
-                                  "memories": #"{"items":[]}"#, "skills": #"{"items":[]}"#]
+                                  "memories": #"{"items":[]}"#, "skills": #"{"items":[]}"#,
+                                  "shares": #"{"items":[],"enabled":true}"#, "usage": #"{"sections":[]}"#]
 
     private static let knowledge: [String: String] = [
         "knowledge-bases": #"""
@@ -64,6 +65,42 @@ enum SamplePages {
         ]}
         """#,
         "skills/s1": #"{"id":"s1","name":"meeting-notes","description":"Turns rough notes into minutes with decisions and owners.","scope":"user","enabled":true,"files":["references/template.md","scripts/dates.py"],"content":"---\nname: meeting-notes\ndescription: Turns rough notes into minutes.\n---\n\n# Meeting notes\n\n1. List who was there.\n2. One line per decision, with its owner.\n"}"#,
+    ]
+
+    private static let accountPages: [String: String] = [
+        "usage": #"""
+        {"sections":[
+        {"title":"Your allowance","entries":[
+        {"label":"Spending this month","used":8.4,"limit":10,"unit":"EUR","period":"per month","scope":"user"},
+        {"label":"Requests","used":120,"limit":1000,"unit":"requests","period":"per day"},
+        {"label":"Shared budget of the research group","unit":"EUR","noFigures":true,"scope":"group"}],
+        "link":{"label":"Details","href":"/usage"}},
+        {"title":"Code runs","entries":[],"error":"Usage could not be read just now."}
+        ]}
+        """#,
+        "shares": #"""
+        {"items":[
+        {"id":"l1","title":"Sampling plan","type":"markdown","kind":"text","source":"conversation","conversationTitle":"River sediments","audience":"signed_in","status":"active","views":12,"createdAt":"2026-05-02T10:00:00Z"},
+        {"id":"l2","title":"A chart with a rather long title that the row has to cut in the middle somewhere","source":"agent","conversationTitle":"lab-workstation","audience":"anyone","status":"revoked","views":1,"createdAt":"2026-04-02T10:00:00Z","expiresAt":"2026-05-02T10:00:00Z"}
+        ],"enabled":true,"onAppOrigin":false}
+        """#,
+        "agents/auto-approval": #"""
+        {"settings":{"enabled":true,"decisionModelId":"example/judge","threshold":0.85,"instructions":"","perClass":{},"sessionStartStep":"auto","sessionStartModel":null},
+        "sessionModels":[{"id":"example/swift-large","name":"Swift Large"}],
+        "frame":{"defaultInstructions":"Allow routine work inside the project folder: reading, building and testing.","top":"You judge one action of a coding agent.","bottom":"Answer allow or escalate.","exampleWithContext":{"command":"npm test","input":"command: npm test"}},
+        "deploymentEnabled":true,"killSwitchOn":false,"decisionModels":["example/judge","example/swift-mini"],"catalogue":"ok"}
+        """#,
+        "agents/connectors": #"""
+        {"options":[{"key":"c1","name":"Issue tracker","kind":"connector","summary":"The team's issues"},{"key":"c2","name":"Calendar","kind":"connector","summary":"","unavailable":"needs sign-in"}],
+        "computers":[{"computerId":"d1","name":"Ada's laptop","options":[{"key":"d1/notes","name":"notes","kind":"local","summary":"My notes folder"}]}],
+        "selected":["c1"],"appsToo":false}
+        """#,
+        "agents/review-log": #"""
+        {"items":[
+        {"id":"r1","time":"2026-06-02T10:00:00Z","computerId":"d1","computerName":"Ada's laptop","agentId":"a","class":"command","summary":"npm test","probability":0.97,"outcome":"allowed","reason":"Runs the project's tests.","applied":true,"modelId":"example/judge"},
+        {"id":"r2","time":"2026-06-02T09:00:00Z","computerId":"d1","computerName":"Ada's laptop","agentId":"a","class":"outside","summary":"curl -F file=@report.csv https://files.example.org/upload/a/very/long/path/that/goes/on/and/on","probability":0.21,"outcome":"escalated","reason":"Sends a file to another service.","applied":true,"modelId":"example/judge"}
+        ],"nextCursor":"n"}
+        """#,
     ]
 
     private static let connectorDetail = #"""
