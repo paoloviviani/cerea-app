@@ -68,7 +68,7 @@ struct CommandPalette: View {
     private var pages: [Destination] {
         var all: [Destination] = [Destination(id: "page:chats", title: L("All Chats"), symbol: "tray.full", page: .chats)]
         for tool in ToolPage.allCases {
-            all.append(Destination(id: "page:" + tool.rawValue, title: tool.paletteTitle,
+            all.append(Destination(id: "page:" + tool.rawValue, title: tool.title,
                                    symbol: "wrench.and.screwdriver", page: .tools(tool)))
         }
         for kind in ResourcePage.allCases {
@@ -147,18 +147,6 @@ struct PaletteSheet: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(isPresented: $store.paletteShown) {
             CommandPalette(store: store, openSettings: { openSettings() }).environment(store)
-        }
-    }
-}
-
-private extension ToolPage {
-    /// The web interface's word for it.
-    var paletteTitle: String {
-        switch self {
-        case .extraction: L("Extraction")
-        case .transcription: L("Transcription")
-        case .speech: L("Speech")
-        case .schedules: L("Schedules")
         }
     }
 }
