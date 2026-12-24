@@ -8,7 +8,8 @@ import WebKit
 /// `--server <address>` connects to it, `--browser <program>` gets the sign-in address in place of
 /// the browser, `--data <folder>` keeps everything there, and `--e2e <folder> --control <address>`
 /// walks through the app, pictures its window and quits, still signed in; `--again` is the second
-/// run, which starts from what the first one left; `--certificate` walks through a self-signed server.
+/// run, which starts from what the first one left; `--keys on|off` is a relaunch that checks where the
+/// keyboard goes, with macOS keyboard navigation as said; `--certificate` walks through a self-signed server.
 @MainActor
 enum EndToEnd {
     nonisolated static func value(_ name: String) -> String? {
@@ -19,7 +20,7 @@ enum EndToEnd {
 
     static func driver(store: MacStore) -> LiveDriver {
         var preferences: DefaultsPreferences?
-        let again = CommandLine.arguments.contains("--again")
+        let again = CommandLine.arguments.contains("--again") || value("--keys") != nil
         if value("--data") != nil, let defaults = UserDefaults(suiteName: "org.cerea.e2e") {
             if !again { defaults.removePersistentDomain(forName: "org.cerea.e2e") }
             // The window's choices too: never the real app's.
@@ -36,8 +37,12 @@ enum EndToEnd {
                     if CommandLine.arguments.contains("--certificate") {
                         try await walk.certificate(server: server)
                         print("e2e: certificate run done")
+                    } else if let keys = value("--keys") {
+                        try await walk.keys(navigation: keys == "on")
+                        AppDefaults.current.synchronize()
+                        print("e2e: keys \(keys) done")
                     } else if again {
-                        try await walk.again()
+                        try await walk.again(server: server)
                         print("e2e: done")
                     } else {
                         try await walk.run(server: server)
@@ -47,7 +52,8 @@ enum EndToEnd {
                     exit(0)
                 } catch {
                     print("e2e: \(error)")
-                    try? walk.picture(CommandLine.arguments.contains("--again") ? "99-again-stopped" : "99-where-it-stopped")
+                    try? walk.picture(value("--keys").map { "99-keys-\($0)-stopped" }
+                        ?? (again ? "99-again-stopped" : "99-where-it-stopped"))
                     exit(1)
                 }
             }
@@ -483,8 +489,116 @@ private struct Walk {
         try await wait("signed out") { if case .setup = store.phase { true } else { false } }
     }
 
+    private var inComposer: Bool { window?.firstResponder is ComposerTextView.TextView }
+
+    /// Holds for two seconds: a late move of the keyboard would get by a single look.
+    private func stays(_ what: String, _ check: () -> Bool) async throws {
+        for _ in 0..<20 {
+            guard check() else { throw Failure(description: "\(what): no longer, \(keyboardNow)") }
+            await pause(0.1)
+        }
+        print("e2e: \(what)")
+    }
+
+    private func composerHasKeyboard(_ when: String) async throws {
+        try await wait("\(when) the keyboard is in the composer", 10) { inComposer }
+        try await stays("\(when) it stays there") { inComposer }
+    }
+
+    /// A key, through the app's event loop as a real one.
+    private func press(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = []) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let window, let event = NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { continue }
+            NSApp.postEvent(event, atStart: false)
+        }
+    }
+
+    /// A click, `left` and `top` from the window's top left corner.
+    private func click(_ left: CGFloat, _ top: CGFloat) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let window, let event = NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: left, y: window.frame.height - top), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) else { continue }
+            NSApp.postEvent(event, atStart: false)
+        }
+    }
+
+    /// A relaunch: where the keyboard is at launch, after New Chat, and what keeps it.
+    func keys(navigation: Bool) async throws {
+        NSApp.setActivationPolicy(.regular)
+        await pause(2)
+        NSApp.activate(ignoringOtherApps: true)
+        window?.setFrame(NSRect(x: 0, y: 40, width: 1180, height: 760), display: true)
+        window?.makeKeyAndOrderFront(nil)
+        try check("macOS keyboard navigation is \(navigation ? "on" : "off")", NSApp.isFullKeyboardAccessEnabled == navigation)
+        try await wait("signed in at once") { store.phase == .signedIn && store.sidebar.phase == .loaded }
+        try await wait("the last chat is open again") {
+            store.selection != nil && store.transcript.chat == store.selection && !store.transcript.messages.isEmpty
+        }
+        let main = store.selection!
+        try await composerHasKeyboard("at launch")
+        try picture("60-keys-\(navigation ? "on" : "off")-launch")
+
+        press(45, "n", .command)
+        try await wait("Command-N makes a new chat") { store.selection == nil }
+        try await composerHasKeyboard("in a new chat")
+        try picture("61-keys-\(navigation ? "on" : "off")-new-chat")
+
+        // A chat is clicked in the sidebar: rows are looked for down its left side.
+        var top: CGFloat = 90
+        while store.selection == nil, top < 500 {
+            click(90, top)
+            await pause(0.4)
+            top += 18
+        }
+        try check("a chat was clicked in the sidebar", store.selection != nil)
+        let clicked = store.selection
+        try await wait("the clicked chat is shown") {
+            store.transcript.chat == store.selection && store.transcript.phase == .ready
+        }
+        try await stays("choosing a chat leaves the keyboard in the sidebar") { !inComposer }
+        let order = store.chatOrder
+        let down = order.firstIndex(of: clicked ?? "").map { $0 + 1 < order.count } ?? false
+        press(down ? 125 : 126, down ? "\u{F701}" : "\u{F700}", [.numericPad, .function])
+        try await wait("an arrow moves to the next chat") { store.selection != clicked }
+        press(45, "n", .command)
+        try await wait("Command-N from the sidebar") { store.selection == nil }
+        try await composerHasKeyboard("from the sidebar")
+
+        // New Chat again while the keyboard is on nothing.
+        window?.makeFirstResponder(nil)
+        press(45, "n", .command)
+        try await composerHasKeyboard("after New Chat on a new chat")
+
+        press(3, "f", .command)
+        try await wait("Command-F reaches the search") { inSearch }
+        try await shown(main)
+        try await stays("search keeps the keyboard when a chat is shown") { inSearch }
+
+        let other = store.chatOrder.first { $0 != main } ?? main
+        var renaming: Bool { (window?.firstResponder as? NSTextView)?.delegate is NSTextField && !inSearch }
+        store.startRename(main)
+        try await wait("rename takes the keyboard") { renaming }
+        await pause(1.5)
+        try await shown(other)
+        try await stays("rename keeps the keyboard when a chat is shown") { renaming && store.renaming == main }
+        store.renaming = nil
+
+        store.shownArtifact = ArtifactState(id: "keys", title: "Notes", kind: "code", content: "one\ntwo\n")
+        try await wait("a sheet has the keyboard") { window?.attachedSheet != nil && NSApp.keyWindow === window?.attachedSheet }
+        store.newChat()
+        try await shown(main)
+        try await stays("the sheet keeps the keyboard while chats change") { NSApp.keyWindow === window?.attachedSheet }
+        store.shownArtifact = nil
+        try await wait("the sheet is closed") { window?.attachedSheet == nil }
+    }
+
     /// The second run: signed in, on the chat left open, with what was typed.
-    func again() async throws {
+    func again(server: String) async throws {
         NSApp.setActivationPolicy(.regular)
         await pause(2)
         NSApp.activate(ignoringOtherApps: true)
@@ -495,13 +609,22 @@ private struct Walk {
             store.selection != nil && store.transcript.chat == store.selection && !store.transcript.messages.isEmpty
         }
         try await wait("what was typed is still there") { store.drafts[store.selection] == "Not sent yet" }
-        try await wait("the keyboard is in the composer", 10) { window?.firstResponder is ComposerTextView.TextView }
+        try await composerHasKeyboard("at relaunch")
         await pause(1.5)
         try picture("40-relaunched")
         store.actions.signOut()
         try await wait("signed out again") { if case .setup = store.phase { true } else { false } }
         await pause(1)
         try picture("41-after-sign-out")
+
+        // Signed in again after a click, as a user would be.
+        click(600, 300)
+        await pause(0.5)
+        store.actions.submitServer(server)
+        try await wait("signed in again", 90) { store.phase == .signedIn && store.sidebar.phase == .loaded }
+        try await composerHasKeyboard("after signing in again")
+        store.actions.signOut()
+        try await wait("signed out at the end") { if case .setup = store.phase { true } else { false } }
     }
 
     /// What the model answers next: in `chat` when it has a script of its own, as seeded ones do.
