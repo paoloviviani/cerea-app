@@ -28,6 +28,7 @@ struct ComposerView: View {
                 }
                 ComposerTextView(text: text, height: $height, fontSize: (14 * scale).rounded(),
                                  chat: store.selection ?? "", focus: store.focusComposer, served: store.servedComposerFocus,
+                                 store: store,
                                  onFocus: { store.servedComposerFocus = $0 },
                                  onSend: { store.send() }, onFiles: { store.attach($0) },
                                  onPicture: { store.actions.attachData($0, $1) })

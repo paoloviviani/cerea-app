@@ -175,9 +175,12 @@ jobs:
           chmod +x "$RUNNER_TEMP/browser.sh"
           : > "$out/logs/app.log"
           : > "$out/logs/again.log"
+          : > "$out/logs/keys-on.log"
+          : > "$out/logs/keys-off.log"
           : > "$out/logs/tls.log"
           export CEREA_TLS=1
-          # Keyboard navigation for the first run, so Tab reaches buttons. A launch argument does nothing.
+          # macOS keyboard navigation on for the first run (so Tab reaches buttons) and one relaunch,
+          # off for the rest. A launch argument does nothing.
           defaults write -g AppleKeyboardUIMode -int 3
           export CHROMIUM=
           # The app is run twice: the second time it starts signed in, as it was left. Then once more
@@ -191,17 +194,19 @@ jobs:
               --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/${4:-data}' \
               -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES $2"
           }
-          export CEREA_RUN="$(run app '') && defaults delete -g AppleKeyboardUIMode && $(run again --again) && $(run tls --certificate https://127.0.0.1:5443 data-tls)"
+          export CEREA_RUN="$(run app '') && $(run keys-on '--keys on') && defaults delete -g AppleKeyboardUIMode && $(run keys-off '--keys off') && $(run again --again) && $(run tls --certificate https://127.0.0.1:5443 data-tls)"
           export CEREA_SERVER_LOG="$out/logs/server.log"
           node --experimental-strip-types --no-warnings run.mjs "$GITHUB_WORKSPACE/app" || true
           kill "${display:-}" "$awake" 2>/dev/null || true
           cat "$out/logs/browser.log" || true
-          for log in app again tls; do
+          for log in app keys-on keys-off again tls; do
             echo "== $log"
             grep -E '^e2e:' "$out/logs/$log.log" || tail -60 "$out/logs/$log.log"
           done
           grep -q '^e2e: first run done' "$out/logs/app.log"
           grep -q '^e2e: an arrow key chose' "$out/logs/app.log"
+          grep -q '^e2e: keys on done' "$out/logs/keys-on.log"
+          grep -q '^e2e: keys off done' "$out/logs/keys-off.log"
           grep -q '^e2e: done' "$out/logs/again.log"
           grep -q '^e2e: certificate run done' "$out/logs/tls.log"
       - uses: actions/upload-artifact@v4

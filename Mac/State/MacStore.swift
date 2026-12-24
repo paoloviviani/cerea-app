@@ -62,7 +62,9 @@ struct AnswerDraft: Equatable {
 /// The state of the window, observed by the views.
 @Observable
 final class MacStore {
-    var phase: Phase = .signedIn
+    var phase: Phase = .signedIn {
+        didSet { if phase == .signedIn, oldValue != .signedIn { keyboard.screenAppeared() } }
+    }
     var connection: Connection = .online
     var account = AccountState(name: "", server: "")
     var sidebar = SidebarState() {
@@ -124,7 +126,10 @@ final class MacStore {
     private(set) var hasOpenAsk = false
 
     // Counters the views watch, so a menu command can reach them.
-    var focusComposer = 0
+    var focusComposer = 0 {
+        didSet { keyboard.asked() }
+    }
+    @ObservationIgnored var keyboard = ComposerKeyboard()
     /// The last request the composer answered: one made before it appeared is still due.
     @ObservationIgnored var servedComposerFocus = 0
     var focusSearch = 0
@@ -207,11 +212,13 @@ final class MacStore {
         columns = .all
         if !search.isEmpty, !found.contains(where: { $0.id == id }) { search = "" }
         if let project = sidebar.chats.first(where: { $0.id == id })?.projectID { openProjects.insert(project) }
+        keyboard.wentElsewhere()
         renaming = id
     }
 
     func showSearch() {
         columns = .all
+        keyboard.wentElsewhere()
         focusSearch += 1
     }
 
