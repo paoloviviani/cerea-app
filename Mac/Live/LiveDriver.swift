@@ -12,6 +12,8 @@ final class LiveDriver {
     private var computer: (any ComputerHost)?
     private var files: [String: LiveFile] = [:]
     private var agentFiles: [String: LiveFile] = [:]
+    private var agentsDrawn = ContinuousClock.now
+    private var agentsDue = false
     private var agentAsks: Set<String> = []
     private var restored = false
     private var applying = false
@@ -53,6 +55,7 @@ final class LiveDriver {
         store.starters = liveStarters()
         connect()
         startComputer()
+        startAgents()
         store.restore()
         system.start(engine: engine, store: store, computer: computer)
         engine.onChange = { [weak self] in self?.changed() }
@@ -92,6 +95,33 @@ final class LiveDriver {
         store.signInForComputer = { engine.signInForComputer() }
         MacDelegate.shutdown = { await made.shutdownInBackground() }
         engine.computer = made
+    }
+
+    /// The coding agents on the user's computers, followed with the same sign-in.
+    private func startAgents() {
+        let system = system, engine = engine
+        let made = AgentsEngine(environment: AgentsEnvironment(notify: { system.post($0) }))
+        made.onChange = { [weak self] in self?.agentsChanged() }
+        store.agentsActions = made
+        store.actions.signInAgain = { engine.signInForAgents() }
+        engine.agents = made
+        showAgents(made.state)
+    }
+
+    /// As `changed()`: a session that works grows many times a second.
+    private func agentsChanged() {
+        guard !agentsDue, let agents = engine.agents else { return }
+        let wait = Duration.milliseconds(80) - (ContinuousClock.now - agentsDrawn)
+        // What the user has just opened or closed shows at once.
+        let sameScreen = store.agents.open?.ref == agents.state.open?.ref && store.agents.beside?.ref == agents.state.beside?.ref
+        guard sameScreen, wait > .zero else { return showAgents(agents.state) }
+        agentsDue = true
+        Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard let self else { return }
+            agentsDue = false
+            if let agents = self.engine.agents { showAgents(agents.state) }
+        }
     }
 
     /// A reply grows many times a second: the screens follow it at most every 80 ms.
@@ -221,10 +251,9 @@ final class LiveDriver {
         agentAsks = []
     }
 
-    /// The one place where agent sessions reach the screens. Whoever makes the `AgentsEngine` sets
-    /// `store.agentsActions` to it, calls this from its `onChange`, and calls it once at the start.
-    /// It also gives `store.actions.signInAgain` what starts a sign-in the server takes as recent.
-    func showAgents(_ state: AgentsState) {
+    /// The one place where agent sessions reach the screens.
+    private func showAgents(_ state: AgentsState) {
+        agentsDrawn = .now
         var mapping = LiveMapping()
         let agents = mapping.agents(state)
         agentFiles = mapping.files

@@ -38,7 +38,8 @@ extension LiveMapping {
         transcript.earlierFailed = session.earlierFailed
         transcript.messages = session.messages.map { message in
             var shown = self.message(message)
-            // A session is a list: nothing in it is tried again.
+            // A session is a list: only a message that did not get through is tried again.
+            if message.blocks.contains(where: { if case .notSent = $0 { true } else { false } }) { return shown }
             shown.blocks = shown.blocks.map { block in
                 if case .failure(var failure) = block { failure.canRetry = false; return .failure(failure) }
                 return block

@@ -50,6 +50,9 @@ extension SampleDriver: AgentsActions {
         return true
     }
 
+    // Every sample message gets through.
+    func retry(_ message: String, of ref: AgentRef) {}
+
     func withdraw(_ queued: String, of ref: AgentRef) { changeSession(ref) { $0.queued.removeAll { $0.id == queued } } }
 
     func stop(_ ref: AgentRef) {

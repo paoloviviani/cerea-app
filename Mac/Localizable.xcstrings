@@ -346,6 +346,8 @@
     "That app is connected now.": {},
     "That is another account. Using it removes this account's drafts and kept chats.": {},
     "That isn't a server address. Try something like chat.example.org.": {},
+    "The agent has finished.": {},
+    "The agent stopped with an error.": {},
     "The assistant can make mistakes. Check important information.": {},
     "The certificate changed": {},
     "The certificate of %@ has expired.": {},

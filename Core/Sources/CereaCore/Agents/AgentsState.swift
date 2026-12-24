@@ -256,6 +256,8 @@ public protocol AgentsActions: AnyObject {
     func open(_ ref: AgentRef?, in place: AgentPlace)
     /// False when it was not taken: the draft stays. `/name …` runs a slash command of the engine.
     func send(_ text: String, to ref: AgentRef) -> Bool
+    /// Sends again a message that did not get through: `message` is the id of the one shown.
+    func retry(_ message: String, of ref: AgentRef)
     func withdraw(_ queued: String, of ref: AgentRef)
     func stop(_ ref: AgentRef)
     func loadEarlier(_ ref: AgentRef)

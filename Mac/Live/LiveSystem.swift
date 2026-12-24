@@ -63,7 +63,7 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
             // Turned off in System Settings since it was asked.
-            if notificationSettings.replies || notificationSettings.approvals {
+            if notificationSettings.replies || notificationSettings.approvals || notificationSettings.sessions {
                 UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
                     let blocked = settings.authorizationStatus == .denied
                     Task { @MainActor in self?.store?.notifications.blocked = blocked }
@@ -219,19 +219,28 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func post(_ notification: LiveNotification) {
-        let wanted = notification.kind == .approval ? notificationSettings.approvals : notificationSettings.replies
+        let session = notification.agent != nil
+        let wanted = notification.kind == .approval ? notificationSettings.approvals
+            : session ? notificationSettings.sessions : notificationSettings.replies
         guard wanted else { return }
         let content = UNMutableNotificationContent()
-        content.title = notification.title.isEmpty ? L("New Chat") : notification.title
+        content.title = notification.title.isEmpty ? (session ? L("New Session") : L("New Chat")) : notification.title
         content.body = switch notification.kind {
-        case .reply: L("A reply is ready.")
-        case .failed: L("The reply failed.")
+        case .reply: session ? L("The agent has finished.") : L("A reply is ready.")
+        case .failed: session ? L("The agent stopped with an error.") : L("The reply failed.")
         case .approval: L("Waiting for your answer.")
         }
         if notificationSettings.sound { content.sound = .default }
-        content.userInfo = ["chat": notification.chatID, "account": notification.account]
+        var info = ["chat": notification.chatID, "account": notification.account]
+        var identifier = notification.chatID
+        if let agent = notification.agent {
+            info["computer"] = agent.computer
+            info["agent"] = agent.agent
+            identifier = agent.computer + "/" + agent.agent
+        }
+        content.userInfo = info
         UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: notification.chatID, content: content, trigger: nil))
+            UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
     }
 
     /// What was said about the account that is left goes from the screen.
@@ -245,12 +254,17 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
                                             didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         guard let chat = info["chat"] as? String, let account = info["account"] as? String else { return }
+        var session: AgentRef?
+        if let computer = info["computer"] as? String, let agent = info["agent"] as? String {
+            session = AgentRef(computer: computer, agent: agent)
+        }
+        let target = session
         await MainActor.run {
             // Another account's chat: nothing to show.
             guard account == engine?.accountKey else { return }
             MacDelegate.showMain()
             NSApp.activate()
-            store?.select(chat)
+            if let target { store?.openSession(target) } else { store?.select(chat) }
         }
     }
 

@@ -45,10 +45,12 @@ extension MacStore {
 
     /// Back to the chat.
     func leaveSession() {
-        guard agents.open != nil else { return }
         // At once, so no frame shows the session under another row.
-        agents.open = nil
-        agents.changes = nil
+        if agents.open != nil {
+            agents.open = nil
+            agents.changes = nil
+        }
+        // Also when the one just asked for is not on screen yet.
         agentsDo { $0.open(nil, in: .window) }
     }
 

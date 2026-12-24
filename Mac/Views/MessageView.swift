@@ -9,7 +9,7 @@ struct MessageView: View {
     /// A footer button has the keyboard.
     @FocusState private var focus: String?
     @FocusState private var editorFocused: Bool
-    /// Set in an agent session: its messages are a list, nothing in them is edited or tried again.
+    /// Set in an agent session: its messages are a list, and only one that was not sent is tried again.
     @Environment(\.agentContext) private var agent
 
     private var text: String { message.text }
@@ -67,7 +67,7 @@ struct MessageView: View {
             // "Not sent", under the words it is about.
             ForEach(blocks, id: \.key) { item in
                 if case .failure(let failure) = item.block {
-                    FailureView(failure: failure, blocked: message.retryBlocked) { actions.retry(message.id) }
+                    FailureView(failure: failure, blocked: message.retryBlocked) { retry() }
                 }
             }
         }
@@ -185,6 +185,10 @@ struct MessageView: View {
         }
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityElement(children: .contain)
+    }
+
+    private func retry() {
+        if let agent { store.agentsDo { $0.retry(message.id, of: agent.ref) } } else { actions.retry(message.id) }
     }
 
     @ViewBuilder private var menu: some View {
