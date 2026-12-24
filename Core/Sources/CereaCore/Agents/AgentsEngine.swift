@@ -151,6 +151,11 @@ public final class AgentsEngine: AgentsActions {
     }
     public func setPermissions(_ permissions: AgentPermissions, of ref: AgentRef) { space?.setPermissions(permissions, of: ref) }
     public func setModel(_ id: String, of ref: AgentRef) { space?.setModel(id, of: ref) }
+    public func setMode(_ id: String, of ref: AgentRef) { space?.setMode(id, of: ref) }
+    public func stopAndSend(_ text: String, to ref: AgentRef) -> Bool { space?.stopAndSend(text, to: ref) ?? false }
+    public func compact(_ ref: AgentRef) { space?.compact(ref) }
+    public func undo(_ message: String?, of ref: AgentRef) { space?.undo(message, of: ref) }
+    public func loadCommands(_ ref: AgentRef) { space?.loadCommands(ref) }
     public func setEffort(_ effort: String?, of ref: AgentRef) { space?.setEffort(effort, of: ref) }
     public func attach(_ files: [URL], temporary: Bool, to ref: AgentRef) { space?.attach(files, temporary: temporary, to: ref) }
     public func removeAttachment(_ id: String, of ref: AgentRef) { space?.removeAttachment(id, of: ref) }

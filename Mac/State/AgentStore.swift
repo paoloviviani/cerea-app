@@ -81,6 +81,7 @@ extension MacStore {
         let key = session.draftKey
         let text = drafts[key].trimmingCharacters(in: .whitespacesAndNewlines)
         drafts[key] = ""
+        if sessionCommand(text, session) { return }
         if place == .window { sessionToBottom += 1 } else { besideToBottom += 1 }
         var taken = false
         agentsDo { taken = $0.send(text, to: session.ref) }
@@ -148,7 +149,9 @@ extension MacStore {
         // Under a page they are there and not seen: closing it shows them.
         let covered = panel != nil
         panel = nil
-        if covered, agentChanges != nil { return }
+        if covered, agentChanges != nil || code.tab != nil { return }
+        // Another tab of the panel is open: this asks for the changes.
+        code.tab = nil
         agentsDo { $0.showChanges(agentChanges == nil ? .session : nil) }
     }
 

@@ -53,6 +53,12 @@ extension CereaClient {
                                body: try Self.json(["id": .string(id), "agents": .bool(used)])))
     }
 
+    /// Whether the reviewer may never answer for this computer.
+    public func setNeverReview(computer id: String, _ never: Bool) async throws {
+        try await perform(Call(method: "PATCH", path: ["computers"],
+                               body: try Self.json(["id": .string(id), "neverReview": .bool(never)])))
+    }
+
     public func setDefaultBrowser(computer id: String?) async throws {
         try await perform(Call(method: "PUT", path: ["browser", "default"],
                                body: try Self.json(["computerId": id.map(JSONValue.string) ?? .null])))

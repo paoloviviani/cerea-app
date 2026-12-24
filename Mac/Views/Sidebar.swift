@@ -595,6 +595,9 @@ private struct ComputersSection: View {
             case .ready:
                 if store.computersOpen {
                     action(L("New Session…"), symbol: "plus") { store.startSession() }
+                    if let context = store.pages, context.revision >= 2 {
+                        CloudEntry(store: store, context: context)
+                    }
                     ForEach(agents.computers) { computer($0) }
                 }
             }
@@ -668,10 +671,7 @@ private struct ComputersSection: View {
         .buttonStyle(RowButtonStyle(selected: false))
         .help(computer.cloud ? L("A cloud environment. It is started and stopped in the web interface.") : computer.name)
         .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
-        .contextMenu {
-            Button(L("New Session…")) { store.startSession(computer: computer.id) }.disabled(computer.status != .online)
-            Button(L("Open on the Web")) { store.actions.openAgentsOnTheWeb() }
-        }
+        .contextMenu { ComputerMenu(store: store, computer: computer) }
         if open {
             if computer.status == .unconfirmed {
                 quiet(L("Confirm this computer in the web interface first."), button: L("Open on the Web")) {
@@ -692,8 +692,7 @@ private struct ComputersSection: View {
 
     @ViewBuilder private func folder(_ folder: AgentFolder, of computer: AgentComputer) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "folder").textFont(12).foregroundStyle(Color.inkFaint)
-            Text(verbatim: folder.name).textFont(12, .medium).foregroundStyle(Color.inkMuted).lineLimit(1)
+            FolderRowName(store: store, computer: computer.id, folder: folder)
             Spacer(minLength: 4)
             if computer.status == .online {
                 IconButton(symbol: "plus", label: L("New session in \(folder.name)"), size: 10) {
@@ -703,10 +702,9 @@ private struct ComputersSection: View {
         }
         .padding(.leading, 28).padding(.trailing, 4).frame(minHeight: 26)
         .help(folder.path)
-        .contextMenu {
-            Button(L("New Session…")) { store.startSession(computer: computer.id, folder: folder.id) }
-                .disabled(computer.status != .online)
-        }
+        .background(store.page == .folder(computer: computer.id, folder: folder.id) ? Color.selectedFill : .clear,
+                    in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .contextMenu { FolderMenu(store: store, computer: computer, folder: folder) }
         ForEach(AgentSidebar.sessions(store.knownSessions, computer: computer.id, folder: folder.id)) { row in
             SessionListRow(store: store, row: row, inComputers: true, indent: 30) { focusList() }
         }
@@ -780,5 +778,26 @@ private struct AccountRow: View {
         let used = figure(entry.used ?? 0)
         let text = if let limit = entry.limit { L("\(used) of \(figure(limit))") } else { L("\(used) spent") }
         return entry.period.map { text + " " + $0 } ?? text
+    }
+}
+
+/// The way to the cloud environments, shown when the server offers them to this user.
+private struct CloudEntry: View {
+    let store: MacStore
+    let context: PageContext
+
+    var body: some View {
+        let model = store.code.model(context, "cloud") { CloudModel($0) }
+        // A row that is always there, so that it is asked once whether to show it.
+        VStack(spacing: 0) {
+            if model.enabled {
+                Button { store.code.sheet = .cloud } label: {
+                    Label(L("Cloud Environments…"), systemImage: "cloud").textFont(12).foregroundStyle(Color.inkMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 4)
+                }
+                .buttonStyle(RowButtonStyle(selected: false))
+            }
+        }
+        .task { await model.load() }
     }
 }

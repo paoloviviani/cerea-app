@@ -32,6 +32,7 @@ public struct AgentComputer: Identifiable, Equatable, Sendable {
     public var folders: [AgentFolder] = []
     /// Its folders or sessions could not be read; what is shown is the last heard.
     public var failed = false
+    public var abilities = ComputerAbilities()
     public init(id: String, name: String, status: Status, cloud: Bool = false, folders: [AgentFolder] = []) {
         self.id = id; self.name = name; self.status = status; self.cloud = cloud; self.folders = folders
     }
@@ -42,7 +43,64 @@ public struct AgentFolder: Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
     public var path: String
-    public init(id: String, name: String, path: String) { self.id = id; self.name = name; self.path = path }
+    public var isGitRepo = true
+    public var branch: String? = nil
+    /// Set on a git worktree.
+    public var worktreeOf: String? = nil
+    public init(id: String, name: String, path: String, isGitRepo: Bool = true, branch: String? = nil,
+                worktreeOf: String? = nil) {
+        self.id = id; self.name = name; self.path = path; self.isGitRepo = isGitRepo; self.branch = branch
+        self.worktreeOf = worktreeOf
+    }
+}
+
+/// What can be done with a computer's folders: galopin's own abilities and what its owner allows.
+public struct ComputerAbilities: Equatable, Sendable {
+    public var files = true
+    public var write = true
+    public var search = true
+    public var upload = true
+    public var download = true
+    public var folderDownload = true
+    public var delete = true
+    public var git = true
+    public var terminal = true
+    /// The folders under which folders may be opened; empty while not told.
+    public var roots: [String] = []
+    /// The reviewer never answers for this computer.
+    public var neverReview = false
+    public init() {}
+}
+
+/// What the engine of a session can do.
+public struct SessionAbilities: Equatable, Sendable {
+    public var compact = false
+    public var undo = false
+    /// Undoing puts the files back too (in a git repository).
+    public var restoresFiles = false
+    public var redo = false
+    /// A fork can copy the session itself.
+    public var fork = false
+    public init(compact: Bool = false, undo: Bool = false, restoresFiles: Bool = false, redo: Bool = false,
+                fork: Bool = false) {
+        self.compact = compact; self.undo = undo; self.restoresFiles = restoresFiles; self.redo = redo
+        self.fork = fork
+    }
+}
+
+/// A slash command of the session's folder.
+public struct AgentSlash: Identifiable, Equatable, Sendable {
+    public var name: String
+    public var detail: String
+    public var id: String { name }
+    public init(name: String, detail: String = "") { self.name = name; self.detail = detail }
+}
+
+/// The session or chat that started a session.
+public struct AgentStarter: Equatable, Sendable {
+    public var ref: AgentRef
+    public var title: String
+    public init(ref: AgentRef, title: String) { self.ref = ref; self.title = title }
 }
 
 /// A top session in the lists. Sub-agents are not listed; what they need shows on their root.
@@ -155,6 +213,20 @@ public struct AgentSession: Equatable, Sendable {
     public var models: [AgentChoice] = []
     public var modelID: String? = nil
     public var effort: String? = nil
+    public var modes: [AgentChoice] = []
+    public var modeID: String? = nil
+    public var workspaceID = ""
+    public var engineID = ""
+    public var abilities = SessionAbilities()
+    /// A turn was just taken back, and that can be taken back until the next message.
+    public var undone = false
+    public var staleDeny = false
+    public var stalePolicy = false
+    public var startedBy: AgentStarter? = nil
+    public var usedTokens: Int? = nil
+    public var maxTokens: Int? = nil
+    /// Nil until asked for.
+    public var commands: [AgentSlash]? = nil
     public var attachments: [LiveAttachment] = []
     /// Set while a command waits for `confirmCommand` or `cancelCommand`.
     public var commandToConfirm: AgentCommandConfirm? = nil
@@ -175,6 +247,9 @@ public struct AgentFileChange: Identifiable, Equatable, Sendable {
     public var added: Int
     public var removed: Int
     public var hunks: [AgentHunk]
+    /// Both sides whole, for review: empty where they are hidden.
+    public var oldText = ""
+    public var newText = ""
     public var id: String { path }
     public init(path: String, kind: Kind, hidden: Hidden? = nil, added: Int = 0, removed: Int = 0, hunks: [AgentHunk] = []) {
         self.path = path; self.kind = kind; self.hidden = hidden; self.added = added; self.removed = removed
@@ -199,7 +274,11 @@ public struct AgentHunk: Equatable, Sendable {
 }
 
 public struct AgentChanges: Equatable, Sendable {
-    public enum Scope: Equatable, Sendable { case session, uncommitted }
+    public enum Scope: Equatable, Sendable {
+        case session, uncommitted
+        /// The turn that holds this message.
+        case turn(String)
+    }
     public var scope = Scope.session
     public var phase: LiveTranscriptPhase = .loading
     /// The computer could not tell what the session changed: these are the folder's uncommitted changes.
@@ -241,7 +320,7 @@ public enum AgentsProblem: Equatable, Sendable {
 }
 
 public struct AgentsNotice: Equatable, Sendable {
-    public enum What: Equatable, Sendable { case send, stop, rename, delete, answer, setting, withdraw, attach, open }
+    public enum What: Equatable, Sendable { case send, stop, rename, delete, answer, setting, withdraw, attach, open, compact, undo }
     /// New with each notice.
     public var id: Int
     public var what: What
@@ -301,6 +380,13 @@ public protocol AgentsActions: AnyObject {
     /// `ask` and `action` are the ids the block shows, `values` those of its fields.
     func answer(_ ask: String, action: String, values: [String: [String]], of ref: AgentRef)
     func setPermissions(_ permissions: AgentPermissions, of ref: AgentRef)
+    func setMode(_ id: String, of ref: AgentRef)
+    /// Ends the turn and then sends. False when it was not taken.
+    func stopAndSend(_ text: String, to ref: AgentRef) -> Bool
+    func compact(_ ref: AgentRef)
+    /// Back to just before the user's message; nil takes the last undo back.
+    func undo(_ message: String?, of ref: AgentRef)
+    func loadCommands(_ ref: AgentRef)
     func setModel(_ id: String, of ref: AgentRef)
     func setEffort(_ effort: String?, of ref: AgentRef)
     func attach(_ files: [URL], temporary: Bool, to ref: AgentRef)

@@ -43,6 +43,8 @@ struct AgentSessionView: View {
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
                             Button(L("Rename")) { store.startRename(session: session.ref) }
+                            SessionActionsMenu(store: store, session: session)
+                            Divider()
                             Button(L("Open on the Web")) { store.actions.openAgentsOnTheWeb() }
                             Divider()
                             Button(L("Delete…"), role: .destructive) { store.confirmingSessionDelete = session.ref }
@@ -68,6 +70,7 @@ struct AgentSessionView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             default:
                 computerBanner(session)
+                SessionNotices(store: store, session: session)
                 transcript(session)
             }
         }

@@ -14,6 +14,8 @@ struct PageHost: View {
             case .chats: ChatsPage(store: store, context: context)
             case .projects: ProjectsPage(store: store, context: context)
             case .project(let id): ProjectPage(store: store, context: context, id: id)
+            case .folder(let computer, let folder):
+                FolderPage(store: store, context: context, computer: computer, folderID: folder)
             case .tools(let tool): ToolsPage(store: store, context: context, tool: tool)
             case .resources(let kind): ResourcesPage(store: store, context: context, kind: kind)
             }

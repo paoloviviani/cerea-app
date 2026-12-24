@@ -121,7 +121,92 @@ enum PictureRunner {
         }),
     ]
 
-    private static let shots: [Shot] = chatShots + agentShots + fileShots + navShots + resourceShots + partShots + toolShots
+    private static let shots: [Shot] = chatShots + agentShots + fileShots + navShots + resourceShots + partShots + toolShots + codeShots
+
+    /// A sample session with a server behind its panel.
+    private static func code(_ then: @escaping (MacStore, PageContext) -> Void) -> (MacStore) -> Void {
+        session(SampleAgents.working) { store in
+            guard let context = SampleCode.context() else { return }
+            store.pages = context
+            then(store, context)
+        }
+    }
+
+    private static func codeFolder(_ tab: FolderTab,
+                                   _ then: @escaping (MacStore, PageContext) -> Void = { _, _ in }) -> (MacStore) -> Void {
+        { store in
+            agents(store)
+            guard let context = SampleCode.context() else { return }
+            store.pages = context
+            store.code.folderTabs[SampleAgents.laptop + "/" + SampleCode.folder] = tab
+            store.page = .folder(computer: SampleAgents.laptop, folder: SampleCode.folder)
+            then(store, context)
+        }
+    }
+
+    private static func openFile(_ store: MacStore, _ context: PageContext) {
+        let model = store.code.model(context, "files/" + SampleAgents.laptop + "/" + SampleCode.folder) {
+            CodeFilesModel($0, computer: SampleAgents.laptop, folder: SampleCode.folder)
+        }
+        Task { @MainActor in
+            await model.refresh()
+            if let source = model.rows.first(where: { $0.entry.path == "src" }) { await model.toggle(source.entry) }
+            await model.open("src/checkout.ts")
+        }
+    }
+
+    private static func terminal(_ store: MacStore, _ context: PageContext) {
+        _ = store.code.model(context, "terminals/" + SampleAgents.laptop + "/" + SampleCode.folder) {
+            TerminalsModel($0, computer: SampleAgents.laptop, folder: SampleCode.folder, dialer: SampleTerminalDialer())
+        }
+    }
+
+    private static let codeShots: [Shot] = [
+        Shot(name: "210-session-files", settle: 1.6, prepare: code { store, context in
+            store.code.tab = .files
+            openFile(store, context)
+        }),
+        Shot(name: "211-session-review", settle: 1.6, prepare: code { store, _ in
+            store.agentsActions?.showChanges(.session)
+        }),
+        Shot(name: "212-session-uncommitted", settle: 1.6, prepare: code { store, _ in
+            store.agentsActions?.showChanges(.uncommitted)
+        }),
+        Shot(name: "213-session-tasks", both: false, prepare: code { store, _ in store.code.tab = .tasks }),
+        Shot(name: "214-session-artifacts", both: false, settle: 1.4, prepare: code { store, _ in
+            store.code.tab = .artifacts
+        }),
+        Shot(name: "215-session-terminal", settle: 2, prepare: code { store, context in
+            terminal(store, context)
+            store.code.tab = .terminal
+        }),
+        Shot(name: "216-folder-sessions", prepare: codeFolder(.sessions)),
+        Shot(name: "217-folder-changes", settle: 1.6, prepare: codeFolder(.changes)),
+        Shot(name: "218-folder-files", settle: 1.6, prepare: codeFolder(.files) { store, context in
+            openFile(store, context)
+        }),
+        Shot(name: "219-folder-terminal", both: false, settle: 2, prepare: codeFolder(.terminal) { store, context in
+            terminal(store, context)
+        }),
+        Shot(name: "220-add-folder", both: false, settle: 1.4, sheet: true, prepare: code { store, _ in
+            store.code.sheet = .addFolder(computer: SampleAgents.laptop)
+        }),
+        Shot(name: "221-cloud", both: false, settle: 1.4, sheet: true, prepare: code { store, _ in
+            store.code.sheet = .cloud
+        }),
+        Shot(name: "222-permissions", both: false, settle: 1.4, sheet: true, prepare: code { store, _ in
+            store.code.sheet = .permissions(SampleAgents.working)
+        }),
+        Shot(name: "223-session-connectors", both: false, settle: 1.4, sheet: true, prepare: code { store, _ in
+            store.code.sheet = .connectors(SampleAgents.working)
+        }),
+        Shot(name: "224-undo", both: false, settle: 1.4, sheet: true, prepare: code { store, _ in
+            store.code.sheet = .undo(SampleAgents.working, message: "u1", text: "Add a discount code field to the checkout.")
+        }),
+        Shot(name: "225-slash-commands", both: false, settle: 1.4, prepare: code { store, _ in
+            store.drafts[SampleAgents.working.draftKey] = "/"
+        }),
+    ]
 
     /// The panel of the chat that made one of each.
     private static func panel(_ content: PanelContent?) -> (MacStore) -> Void {
@@ -418,6 +503,9 @@ enum PictureRunner {
                 for shot in shots where label.isEmpty || shot.both {
                     driver.reset()
                     store.folds = Folds()
+                    store.code.sheet = nil
+                    store.code.tab = nil
+                    store.code.folderTabs = [:]
                     await pause(shot.sheet ? 0.6 : 0.15)
                     resize(window, to: size)
                     if shot.timed { timed(window, store, shot, name: "\(shot.name)-\(look)\(label)") }

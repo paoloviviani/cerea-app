@@ -260,8 +260,8 @@ struct MessageView: View {
             Button(L("Copy Message")) { copyToPasteboard(text) }
             if message.role == .assistant { Button(L("Copy as Rich Text")) { copyAsRichText(text) } }
         }
-        if agent != nil {
-            EmptyView()
+        if let agent {
+            if message.role == .user { SessionMessageMenu(store: store, place: agent.place, message: message) }
         } else if message.role == .user {
             Button(L("Edit Message")) { store.startEdit(message) }.disabled(!store.canRevise)
         } else {

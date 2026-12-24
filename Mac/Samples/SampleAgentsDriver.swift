@@ -119,6 +119,14 @@ extension SampleDriver: AgentsActions {
         if store.agentBeside?.ref == ref { open(nil, in: .beside) }
     }
 
+    func setMode(_ id: String, of ref: AgentRef) { changeSession(ref) { $0.modeID = id } }
+    func stopAndSend(_ text: String, to ref: AgentRef) -> Bool { stop(ref); return send(text, to: ref) }
+    func compact(_ ref: AgentRef) { changeSession(ref) { $0.contextUsed = 0.1 } }
+    func undo(_ message: String?, of ref: AgentRef) { changeSession(ref) { $0.undone = message != nil } }
+    func loadCommands(_ ref: AgentRef) {
+        changeSession(ref) { $0.commands = [AgentSlash(name: "review", detail: "Reviews what changed")] }
+    }
+
     func showChanges(_ scope: AgentChanges.Scope?) {
         guard let scope else { store.agentChanges = nil; return }
         var changes = SampleAgents.changes

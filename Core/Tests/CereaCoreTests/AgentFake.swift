@@ -20,6 +20,8 @@ final class FakeAgents: @unchecked Sendable {
     var commands: [[String: Any]] = []
     var changes: [String: Any] = ["files": []]
     var modes: [[String: Any]] = [["id": "code", "label": "Code"]]
+    /// Routes a test adds.
+    var other: ((String, [String: String], [String: Any]) -> FakeCerea.Reply?)?
     /// A session is made without permissions, as on a computer that has no such setting.
     var noPermissions = false
     /// Files are taken as uploads.
@@ -147,7 +149,7 @@ final class FakeAgents: @unchecked Sendable {
             return list([["id": "m1", "label": "One", "efforts": ["low"]],
                          ["id": "m2", "label": "Two", "isDefault": true, "efforts": []]])
         case "GET /agents/engines/modes": return list(modes)
-        default: return problem(404, "not_found")
+        default: return other?(route, r.query, body) ?? problem(404, "not_found")
         }
     }
 }

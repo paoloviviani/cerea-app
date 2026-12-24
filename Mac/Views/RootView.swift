@@ -40,7 +40,7 @@ private struct MainWindow: View {
             if let page = store.page, let pages = store.pages { PageHost(store: store, page: page, context: pages) }
             else {
             SidePanel(shown: panelShown, fills: store.panel != nil && store.artifactFills,
-                      wide: store.panel != nil) {
+                      wide: store.panel != nil || (store.openHead != nil && store.code.tab == .files || store.code.tab == .terminal)) {
                 Group {
                     if store.openHead != nil { AgentSessionView(store: store, place: .window) }
                     else { ChatDetail(store: store) }
@@ -49,7 +49,7 @@ private struct MainWindow: View {
                 if let content = store.panel {
                     FilePanel(store: store, content: content)
                 } else if store.openHead != nil {
-                    if let changes = store.agentChanges { ChangesView(store: store, changes: changes) }
+                    if let session = store.session(in: .window) { SessionWorkbench(store: store, session: session) }
                 } else {
                     AgentSessionView(store: store, place: .beside)
                 }
@@ -68,6 +68,7 @@ private struct MainWindow: View {
             }
             .frame(minWidth: 320)
         }
+        .codeSheets(store)
         .sheet(isPresented: Binding(get: { store.agents.start != nil },
                                     set: { if !$0, store.agents.start != nil { store.agentsActions?.cancelStart() } })) {
             NewSessionSheet(store: store).environment(store)
@@ -107,7 +108,8 @@ private struct MainWindow: View {
     }
 
     private var panelShown: Bool {
-        store.panel != nil || (store.openHead != nil ? store.agentChanges != nil : store.besideHead != nil)
+        store.panel != nil || (store.openHead != nil ? store.agentChanges != nil || store.code.tab != nil
+                               : store.besideHead != nil)
     }
 }
 

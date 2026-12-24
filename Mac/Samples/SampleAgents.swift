@@ -93,6 +93,7 @@ enum SampleAgents {
         let row = rows.first { $0.id == ref }
         out.title = row?.title ?? ""
         out.computer = row?.computer ?? "Ada's laptop"
+        out.workspaceID = "w-app"
         out.folder = row?.folder ?? "shop-app"
         out.chatID = row?.chatID
         out.permissions = .ask
