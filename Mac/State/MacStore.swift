@@ -51,6 +51,10 @@ struct MacActions {
 
     var openLink: (URL) -> Void = { _ in }
     var openSystemNotifications: () -> Void = {}
+
+    var readLoginItem: () -> Void = {}
+    var setStartAtLogin: (Bool) -> Void = { _ in }
+    var openLoginItems: () -> Void = {}
 }
 
 /// What is chosen and typed in a question, by field id.
@@ -84,6 +88,11 @@ final class MacStore {
     var shownArtifact: ArtifactState? = nil
     /// A new chat gets its id from the server after it starts: the views keep their state.
     var renamedChats: [String: String] = [:]
+    /// This computer, as the engine sees it. What the user does there goes to `computerActions`.
+    var computer = ComputerState()
+    @ObservationIgnored weak var computerActions: (any ComputerActions)?
+    var computerLogOpen = false
+    var loginItem = LoginItemState.off
     var about = AboutState(version: "0.1.0", project: URL(string: "https://github.com/marcoSanti/cerea-app")!)
 
     /// nil is a new chat.
@@ -264,4 +273,12 @@ extension BlockState {
     }
 }
 
-enum SettingsTab: Hashable { case general, appearance, notifications, about }
+enum SettingsTab: Hashable { case general, computer, appearance, notifications, about }
+
+/// Whether macOS starts Cerea at login.
+enum LoginItemState: Equatable {
+    case off, on
+    /// Asked for, and the user has to allow it in System Settings.
+    case needsApproval
+    case failed
+}

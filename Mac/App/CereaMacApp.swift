@@ -1,4 +1,5 @@
 import AppKit
+import CereaCore
 import SwiftUI
 
 @main
@@ -59,14 +60,60 @@ struct CereaMacApp: App {
 }
 
 final class MacDelegate: NSObject, NSApplicationDelegate {
-    static let mainWindow = "main"
+    nonisolated static let mainWindow = "main"
     @MainActor static var showMain: () -> Void = {}
+    /// Stops what runs for this computer, before the app quits. Nil: nothing to stop.
+    @MainActor static var shutdown: (@MainActor () async -> Void)?
+    /// The app was opened at login, and its window has not been closed yet.
+    @MainActor static var startingHidden = false
+    /// The longest a quit waits for `shutdown`.
+    private static let patience: TimeInterval = 5
+    private var quitting = false
+    private var replied = false
     // Closing the window leaves the app in the menu bar.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
         if PictureRunner.folder != nil { PictureRunner.start() }
         #endif
+        guard LoginItem.openedTheApp else { return }
+        Self.startingHidden = true
+        Self.closeMainWindow()
+        // SwiftUI may order the window in after this.
+        DispatchQueue.main.async { Self.closeMainWindow() }
+        // A window the user asks for later is not to be closed.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { Self.startingHidden = false }
+    }
+
+    /// At login only the menu bar item shows: the window is closed as soon as there is one.
+    @MainActor static func closeMainWindow() {
+        guard startingHidden else { return }
+        for window in NSApp.windows where window.identifier?.rawValue.hasPrefix(mainWindow) == true && window.isVisible {
+            window.close()
+            startingHidden = false
+        }
+    }
+
+    @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let shutdown = Self.shutdown else { return .terminateNow }
+        guard !quitting else { return .terminateLater }
+        quitting = true
+        // A timer of the run loop, which fires also while the app waits to quit.
+        let timer = Timer(timeInterval: Self.patience, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finishQuitting() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        Task { @MainActor in
+            await shutdown()
+            self.finishQuitting()
+        }
+        return .terminateLater
+    }
+
+    @MainActor private func finishQuitting() {
+        guard !replied else { return }
+        replied = true
+        NSApp.reply(toApplicationShouldTerminate: true)
     }
 }
 
@@ -74,15 +121,27 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
 private struct WindowOpener: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Color.clear.onAppear { MacDelegate.showMain = { openWindow(id: MacDelegate.mainWindow) } }
+        Color.clear.onAppear {
+            MacDelegate.showMain = { openWindow(id: MacDelegate.mainWindow) }
+            // Opened at login, and the window came after the app finished launching.
+            DispatchQueue.main.async { MacDelegate.closeMainWindow() }
+        }
     }
 }
 
+@MainActor
 struct StatusMenu: View {
     let store: MacStore
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     private var signedIn: Bool { store.phase == .signedIn }
+
+    private func open() {
+        MacDelegate.startingHidden = false
+        openWindow(id: MacDelegate.mainWindow)
+        NSApp.activate()
+    }
 
     private var header: String {
         guard signedIn else { return L("Not signed in") }
@@ -93,9 +152,24 @@ struct StatusMenu: View {
     var body: some View {
         Text(verbatim: header)
         Divider()
-        Button(L("Open Cerea")) { openWindow(id: MacDelegate.mainWindow); NSApp.activate() }
-        Button(L("New Chat")) { openWindow(id: MacDelegate.mainWindow); NSApp.activate(); store.newChat() }
+        Button(L("Open Cerea")) { open() }
+        Button(L("New Chat")) { open(); store.newChat() }
             .disabled(!signedIn)
+        Divider()
+        if let line = ComputerWords.menuLine(store.computer) { Text(verbatim: line) }
+        if case .connected(let run) = store.computer.phase {
+            switch run {
+            case .off, .failed, .heldByAnother:
+                Button(L("Start Connection")) { store.computerActions?.start() }.disabled(store.computer.busy)
+            case .starting, .running:
+                Button(L("Stop Connection")) { store.computerActions?.stop() }.disabled(store.computer.busy)
+            }
+        }
+        Button(L("This Computer…")) {
+            store.settingsTab = .computer
+            NSApp.activate()
+            openSettings()
+        }
         Divider()
         Button(L("Quit Cerea")) { NSApp.terminate(nil) }.keyboardShortcut("q")
     }

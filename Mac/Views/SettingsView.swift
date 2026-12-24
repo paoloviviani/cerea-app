@@ -10,11 +10,14 @@ struct MacSettingsView: View {
     var body: some View {
         TabView(selection: $store.settingsTab) {
             general.tabItem { Label(L("General"), systemImage: "gearshape") }.tag(SettingsTab.general)
+            ComputerSettingsView(store: store)
+                .tabItem { Label(L("This Computer"), systemImage: "laptopcomputer") }.tag(SettingsTab.computer)
             look.tabItem { Label(L("Appearance"), systemImage: "circle.lefthalf.filled") }.tag(SettingsTab.appearance)
             notifications.tabItem { Label(L("Notifications"), systemImage: "bell") }.tag(SettingsTab.notifications)
             about.tabItem { Label(L("About"), systemImage: "info.circle") }.tag(SettingsTab.about)
         }
         .frame(width: 480)
+        .environment(\.textScale, (TextSize(rawValue: textSize) ?? .normal).scale)
         .tint(.brandSolid)
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
     }
@@ -40,9 +43,39 @@ struct MacSettingsView: View {
                     Text(L("Not signed in")).foregroundStyle(.secondary)
                 }
             }
+            startAtLogin
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
+        .onAppear { store.actions.readLoginItem() }
+        // The user may have changed it in System Settings.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            store.actions.readLoginItem()
+        }
+    }
+
+    private var startAtLogin: some View {
+        Section {
+            Toggle(L("Start Cerea when you log in"),
+                   isOn: Binding(get: { store.loginItem == .on || store.loginItem == .needsApproval },
+                                 set: { store.actions.setStartAtLogin($0) }))
+            if store.loginItem == .needsApproval {
+                HStack {
+                    Label(L("Allow Cerea in System Settings to finish."), systemImage: "exclamationmark.circle")
+                    Spacer()
+                    Button(L("Open System Settings")) { store.actions.openLoginItems() }.tint(.brand)
+                }
+            }
+            if store.loginItem == .failed {
+                HStack {
+                    Label(L("macOS didn't accept the change."), systemImage: "exclamationmark.circle")
+                    Spacer()
+                    Button(L("Open System Settings")) { store.actions.openLoginItems() }.tint(.brand)
+                }
+            }
+        } footer: {
+            Text(L("It starts without opening a window."))
+        }
     }
 
     private var look: some View {

@@ -6,7 +6,7 @@ import Foundation
 /// Answers the screens' actions with sample data, so the app can be used without a server.
 @MainActor
 final class SampleDriver {
-    private let store: MacStore
+    let store: MacStore
     private var transcripts: [String: TranscriptState] = [:]
     private var typing: Task<Void, Never>?
     private var serial = 0
@@ -14,7 +14,7 @@ final class SampleDriver {
     init(store: MacStore) {
         self.store = store
         reset()
-        connect()
+        wireActions()
     }
 
     func reset() {
@@ -41,6 +41,10 @@ final class SampleDriver {
         store.dropTargeted = false
         store.settingsTab = .general
         store.confirmingDelete = nil
+        store.computer = Samples.computer
+        store.computerActions = self
+        store.computerLogOpen = false
+        store.loginItem = .off
     }
 
     private func nextID() -> String { serial += 1; return "new-\(serial)" }
@@ -89,7 +93,7 @@ final class SampleDriver {
         }
     }
 
-    private func connect() {
+    private func wireActions() {
         var actions = MacActions()
         actions.open = { [weak self] in self?.show($0) }
         actions.rename = { [weak self] id, title in self?.chat(id) { $0.title = title } }
@@ -201,6 +205,7 @@ final class SampleDriver {
         actions.trustCertificate = { [weak self] in self?.store.phase = .signedIn }
         actions.changeServer = { [weak self] in self?.store.phase = .setup(SetupState(address: Samples.account.server)) }
         actions.signOut = { [weak self] in self?.store.phase = .setup(SetupState(address: Samples.account.server)) }
+        actions.setStartAtLogin = { [weak self] on in self?.store.loginItem = on ? .on : .off }
         store.actions = actions
     }
 }

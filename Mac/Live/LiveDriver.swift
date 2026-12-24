@@ -8,6 +8,8 @@ final class LiveDriver {
     let engine: ChatEngine
     private let store: MacStore
     private let system: LiveSystem
+    /// This computer's connection; nil until the engine is wired in `makeComputer`.
+    private var computer: (any ComputerHost)?
     private var files: [String: LiveFile] = [:]
     private var restored = false
     private var applying = false
@@ -47,8 +49,9 @@ final class LiveDriver {
         store.about.version = version ?? store.about.version
         store.starters = liveStarters()
         connect()
+        startComputer()
         store.restore()
-        system.start(engine: engine, store: store)
+        system.start(engine: engine, store: store, computer: computer)
         engine.onChange = { [weak self] in self?.changed() }
         // What is on its way or did not get through is kept for the next launch.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
@@ -59,6 +62,26 @@ final class LiveDriver {
         }
         apply()
         engine.start()
+    }
+
+    private func startComputer() {
+        let store = store
+        let made = makeComputer { state in
+            if store.computer != state { store.computer = state }
+        }
+        guard let made else {
+            store.computer.phase = .unavailable
+            return
+        }
+        computer = made
+        store.computerActions = made
+        MacDelegate.shutdown = { await made.shutdown() }
+    }
+
+    /// THE PLACE TO WIRE `ComputerEngine`: make it here, hand every new state to `changed`, and
+    /// conform it to `ComputerHost`. Until then the screen says this copy can't connect the Mac.
+    private func makeComputer(changed: @escaping @MainActor (ComputerState) -> Void) -> (any ComputerHost)? {
+        nil
     }
 
     /// A reply grows many times a second: the screens follow it at most every 80 ms.
@@ -129,6 +152,14 @@ final class LiveDriver {
         actions.removeAttachment = { engine.removeAttachment($0) }
         actions.openLink = { [system] in system.openLink($0) }
         actions.openSystemNotifications = { [system] in system.openSystemNotifications() }
+        actions.readLoginItem = { [weak self] in
+            guard let self else { return }
+            let now = LoginItem.state
+            // A refusal stays on screen until macOS says something else.
+            if !(store.loginItem == .failed && now == .off) && store.loginItem != now { store.loginItem = now }
+        }
+        actions.setStartAtLogin = { [weak self] in self?.store.loginItem = LoginItem.set($0) }
+        actions.openLoginItems = { LoginItem.openSystemSettings() }
         actions.openFile = { [weak self] id in
             guard let self, let file = files[id] else { return }
             Task { if let url = await engine.fetch(file) { self.system.open(url) } }

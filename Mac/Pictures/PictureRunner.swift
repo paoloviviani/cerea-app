@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import CereaCore
 import SwiftUI
 
 /// `Cerea --pictures <folder>`: shows every screen and state in the real window, writes each to a
@@ -226,11 +227,51 @@ enum PictureRunner {
                     await pause(1.0)
                     try capture(settings, to: folder, name: "40-settings-\(name)-\(look)")
                 }
+                store.settingsTab = .general
+                for (name, item) in [("approval", LoginItemState.needsApproval), ("refused", .failed)] {
+                    store.loginItem = item
+                    await pause(1.0)
+                    try capture(settings, to: folder, name: "40-settings-general-login-\(name)-\(look)")
+                }
+                store.loginItem = .off
+                store.settingsTab = .computer
+                for (name, state) in Samples.computerStates {
+                    store.computer = state
+                    await pause(0.8)
+                    try capture(settings, to: folder, name: "41-computer-\(name)-\(look)")
+                }
+                store.computer = Samples.computer
+                store.computerLogOpen = true
+                await pause(1.0)
+                // The log is under the lists: down to it.
+                scroll(settings, to: 1)
+                await pause(0.8)
+                try capture(settings, to: folder, name: "41-computer-log-\(look)")
+                store.computerLogOpen = false
+                defaults.set(TextSize.larger.rawValue, forKey: "textSize")
+                await pause(1.0)
+                try capture(settings, to: folder, name: "41-computer-large-text-\(look)")
+                defaults.removeObject(forKey: "textSize")
             }
             settings.close()
         } else {
             print("no settings window among \(NSApp.windows.map { $0.identifier?.rawValue ?? $0.title })")
         }
+        // The menu can't be pictured: its words and buttons, laid out in a window.
+        let menu = NSWindow(contentViewController: NSHostingController(rootView: MenuPicture(store: store)))
+        menu.isReleasedWhenClosed = false
+        menu.makeKeyAndOrderFront(nil)
+        let menuStates = ["not-connected", "connected", "stopped", "failed"]
+        for (look, appearance) in looks {
+            NSApp.appearance = NSAppearance(named: appearance)
+            for (name, state) in Samples.computerStates where menuStates.contains(name) {
+                store.computer = state
+                await pause(0.8)
+                try capture(menu, to: folder, name: "45-menu-\(name)-\(look)")
+            }
+        }
+        menu.close()
+
         // Alerts last: on the CI Mac, building one can wait for ever for the system's icon service.
         atTheAlert = true
         for (look, appearance) in looks {
@@ -309,6 +350,16 @@ enum PictureRunner {
         let create = unsafeBitCast(symbol, to: Create.self)
         // .optionIncludingWindow, .boundsIgnoreFraming
         return create(.null, 1 << 3, UInt32(number), 1 << 0)?.takeRetainedValue()
+    }
+}
+
+private struct MenuPicture: View {
+    let store: MacStore
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) { StatusMenu(store: store) }
+            .buttonStyle(.plain)
+            .padding(16)
+            .frame(width: 280, alignment: .leading)
     }
 }
 
