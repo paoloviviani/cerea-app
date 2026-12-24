@@ -178,6 +178,16 @@ enum PictureRunner {
             store.resourceView.knowledgeForm = KnowledgeForm(form: ResourceForm(context, KnowledgeBaseDraft()),
                                                              files: [URL(fileURLWithPath: "/tmp/protocol.pdf")])
         }),
+        Shot(name: "175-memory", prepare: resources(.memory)),
+        Shot(name: "176-memory-empty", both: false, prepare: resources(.memory, empty: true)),
+        Shot(name: "177-skills", prepare: resources(.skills)),
+        Shot(name: "178-skill", prepare: resources(.skills) { store, context in
+            let page = store.resourceView.model(context, "skills") { SkillsPageModel($0) }
+            Task { @MainActor in await page.load(); await page.show("s1") }
+        }),
+        Shot(name: "179-skill-new", both: false, prepare: resources(.skills) { store, context in
+            store.resourceView.skillForm = SkillForm(id: nil, form: ResourceForm(context, SkillsPageModel.template))
+        }),
     ]
 
     private static let chatShots: [Shot] = [

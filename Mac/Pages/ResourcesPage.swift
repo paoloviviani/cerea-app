@@ -14,6 +14,8 @@ struct ResourcesPage: View {
             Group {
                 switch kind {
                 case .knowledge: KnowledgePageView(store: store, context: context)
+                case .memory: MemoryPageView(store: store, context: context)
+                case .skills: SkillsPageView(store: store, context: context)
                 case .models: ModelsPageView(store: store, context: context)
                 case .connectors: ConnectorsPageView(store: store, context: context)
                 default: EmptyView()

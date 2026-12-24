@@ -44,7 +44,9 @@ extension ResourcePage {
         switch self {
         case .models, .connectors: true
         case .knowledge: context.has("knowledge") && context.revision >= 1
-        case .memory, .skills, .agents: false
+        case .memory: context.has("memory") && context.revision >= 1
+        case .skills: context.revision >= 1
+        case .agents: false
         }
     }
 }

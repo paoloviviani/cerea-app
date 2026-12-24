@@ -16,13 +16,14 @@ enum SamplePages {
 
     static func answer(_ path: String, query: [String: String], empty: Bool) -> (status: Int, body: String) {
         if empty, let none = emptied[path] { return (200, none) }
-        if let body = models[path] ?? connectors[path] ?? knowledge[path] { return (200, body) }
+        if let body = models[path] ?? connectors[path] ?? knowledge[path] ?? memory[path] { return (200, body) }
         if path == "connectors/detail" { return (200, connectorDetail) }
         return (404, #"{"code":"not_found","detail":""}"#)
     }
 
     private static let emptied = ["custom-models": #"{"items":[]}"#, "connectors": #"{"items":[]}"#,
-                                  "computers": #"{"items":[]}"#, "knowledge-bases": #"{"items":[]}"#]
+                                  "computers": #"{"items":[]}"#, "knowledge-bases": #"{"items":[]}"#,
+                                  "memories": #"{"items":[]}"#, "skills": #"{"items":[]}"#]
 
     private static let knowledge: [String: String] = [
         "knowledge-bases": #"""
@@ -45,6 +46,24 @@ enum SamplePages {
         """#,
         "knowledge-bases/kb1/shares": #"{"items":[{"kind":"user","principal":"grace@example.org","role":"viewer"},{"kind":"group","principal":"research","role":"viewer"}]}"#,
         "billing-accounts": #"{"items":[{"id":"b1","name":"research"},{"id":"b2","name":"teaching"}]}"#,
+    ]
+
+    private static let memory: [String: String] = [
+        "memories": #"""
+        {"items":[
+        {"id":"m1","text":"Prefers short answers with no preamble.","source":"user","inPrompt":false,"createdAt":"2026-01-02T10:00:00Z"},
+        {"id":"m2","text":"Works on a grant application about river sediments, due in spring. The budget table is in euros, and totals are rounded to the nearest hundred.","source":"model","conversationId":"c1","inPrompt":true,"createdAt":"2026-03-02T10:00:00Z"},
+        {"id":"m3","text":"Writes in British English.","source":"user","inPrompt":true,"createdAt":"2026-04-02T10:00:00Z"}
+        ]}
+        """#,
+        "skills": #"""
+        {"items":[
+        {"id":"s1","name":"meeting-notes","description":"Turns rough notes into minutes with decisions and owners.","scope":"user","enabled":true,"files":["references/template.md","scripts/dates.py"]},
+        {"id":"s2","name":"reading-list","description":"A very long description of a skill, which says when the assistant should use it and goes on for longer than two lines so that the list has to cut it somewhere sensible.","scope":"user","enabled":false,"files":[]},
+        {"id":"s3","name":"charts","description":"Draws charts from tables.","scope":"deployment","enabled":true,"files":[]}
+        ]}
+        """#,
+        "skills/s1": #"{"id":"s1","name":"meeting-notes","description":"Turns rough notes into minutes with decisions and owners.","scope":"user","enabled":true,"files":["references/template.md","scripts/dates.py"],"content":"---\nname: meeting-notes\ndescription: Turns rough notes into minutes.\n---\n\n# Meeting notes\n\n1. List who was there.\n2. One line per decision, with its owner.\n"}"#,
     ]
 
     private static let connectorDetail = #"""
