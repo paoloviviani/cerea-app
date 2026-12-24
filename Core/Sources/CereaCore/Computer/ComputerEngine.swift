@@ -38,6 +38,7 @@ public final class ComputerEngine: ComputerActions {
     var closed = false
 
     var binaries: (galopin: String, node: String, version: String)?
+    var leftovers: ComputerState.Leftovers?
     var unavailable = false
     var owner = ""
     var server: Pairing.Server?
@@ -139,6 +140,7 @@ public final class ComputerEngine: ComputerActions {
         out.codingAgents = codingAgents
         out.coding = codingState
         out.version = binaries?.version ?? ""
+        out.leftovers = leftovers
         out.log = log.lines
         out.problem = problem
         // Waiting for the server to list a new pairing: the folders wait, Stop does not.
@@ -211,7 +213,7 @@ public final class ComputerEngine: ComputerActions {
         epoch += 1
         retire()
         engineInstall?.shutdown(); engineInstall = nil
-        coding = ComputerCoding(); unprovenSince = nil
+        coding = ComputerCoding(); unprovenSince = nil; leftovers = nil
         tail = nil
         refreshQueued = false
         serverRead?.cancel(); serverRead = nil
@@ -438,6 +440,7 @@ public final class ComputerEngine: ComputerActions {
         let mine = epoch
         await prepareBinaries()
         guard mine == epoch, binaries != nil, let account else { return }
+        readLeftovers()
         // Who and where.
         if server == nil {
             let address = account.client.session.server.absoluteString

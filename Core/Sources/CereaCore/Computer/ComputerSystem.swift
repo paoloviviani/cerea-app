@@ -34,6 +34,11 @@ public struct ComputerEnvironment: Sendable {
     public var toolDirectories: [String] = []
     /// Opens a script in the terminal app. Nil: this system can't.
     public var openTerminal: (@MainActor @Sendable (URL) -> Bool)?
+    /// Moves a file to the Trash. Nil: this system can't.
+    public var trash: (@MainActor @Sendable (URL) -> Bool)?
+    public var launchctl = "/bin/launchctl"
+    /// Where the retired connector app may be.
+    public var applicationDirectories: [String] = []
 
     public init(bundledGalopin: String?, bundledNode: String?, supportDirectory: String, homeDirectory: String,
                 processEnvironment: [String: String], isMac: Bool, openBrowser: @escaping @MainActor @Sendable (URL) -> Void) {
@@ -127,10 +132,13 @@ struct ComputerChoices: Codable, Equatable {
     }
 
     var accounts: [String: Record] = [:]
+    /// The user was asked about the old background service, or the retired connector app.
+    var serviceAnswered = false
+    var connectorAnswered = false
     /// Records of the file that could not be read.
     private(set) var unreadable = 0
 
-    enum CodingKeys: String, CodingKey { case accounts }
+    enum CodingKeys: String, CodingKey { case accounts, serviceAnswered, connectorAnswered }
 
     init() {}
 
@@ -144,6 +152,8 @@ struct ComputerChoices: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let found = try c.decodeIfPresent([String: Attempt].self, forKey: .accounts) ?? [:]
         accounts = found.compactMapValues(\.record)
+        serviceAnswered = try c.decodeIfPresent(Bool.self, forKey: .serviceAnswered) ?? false
+        connectorAnswered = try c.decodeIfPresent(Bool.self, forKey: .connectorAnswered) ?? false
         unreadable = found.count - accounts.count
     }
 

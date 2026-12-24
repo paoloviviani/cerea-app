@@ -22,6 +22,8 @@ enum ComputerHosting {
     static func add(to environment: inout ComputerEnvironment) {
         // A `.command` file opens in Terminal: no permission to control another app is needed.
         environment.openTerminal = { NSWorkspace.shared.open($0) }
+        environment.trash = { (try? FileManager.default.trashItem(at: $0, resultingItemURL: nil)) != nil }
+        environment.applicationDirectories = ["/Applications", environment.homeDirectory + "/Applications"]
     }
 }
 

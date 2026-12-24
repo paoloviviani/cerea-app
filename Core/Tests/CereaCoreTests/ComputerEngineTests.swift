@@ -179,6 +179,9 @@ final class ComputerEngineTests: APITestCase {
         at=$(dirname "$creds")
         case "$1" in
         version) echo 1.2.3 ;;
+        service)
+          [ -f $D/servicefails ] && { echo "error: launchctl failed"; exit 1; }
+          rm -f "${HOME:?}/Library/LaunchAgents/org.cerea.galopin.plist"; echo uninstalled >> $D/uninstalled ;;
         setup)
           own=$(dirname "$0")
           cmd="${GALOPIN_INSTALL_DIR:?}/${2:?}-galopin"; shim="${GALOPIN_INSTALL_DIR:?}/galopin-shims/${2:?}"

@@ -347,5 +347,68 @@ extension ComputerEngineTests {
         XCTAssertTrue(why.contains("not written by galopin"), why)
     }
 
+    private func leftoversEnvironment() throws -> ComputerEnvironment {
+        var env = codingEnvironment()
+        env.isMac = true
+        env.processEnvironment["HOME"] = home
+        env.applicationDirectories = [home + "/Applications"]
+        try write("#!/bin/sh\necho \"$*\" >> \(dir)/launchctl\necho 'Boot-out failed: 113: Could not find service' >&2\nexit 113\n",
+                  to: dir + "/fake-launchctl", mode: 0o700)
+        env.launchctl = dir + "/fake-launchctl"
+        let trashed = dir + "/trash"
+        env.trash = { (try? FileManager.default.moveItem(atPath: $0.path, toPath: trashed)) != nil }
+        return env
+    }
+
+    private var servicePlist: String { home + "/Library/LaunchAgents/org.cerea.galopin.plist" }
+    private var connectorAgent: String { home + "/Library/LaunchAgents/org.cerea.connector.plist" }
+
+    func testAnOldServiceIsAskedAboutOnceAndKept() async throws {
+        try codingWorld()
+        try write("", to: servicePlist)
+        let env = try leftoversEnvironment()
+        let e = try await switchedOn(env)
+        XCTAssertEqual(e.state.leftovers, .init(service: true, connector: false))
+        e.answerLeftovers(remove: false)
+        XCTAssertNil(e.state.leftovers)
+        e.refresh()
+        await until("read again") { !e.state.busy }
+        XCTAssertNil(e.state.leftovers)
+        XCTAssertTrue(exists(servicePlist))
+        XCTAssertFalse(exists(dir + "/uninstalled"))
+        XCTAssertTrue(ComputerChoices.read(env.supportDirectory).serviceAnswered)
+    }
+
+    func testTheConnectorAndTheServiceAreRemovedWhenTheUserSaysSo() async throws {
+        try codingWorld()
+        try write("", to: servicePlist)
+        try write("", to: connectorAgent)
+        try FileManager.default.createDirectory(atPath: home + "/Applications/Cerea connector.app",
+                                                withIntermediateDirectories: true)
+        let e = try await switchedOn(try leftoversEnvironment())
+        XCTAssertEqual(e.state.leftovers, .init(service: true, connector: true))
+        e.answerLeftovers(remove: true)
+        await until("removed") { e.state.leftovers == nil && !e.state.busy }
+        XCTAssertNil(e.state.problem)
+        XCTAssertFalse(exists(servicePlist))
+        XCTAssertFalse(exists(connectorAgent))
+        XCTAssertFalse(exists(home + "/Applications/Cerea connector.app"))
+        XCTAssertTrue(exists(dir + "/trash"))
+        XCTAssertTrue(read(dir + "/launchctl").contains("bootout gui/"))
+    }
+
+    func testAServiceThatStaysIsSaidAndOfferedAgain() async throws {
+        try codingWorld()
+        try write("", to: servicePlist)
+        try write("", to: dir + "/servicefails")
+        let env = try leftoversEnvironment()
+        let e = try await switchedOn(env)
+        e.answerLeftovers(remove: true)
+        await until("failed") { e.state.problem != nil && !e.state.busy }
+        guard case .leftovers = e.state.problem else { return XCTFail("\(e.state.problem as Any)") }
+        XCTAssertEqual(e.state.leftovers, .init(service: true, connector: false))
+        XCTAssertFalse(ComputerChoices.read(env.supportDirectory).serviceAnswered)
+    }
+
 }
 #endif

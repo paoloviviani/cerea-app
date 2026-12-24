@@ -529,6 +529,13 @@ enum PictureRunner {
                     await pause(0.5)
                     try capture(settings, to: folder, name: "252-tools-\(name)-\(look)")
                 }
+                for (name, state) in Samples.leftoverStates {
+                    store.computer = state
+                    await pause(0.8)
+                    scroll(settings, to: 0)
+                    await pause(0.5)
+                    try capture(settings, to: folder, name: "253-leftovers-\(name)-\(look)")
+                }
                 store.computer = Samples.computer
                 store.computerLogOpen = true
                 await pause(1.0)

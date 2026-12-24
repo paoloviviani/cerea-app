@@ -100,6 +100,17 @@ extension Samples {
         return [("plain", plain), ("always", always)]
     }
 
+    /// The question about an old background service, and about the retired connector app.
+    static var leftoverStates: [(String, ComputerState)] {
+        [("service", ComputerState.Leftovers(service: true, connector: false)),
+         ("connector", ComputerState.Leftovers(service: true, connector: true))].map { name, found in
+            var state = codingStates[0].1
+            state.leftovers = found
+            state.version = "0.69.0"
+            return (name, state)
+        }
+    }
+
     static var computerStates: [(String, ComputerState)] {
         var empty = computerState(.connected(.running(online: true)))
         empty.folders = []
@@ -190,6 +201,7 @@ extension SampleDriver: ComputerActions {
         if let i = store.computer.coding.engines.firstIndex(where: { $0.id == id }) { store.computer.coding.engines[i].installed = true }
     }
     func launchTool(_ id: String, folder: String) {}
+    func answerLeftovers(remove: Bool) { store.computer.leftovers = nil }
     func setToolDefault(_ id: String, _ on: Bool) {
         if let i = store.computer.coding.tools.firstIndex(where: { $0.id == id }) { store.computer.coding.tools[i].byDefault = on }
     }

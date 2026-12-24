@@ -17,6 +17,15 @@ public struct ComputerState: Equatable, Sendable {
         case connected(Run)
     }
 
+    public struct Leftovers: Equatable, Sendable {
+        /// galopin installed as a background service.
+        public var service: Bool
+        /// The retired connector app, or its login entry.
+        public var connector: Bool
+
+        public init(service: Bool, connector: Bool) { self.service = service; self.connector = connector }
+    }
+
     public enum Run: Equatable, Sendable {
         case off
         case starting
@@ -83,6 +92,8 @@ public struct ComputerState: Equatable, Sendable {
         case agents(String)
         case engine(String)
         case tool(String)
+        /// An old background service or connector app could not be removed.
+        case leftovers(String)
         case other
     }
 
@@ -98,6 +109,8 @@ public struct ComputerState: Equatable, Sendable {
     public var codingAgents = false
     public var coding = ComputerCoding()
     public var version = ""
+    /// Left by an earlier way of running this computer, and not yet asked about.
+    public var leftovers: Leftovers? = nil
     /// The last lines galopin wrote, without secrets.
     public var log: [String] = []
     public var problem: Problem? = nil
@@ -147,4 +160,6 @@ public protocol ComputerActions: AnyObject {
     func launchTool(_ id: String, folder: String)
     /// Whether typing the tool's name uses Cerea.
     func setToolDefault(_ id: String, _ on: Bool)
+    /// The answer to the one question about what an earlier setup left.
+    func answerLeftovers(remove: Bool)
 }
