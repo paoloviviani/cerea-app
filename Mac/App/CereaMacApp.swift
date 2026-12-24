@@ -66,6 +66,9 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var openMain: () -> Void = {}
     /// Stops what runs for this computer, before the app quits. Nil: nothing to stop.
     @MainActor static var shutdown: (@MainActor () async -> Void)?
+    /// Whether edits are unsaved, and what saves them or asks before they are lost.
+    @MainActor static var unsavedEdits: (@MainActor () -> Bool)?
+    @MainActor static var settleEdits: (@MainActor () async -> Bool)?
     /// The app was opened at login, and the user has not asked for its window yet.
     @MainActor static var startingHidden = false
     /// The longest a quit waits for `shutdown`.
@@ -113,15 +116,25 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let shutdown = Self.shutdown else { return .terminateNow }
         guard !quitting else { return .terminateLater }
+        let unsaved = Self.unsavedEdits?() == true
+        guard unsaved || Self.shutdown != nil else { return .terminateNow }
         quitting = true
-        // A timer of the run loop, which fires also while the app waits to quit.
-        let timer = Timer(timeInterval: Self.patience, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.finishQuitting() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
         Task { @MainActor in
+            if unsaved, await Self.settleEdits?() == false {
+                self.quitting = false
+                NSApp.reply(toApplicationShouldTerminate: false)
+                return
+            }
+            guard let shutdown = Self.shutdown else {
+                self.finishQuitting()
+                return
+            }
+            // A timer of the run loop, which fires also while the app waits to quit.
+            let timer = Timer(timeInterval: Self.patience, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.finishQuitting() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
             await shutdown()
             self.finishQuitting()
         }

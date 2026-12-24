@@ -29,7 +29,8 @@ separate target.
   pictures are drawn natively; Office files, sound and video by Quick Look. A file is only ever opened in another app
   when its kind runs nothing; others are shown in the Finder.
 - Documents and tables can be edited where the server offers it: saving makes a new version, and the editor gives way
-  while the assistant writes.
+  while the assistant writes. An edit that can't be saved when the panel moves on is kept until the document is opened
+  again (`UnsavedEdits`); quitting and signing out save it first, and ask when that fails.
 - A page from the assistant may load script libraries from the same three public sites as in the web interface
   (`SealedPolicy.scriptHosts`), because models write pages that expect them. Pictures, fonts, frames, forms and
   requests stay closed.

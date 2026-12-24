@@ -135,7 +135,7 @@ struct ArtifactPane: View {
         } else if version.content.isEmpty {
             PanelMessage(text: version.complete ? L("There is nothing in it.") : L("Writing…"), symbol: version.type.symbol)
         } else if showsSource {
-            CodeTextView(text: version.content, language: codeLanguage, wrap: wrap)
+            CodeTextView(text: version.content, language: codeLanguage, wrap: wrap, following: !version.complete)
         } else {
             switch version.type {
             case .markdown:

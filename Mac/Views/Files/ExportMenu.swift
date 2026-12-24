@@ -30,8 +30,10 @@ struct ExportMenu: View {
     @State private var job: Task<Void, Never>? = nil
     @State private var simpler: [Int]? = nil
 
-    private var word: Bool { version.type == .markdown && store.offers("documentWord") }
-    private var pdf: Bool { version.type == .markdown && store.offers("documentPdf") }
+    /// The server finds a document by the number of its version, which it counts over all branches.
+    private var numbered: Bool { store.transcript.items.numbersMatch(artifact.identifier) }
+    private var word: Bool { version.type == .markdown && numbered && store.offers("documentWord") }
+    private var pdf: Bool { version.type == .markdown && numbered && store.offers("documentPdf") }
     private var sheet: Bool { version.type == .table && store.offers("tableXlsx") }
     private var slidesPDF: Bool { version.type == .slides && store.offers("slidesPdf") }
     private var slidesPPTX: Bool { version.type == .slides && store.offers("slidesPptx") && !isHTMLDeck(version.content) }
@@ -43,43 +45,47 @@ struct ExportMenu: View {
     }
 
     var body: some View {
-        if word || pdf || sheet || slidesPDF || slidesPPTX {
-            if job != nil {
-                HStack(spacing: 4) {
-                    ProgressView().controlSize(.small).accessibilityLabel(L("Exporting…"))
-                    IconButton(symbol: "xmark.circle", label: L("Cancel Export"), size: 11) {
-                        job?.cancel()
-                        job = nil
+        // Earlier messages may hold earlier versions, and parts of this one.
+        if store.transcript.items.whole, word || pdf || sheet || slidesPDF || slidesPPTX {
+            // What stays while the menu gives way to the progress: its going away cancels.
+            HStack(spacing: 0) {
+                if job != nil {
+                    HStack(spacing: 4) {
+                        ProgressView().controlSize(.small).accessibilityLabel(L("Exporting…"))
+                        IconButton(symbol: "xmark.circle", label: L("Cancel Export"), size: 11) {
+                            job?.cancel()
+                            job = nil
+                        }
                     }
-                }
-            } else {
-                Menu(L("Export")) {
-                    if word {
-                        Button(L("Word Document…")) { document("docx") }
-                        Button(L("Make a Word File in the Chat")) { wordInChat() }
+                } else {
+                    Menu(L("Export")) {
+                        if word {
+                            Button(L("Word Document…")) { document("docx") }
+                            Button(L("Make a Word File in the Chat")) { wordInChat() }
+                        }
+                        if pdf { Button(L("PDF…")) { document("pdf") } }
+                        if sheet { Button(L("Excel Workbook…")) { workbook() } }
+                        if slidesPDF {
+                            Button(L("PDF…")) { deck(notes: false, print: false) }
+                            Button(L("PDF with Notes…")) { deck(notes: true, print: false) }
+                            Button(L("Print…")) { deck(notes: false, print: true) }
+                            Button(L("Print with Notes…")) { deck(notes: true, print: true) }
+                        }
+                        if slidesPPTX { Button(L("PowerPoint…")) { checkPowerPoint() } }
                     }
-                    if pdf { Button(L("PDF…")) { document("pdf") } }
-                    if sheet { Button(L("Excel Workbook…")) { workbook() } }
-                    if slidesPDF {
-                        Button(L("PDF…")) { deck(notes: false, print: false) }
-                        Button(L("PDF with Notes…")) { deck(notes: true, print: false) }
-                        Button(L("Print…")) { deck(notes: false, print: true) }
-                        Button(L("Print with Notes…")) { deck(notes: true, print: true) }
-                    }
-                    if slidesPPTX { Button(L("PowerPoint…")) { checkPowerPoint() } }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .padding(.leading, 4)
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .padding(.leading, 4)
-                .alert(L("Some slides will look simpler"),
-                       isPresented: Binding(get: { simpler != nil }, set: { if !$0 { simpler = nil } })) {
-                    Button(L("Export")) { powerPoint() }
-                    Button(L("Cancel"), role: .cancel) {}
-                } message: {
-                    Text(L("In PowerPoint, these slides are simpler than here: \((simpler ?? []).map(String.init).joined(separator: ", "))."))
-                }
-                .onDisappear { job?.cancel() }
             }
+            .alert(L("Some slides will look simpler"),
+                   isPresented: Binding(get: { simpler != nil }, set: { if !$0 { simpler = nil } })) {
+                Button(L("Export")) { powerPoint() }
+                Button(L("Cancel"), role: .cancel) {}
+            } message: {
+                Text(L("In PowerPoint, these slides are simpler than here: \((simpler ?? []).map(String.init).joined(separator: ", "))."))
+            }
+            .onDisappear { job?.cancel() }
         }
     }
 

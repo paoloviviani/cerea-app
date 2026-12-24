@@ -13,11 +13,12 @@ extension CereaClient {
     /// Saves a hand edit of a Markdown or table artifact as a new version. `conflict`: the artifact
     /// changed since `baseVersion`.
     public func saveDocument(conversation id: String, identifier: String, key: String, message: String,
-                             baseVersion: Int, content: String) async throws -> DocumentSaved {
-        try await decode(Call(method: "POST", path: ["conversations", id, "documents", "versions"],
-                              body: try Self.json(["identifier": .string(identifier), "key": .string(key),
-                                                   "messageId": .string(message), "baseVersion": .int(baseVersion),
-                                                   "content": .string(content)])))
+                             baseVersion: Int, content: String, beforeAssistant: Bool = false) async throws -> DocumentSaved {
+        var body: [String: JSONValue] = ["identifier": .string(identifier), "key": .string(key), "messageId": .string(message),
+                                         "baseVersion": .int(baseVersion), "content": .string(content)]
+        if beforeAssistant { body["beforeAssistant"] = .bool(true) }
+        return try await decode(Call(method: "POST", path: ["conversations", id, "documents", "versions"],
+                                     body: try Self.json(body)))
     }
 
     public enum EditorSignal: String, Sendable { case beat, ack, close }

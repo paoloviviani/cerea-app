@@ -97,6 +97,176 @@ final class ArtifactEditTests: APITestCase {
         XCTAssertEqual(server.saved, ["4 mine"])
     }
 
+    /// The server's own rule for saves (artifactEdits/store.ts): one version for each session, and a
+    /// conflict unless the latest is what that session started on, or what its own save made.
+    private final class Versions: @unchecked Sendable {
+        private let lock = NSLock()
+        private var contents = ["one"]
+        private var sessions: [String: Int] = [:]
+        private var keys: [String] = []
+        private var fail = false
+        private var holding = false
+        private var log: [String] = []
+        private var delay: TimeInterval = 0
+        var failing: Bool { get { read { fail } } set { read { fail = newValue } } }
+        var locked: Bool { get { read { holding } } set { read { holding = newValue } } }
+        var slow: TimeInterval { get { read { delay } } set { read { delay = newValue } } }
+        var all: [String] { read { contents } }
+        var said: [String] { read { log } }
+        var used: [String] { read { keys } }
+        func someoneElse(_ content: String) { read { contents.append(content) } }
+        private func read<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+
+        func handle(_ request: FakeCerea.Request) -> FakeCerea.Reply? {
+            let body = (try? JSONSerialization.jsonObject(with: Data(request.body.utf8)) as? [String: Any]) ?? [:]
+            let key = body["key"] as? String ?? ""
+            if request.path.hasSuffix("/documents/editor") {
+                read { log.append(body["action"] as? String ?? "") }
+                return .json("{\"locked\":\(locked)}")
+            }
+            guard request.path.hasSuffix("/documents/versions") else { return nil }
+            Thread.sleep(forTimeInterval: slow)
+            return read {
+                if fail { return .json(#"{"code":"internal","status":500}"#, status: 500, headers: []) }
+                let base = body["baseVersion"] as? Int ?? 0, content = body["content"] as? String ?? ""
+                log.append("save \(base)" + (body["beforeAssistant"] as? Bool == true ? " before" : ""))
+                keys.append(key)
+                let own = sessions[key]
+                let latest = contents.count
+                if latest != (own != nil ? base + 1 : base), latest != base {
+                    return .json(#"{"code":"conflict","status":409}"#, status: 409, headers: [])
+                }
+                if let own {
+                    contents[own - 1] = content
+                } else if contents[latest - 1] != content {
+                    contents.append(content)
+                    sessions[key] = contents.count
+                }
+                return .json("{\"version\":\(contents.count),\"unchanged\":false}")
+            }
+        }
+    }
+
+    private func editor(_ versions: Versions) -> (DocumentEditor, PageContext) {
+        routes { versions.handle($0) }
+        let version = ArtifactVersion(type: .markdown, title: "Doc", content: "one", change: .create, number: 1, messageID: "m1")
+        let context = PageContext(client: client, engine: nil)
+        return (DocumentEditor(context, conversation: "c", identifier: "doc", version: version), context)
+    }
+
+    private func version(_ number: Int, _ content: String) -> ArtifactVersion {
+        ArtifactVersion(type: .markdown, title: "Doc", content: content, change: .update, number: number, messageID: "m\(number)")
+    }
+
+    func testASecondSaveDoesNotOverwriteSomeoneElses() async {
+        let versions = Versions()
+        let (editor, _) = editor(versions)
+        editor.text = "first"
+        let first = await editor.save()
+        XCTAssertTrue(first)
+        editor.text = "second"
+        let again = await editor.save()
+        XCTAssertTrue(again, "its own save is no conflict")
+        XCTAssertEqual(versions.all, ["one", "second"])
+        versions.someoneElse("theirs")
+        editor.text = "third"
+        let refused = await editor.save()
+        XCTAssertFalse(refused)
+        XCTAssertEqual(editor.state, .conflict)
+        XCTAssertEqual(versions.all, ["one", "second", "theirs"])
+        editor.keepMine(on: version(3, "theirs"))
+        let kept = await editor.save()
+        XCTAssertTrue(kept)
+        XCTAssertEqual(versions.all, ["one", "second", "theirs", "third"])
+        XCTAssertNotEqual(versions.used.first, versions.used.last, "a new base is a new session")
+    }
+
+    func testAnotherVersionTakenOverStartsANewSession() async {
+        let versions = Versions()
+        let (editor, _) = editor(versions)
+        editor.text = "mine"
+        _ = await editor.save()
+        let key = editor.key
+        versions.someoneElse("theirs")
+        editor.follow(version(3, "theirs"))
+        XCTAssertNotEqual(editor.key, key)
+        editor.text = "more"
+        let saved = await editor.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(versions.all, ["one", "mine", "theirs", "more"])
+    }
+
+    func testTheHandOverAlwaysAcknowledges() async {
+        let versions = Versions()
+        let (editor, _) = editor(versions)
+        editor.text = "typed"
+        versions.locked = true
+        versions.failing = true
+        await editor.beat()
+        XCTAssertTrue(editor.held, "nothing can be typed")
+        XCTAssertEqual(versions.said, ["beat", "ack"])
+        XCTAssertTrue(editor.dirty)
+        versions.locked = false
+        versions.failing = false
+        await editor.beat()
+        XCTAssertFalse(editor.held)
+        versions.locked = true
+        await editor.beat()
+        XCTAssertEqual(Array(versions.said.suffix(3)), ["beat", "save 1 before", "ack"])
+        XCTAssertEqual(editor.state, .locked)
+    }
+
+    func testASecondSaveWaitsForTheOneUnderWay() async {
+        let versions = Versions()
+        versions.slow = 0.2
+        let (editor, _) = editor(versions)
+        editor.text = "a"
+        async let first = editor.save()
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(editor.state, .saving)
+        editor.text = "b"
+        let second = await editor.save()
+        let one = await first
+        XCTAssertTrue(second)
+        XCTAssertFalse(one, "more was typed by then")
+        XCTAssertEqual(versions.all, ["one", "b"])
+        XCTAssertFalse(editor.dirty)
+    }
+
+    func testWhatIsStillTypedCountsAndIsSaved() async {
+        let versions = Versions()
+        let (editor, _) = editor(versions)
+        editor.pending = { [unowned editor] in editor.text = "cell" }
+        XCTAssertTrue(editor.dirty)
+        let saved = await editor.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(versions.all, ["one", "cell"])
+        XCTAssertFalse(editor.dirty)
+    }
+
+    func testAnEditThatCouldNotBeSavedIsKept() async {
+        let versions = Versions()
+        versions.failing = true
+        let (editor, context) = editor(versions)
+        let edits = UnsavedEdits()
+        editor.text = "typed"
+        let left = await edits.leave(editor).value
+        XCTAssertFalse(left)
+        XCTAssertTrue(edits.hasUnsaved)
+        let all = await edits.saveAll()
+        XCTAssertFalse(all)
+        let back = edits.take(conversation: "c", identifier: "doc", context: context)
+        XCTAssertTrue(back === editor)
+        XCTAssertEqual(back?.text, "typed")
+        XCTAssertFalse(edits.hasUnsaved)
+        versions.failing = false
+        let saved = await edits.leave(editor).value
+        XCTAssertTrue(saved)
+        XCTAssertFalse(edits.hasUnsaved)
+        XCTAssertNil(edits.take(conversation: "c", identifier: "doc", context: context))
+        XCTAssertEqual(versions.all, ["one", "typed"])
+    }
+
     func testAPowerPointSaysWhatWasLeftOut() async throws {
         _ = editor()
         let answer = try await client.slidesPowerPoint(content: "# a")

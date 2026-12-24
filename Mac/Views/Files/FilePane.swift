@@ -13,6 +13,8 @@ struct FilePane: View {
 
     @State private var listed: ConversationFile? = nil
     @State private var url: URL? = nil
+    /// Counts the fetches: a file fetched again has the same address and is drawn anew.
+    @State private var fetches = 0
     @State private var loading = true
     @State private var tries = 0
     @State private var preview = true
@@ -31,6 +33,12 @@ struct FilePane: View {
         if let attached { return attached }
         guard let made, let version else { return nil }
         return version.file(named: made.name, conversation: store.transcript.chat ?? "")
+    }
+
+    /// Another for each content: a reply that writes a file again keeps the version's id.
+    private var contentKey: String {
+        let listedKey = listed?.versions.first { $0.id == version?.versionID }?.contentKey ?? ""
+        return "\(file?.ref?.versionID ?? "")/\(version?.writes ?? 0)/\(listedKey)/\(tries)"
     }
 
     private var name: String { ((made?.name ?? attached?.name ?? "") as NSString).lastPathComponent }
@@ -52,8 +60,8 @@ struct FilePane: View {
             Divider()
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .task(id: made?.latest.id) { await list() }
-        .task(id: "\(file?.ref?.versionID ?? "")/\(tries)") { await fetch() }
+        .task(id: made.map { "\($0.latest.id)/\($0.latest.writes)" }) { await list() }
+        .task(id: contentKey) { await fetch() }
     }
 
     private var controls: some View {
@@ -100,7 +108,7 @@ struct FilePane: View {
         } else if file?.ref == nil {
             PanelMessage(text: L("The chat no longer keeps this file."), symbol: "doc.badge.ellipsis")
         } else if let url {
-            FileView(store: store, url: url, name: name, preview: preview).id(url)
+            FileView(store: store, url: url, name: name, preview: preview).id(fetches)
         } else if loading {
             ProgressView(L("Opening…")).controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -132,6 +140,7 @@ struct FilePane: View {
         let fetched = await store.actions.fetch(file)
         guard !Task.isCancelled else { return }
         url = fetched
+        fetches += 1
         loading = false
     }
 }

@@ -1,3 +1,4 @@
+import AppKit
 import CereaCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -49,6 +50,12 @@ struct FilePanel: View {
         }
         .confirmationDialog(L("Discard your edits?"), isPresented: $store.discardAsked) {
             Button(L("Discard"), role: .destructive) { store.discardEdits() }
+            Button(L("Copy My Text")) {
+                guard let text = store.editor?.text else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+            Button(L("Cancel"), role: .cancel) {}
         } message: {
             Text(L("They could not be saved."))
         }

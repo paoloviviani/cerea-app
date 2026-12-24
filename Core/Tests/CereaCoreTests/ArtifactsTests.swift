@@ -323,6 +323,51 @@ final class ArtifactsTests: XCTestCase {
         XCTAssertEqual(items.file("b.pdf")?.latest.kept, false)
     }
 
+    private func made(_ files: String) throws -> ReplyUpdate {
+        try decodeJSON(ReplyUpdate.self, from: Data(#"{"type":"codeExecution","id":"u","afterPart":0,"codeExecution":{"executionId":"x","files":\#(files)}}"#.utf8))
+    }
+
+    func testAFileWrittenAgainInTheSameReplyIsSeenToChange() throws {
+        var reply = message("m1", [], oneVersion: true)
+        reply.updates = [try made(#"[{"name":"a.csv","fileId":"f","versionId":"v1","size":3}]"#)]
+        var once = ChatItems()
+        once.apply(reply)
+        reply.updates.append(try made(#"[{"name":"a.csv","fileId":"f","versionId":"v1","size":3}]"#))
+        var twice = ChatItems()
+        twice.apply(reply)
+        XCTAssertEqual(twice.file("a.csv")?.versions.count, 1)
+        XCTAssertNotEqual(once.file("a.csv")?.latest, twice.file("a.csv")?.latest)
+    }
+
+    func testTheServersListKeepsTheOrderAndWhatItDoesNotHave() throws {
+        func version(_ id: String, _ kept: Bool = true) -> MadeVersion {
+            MadeVersion(id: id, fileID: kept ? "f" : nil, versionID: kept ? id : nil, messageID: "m", kept: kept)
+        }
+        let file = try decodeJSON(ConversationFile.self, from: Data(#"""
+        {"id":"f","name":"a","versions":[{"id":"v1","name":"a","type":"text/plain","contentKey":"1"},
+        {"id":"v2","name":"a","type":"text/plain","contentKey":"2","withheld":{"rule":"r"},"available":false}]}
+        """#.utf8))
+        // v3 was written after the list was read.
+        let made = MadeFile(name: "a", versions: [version("v1"), version("made/m/a", false), version("v3")])
+        let listed = made.listed(by: file)
+        XCTAssertEqual(listed.versions.map(\.id), ["v1", "v2", "made/m/a", "v3"])
+        XCTAssertEqual(listed.versions[1].withheld, true)
+        XCTAssertEqual(listed.versions[1].kept, false)
+    }
+
+    func testOtherBranchesMakeTheNumbersDiffer() {
+        let shared = message("m1", [create("a", "x"), create("b", "y")])
+        let other = message("m2", [create("a", "z")])
+        let shown = message("m3", [])
+        var items = ChatItems()
+        items.apply(shared)
+        items.elsewhere = ChatItems.identifiers(in: [shared, other, shown], outside: ["m1", "m3"])
+        XCTAssertFalse(items.numbersMatch("a"))
+        XCTAssertTrue(items.numbersMatch("b"))
+        items.whole = false
+        XCTAssertFalse(items.numbersMatch("b"))
+    }
+
     func testHandEditCardsStandWhereTheyWereMade() throws {
         func edit(_ id: String, _ at: String, before: Bool = false) throws -> ArtifactHandEdit {
             try decodeJSON(ArtifactHandEdit.self, from: Data(#"{"id":"\#(id)","identifier":"a","content":"c","at":"\#(at)","beforeAssistant":\#(before)}"#.utf8))
