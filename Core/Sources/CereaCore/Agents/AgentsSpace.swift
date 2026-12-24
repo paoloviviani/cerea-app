@@ -712,7 +712,11 @@ final class AgentsSpace {
             var computer = AgentComputer(
                 id: machine.id, name: machine.name, status: Self.status(machine),
                 cloud: machine.kind == "cloud_environment" || machine.agents?.detail?.cloudEnvironmentId != nil,
-                folders: tree?.folders.map { AgentFolder(id: $0.id, name: $0.name, path: $0.path) } ?? [])
+                folders: tree?.folders.map {
+                    AgentFolder(id: $0.id, name: $0.name, path: $0.path, isGitRepo: $0.isGitRepo != false,
+                                branch: $0.branch, worktreeOf: $0.worktreeOf)
+                } ?? [])
+            computer.abilities = Self.abilities(machine)
             computer.failed = tree?.failed ?? false
             return computer
         }

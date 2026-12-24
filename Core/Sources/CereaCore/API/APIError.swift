@@ -31,11 +31,14 @@ public struct APIError: Error, Equatable, Sendable, CustomStringConvertible, Cus
     public var retryAfter: TimeInterval?
     /// For `invalid_request`.
     public var fields: [String]
+    /// What a code adds (`commit_failed`: what the hooks printed). May hold the user's text.
+    public var details: [String: JSONValue]
 
     public init(status: Int, code: Open<ErrorCode>, detail: String = "", requestID: String? = nil,
-                retryAfter: TimeInterval? = nil, fields: [String] = []) {
+                retryAfter: TimeInterval? = nil, fields: [String] = [], details: [String: JSONValue] = [:]) {
         self.status = status; self.code = code; self.detail = detail
         self.requestID = requestID; self.retryAfter = retryAfter; self.fields = fields
+        self.details = details
     }
 
     public var description: String {
@@ -51,6 +54,7 @@ public struct APIError: Error, Equatable, Sendable, CustomStringConvertible, Cus
     static func from(status: Int, data: Data, retryAfter: TimeInterval?) -> APIError {
         struct Problem: Decodable {
             var code: String?, detail: String?, requestId: String?, fields: [String]?
+            var details: [String: JSONValue]?
         }
         let p = try? decodeJSON(Problem.self, from: data)
         let fallback: ErrorCode = switch status {
@@ -67,7 +71,7 @@ public struct APIError: Error, Equatable, Sendable, CustomStringConvertible, Cus
         default: .invalid_request
         }
         return APIError(status: status, code: Open(raw: p?.code ?? fallback.rawValue), detail: p?.detail ?? "",
-                        requestID: p?.requestId, retryAfter: retryAfter, fields: p?.fields ?? [])
+                        requestID: p?.requestId, retryAfter: retryAfter, fields: p?.fields ?? [], details: p?.details ?? [:])
     }
 
     static func unreadable(status: Int) -> APIError { APIError(status: status, code: Open(.bad_response)) }

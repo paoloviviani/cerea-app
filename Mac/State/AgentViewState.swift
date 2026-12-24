@@ -76,6 +76,18 @@ struct SessionState: Equatable {
     var commandToConfirm: AgentCommandConfirm? = nil
     var parent: AgentRef? = nil
     var chatID: String? = nil
+    var modes: [AgentChoice] = []
+    var modeID: String? = nil
+    var workspaceID = ""
+    var engineID = ""
+    var abilities = SessionAbilities()
+    var undone = false
+    var staleDeny = false
+    var stalePolicy = false
+    var startedBy: AgentStarter? = nil
+    var usedTokens: Int? = nil
+    var maxTokens: Int? = nil
+    var commands: [AgentSlash]? = nil
 
     init(ref: AgentRef) { self.ref = ref }
 

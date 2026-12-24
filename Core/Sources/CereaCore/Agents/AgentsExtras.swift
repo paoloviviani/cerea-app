@@ -1,0 +1,114 @@
+#if os(macOS) || os(Linux)
+import Foundation
+
+/// The session's actions that are one call each, and what a computer and its engine can do.
+extension AgentsSpace {
+    static func abilities(_ machine: AgentMachine) -> ComputerAbilities {
+        var out = ComputerAbilities()
+        guard let detail = machine.agents?.detail else { return out }
+        out.roots = detail.web?.workspaceRoots ?? []
+        if let can = detail.capabilities {
+            func has(_ name: String) -> Bool { can[name]?.bool != false }
+            out.files = has("files"); out.write = has("fileWrite"); out.search = has("fileSearch")
+            out.upload = has("fileUpload"); out.download = has("fileDownload")
+            out.folderDownload = has("folderDownload"); out.delete = has("fileDelete")
+            out.git = has("git"); out.terminal = has("terminal")
+        }
+        if let policy = detail.policy {
+            if policy["files"]?.string == "off" { out.files = false; out.search = false; out.upload = false; out.download = false }
+            if policy["fileWrite"]?.string == "denied" { out.write = false; out.upload = false; out.delete = false }
+            if policy["terminal"]?.string == "denied" { out.terminal = false }
+        }
+        return out
+    }
+
+    func abilities(_ computer: String, engine: String?) -> SessionAbilities {
+        let engines = machines.first { $0.id == computer }?.agents?.detail?.engines ?? []
+        guard let can = (engines.first { $0.id == engine } ?? engines.first)?.capabilities else { return SessionAbilities() }
+        func has(_ name: String) -> Bool { can[name]?.bool == true }
+        return SessionAbilities(compact: has("compact"), undo: has("revert"), restoresFiles: has("revertFiles"),
+                                redo: has("revert") && can["unrevert"]?.bool != false, fork: has("fork"))
+    }
+
+    func readModes(_ view: SessionView, _ record: AgentRecord) {
+        let client = client, computer = view.ref.computer
+        Task { [weak self, weak view] in
+            let found = await self?.attempt {
+                try await client.agentModes(computer: computer, engine: record.engineId, workspace: record.workspaceId)
+            }
+            guard let self, let view, case .success(let modes)? = found else { return }
+            view.modes = modes
+            changed()
+        }
+    }
+
+    func setMode(_ id: String, of ref: AgentRef) {
+        change(ref, "mode", .string(id), what: .setting, { $0.modeId = id }, undo: { $0.modeId = $1.modeId })
+    }
+
+    /// Ends the turn that runs, and only then sends: a stop that was refused sends nothing.
+    func stopAndSend(_ text: String, to ref: AgentRef) -> Bool {
+        guard !closed, !lapsed, let view = views[ref], !view.gone, view.parent == nil,
+              view.attachments.allSatisfy({ $0.ready && $0.failed == nil }),
+              !text.allSatisfy(\.isWhitespace) else { return false }
+        let client = client
+        Task { [weak self] in
+            guard let self else { return }
+            switch await attempt({ try await client.stopAgent(ref) }) {
+            case .success: _ = send(text, to: ref)
+            case .failure(let error): show(.stop, error: error)
+            case nil: return
+            }
+        }
+        return true
+    }
+
+    func compact(_ ref: AgentRef) {
+        guard !lapsed else { return }
+        let client = client
+        Task { [weak self] in
+            guard let self, case .failure(let error)? = await attempt({ try await client.compactAgent(ref) }) else { return }
+            show(.compact, error: error)
+        }
+    }
+
+    func undo(_ message: String?, of ref: AgentRef) {
+        guard !lapsed, let view = views[ref] else { return }
+        let client = client
+        Task { [weak self, weak view] in
+            guard let self, let view else { return }
+            let done = await attempt { try await client.revertAgent(ref, message: message) }
+            switch done {
+            case .success: view.undone = message != nil
+            case .failure(let error): show(.undo, error: error)
+            case nil: return
+            }
+            // The history is another one now: it is read anew. A refused revert may also have
+            // changed it, where not every file could be put back.
+            view.stopFollowing()
+            view.fold = TimelineFold()
+            follow(view)
+            if ref == changesRef { readChanges() }
+            changed()
+        }
+    }
+
+    func loadCommands(_ ref: AgentRef) {
+        guard !lapsed, let view = views[ref], view.commands == nil, !view.readingCommands else { return }
+        view.readingCommands = true
+        let client = client
+        Task { [weak self, weak view] in
+            let found = await self?.attempt { try await client.agentCommands(ref) }
+            guard let self, let view else { return }
+            view.readingCommands = false
+            switch found {
+            case .success(let commands): view.commands = commands
+            case .failure(let error):
+                if (error as? APIError)?.code.known == .not_supported_by_computer { view.commands = [] }
+            case nil: return
+            }
+            changed()
+        }
+    }
+}
+#endif

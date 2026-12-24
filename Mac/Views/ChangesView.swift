@@ -7,7 +7,14 @@ struct ChangesView: View {
     let changes: AgentChanges
     @Environment(\.textScale) private var scale
 
-    private var place: String { "diff/" + (store.openHead?.ref.draftKey ?? "") + (changes.scope == .session ? "/s/" : "/u/") }
+    private var place: String {
+        let which = switch changes.scope {
+        case .session: "/s/"
+        case .uncommitted: "/u/"
+        case .turn(let message): "/t/" + message + "/"
+        }
+        return "diff/" + (store.openHead?.ref.draftKey ?? "") + which
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,6 +35,7 @@ struct ChangesView: View {
             }
             Picker(L("Which changes"), selection: Binding(get: { changes.scope },
                                                           set: { store.agentsActions?.showChanges($0) })) {
+                if case .turn = changes.scope { Text(L("Turn")).tag(changes.scope) }
                 Text(L("Session")).tag(AgentChanges.Scope.session)
                 Text(L("Uncommitted")).tag(AgentChanges.Scope.uncommitted)
             }

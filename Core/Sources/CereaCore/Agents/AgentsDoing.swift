@@ -258,6 +258,8 @@ extension AgentsSpace {
         guard let i = view.pending.firstIndex(where: { $0.id == id }) else { return }
         view.pending[i].posted = true
         let pending = view.pending[i], run = command
+        // A new message ends what an undo could be taken back to.
+        view.undone = false
         let sent = await attempt {
             try await client.sendToAgent(ref, text: run == nil ? pending.text : nil, command: run, messageID: id,
                                          uploads: pending.uploads)
@@ -443,7 +445,7 @@ extension AgentsSpace {
     }
 
     /// Shown at once, and taken back when the computer does not take it.
-    private func change(_ ref: AgentRef, _ field: String, _ value: JSONValue, what: AgentsNotice.What,
+    func change(_ ref: AgentRef, _ field: String, _ value: JSONValue, what: AgentsNotice.What,
                         _ apply: @escaping (inout AgentRecord) -> Void,
                         undo: @escaping (inout AgentRecord, AgentRecord) -> Void) {
         guard !lapsed, let before = record(ref) ?? views[ref]?.record else { return }
@@ -652,7 +654,12 @@ extension AgentsSpace {
         let client = client
         Task { [weak self] in
             let found = await self?.attempt { () -> AgentChanges in
-                let record = try await client.agentChanges(ref, scope: scope == .session ? "session" : "uncommitted")
+                let record: AgentChangesRecord
+                switch scope {
+                case .session: record = try await client.agentChanges(ref, scope: "session")
+                case .uncommitted: record = try await client.agentChanges(ref, scope: "uncommitted")
+                case .turn(let message): record = try await client.turnChanges(ref, scope: "turn", message: message)
+                }
                 // A diff of large files takes a while.
                 return await Task.detached { AgentsSpace.changes(record, scope: scope) }.value
             }
@@ -670,7 +677,7 @@ extension AgentsSpace {
         out.scope = scope
         out.phase = .ready
         out.truncated = record.truncated == true
-        out.wider = scope == .session
+        out.wider = scope != .uncommitted
             && (record.scope == "workspace" || record.source == "uncommitted" || record.computerOutdated == true)
         out.files = record.files.map { file in
             let kind: AgentFileChange.Kind = switch file.status {
@@ -686,6 +693,8 @@ extension AgentsSpace {
             else if file.large == true { change.hidden = .large }
             else {
                 (change.hunks, change.added, change.removed) = LineDiff.hunks(old: file.oldText, new: file.newText)
+                change.oldText = file.oldText
+                change.newText = file.newText
             }
             return change
         }

@@ -61,6 +61,18 @@ extension LiveMapping {
         out.commandToConfirm = session.commandToConfirm
         out.parent = session.parent
         out.chatID = session.chatID
+        out.modes = session.modes
+        out.modeID = session.modeID
+        out.workspaceID = session.workspaceID
+        out.engineID = session.engineID
+        out.abilities = session.abilities
+        out.undone = session.undone
+        out.staleDeny = session.staleDeny
+        out.stalePolicy = session.stalePolicy
+        out.startedBy = session.startedBy
+        out.usedTokens = session.usedTokens
+        out.maxTokens = session.maxTokens
+        out.commands = session.commands
         return out
     }
 
@@ -88,6 +100,8 @@ extension LiveMapping {
         case .withdraw: L("Couldn't withdraw the message.")
         case .attach: L("Couldn't attach the file.")
         case .open: L("Couldn't open the session.")
+        case .compact: L("Couldn't compact the session.")
+        case .undo: L("Couldn't undo the turn.")
         }
         return what + " " + words(notice.problem)
     }

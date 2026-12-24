@@ -32,6 +32,7 @@ struct ComposerView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
             }
+            if let session { SlashSuggestions(store: store, session: session, draft: text) }
             if !attachments.isEmpty {
                 Flow(spacing: 8) {
                     ForEach(attachments) { a in
@@ -154,9 +155,10 @@ struct ComposerView: View {
                           select: { store.agentsActions?.setModel($0, of: ref) },
                           selectEffort: { store.agentsActions?.setEffort($0, of: ref) })
             }
+            if session.modes.count > 1 { ModeMenu(store: store, session: session, compact: compact) }
             if let permissions = session.permissions { permissionsButton(permissions, ref: ref, compact: compact) }
             Spacer(minLength: 8)
-            if let used = session.contextUsed { ContextMeter(used: used) }
+            if let used = session.contextUsed { ContextButton(store: store, session: session, used: used) }
             if session.busy {
                 Button { store.agentsActions?.stop(ref) } label: {
                     Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold))
@@ -169,6 +171,11 @@ struct ComposerView: View {
                 .buttonStyle(.plain)
                 .help(L("Stop (⌘.)"))
                 .accessibilityLabel(L("Stop"))
+            }
+            if session.busy && store.canSend(session) {
+                IconButton(symbol: "forward.end.fill", label: L("Stop and Send Now"), size: 12) {
+                    store.stopAndSendToSession(in: place ?? .window)
+                }
             }
             sendButton(stop: false, enabled: store.canSend(session))
         }

@@ -49,6 +49,11 @@ final class SessionView {
     /// What `models` are of.
     var modelsOf: String?
     var commands: [AgentCommandRecord]?
+    /// Held while the list is read for the message box.
+    var readingCommands = false
+    var modes: [AgentEngineMode] = []
+    var undone = false
+    var startedByTitle: String?
 
     var attachments: [PendingFile] = []
     var pending: [AgentPendingSend] = []
@@ -211,6 +216,7 @@ extension AgentsSpace {
         let of = record.engineId + "\n" + record.workspaceId
         guard view.modelsOf != of else { return }
         view.modelsOf = of
+        readModes(view, record)
         let client = client, computer = view.ref.computer
         Task { [weak self, weak view] in
             let found = await self?.attempt {
@@ -336,6 +342,21 @@ extension AgentsSpace {
         out.models = view.models.map { AgentChoice(id: $0.id, name: $0.label, efforts: $0.efforts) }
         out.modelID = record?.modelId
         out.effort = record?.effort
+        out.modes = view.modes.map { AgentChoice(id: $0.id, name: $0.label, detail: $0.description ?? "") }
+        out.modeID = record?.modeId
+        out.workspaceID = record?.workspaceId ?? ""
+        out.engineID = record?.engineId ?? ""
+        out.abilities = abilities(ref.computer, engine: record?.engineId)
+        out.undone = view.undone
+        out.staleDeny = record?.staleDeny == true
+        out.stalePolicy = record?.stalePolicy == true
+        if let starter = record?.startedBy {
+            let at = AgentRef(computer: starter.computerId ?? ref.computer, agent: starter.agentId)
+            out.startedBy = AgentStarter(ref: at, title: self.record(at)?.title ?? starter.title ?? "")
+        }
+        out.usedTokens = view.fold.usage?.used.flatMap { Int(exactly: $0.rounded()) }
+        out.maxTokens = view.fold.usage?.max.flatMap { Int(exactly: $0.rounded()) }
+        out.commands = view.commands.map { $0.map { AgentSlash(name: $0.name, detail: $0.description ?? "") } }
         out.attachments = view.attachments.map(\.shown)
         out.commandToConfirm = view.pending.first { $0.confirm != nil }.map { pending in
             let command = pending.confirm!

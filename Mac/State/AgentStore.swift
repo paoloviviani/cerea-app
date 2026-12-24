@@ -81,6 +81,7 @@ extension MacStore {
         let key = session.draftKey
         let text = drafts[key].trimmingCharacters(in: .whitespacesAndNewlines)
         drafts[key] = ""
+        if sessionCommand(text, session) { return }
         if place == .window { sessionToBottom += 1 } else { besideToBottom += 1 }
         var taken = false
         agentsDo { taken = $0.send(text, to: session.ref) }

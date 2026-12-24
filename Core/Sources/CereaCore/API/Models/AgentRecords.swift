@@ -10,6 +10,18 @@ public struct AgentMachine: Decodable, Sendable, Identifiable, Redacted {
             /// `ok`, `expiring` or `expired`.
             public var credential: String?
             public var cloudEnvironmentId: String?
+            public struct Engine: Decodable, Sendable {
+                public var id: String
+                public var capabilities: [String: JSONValue]?
+            }
+            public struct Web: Decodable, Sendable {
+                public var workspaceRoots: [String]?
+            }
+            /// What galopin there can do (`files`, `git`, `terminal`…), and what its owner allows.
+            public var capabilities: [String: JSONValue]?
+            public var policy: [String: JSONValue]?
+            public var engines: [Engine]?
+            public var web: Web?
         }
         public var used: Bool
         public var detail: Detail?
@@ -27,6 +39,9 @@ public struct WorkspaceRecord: Decodable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var path: String
+    public var isGitRepo: Bool?
+    public var worktreeOf: String?
+    public var branch: String?
 }
 
 public enum AgentState: String, Sendable { case idle, running, waiting_approval, error, gone }
@@ -45,6 +60,7 @@ public struct AgentRecord: Decodable, Hashable, Sendable, Identifiable {
         public var agentId: String
         /// Set when it is on another computer.
         public var computerId: String?
+        public var title: String?
     }
     public var id: String
     public var workspaceId: String
@@ -62,6 +78,9 @@ public struct AgentRecord: Decodable, Hashable, Sendable, Identifiable {
     public var parentId: String?
     public var rootId: String?
     public var startedBy: Starter?
+    /// Limits from before the permissions last changed still hold.
+    public var staleDeny: Bool?
+    public var stalePolicy: Bool?
 }
 
 /// A page of `GET /agents`: `complete` false when a session that is missing may still be there.
@@ -105,6 +124,7 @@ public struct AgentEngineMode: Decodable, Hashable, Sendable, Identifiable {
 
 public struct AgentCommandRecord: Decodable, Hashable, Sendable, Identifiable {
     public var name: String
+    public var description: String?
     public var templateHash: String?
     /// `builtin`, `machine` or `project` (from the folder's repository).
     public var origin: String?
