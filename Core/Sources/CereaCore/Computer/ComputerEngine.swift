@@ -672,7 +672,8 @@ public final class ComputerEngine: ComputerActions {
             unlinked = (now, false)
             return
         }
-        guard !unlinked.told, now - unlinked.since >= Self.linkPatience else { return }
+        // Another problem, such as a folder's, is not written over: this one is said once it is gone.
+        guard !unlinked.told, now - unlinked.since >= Self.linkPatience, problem == nil else { return }
         self.unlinked = (unlinked.since, true)
         problem = .noLink
     }

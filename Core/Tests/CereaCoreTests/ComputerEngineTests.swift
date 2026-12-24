@@ -916,6 +916,28 @@ final class ComputerEngineTests: APITestCase {
         XCTAssertNil(e.state.problem)
     }
 
+    func testNoConnectionIsNotWrittenOverAnotherProblem() async throws {
+        server.set { $0.computers = [] }
+        try write("", to: dir + "/nolink")
+        let e = engine()
+        await until { e.state.phase == .notConnected(existing: nil) }
+        e.connect()
+        await until { alive.count == 1 && e.state.confirming }
+        try await look(e)
+        e.addFolder("/nope", write: false)
+        await until { if case .folder = e.state.problem { return true } else { return false } }
+        let held = e.state.problem
+        for _ in 0..<3 {
+            uptime.advance(61)
+            try await look(e)
+        }
+        XCTAssertEqual(e.state.problem, held)
+        // Said once the other is gone.
+        e.dismissProblem()
+        try await look(e)
+        XCTAssertEqual(e.state.problem, .noLink)
+    }
+
     func testComingBackToTheAppDoesNotStopTheJudgingOfANewPairing() async throws {
         server.set { $0.computers = [] }
         let e = engine()
