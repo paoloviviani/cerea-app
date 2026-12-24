@@ -356,8 +356,8 @@ final class ArtifactsTests: XCTestCase {
     }
 
     func testOtherBranchesMakeTheNumbersDiffer() {
-        let shared = message("m1", [create("a", "x"), create("b", "y")])
-        let other = message("m2", [create("a", "z")])
+        let shared = message("m1", [create("a", "x", type: "markdown"), create("b", "y", type: "markdown")])
+        let other = message("m2", [create("a", "z", type: "markdown")])
         let shown = message("m3", [])
         var items = ChatItems()
         items.apply(shared)
