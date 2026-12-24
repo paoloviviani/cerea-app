@@ -32,7 +32,7 @@ CNF
 "$OPENSSL" rand -hex 24 >"$tmp/password"
 # Ten years: builds after a new certificate make macOS ask for the app's permissions once more.
 "$OPENSSL" req -x509 -newkey rsa:3072 -nodes -days 3650 -config "$tmp/openssl.cnf" \
-  -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 2>/dev/null
+  -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 2>"$tmp/log" || { cat "$tmp/log" >&2; exit 1; }
 # macOS reads only the old PKCS#12 encryption; OpenSSL 3 needs asking for it.
 legacy=""
 case "$("$OPENSSL" version)" in "OpenSSL 3"*) legacy="-legacy" ;; esac
@@ -46,4 +46,5 @@ if command -v pbcopy >/dev/null; then pbcopy <"$OUT"; echo "It is also copied.";
 echo
 echo "1. On the page that opens, enter the name CEREA_SIGNING, paste into Secret, and press Add secret."
 echo "2. Keep a copy of the file in your password manager, then delete the file."
+echo "3. Copy something else, so that the key does not stay on the clipboard."
 if command -v open >/dev/null; then open "$PAGE"; else echo "The page: $PAGE"; fi

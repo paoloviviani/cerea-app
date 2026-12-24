@@ -44,7 +44,11 @@ codesign "${sign[@]}" ${runtime[@]+"${runtime[@]}"} "$app"
 
 codesign --verify --strict "$galopin"
 # macOS remembers permissions by this requirement: with our certificate it stays the same in every build.
-codesign --display --requirements - "$app" 2>&1 | grep '^designated' || true
+requirement=$(codesign --display --requirements - "$app" 2>/dev/null | grep 'designated' || true)
+echo "$requirement"
+if [ -n "${CEREA_SIGN_IDENTITY:-}" ]; then
+  case $requirement in *certificate*) ;; *) echo "embed-deps: the signature is not tied to the certificate" >&2; exit 1 ;; esac
+fi
 codesign --verify --strict "$app" || die "the signature of the app does not verify"
 
 archs=$(lipo -archs "$app/Contents/MacOS/Cerea")

@@ -20,7 +20,8 @@ case $1 in
     mkdir -p "$dir"
     trap 'rm -f "$dir/key.p12"' EXIT
     # The first line is the password of the PKCS#12 file, the rest is the file in base64.
-    p12_password=$(printf '%s\n' "$CEREA_SIGNING" | head -n 1 | tr -d '\r')
+    p12_password=${CEREA_SIGNING%%$'\n'*}
+    p12_password=${p12_password%$'\r'}
     printf '%s\n' "$CEREA_SIGNING" | tail -n +2 | tr -d ' \r\n' | /usr/bin/base64 -D >"$dir/key.p12"
     case $p12_password in *[!0-9a-f]* | "") die "CEREA_SIGNING is not what make-signing-key.sh makes" ;; esac
     password=$(/usr/bin/openssl rand -hex 24)
@@ -39,6 +40,15 @@ COMMANDS
     /usr/bin/security list-keychains -d user -s ${others[@]+"${others[@]}"} "$keychain"
     identity=$(/usr/bin/security find-certificate -Z -c "Cerea app signing" "$keychain" | awk '/^SHA-1 hash:/ {print $3; exit}')
     [ -n "$identity" ] || die "the certificate was not found in the keychain"
+    # `security -i` does not report what failed inside it, and without the key's permission codesign
+    # would wait for a dialog nobody sees: sign something now, with a time limit.
+    cp /usr/bin/true "$dir/probe"
+    /usr/bin/codesign --force --timestamp=none --sign "$identity" --keychain "$keychain" "$dir/probe" >&2 &
+    probe=$!
+    for _ in $(seq 60); do kill -0 "$probe" 2>/dev/null || break; sleep 0.5; done
+    if kill -0 "$probe" 2>/dev/null; then kill "$probe"; die "signing waits for a permission"; fi
+    wait "$probe" || die "signing with the certificate failed"
+    rm -f "$dir/probe"
     echo "CEREA_SIGN_IDENTITY=$identity"
     echo "CEREA_SIGN_KEYCHAIN=$keychain"
     ;;

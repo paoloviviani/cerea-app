@@ -49,5 +49,7 @@ not notarisation: the first time, the user still needs **Open Anyway**.
   and a PKCS#12 file.
 - `scripts/signing-keychain.sh` puts it in a keychain of its own for the signing step of the package
   job, and removes it afterwards. The build steps don't see the secret.
-- Pull requests from forks get no secret, so their builds are signed ad hoc.
+- Builds of pull requests are signed ad hoc.
+- Whoever can push to the repository can use the key, so only the owner has that access. With more
+  maintainers, move the secret to a protected GitHub environment, with a new key.
 - With a new key, users grant the permissions once more.
