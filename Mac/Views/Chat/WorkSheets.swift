@@ -231,7 +231,7 @@ struct ChatWorkSheet: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.shownWork = ShownWork(chat: chat, subject: subject) }
     }
 
-    private func row(_ task: BackgroundTask, _ model: ChatWorkModel) -> some View {
+    private func row(_ task: CereaCore.BackgroundTask, _ model: ChatWorkModel) -> some View {
         let running = task.state.known == .running || task.state.known == .needs_user
         let detail = [WorkWords.state(task.state.raw), running ? task.progress?.activity : nil].compactMap { $0 }.joined(separator: " · ")
         return HStack {
