@@ -19,6 +19,10 @@ public enum GalopinArguments {
         public var safeDirs: [String]
         /// `--allow-terminal`: turns terminals on again where they were off before.
         public var allowTerminal = false
+        /// Refuses slash commands whose template runs shell.
+        public var noCommandShell = false
+        /// `--allow-command-shell`: allows them again where they were refused before.
+        public var allowCommandShell = false
         /// Saving files in the file browser; nil keeps what galopin has.
         public var saveFiles: Bool?
 
@@ -54,6 +58,8 @@ public enum GalopinArguments {
             if o.noTerminal { a.append("--no-terminal") }
             if o.noFiles { a.append("--no-files") }
             if o.allowTerminal && !o.noTerminal { a.append("--allow-terminal") }
+            if o.noCommandShell { a.append("--no-command-shell") }
+            if o.allowCommandShell && !o.noCommandShell { a.append("--allow-command-shell") }
             if let save = o.saveFiles { a.append(save ? "--allow-file-write" : "--no-file-write") }
             if o.allowProjectConfig { a.append("--allow-project-config") }
             for r in o.workspaceRoots { a += ["--workspace-root", expandHome(r, home: home)] }

@@ -44,9 +44,12 @@ extension ComputerEngine {
                               galopin: String) throws -> URL {
         let directory = env.supportDirectory + "/launch"
         try StableCopy.ensurePrivateDirectory(directory)
-        // Left by a terminal that never ran them.
+        // Left by a terminal that never ran them. A newer one may still be on its way there.
         for name in (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? [] where name.hasSuffix(".command") {
-            try? FileManager.default.removeItem(atPath: directory + "/" + name)
+            let path = directory + "/" + name
+            let written = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]) as? Date
+            if let written, Date().timeIntervalSince(written) < 60 { continue }
+            try? FileManager.default.removeItem(atPath: path)
         }
         let path = directory + "/" + id + "-" + UUID().uuidString.prefix(8) + ".command"
         let script = """
@@ -102,6 +105,27 @@ extension ComputerEngine {
             guard (try? ours.write(toFile: file, atomically: false, encoding: .utf8)) != nil else { return false }
         }
         return true
+    }
+
+    /// The same for a pairing that is let go: its file may be gone already, so the commands are
+    /// found by its path, and removing them needs none.
+    func removeToolDefaultsLater(of record: ComputerChoices.Record) {
+        guard let binaries else { return }
+        let named = "--creds " + Self.quoted(record.directory + "/credentials.json")
+        let set = ComputerCoding.toolIDs.filter {
+            (try? String(contentsOfFile: shimsDirectory + "/" + $0, encoding: .utf8))?.contains(named) == true
+        }
+        guard !set.isEmpty else { return }
+        let home = home(record.directory, takenOver: record.takenOver)
+        let remover = GalopinClient(executable: binaries.galopin, home: home,
+                                    environment: withToolDirectories(home.environment(base: env.processEnvironment,
+                                                                                      nodeBinDirectory: binaries.node)),
+                                    onLine: { [log] line in log?.add(line) })
+        enqueue(busy: false) { [weak self] in
+            guard let self else { return }
+            _ = await offMain { set.map { remover.exec(["setup", $0, "--remove"], timeout: 60) } }
+            readTools()
+        }
     }
 
     /// The commands set up for this pairing go when it can no longer serve them.

@@ -262,6 +262,13 @@ public final class GalopinClient: @unchecked Sendable {
     /// `shutdown` was called: nothing runs or starts any more.
     public var isShutDown: Bool { lock.lock(); defer { lock.unlock() }; return closed }
 
+    /// As `shutdown`, for the main thread: it counts as shut down at once, and the commands are ended
+    /// on another one, under `group`.
+    public func shutdown(in group: DispatchGroup) {
+        lock.lock(); closed = true; generation += 1; lock.unlock()
+        DispatchQueue.global().async(group: group) { self.shutdown() }
+    }
+
     /// For quit: ends the commands under way and the supervised run, and waits for them. Nothing is
     /// started afterwards. At most about 20 seconds: all are signalled at once.
     public func shutdown() {

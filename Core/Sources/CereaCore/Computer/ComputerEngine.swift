@@ -212,7 +212,7 @@ public final class ComputerEngine: ComputerActions {
     func reset() {
         epoch += 1
         retire()
-        engineInstall?.shutdown(); engineInstall = nil
+        endInstall(); engineInstall = nil
         coding = ComputerCoding(); unprovenSince = nil; leftovers = nil
         tail = nil
         refreshQueued = false
@@ -257,6 +257,10 @@ public final class ComputerEngine: ComputerActions {
         client = nil
         DispatchQueue.global().async(group: stopping) { old.shutdown() }
     }
+
+    /// Ends an engine install under way, without holding up the main thread: `stopped()` waits for
+    /// it too.
+    func endInstall() { engineInstall?.shutdown(in: stopping) }
 
     func stopped() async {
         let group = stopping
@@ -358,6 +362,7 @@ public final class ComputerEngine: ComputerActions {
 
     /// Nothing of the pairing is remembered or shown any more.
     func drop() {
+        if let record { removeToolDefaultsLater(of: record) }
         choices.accounts[owner] = nil
         save()
         computer = nil; folders = []; files = nil; listed = []; codingAgents = false
@@ -377,6 +382,10 @@ public final class ComputerEngine: ComputerActions {
         retire()
         run = .off
         var failed = false
+        // Held during a switch that was not proven: they stay for the same account.
+        if record.proving != nil {
+            do { try PairingBackup.returnShares(record.directory) } catch { failed = true }
+        }
         do { try setAsideCredentials(record) } catch { failed = true }
         drop()
         existing = nil
@@ -1174,10 +1183,13 @@ public final class ComputerEngine: ComputerActions {
         }
     }
 
-    /// No folder is shared before the server has listed this computer for this account.
+    /// No folder is shared before the server has listed this computer for this account, nor while
+    /// it has not shown whose a pairing made again is.
     func waitsForServer() -> Bool {
-        guard connected?.unverified == true else { return false }
-        problem = .folder("Your server doesn't list this computer yet. Try again when it is connected.")
+        guard connected?.unverified == true || record?.proving != nil else { return false }
+        problem = .folder(record?.proving != nil
+            ? "Your server hasn't confirmed the last change yet. Try again when this Mac is connected."
+            : "Your server doesn't list this computer yet. Try again when it is connected.")
         changed()
         return true
     }
@@ -1409,7 +1421,7 @@ public final class ComputerEngine: ComputerActions {
         epoch += 1
         poll?.cancel()
         connectorSignIns.values.forEach { $0.cancel() }
-        engineInstall?.shutdown()
+        endInstall()
         retire()
     }
 }

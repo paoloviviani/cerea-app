@@ -102,7 +102,7 @@ extension ComputerEngine {
     }
 
     public func stopEngineInstall() {
-        engineInstall?.shutdown()
+        endInstall()
         changed()
     }
 }

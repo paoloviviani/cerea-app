@@ -74,6 +74,12 @@ chat.computer = computer                        // who is signed in, and the fee
 - Switching off makes a connectors-only pairing and keeps the same computer. Options are changed by
   switching off and on.
 - Only the app's own pairing is switched: one taken over from another program is left as it is.
+- While a pairing made again is not proven, no folder is added or given write access and it is not
+  switched again. Switching off holds `files.json` in `before-switch/` until then, so the new pairing
+  shares nothing that may be another account's.
+- "Always use Cerea" commands are removed once a switch off is proven, and when a pairing is let go.
+- Terminals off also refuses slash commands that run shell (`--no-command-shell`).
+- Coding agents are not switched on while an engine is being installed.
 - Before a switch the pairing is copied to `before-switch/`. A failure, a cancel, a quit or a crash
   puts it back, so connectors and shared folders are not lost.
 
@@ -84,7 +90,7 @@ chat.computer = computer                        // who is signed in, and the fee
 - `ComputerEngine+Tools.swift`: "Open" writes a `.command` file that takes itself away and runs
   `galopin launch` with this pairing. "Always use Cerea" runs `galopin setup --default` with the
   app's shim folder and adds this pairing to the two commands. They are removed when coding agents are
-  switched off and at Disconnect. The user adds the folder to `PATH`; the screen shows the line.
+  switched off, at Disconnect, and when the computer is removed or the pairing let go. The user adds the folder to `PATH`; the screen shows the line.
 
 ## An earlier setup
 
