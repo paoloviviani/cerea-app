@@ -408,11 +408,15 @@ struct NotificationSettings: Equatable {
     var replies = true
     var approvals = true
     var sessions = false
+    var scheduledRuns = false
+    var backgroundTasks = false
     var sound = true
     /// Agent sessions can be told apart.
     var hasSessions = true
     /// Turned off for Cerea in System Settings.
     var blocked = false
+    /// The user wants to be told about something.
+    var asked: Bool { replies || approvals || sessions || scheduledRuns || backgroundTasks }
 }
 
 /// A short message over the window.

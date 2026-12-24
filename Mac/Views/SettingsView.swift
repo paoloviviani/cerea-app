@@ -127,6 +127,12 @@ struct MacSettingsView: View {
                 if store.notifications.hasSessions {
                     Toggle(L("An agent session finishes"), isOn: $store.notifications.sessions)
                 }
+                if store.pages.map({ $0.has("schedules") || $0.has("agentSchedules") }) == true {
+                    Toggle(L("A scheduled run ends or is missed"), isOn: $store.notifications.scheduledRuns)
+                }
+                if store.pages?.has("backgroundTasks") == true {
+                    Toggle(L("A background task ends"), isOn: $store.notifications.backgroundTasks)
+                }
             }
             Section {
                 Toggle(L("Play a sound"), isOn: $store.notifications.sound)
