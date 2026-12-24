@@ -105,6 +105,11 @@ struct TranscriptView: View {
             MessageView(message: message, isLast: message.id == state.messages.last?.id, store: store)
                 .id(message.id)
         }
+        // A turn that has not answered yet has no reply to carry the ridge.
+        if session?.turn == .running, state.messages.last?.role == .user {
+            WorkingRidgeView(frozen: store.sampleRidge, still: store.sampleStill)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
         Color.clear.frame(height: 1).id(Self.end)
     }
 

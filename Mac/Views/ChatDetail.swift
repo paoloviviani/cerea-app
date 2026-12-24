@@ -135,7 +135,8 @@ private struct NewChatView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                Image("Mountain").resizable().scaledToFit().frame(width: 128, height: 42).accessibilityHidden(true)
+                // The greeting's mark at the web interface's size: 40 high.
+                Image("Mountain").resizable().scaledToFit().frame(width: 121, height: 40).accessibilityHidden(true)
                 Text(verbatim: "Cerea").textFont(30, .semibold).padding(.top, 6).padding(.bottom, 26)
                     .accessibilityAddTraits(.isHeader)
                 Flow(spacing: 4, alignment: .center) {

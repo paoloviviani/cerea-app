@@ -131,13 +131,10 @@ struct MessageView: View {
                     }
                 }
             }
-            if message.streaming, !held { SilenceNotice(blocks: message.blocks) }
-            if message.streaming, waitingForText {
-                HStack(spacing: 6) {
-                    LiveDot(color: .inkFaint)
-                    Text(L("Writing…")).textFont(12).foregroundStyle(Color.inkFaint)
-                }
+            if message.streaming, WorkingRidge.trails(message.blocks.map(\.ridgePart)) {
+                WorkingRidgeView(frozen: store.sampleRidge, still: store.sampleStill)
             }
+            if message.streaming, !held { SilenceNotice(blocks: message.blocks) }
         }
     }
 
@@ -146,19 +143,6 @@ struct MessageView: View {
         message.blocks.contains { block in
             if case .waiting = block { return true }
             return block.openAsk != nil
-        }
-    }
-
-    /// Nothing on screen says that more is coming.
-    private var waitingForText: Bool {
-        switch message.blocks.last {
-        case .markdown, .reasoning: false
-        case .tool(let tool): tool.state == .done || tool.state == .failed
-        case .subAgent(let agent): agent.state == .done || agent.state == .failed
-        case .waiting: false
-        case .approval(let ask): ask.status != .open && ask.status != .sending
-        case .question(let ask): ask.status != .open && ask.status != .sending
-        default: true
         }
     }
 
@@ -269,6 +253,29 @@ struct MessageView: View {
             if let other = store.chatActions.retryModel, !store.composer.models.isEmpty {
                 Menu(L("Try Again With")) { modelChoices(other) }.disabled(!store.canRevise)
             }
+        }
+    }
+}
+
+private extension BlockState {
+    var ridgePart: WorkingRidge.Part {
+        func run(_ state: RunState) -> LiveRun {
+            switch state {
+            case .running: .running
+            case .waiting: .waiting
+            case .done: .done
+            case .failed: .failed
+            }
+        }
+        return switch self {
+        case .reasoning(let thought): .reasoning(running: thought.running)
+        case .tool(let tool): .tool(run(tool.state))
+        case .subAgent(let agent): .work(run(agent.state))
+        case .task(let task): .work(run(task.state))
+        case .approval(let ask): .ask(open: ask.status == .open || ask.status == .sending)
+        case .question(let ask): .ask(open: ask.status == .open || ask.status == .sending)
+        case .compaction, .waiting: .aside
+        default: .other
         }
     }
 }
