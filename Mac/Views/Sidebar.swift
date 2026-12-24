@@ -111,8 +111,16 @@ struct SidebarView: View {
             .onAppear { if let id = store.renaming { proxy.scrollTo(id) } }
             // As key presses: a focused scroll view keeps the arrows from `onMoveCommand`.
             .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-                guard !renamingSomething, press.modifiers.isDisjoint(with: [.command, .option, .control, .shift])
+                guard !renamingSomething, press.modifiers.isDisjoint(with: [.command, .option, .control])
                 else { return .ignored }
+                // With ⇧ several chats are chosen.
+                if press.modifiers.contains(.shift) {
+                    let by = press.key == .downArrow ? 1 : -1
+                    var open: String? = nil
+                    if case .chat(let id) = store.sidebarKey { open = id }
+                    if let id = store.picked.step(by, in: store.shownChats, open: open) { proxy.scrollTo(id) }
+                    return .handled
+                }
                 store.picked.clear()
                 store.step(press.key == .downArrow ? 1 : -1)
                 switch store.sidebarKey {
@@ -450,6 +458,12 @@ private struct ChatRow: View {
         .contextMenu { menu }
         .help(chat.title)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .accessibilityAction(named: Text(picked ? L("Deselect") : L("Select"))) { choose() }
+    }
+
+    /// Chooses the row, or no longer: what ⌘-click does, without a mouse.
+    private func choose() {
+        store.picked.toggle(chat.id, open: store.page == nil && store.openHead == nil ? store.selection : nil)
     }
 
     /// A click opens; with ⌘ or ⇧ it chooses several.
@@ -463,6 +477,8 @@ private struct ChatRow: View {
     }
 
     @ViewBuilder private var menu: some View {
+        Button(picked ? L("Deselect") : L("Select")) { choose() }
+        Divider()
         if picked && store.picked.count > 1 {
             PickedChatsMenu(store: store, chats: store.pickedChats)
         } else {

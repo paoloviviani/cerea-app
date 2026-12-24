@@ -161,7 +161,8 @@ private struct ChatsList: View {
                 LazyVStack(spacing: 6) {
                     ForEach(model.rows) { summary in
                         ChatsRow(store: store, summary: summary, picked: model.picked.contains(summary.id),
-                                 click: { clicked(summary) }, open: { open(summary) }) {
+                                 click: { clicked(summary) }, open: { open(summary) },
+                                 choose: { model.picked.toggle(summary.id) }) {
                             menu(ChatRowState(summary))
                         }
                     }
@@ -230,6 +231,8 @@ private struct ChatsRow<Menus: View>: View {
     let picked: Bool
     let click: () -> Void
     let open: () -> Void
+    /// Chooses the row, or no longer: what ⌘-click does, without a mouse.
+    let choose: () -> Void
     @ViewBuilder var menu: () -> Menus
     @State private var over = false
 
@@ -282,6 +285,7 @@ private struct ChatsRow<Menus: View>: View {
         .overlay(alignment: .topTrailing) {
             Menu {
                 Button(L("Open"), action: open)
+                Button(picked ? L("Deselect") : L("Select"), action: choose)
                 menu()
             } label: {
                 Image(systemName: "ellipsis").textFont(12, .medium).foregroundStyle(Color.inkMuted)
@@ -294,9 +298,11 @@ private struct ChatsRow<Menus: View>: View {
         .onHover { over = $0 }
         .contextMenu {
             Button(L("Open"), action: open)
+            Button(picked ? L("Deselect") : L("Select"), action: choose)
             menu()
         }
         .accessibilityAddTraits(picked ? [.isSelected] : [])
+        .accessibilityAction(named: Text(picked ? L("Deselect") : L("Select")), choose)
     }
 
     /// Who said it, then the line with the words found marked.
