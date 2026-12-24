@@ -25,6 +25,12 @@ struct MacActions {
     var delete: (String) -> Void = { _ in }
     var reload: () -> Void = {}
     var loadMoreChats: () -> Void = {}
+    var regenerateTitle: (String) -> Void = { _ in }
+    /// Opens a chat at a message a search found.
+    var reveal: (String, String) -> Void = { _, _ in }
+    var deleteAllChats: () -> Void = {}
+    /// One thing done to several chats; the answer is the ids it failed for.
+    var act: (ChatAction, [String], @escaping ([String]) -> Void) -> Void = { _, _, done in done([]) }
     var search: (String) -> Void = { _ in }
     var dismissNotice: () -> Void = {}
     var openFile: (String) -> Void = { _ in }         // file or image id
@@ -221,6 +227,19 @@ final class MacStore {
     /// The chat whose title is being edited in the sidebar.
     var renaming: String? = nil
     var confirmingDelete: String? = nil
+    /// Several chats chosen in the sidebar, or none.
+    var picked = RowSelection()
+    /// The title is being edited in the row under its project, not in the list.
+    var renamingInFolder = false
+    /// Chats to delete, and chats that leave their project when archived: asked about first.
+    var deletingChats: [ChatRowState]? = nil
+    var archivingChats: [ChatRowState]? = nil
+    /// ⌘K.
+    var paletteShown = false
+    /// The tab "All Chats" is asked to open with.
+    var chatsTab: ChatsModel.Tab? = nil
+    /// A message the transcript is to scroll to, once it is there.
+    var scrollTarget: String? = nil
     /// The user message being edited in place, and its new words. Here, not in the row, which may
     /// be thrown away while scrolled out of sight.
     var editing: String? = nil
@@ -289,6 +308,7 @@ final class MacStore {
 
     func select(_ id: String?) {
         page = nil
+        picked.clear()
         leaveSession()
         // The panel belongs to the chat that started its session.
         if let beside = besideHead, beside.chatID != id { closeBeside() }
@@ -315,11 +335,7 @@ final class MacStore {
     }
 
     /// The chats as the sidebar shows them now.
-    var chatOrder: [String] {
-        ChatOrder.shown(projects: sidebar.projects.map(\.id), open: openProjects,
-                        chats: sidebar.chats.map { .init(id: $0.id, project: $0.projectID, updated: $0.updated) },
-                        found: search.isEmpty ? nil : found.map(\.id))
-    }
+    var chatOrder: [String] { shownChats }
 
     /// The arrows, and "Previous" and "Next" in the menu: chats and sessions as they are listed.
     func step(_ by: Int) {
@@ -331,8 +347,8 @@ final class MacStore {
         guard let id else { return }
         columns = .all
         if !search.isEmpty, !found.contains(where: { $0.id == id }) { search = "" }
-        if let project = sidebar.chats.first(where: { $0.id == id })?.projectID { openProjects.insert(project) }
         keyboard.wentElsewhere()
+        renamingInFolder = false
         renaming = id
     }
 

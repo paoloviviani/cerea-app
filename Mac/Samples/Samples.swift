@@ -26,7 +26,7 @@ enum Samples {
             row("agents", "Research: SQLite or Postgres for small teams", 26),
             row("question", "Plan the team offsite", 28),
             row("browser", "Book the meeting room", 30),
-            row("schedule", "Weekly status email", 75),
+            row("schedule", "Weekly status email", 75, unread: true),
             row("long", "Incident review: the slow dashboard", 100),
             row("artifacts", "Launch material", 24 * 11),
             row("old-1", "Onboarding checklist for new hires", 24 * 12),
@@ -40,8 +40,8 @@ enum Samples {
     }
 
     private static func row(_ id: String, _ title: String, _ hours: Double, mark: ChatRowState.Mark = .none,
-                            project: String? = nil) -> ChatRowState {
-        ChatRowState(id: id, title: title, projectID: project, updated: ago(hours), mark: mark)
+                            project: String? = nil, unread: Bool = false) -> ChatRowState {
+        ChatRowState(id: id, title: title, projectID: project, updated: ago(hours), mark: mark, unread: unread)
     }
 
     static let starters = [

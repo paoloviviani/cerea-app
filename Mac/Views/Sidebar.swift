@@ -1,3 +1,4 @@
+import AppKit
 import CereaCore
 import SwiftUI
 
@@ -13,9 +14,16 @@ struct SidebarView: View {
                         focus: store.focusSearch)
                 .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 8)
             content
+            if store.picked.count > 1 {
+                Divider()
+                PickedBar(store: store)
+            }
             Divider()
             AccountRow(store: store)
         }
+        // What is no longer listed is no longer chosen.
+        .onChange(of: store.sidebar.chats.map(\.id)) { _, _ in if store.search.isEmpty { store.picked.keep(only: store.sidebar.chats.map(\.id)) } }
+        .onChange(of: store.search) { _, _ in store.picked.clear() }
     }
 
     @ViewBuilder private var content: some View {
@@ -64,14 +72,23 @@ struct SidebarView: View {
                         }
                         ForEach(groups, id: \.bucket) { group in
                             SectionHeading(title: heading(group.bucket))
+                                .modifier(DropOut(store: store))
                             ForEach(group.items) { entry in
                                 switch entry {
-                                case .chat(let chat): ChatRow(store: store, chat: chat) { focusList() }
+                                case .chat(let chat):
+                                    ChatRow(store: store, chat: chat, projectBadge: projectName(chat.projectID)) { focusList() }
+                                        .modifier(DropOut(store: store))
                                 case .session(let row): SessionListRow(store: store, row: row) { focusList() }
                                 }
                             }
                         }
-                        if store.sidebar.hasMore {
+                        if store.sidebar.hasMore && store.sidebar.moreFailed {
+                            VStack(spacing: 4) {
+                                Text(L("Older chats couldn't be loaded.")).textFont(12).foregroundStyle(Color.inkFaint)
+                                Button(L("Try Again")) { store.actions.loadMoreChats() }.buttonStyle(.link).textFont(12)
+                            }
+                            .frame(maxWidth: .infinity).padding(.vertical, 8)
+                        } else if store.sidebar.hasMore {
                             // Coming into view asks for the next page.
                             ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
                                 .id(store.sidebar.chats.count)
@@ -96,6 +113,7 @@ struct SidebarView: View {
             .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                 guard !renamingSomething, press.modifiers.isDisjoint(with: [.command, .option, .control, .shift])
                 else { return .ignored }
+                store.picked.clear()
                 store.step(press.key == .downArrow ? 1 : -1)
                 switch store.sidebarKey {
                 case .chat(let id): proxy.scrollTo(id)
@@ -115,8 +133,10 @@ struct SidebarView: View {
                 }
                 return .handled
             }
+            .onExitCommand { store.picked.clear() }
             .onDeleteCommand {
                 guard !renamingSomething else { return }
+                if store.picked.count > 1 { store.deletingChats = store.pickedChats; return }
                 switch store.sidebarKey {
                 case .chat(let id): store.confirmingDelete = id
                 case .session(let ref): store.confirmingSessionDelete = ref
@@ -135,7 +155,7 @@ struct SidebarView: View {
     }
 
     private var groups: [(bucket: DayBucket, items: [SidebarEntry])] {
-        DayBucket.group(AgentSidebar.entries(chats: store.sidebar.chats.filter { $0.projectID == nil },
+        DayBucket.group(AgentSidebar.entries(chats: store.sidebar.chats,
                                              sessions: store.knownSessions),
                         date: \.updated)
     }
@@ -159,30 +179,123 @@ struct SidebarView: View {
 
     @ViewBuilder private func project(_ project: ProjectState) -> some View {
         let chats = store.sidebar.chats.filter { $0.projectID == project.id }
+        ProjectFolderRow(store: store, project: project, chats: chats)
+        if store.openProjects.contains(project.id) {
+            ForEach(chats) { ChatRow(store: store, chat: $0, indent: 22, inFolder: true) { focusList() } }
+        }
+    }
+}
+
+/// A project's row: opens and closes its chats, and takes chats dropped on it.
+private struct ProjectFolderRow: View {
+    @Bindable var store: MacStore
+    let project: ProjectState
+    let chats: [ChatRowState]
+    @State private var dropping = false
+
+    var body: some View {
         let open = store.openProjects.contains(project.id)
-        Button {
-            if open { store.openProjects.remove(project.id) } else { store.openProjects.insert(project.id) }
-        } label: {
-            HStack(spacing: 6) {
+        HStack(spacing: 0) {
+            Button { toggle(open) } label: {
                 Image(systemName: "chevron.right").textFont(9, .semibold).foregroundStyle(Color.inkFaint)
-                    .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
-                Image(systemName: "folder").textFont(13).foregroundStyle(Color.inkMuted)
-                Text(project.name).textFont(13).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 4)
-                let theirs = chats.compactMap { store.agents.chatMarks[$0.id] }
-                if !open, chats.contains(where: { $0.mark == .waiting }) || theirs.contains(.needsYou) {
-                    MarkView(mark: .waiting)
-                } else if !open, chats.contains(where: { $0.mark == .live }) || theirs.contains(.working) {
-                    MarkView(mark: .live)
-                }
+                    .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 22).frame(minHeight: 28)
+                    .contentShape(Rectangle())
             }
-            .padding(.horizontal, 6).frame(minHeight: 28)
+            .buttonStyle(.plain)
+            .accessibilityLabel(open ? L("Collapse \(project.name)") : L("Expand \(project.name)"))
+            Button {
+                // Where there are no pages the name opens and closes the folder.
+                if store.can(.project(project.id)) { store.showProject(project.id) } else { toggle(open) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder").textFont(13).foregroundStyle(Color.inkMuted)
+                    Text(project.name).textFont(13).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    let theirs = chats.compactMap { store.agents.chatMarks[$0.id] }
+                    if !open, chats.contains(where: { $0.mark == .waiting }) || theirs.contains(.needsYou) {
+                        MarkView(mark: .waiting)
+                    } else if !open, chats.contains(where: { $0.mark == .live }) || theirs.contains(.working) {
+                        MarkView(mark: .live)
+                    }
+                }
+                .padding(.trailing, 6).frame(minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(RowButtonStyle(selected: false))
-        .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
-        if open {
-            ForEach(chats) { ChatRow(store: store, chat: $0, indent: 22) { focusList() } }
+        .modifier(HoverRow(selected: store.page == .project(project.id),
+                           add: store.pages == nil ? nil : { store.newChat(inProject: project.id) }))
+        .contextMenu {
+            if store.can(.project(project.id)) {
+                Button(L("Open Project")) { store.showProject(project.id) }
+                Button(L("New Chat in Project")) { store.newChat(inProject: project.id) }
+            }
         }
+        .overlay {
+            if dropping {
+                RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).strokeBorder(Color.brandSolid, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
+        .dropDestination(for: ChatDrag.self) { drags, _ in
+            store.drop(drags.flatMap(\.ids), on: project.id)
+            return true
+        } isTargeted: { dropping = $0 }
+        .help(project.name)
+    }
+
+    private func toggle(_ open: Bool) {
+        if open { store.openProjects.remove(project.id) } else { store.openProjects.insert(project.id) }
+    }
+}
+
+/// The fill of a row that holds more than one button.
+private struct HoverRow: ViewModifier {
+    let selected: Bool
+    /// The "+" at the end of the row, shown under the pointer.
+    let add: (() -> Void)?
+    @State private var over = false
+
+    func body(content: Content) -> some View {
+        HStack(spacing: 0) {
+            content
+            if let add, over {
+                IconButton(symbol: "plus", label: L("New Chat in Project"), size: 11, action: add)
+            }
+        }
+            .background(selected ? Color.selectedFill : over ? Color.hoverFill : .clear,
+                        in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+            .onHover { over = $0 }
+    }
+}
+
+/// A project's chat dragged from its folder back to the list leaves the project.
+private struct DropOut: ViewModifier {
+    let store: MacStore
+
+    func body(content: Content) -> some View {
+        content.dropDestination(for: ChatDrag.self) { drags, _ in
+            let ids = drags.filter { !$0.fromList }.flatMap(\.ids)
+            store.drop(ids, on: nil)
+            return !ids.isEmpty
+        }
+    }
+}
+
+/// Under the list while several chats are chosen.
+private struct PickedBar: View {
+    @Bindable var store: MacStore
+
+    var body: some View {
+        let chats = store.pickedChats
+        HStack(spacing: 8) {
+            Text(L("\(String(chats.count)) selected")).textFont(12, .medium).lineLimit(1)
+            Spacer(minLength: 4)
+            IconButton(symbol: "archivebox", label: L("Archive"), size: 13) { store.archive(chats) }
+            IconButton(symbol: "trash", label: L("Delete…"), size: 13) { store.deletingChats = chats }
+            IconButton(symbol: "xmark", label: L("Clear Selection"), size: 11) { store.picked.clear() }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 6)
     }
 }
 
@@ -245,18 +358,23 @@ private struct ChatRow: View {
     @Bindable var store: MacStore
     let chat: ChatRowState
     var subtitle: String? = nil
+    /// The chat's project, where the row is not under it.
+    var projectBadge: String? = nil
     var indent: CGFloat = 0
+    var inFolder = false
     let focusList: () -> Void
     @State private var over = false
     @Environment(\.textScale) private var scale
 
-    private var selected: Bool { store.sidebarKey == .chat(chat.id) }
+    private var picked: Bool { store.picked.contains(chat.id) }
+    private var selected: Bool { store.picked.isEmpty ? store.sidebarKey == .chat(chat.id) : picked }
     /// What the sessions this chat started are doing.
     private var sessions: AgentRow.Mark { store.agents.hidden ? AgentRow.Mark.none : store.agents.chatMarks[chat.id] ?? AgentRow.Mark.none }
+    private var unread: Bool { chat.unread && store.selection != chat.id }
 
     var body: some View {
         Group {
-            if store.renaming == chat.id {
+            if store.renaming == chat.id && store.renamingInFolder == inFolder {
                 RenameField(title: chat.title, label: L("Title"), size: (13 * scale).rounded()) { commit($0) }
                     .padding(.leading, indent)
                     .frame(minHeight: 28)
@@ -264,14 +382,20 @@ private struct ChatRow: View {
                 row
             }
         }
-        .id(chat.id)
+        // The same chat can be in the list and under its project: each row has its own id.
+        .id(inFolder ? "folder/" + chat.id : chat.id)
     }
 
     private var row: some View {
-        Button { store.select(chat.id); focusList() } label: {
+        Button(action: clicked) {
             HStack(spacing: 6) {
+                if unread {
+                    Circle().fill(Color.brandSolid).frame(width: 6, height: 6)
+                        .help(L("Unread"))
+                        .accessibilityLabel(L("Unread"))
+                }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(chat.title).textFont(13, selected ? .medium : .regular).lineLimit(1).truncationMode(.tail)
+                    Text(chat.title).textFont(13, selected || unread ? .medium : .regular).lineLimit(1).truncationMode(.tail)
                         .foregroundStyle(Color.ink)
                     // The faint grey is too weak on the selected fill.
                     if let subtitle {
@@ -279,6 +403,17 @@ private struct ChatRow: View {
                     }
                 }
                 Spacer(minLength: 2)
+                if let projectBadge, !over {
+                    HStack(spacing: 2) {
+                        Image(systemName: "folder").textFont(9)
+                        Text(verbatim: projectBadge).textFont(11).lineLimit(1).truncationMode(.tail)
+                    }
+                    .foregroundStyle(selected ? Color.inkMuted : Color.inkFaint)
+                    .frame(maxWidth: 90, alignment: .trailing).fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(-1)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L("Project: \(projectBadge)"))
+                }
                 if over {
                     // Room for the menu button drawn above the row.
                     Color.clear.frame(width: 18, height: 1)
@@ -292,6 +427,10 @@ private struct ChatRow: View {
             .frame(minHeight: 28)
         }
         .buttonStyle(RowButtonStyle(selected: selected))
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            store.startRename(chat.id)
+            store.renamingInFolder = inFolder
+        })
         .overlay(alignment: .trailing) {
             if over {
                 Menu { menu } label: {
@@ -303,42 +442,42 @@ private struct ChatRow: View {
                 .accessibilityLabel(L("Chat actions"))
             }
         }
+        .draggable(ChatDrag(ids: picked ? store.pickedChats.map(\.id) : [chat.id], fromList: !inFolder)) {
+            Text(verbatim: picked && store.picked.count > 1 ? L("\(String(store.picked.count)) selected") : chat.title)
+                .textFont(12).lineLimit(1).padding(6)
+        }
         .onHover { over = $0 }
         .contextMenu { menu }
         .help(chat.title)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
-    private var menu: some View { ChatMenu(store: store, chat: chat) }
+    /// A click opens; with ⌘ or ⇧ it chooses several.
+    private func clicked() {
+        let keys = NSApp.currentEvent?.modifierFlags ?? []
+        let open = store.page == nil && store.openHead == nil ? store.selection : nil
+        if keys.contains(.command) { store.picked.toggle(chat.id, open: open) }
+        else if keys.contains(.shift) { store.picked.extend(to: chat.id, in: store.shownChats, open: open) }
+        else { store.select(chat.id) }
+        focusList()
+    }
+
+    @ViewBuilder private var menu: some View {
+        if picked && store.picked.count > 1 {
+            PickedChatsMenu(store: store, chats: store.pickedChats)
+        } else {
+            ChatMenu(store: store, chat: chat, rename: {
+                store.startRename(chat.id)
+                store.renamingInFolder = inFolder
+            })
+        }
+    }
 
     private func commit(_ title: String?) {
         guard store.renaming == chat.id else { return }
         store.renaming = nil
         let new = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !new.isEmpty, new != chat.title { store.actions.rename(chat.id, new) }
-    }
-}
-
-/// What can be done with a chat, in the sidebar and in the toolbar.
-struct ChatMenu: View {
-    let store: MacStore
-    let chat: ChatRowState
-
-    var body: some View {
-        Button(L("Rename")) { store.startRename(chat.id) }
-        if !store.sidebar.projects.isEmpty {
-            Menu(L("Move to Project")) {
-                ForEach(store.sidebar.projects) { p in
-                    Button(p.name) { store.actions.move(chat.id, p.id) }.disabled(p.id == chat.projectID)
-                }
-                if chat.projectID != nil {
-                    Divider()
-                    Button(L("Remove from Project")) { store.actions.move(chat.id, nil) }
-                }
-            }
-        }
-        Divider()
-        Button(L("Delete…"), role: .destructive) { store.confirmingDelete = chat.id }
     }
 }
 
@@ -574,6 +713,8 @@ private struct ComputersSection: View {
 private struct AccountRow: View {
     @Bindable var store: MacStore
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openURL) private var openURL
+    @State private var usage: UsageModel? = nil
 
     private var initials: String {
         let parts = store.account.name.split { $0 == " " || $0 == "." || $0 == "_" }
@@ -582,7 +723,19 @@ private struct AccountRow: View {
 
     var body: some View {
         Menu {
+            if let entry = usage?.summary, let client = store.pages?.client {
+                // A glance at the figure against its limit; the whole report is on the web.
+                Button { openURL(client.webPage("settings/usage")) } label: {
+                    if entry.nearLimit { Label(words(entry), systemImage: "exclamationmark.triangle") }
+                    else { Text(verbatim: words(entry)) }
+                }
+                Divider()
+            }
             Button(L("Settings…")) { openSettings() }
+            if let client = store.pages?.client {
+                Button(L("Open in Web Browser")) { openURL(client.webPage()) }
+                    .help(L("Administration and the rest the app does not do are in the web interface."))
+            }
             Divider()
             Button(L("Change Server…")) { store.actions.changeServer() }
             Button(L("Sign Out")) { store.actions.signOut() }
@@ -604,5 +757,25 @@ private struct AccountRow: View {
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         .padding(.horizontal, 14).padding(.vertical, 10)
         .accessibilityLabel(L("Account: \(store.account.name)"))
+        .onHover { if $0 { Task { await usage?.load() } } }
+        // Another sign-in has its own figures; what it offers is known a moment later.
+        .task(id: offeredUsage) {
+            if let pages = store.pages, usage?.context !== pages { usage = UsageModel(pages) }
+            await usage?.load()
+        }
+    }
+
+    private var offeredUsage: String {
+        guard let pages = store.pages else { return "" }
+        return "\(ObjectIdentifier(pages).hashValue) \(pages.revision) \(pages.has("usage"))"
+    }
+
+    private func words(_ entry: UsageReport.Entry) -> String {
+        func figure(_ value: Double) -> String {
+            entry.money ? value.formatted(.currency(code: entry.unit)) : value.formatted() + " " + entry.unit
+        }
+        let used = figure(entry.used ?? 0)
+        let text = if let limit = entry.limit { L("\(used) of \(figure(limit))") } else { L("\(used) spent") }
+        return entry.period.map { text + " " + $0 } ?? text
     }
 }

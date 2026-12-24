@@ -201,14 +201,10 @@ enum AgentSidebar {
         if let found {
             return found.chats.map { .chat($0.id) } + found.sessions.map { .session($0.id) }
         }
-        var out: [SidebarKey] = []
-        for project in projects where open.contains(project) {
-            out += chats.filter { $0.projectID == project }.map { .chat($0.id) }
-        }
-        let loose = chats.filter { chat in chat.projectID.map { !projects.contains($0) } ?? true }
-        let groups = DayBucket.group(entries(chats: loose, sessions: sessions, now: now), date: \.updated,
+        // A project's chats are in the list too: what its folder shows is stepped over there.
+        let groups = DayBucket.group(entries(chats: chats, sessions: sessions, now: now), date: \.updated,
                                      now: now, calendar: calendar)
-        out += groups.flatMap { $0.items.map(\.id) }
+        var out: [SidebarKey] = groups.flatMap { $0.items.map(\.id) }
         var seen = Set(out)
         for ref in tree where seen.insert(.session(ref)).inserted { out.append(.session(ref)) }
         return out

@@ -21,6 +21,7 @@ final class SampleDriver {
         typing?.cancel()
         transcripts = [:]
         store.phase = .signedIn
+        store.pages = nil
         store.connection = .online
         store.account = Samples.account
         store.sidebar = SidebarState(projects: Samples.projects, chats: Samples.chats)
@@ -46,6 +47,11 @@ final class SampleDriver {
         store.dropTargeted = false
         store.settingsTab = .general
         store.confirmingDelete = nil
+        store.picked.clear()
+        store.paletteShown = false
+        store.chatsTab = nil
+        store.deletingChats = nil
+        store.archivingChats = nil
         store.computer = Samples.computer
         store.computerActions = self
         store.computerLogOpen = false
@@ -125,6 +131,27 @@ final class SampleDriver {
             store.sidebar.chats.removeAll { $0.id == id }
             store.drafts.remove(id)
             if store.selection == id { store.select(nil) }
+        }
+        actions.reveal = { [weak self] chat, message in
+            self?.store.select(chat)
+            self?.store.scrollTarget = message
+        }
+        actions.deleteAllChats = { [weak self] in
+            self?.store.sidebar.chats = []
+            self?.store.select(nil)
+        }
+        actions.regenerateTitle = { [weak self] id in self?.chat(id) { $0.title = "A new title for this chat" } }
+        actions.act = { [weak self] action, ids, done in
+            guard let self else { return }
+            for id in ids {
+                switch action {
+                case .archive, .delete: store.sidebar.chats.removeAll { $0.id == id }
+                case .unarchive: break
+                case .move(let project): chat(id) { $0.projectID = project }
+                }
+            }
+            if let open = store.selection, action == .delete, ids.contains(open) { store.select(nil) }
+            done([])
         }
         actions.reload = { [weak self] in
             self?.store.connection = .online

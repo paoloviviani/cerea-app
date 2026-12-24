@@ -72,6 +72,10 @@ public struct LiveChatRow: Identifiable, Equatable, Sendable {
     public var projectID: String?
     public var updated: Date?
     public var mark: Mark = .none
+    /// A reply the user has not seen, such as a scheduled run's.
+    public var unread = false
+    /// The user typed the title: it is not written again.
+    public var titleByUser = false
 }
 
 public struct LiveSidebar: Equatable, Sendable {
@@ -79,6 +83,8 @@ public struct LiveSidebar: Equatable, Sendable {
     public var projects: [LiveProject] = []
     public var chats: [LiveChatRow] = []
     public var hasMore = false
+    /// The older ones could not be read: asked for again with a button.
+    public var moreFailed = false
     /// The server's answer to `searchText`; nil while there is no search or no answer yet.
     public var results: [LiveChatRow]? = nil
 }
@@ -327,6 +333,7 @@ public enum LiveProblem: Equatable, Sendable {
 public struct LiveNotice: Equatable, Sendable {
     public enum What: Equatable, Sendable {
         case rename, move, delete, answer, stop, open, download, attach, model, connector, search, chatDeleted
+        case archive, retitle
     }
     /// New with each notice.
     public var id: Int

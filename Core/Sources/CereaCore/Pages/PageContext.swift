@@ -14,8 +14,10 @@ public final class PageContext {
     public internal(set) var limits: Me.Limits?
     /// The step after 0.97.0: projects, knowledge, tools and the rest have calls of their own from it on.
     public internal(set) var revision = 0
+    /// Raised when chats were changed, here or elsewhere: a page that lists them reads again.
+    public internal(set) var chatsRevision = 0
     @ObservationIgnored public private(set) var closed = false
-    @ObservationIgnored private weak var engine: ChatEngine?
+    @ObservationIgnored weak var engine: ChatEngine?
 
     init(client: CereaClient, engine: ChatEngine?) {
         self.client = client; self.engine = engine
@@ -24,6 +26,11 @@ public final class PageContext {
     func close() { closed = true }
 
     public func has(_ feature: String) -> Bool { features[feature] == true }
+
+    /// As from the sidebar, which follows at once. Returns the ids it failed for.
+    public func act(_ action: ChatAction, on ids: [String]) async -> [String] {
+        await engine?.act(action, on: ids) ?? ids
+    }
 
     /// Runs a request. Nil when the account is gone or the task was cancelled: then nothing is shown.
     public func attempt<T: Sendable>(_ body: () async throws -> T) async -> Result<T, LiveProblem>? {
@@ -99,6 +106,8 @@ public final class ListModel<Item: Decodable & Sendable> {
     @ObservationIgnored private let fetch: @Sendable (String?) async throws -> Page<Item>
     @ObservationIgnored private var cursor: String?
     @ObservationIgnored private var reads = 0
+    /// Filled by hand, for pictures: nothing is read.
+    @ObservationIgnored private var fixed = false
 
     public init(_ context: PageContext, fetch: @escaping @Sendable (String?) async throws -> Page<Item>) {
         self.context = context; self.fetch = fetch
@@ -106,6 +115,7 @@ public final class ListModel<Item: Decodable & Sendable> {
 
     /// The first page, anew. What is shown stays until it is there.
     public func load() async {
+        guard !fixed else { return }
         reads += 1
         let read = reads
         if case .failed = phase { phase = .loading }
@@ -122,6 +132,16 @@ public final class ListModel<Item: Decodable & Sendable> {
             if phase != .loaded { phase = .failed(problem) }
         }
     }
+
+    #if DEBUG
+    /// Filled by hand, for pictures.
+    public func fill(_ items: [Item], phase: ListPhase = .loaded, hasMore: Bool = false) {
+        fixed = true
+        self.items = items
+        self.phase = phase
+        self.hasMore = hasMore
+    }
+    #endif
 
     public func more() async {
         guard hasMore, !readingMore, let from = cursor else { return }

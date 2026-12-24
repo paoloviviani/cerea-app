@@ -4,6 +4,7 @@ import Foundation
 /// The pages of the window besides a chat and a session, as the web interface has them.
 enum AppPage: Hashable {
     case chats
+    case projects
     case project(String)
     case tools(ToolPage)
     case resources(ResourcePage)
@@ -20,7 +21,8 @@ extension AppPage {
     /// Each page adds itself here once it works.
     @MainActor func available(_ context: PageContext) -> Bool {
         switch self {
-        case .chats, .project, .tools, .resources: false
+        case .chats, .projects, .project: true
+        case .tools, .resources: false
         }
     }
 }

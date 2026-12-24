@@ -31,6 +31,11 @@ public struct Project: Decodable, Hashable, Sendable, Identifiable {
     public var name: String
     public var shared: Bool?
     public var role: String?
+    // Revision 2 and newer.
+    public var description: String?
+    public var conversationCount: Int?
+    public var knowledgeBaseIds: [String]?
+    public var indexPastChats: Bool?
 }
 
 public struct Connector: Decodable, Hashable, Sendable, Identifiable {

@@ -27,6 +27,7 @@ final class Account {
     var rows: [ConversationSummary] = []
     var listPhase = LiveListPhase.loading
     var hasMore = false
+    var moreFailed = false
     var listRefreshing = false
     var listAgain = false
     var searchText = ""
@@ -161,10 +162,7 @@ final class Account {
             settings = found
             changed()
         }
-        if case .success(let page) = await attempt({ try await self.all { try await self.client.projects(cursor: $0) } }) {
-            projects = page
-            changed()
-        }
+        await readProjects()
         if case .success(let page) = await attempt({ try await self.all { try await self.client.connectors(cursor: $0) } }) {
             connectors = page
             changed()
@@ -238,7 +236,10 @@ final class Account {
                 listAgain = false
                 switch await attempt({ try await self.pager.refresh() }) {
                 case .success(let items):
-                    rows = listed(items)
+                    let now = listed(items)
+                    // What another page of the window lists is read again when this list moved.
+                    if listPhase == .loaded, now != rows { pages.chatsRevision += 1 }
+                    rows = now
                     hasMore = await pager.hasMore
                     listPhase = .loaded
                 case .failure(let error):
@@ -261,13 +262,16 @@ final class Account {
     func loadMoreChats() {
         guard hasMore, !listRefreshing else { return }
         listRefreshing = true
+        if moreFailed { moreFailed = false; changed() }
         Task { [weak self] in
             guard let self else { return }
             switch await attempt({ try await self.pager.loadMore() }) {
             case .success(let items):
                 rows = listed(items)
                 hasMore = await pager.hasMore
-            case .failure(let error): _ = engine.problem(error)
+            case .failure(let error):
+                _ = engine.problem(error)
+                moreFailed = true
             case nil: return
             }
             listRefreshing = false
@@ -341,6 +345,7 @@ final class Account {
             refreshApprovals(notify: open ? approval.id : nil)
             if approval.conversationId == openID, let chat = chats[approval.conversationId] { refresh(chat) }
         case .conversation(let id, let change):
+            pages.chatsRevision += 1
             if change.known == .deleted {
                 rows.removeAll { $0.id == id }
                 searchResults?.removeAll { $0.id == id }

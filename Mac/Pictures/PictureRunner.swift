@@ -18,7 +18,7 @@ enum PictureRunner {
         return URL(fileURLWithPath: arguments[i + 1], isDirectory: true)
     }
 
-    private struct Shot {
+    struct Shot {
         let name: String
         var both = true          // also at the minimum size
         var settle = 0.9
@@ -121,7 +121,7 @@ enum PictureRunner {
         }),
     ]
 
-    private static let shots: [Shot] = chatShots + agentShots + fileShots
+    private static let shots: [Shot] = chatShots + agentShots + fileShots + navShots
 
     /// The panel of the chat that made one of each.
     private static func panel(_ content: PanelContent?) -> (MacStore) -> Void {
