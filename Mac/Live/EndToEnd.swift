@@ -563,14 +563,9 @@ private struct Walk {
             store.transcript.chat == store.selection && store.transcript.phase == .ready
         }
         try await stays("choosing a chat leaves the keyboard in the sidebar") { !inComposer }
-        let order = store.chatOrder
-        let down = order.firstIndex(of: clicked ?? "").map { $0 + 1 < order.count } ?? false
-        press(down ? 125 : 126, down ? "\u{F701}" : "\u{F700}", [.numericPad, .function])
-        await pause(3)
-        print("e2e: PROBE arrow moved \(store.selection != clicked), \(keyboardNow), list \(order.prefix(3)) clicked \(clicked ?? "-")")
+        // Return renames only while the list has the keyboard.
         press(36, "\r")
-        await pause(3)
-        print("e2e: PROBE return renames \(store.renaming ?? "none"), \(keyboardNow)")
+        try await wait("Return in the sidebar renames the chat") { store.renaming == clicked }
         store.renaming = nil
         await pause(1)
         press(45, "n", .command)
@@ -596,13 +591,16 @@ private struct Walk {
         try await stays("rename keeps the keyboard when a chat is shown") { renaming && store.renaming == main }
         store.renaming = nil
 
-        store.shownArtifact = ArtifactState(id: "keys", title: "Notes", kind: "code", content: "one\ntwo\n")
-        try await wait("a sheet has the keyboard") { window?.attachedSheet != nil && NSApp.keyWindow === window?.attachedSheet }
-        store.newChat()
+        // A new request for the message field while a sheet is open.
         try await shown(main)
-        try await stays("the sheet keeps the keyboard while chats change") { NSApp.keyWindow === window?.attachedSheet }
+        store.shownArtifact = ArtifactState(id: "keys", title: "Notes", kind: "code", content: "one\ntwo\n")
+        var sheetHasKeyboard: Bool { window?.attachedSheet != nil && NSApp.keyWindow === window?.attachedSheet }
+        try await wait("a sheet has the keyboard") { sheetHasKeyboard }
+        store.focusComposer += 1
+        try await stays("the sheet keeps the keyboard when the message field is asked for") { sheetHasKeyboard }
         store.shownArtifact = nil
         try await wait("the sheet is closed") { window?.attachedSheet == nil }
+        try await composerHasKeyboard("after the sheet")
     }
 
     /// The second run: signed in, on the chat left open, with what was typed.
