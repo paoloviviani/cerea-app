@@ -385,7 +385,7 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
         scrollToEnd()
     }
 
-    @objc func selectAll(_ sender: Any?) {
+    override func selectAll(_ sender: Any?) {
         selection = ((0, 0), (connection.screen.lineCount - 1, connection.screen.columns - 1))
         needsDisplay = true
     }

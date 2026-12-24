@@ -22,7 +22,7 @@ struct FilesPanel: View {
 
     var body: some View {
         let model = model
-        FilesView(store: store, model: model, abilities: computer.abilities, ref: ref)
+        WorkspaceFilesView(store: store, model: model, abilities: computer.abilities, ref: ref)
             .id(computer.id + "/" + folderID)
             .task(id: computer.id + "/" + folderID) {
                 await model.refresh()
@@ -33,7 +33,7 @@ struct FilesPanel: View {
 
 private enum FilesSide: Equatable { case tree, search }
 
-private struct FilesView: View {
+private struct WorkspaceFilesView: View {
     let store: MacStore
     let model: CodeFilesModel
     let abilities: ComputerAbilities
