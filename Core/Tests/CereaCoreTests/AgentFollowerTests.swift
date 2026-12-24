@@ -55,6 +55,7 @@ final class AgentFollowerTests: APITestCase {
         let shown = Box<[String]>()
         let follower = AgentFollower(client: client, ref: ref, pacing: time.pacing)
         let reading = Task { for await state in follower.states() where state.fold.loaded { shown.add(state.fold.texts) } }
+        while connections.value == 0 { try await Task.sleep(nanoseconds: 5_000_000) }
         // Five waits of 15 seconds: still the first connection.
         for _ in 0..<5 {
             await time.waitForSleeper { $0 == 15 }
