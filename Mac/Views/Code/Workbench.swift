@@ -33,6 +33,10 @@ struct SessionWorkbench: View {
         if store.pages != nil, let computer, computer.abilities.files, !session.workspaceID.isEmpty {
             tabs.append(.files)
         }
+        if store.pages != nil, let computer, computer.abilities.terminal, !session.readOnly,
+           !session.workspaceID.isEmpty {
+            tabs.append(.terminal)
+        }
         if store.pages != nil { tabs.append(.artifacts) }
         return tabs
     }
@@ -89,7 +93,14 @@ struct SessionWorkbench: View {
         case .artifacts:
             if let context = store.pages { ArtifactsPanel(store: store, context: context, ref: session.ref) }
         case .terminal:
-            EmptyView()
+            if let context = store.pages, let computer {
+                if computer.status == .online {
+                    TerminalsPanel(store: store, context: context, computer: computer, folderID: session.workspaceID)
+                } else {
+                    PlaceholderView(symbol: "desktopcomputer", title: L("The computer is not reachable"),
+                                    detail: L("Terminals need the computer online."))
+                }
+            }
         }
     }
 }
