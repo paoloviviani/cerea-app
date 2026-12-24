@@ -5,7 +5,7 @@ Native (SwiftUI/AppKit), for chat. The only web view is the sealed one for HTML 
 separate target.
 
 ## How it fits together
-- `Core/` (CereaCore): no UI. API client, reply folding, sign-in. Tests on Linux.
+- `Core/` (CereaCore): no UI. API client, reply folding, sign-in. Tests run on Linux and macOS.
 - `Mac/`: the new Mac app's screens. Views take plain value types ("view state", in Mac/State) and closures. They
   never see an API type. Sample data in Mac/Samples fills every screen without a server.
 - `Core/Sources/CereaCore/Live/ChatEngine` holds the state of the app as plain values; `Mac/Live` maps it
@@ -46,7 +46,7 @@ UI text: short, user-side, says "users" not "people", no marketing.
 - `Mac/Samples`: sample data with the hard cases, and `SampleDriver`, which answers the actions.
 - `Mac/Views`: the screens. The whole transcript is behind `TranscriptView`, so a renderer on one `NSTextView`
   can replace it after measurements on a real Mac. Text is selectable within a block, not across blocks.
-- Pure decisions live in `Core/Sources/CereaCore/Screen` with Linux tests: day headings, stick to bottom,
+- Pure decisions live in `Core/Sources/CereaCore/Screen` with tests: day headings, stick to bottom,
   drafts, reading direction, syntax colouring, list and quote grouping.
 - Strings go through `L("…")`; `scripts/strings.py` keeps `Mac/Localizable.xcstrings` in step (CI checks it).
 

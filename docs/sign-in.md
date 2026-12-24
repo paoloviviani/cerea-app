@@ -104,8 +104,8 @@ When signing out, the app cancels an open `LoopbackReturn` or web sign-in window
   link, which gives `renewalNotPossible`. The user may close that page instead, so the app still needs
   its own timeout and a way to cancel, then sign in without `renewing`. `start(renewing:)` already
   leaves the id out when it knows the sign-in has ended.
-- Not covered by the Linux tests: anything on Apple systems (Apple's `URLSession`, the backup
-  exclusion, a private scheme through `ASWebAuthenticationSession`).
+- The tests run on Linux and macOS. Not covered by them: the backup exclusion, a private scheme
+  through `ASWebAuthenticationSession`.
 
 ## Trying it against a server
 

@@ -76,7 +76,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Cerea
-        # Electron's app is org.cerea.desktop; this one stays apart while both exist.
+        # Differs from Cerea's desktop app, org.cerea.desktop.
         PRODUCT_BUNDLE_IDENTIFIER: $(CEREA_BUNDLE_PREFIX).native
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # No sandbox: the app is to start helper programs.

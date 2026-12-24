@@ -6,8 +6,8 @@
 //
 // The app under test sits behind a small TCP proxy, so that a test can cut every open connection.
 // A second server runs behind a TLS proxy with a self-signed certificate, which `swap` replaces.
-// A control address lets the Swift test seed data and start a reply through the web's own routes,
-// since API v3 cannot send yet. Only processes started here are stopped.
+// A control address lets the Swift test seed data and start a reply through the web's own routes.
+// Only processes started here are stopped.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createServer as tlsServer } from "node:tls";

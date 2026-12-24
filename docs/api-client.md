@@ -79,7 +79,7 @@ it is.
 ## The app on top of it
 
 `Live/ChatEngine` owns the sign-in, client, feed, open chat, followers and sends, and gives the
-screens a `LiveState` of plain values. It is platform-free and tested on Linux, against the fake
+screens a `LiveState` of plain values. It is platform-free and tested on Linux and macOS, against the fake
 server and (`LiveRealTests`) a real one. `Mac/Live` maps it to the screens and does what needs the
 system.
 
@@ -104,6 +104,5 @@ Against a real Cerea: build a checkout of it (`npm ci && npm run build`), copy
 e2e stand-ins (database, model, sign-in provider), seeds chats through the web's routes and runs
 `APIRealTests`. `CHROMIUM` and `SWIFT` say where those are.
 
-Not covered by these tests, which run on Linux only: Apple's `URLSession` (the delegate streaming in
-`StreamTransport`, HEAD, range and 304 answers), behaviour over sleep and network changes, HTTP/2
-and a proxy that buffers events.
+These tests run on Linux and macOS. Not covered by them: behaviour over sleep and network changes,
+HTTP/2 and a proxy that buffers events.
