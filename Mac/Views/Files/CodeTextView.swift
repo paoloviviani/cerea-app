@@ -14,6 +14,8 @@ struct CodeTextView: NSViewRepresentable {
     var selected: ((CodeSelection?) -> Void)? = nil
     /// Scrolls to this line, from 1; the count makes the same line asked twice scroll twice.
     var goTo: (line: Int, count: Int)? = nil
+    /// The text is being written: while it grows, its end stays in view.
+    var following = false
     @Environment(\.textScale) private var scale
 
     final class Holder: NSObject, NSTextViewDelegate {
@@ -94,6 +96,9 @@ struct CodeTextView: NSViewRepresentable {
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticTextReplacementEnabled = false
         view.isAutomaticSpellingCorrectionEnabled = false
+        view.isAutomaticLinkDetectionEnabled = false
+        view.isAutomaticDataDetectionEnabled = false
+        view.isAutomaticTextCompletionEnabled = false
         view.isContinuousSpellCheckingEnabled = false
         view.smartInsertDeleteEnabled = false
         view.isRichText = false
@@ -134,7 +139,8 @@ struct CodeTextView: NSViewRepresentable {
         view.setAccessibilityLabel(edit == nil ? L("Source") : L("Editor"))
         defer { go(view, holder) }
         guard holder.shown != text || holder.language != language || holder.scale != scale else { return }
-        let grew = edit == nil && (holder.shown.map { !$0.isEmpty && text.hasPrefix($0) } ?? false)
+        let grew = following && (holder.shown.map { !$0.isEmpty && text != $0 && text.hasPrefix($0) } ?? false)
+        let new = holder.shown == nil
         holder.shown = text
         holder.language = language
         holder.scale = scale
@@ -149,7 +155,13 @@ struct CodeTextView: NSViewRepresentable {
         view.undoManager?.removeAllActions()
         if let ruler = scroll.verticalRulerView as? LineNumbers { ruler.reset(size: size) }
         // While it is written, the end stays in view.
-        if grew { view.scrollToEndOfDocument(nil) }
+        if grew {
+            view.scrollToEndOfDocument(nil)
+        } else if new {
+            // A text just put there is read from its start.
+            view.setSelectedRange(NSRange(location: 0, length: 0))
+            view.scrollToBeginningOfDocument(nil)
+        }
     }
 
     private func go(_ view: NSTextView, _ holder: Holder) {
