@@ -224,6 +224,8 @@ struct MacCommands: Commands {
         }
         CommandGroup(after: .textEditing) {
             Button(L("Search Chats")) { show { store.showSearch() } }.keyboardShortcut("f").disabled(!signedIn)
+            Button(L("Jump To…")) { show { store.paletteShown.toggle() } }.keyboardShortcut("k")
+                .disabled(!signedIn || store.agents.start != nil)
         }
         CommandGroup(before: .toolbar) {
             Button(L("Reload")) { store.actions.reload(); store.agentsActions?.reload() }

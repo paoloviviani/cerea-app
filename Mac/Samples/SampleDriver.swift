@@ -43,6 +43,8 @@ final class SampleDriver {
         store.settingsTab = .general
         store.confirmingDelete = nil
         store.picked.clear()
+        store.paletteShown = false
+        store.chatsTab = nil
         store.deletingChats = nil
         store.archivingChats = nil
         store.computer = Samples.computer

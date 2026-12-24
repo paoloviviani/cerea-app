@@ -207,6 +207,10 @@ final class MacStore {
     /// Chats to delete, and chats that leave their project when archived: asked about first.
     var deletingChats: [ChatRowState]? = nil
     var archivingChats: [ChatRowState]? = nil
+    /// ⌘K.
+    var paletteShown = false
+    /// The tab "All Chats" is asked to open with.
+    var chatsTab: ChatsModel.Tab? = nil
     /// A message the transcript is to scroll to, once it is there.
     var scrollTarget: String? = nil
     /// The user message being edited in place, and its new words. Here, not in the row, which may

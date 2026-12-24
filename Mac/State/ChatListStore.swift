@@ -17,6 +17,16 @@ extension MacStore {
         return listed.filter { picked.contains($0.id) }
     }
 
+    /// The project's page, or its folder in the sidebar where there is no page.
+    func showProject(_ id: String) {
+        if can(.project(id)) {
+            page = .project(id)
+        } else {
+            columns = .all
+            openProjects.insert(id)
+        }
+    }
+
     /// Asks first where a chat would leave its project.
     func archive(_ chats: [ChatRowState]) {
         if chats.contains(where: { $0.projectID != nil }) { archivingChats = chats }

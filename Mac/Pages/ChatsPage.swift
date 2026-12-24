@@ -19,7 +19,15 @@ struct ChatsPage: View {
             if let fill = PageSamples.chats, let model { fill(model) }
             #endif
             await model?.open()
+            await showAskedTab()
         }
+        .onChange(of: store.chatsTab) { _, _ in Task { await showAskedTab() } }
+    }
+
+    private func showAskedTab() async {
+        guard let tab = store.chatsTab, let model else { return }
+        store.chatsTab = nil
+        await model.show(tab)
     }
 }
 

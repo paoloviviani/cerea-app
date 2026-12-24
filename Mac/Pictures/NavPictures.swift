@@ -40,6 +40,10 @@ extension PictureRunner {
             store.sidebar.hasMore = true
             store.sidebar.moreFailed = true
         },
+        Shot(name: "143-jump-to", settle: 1.4, sheet: true) { store in
+            store.select("markdown")
+            store.paletteShown = true
+        },
     ]
 }
 #endif
