@@ -63,7 +63,7 @@ jobs:
           status=0
           xcodebuild -project CereaPad.xcodeproj -scheme CereaMacTests -destination 'platform=macOS' \
               -derivedDataPath build/seal test > logs/seal.log 2>&1 || status=$?
-          grep -E '^seal:|error:|^Test Case|Executed|TEST FAILED|TEST SUCCEEDED' logs/seal.log | sed "s|$PWD/||" | head -100
+          grep -E '^seal:|: error: |^Test Case|Executed|TEST FAILED|TEST SUCCEEDED' logs/seal.log | sed "s|$PWD/||" | head -100
           exit $status
       # Every screen and state of the Mac app, drawn by the app itself with sample data.
       - name: Pictures

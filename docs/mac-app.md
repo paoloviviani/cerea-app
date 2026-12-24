@@ -11,7 +11,8 @@ separate target.
 - `Core/Sources/CereaCore/Live/ChatEngine` holds the state of the app as plain values; `Mac/Live` maps it
   one to one to view state and does what needs the Mac (browser, files, notifications, sleep, network).
   Sample data is used only for `--pictures`.
-- `Shared/SealedWebView.swift` shows HTML artifacts (and is what the trial app tests).
+- `Shared/SealedWebView.swift` shows HTML artifacts (and is what the trial app tests). `MacTests/` loads hostile
+  pages in it on the Mac job, with listeners on the same computer.
 - A self-signed certificate: the system's check runs first; only when it fails is the user shown the
   SHA-256 fingerprint. Trust is for that certificate at that host and port, kept in `certificates.json`
   (0600, beside the tokens); another certificate there is refused. The screen says why the system refused it.
