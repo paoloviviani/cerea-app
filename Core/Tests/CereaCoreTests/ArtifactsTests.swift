@@ -364,6 +364,11 @@ final class ArtifactsTests: XCTestCase {
         items.elsewhere = ChatItems.identifiers(in: [shared, other, shown], outside: ["m1", "m3"])
         XCTAssertFalse(items.numbersMatch("a"))
         XCTAssertTrue(items.numbersMatch("b"))
+        // The server refuses every save where another branch holds the same one.
+        XCTAssertNil(items.editable("a"))
+        XCTAssertTrue(items.heldElsewhere("a"))
+        XCTAssertNotNil(items.editable("b"))
+        XCTAssertFalse(items.heldElsewhere("b"))
         items.whole = false
         XCTAssertFalse(items.numbersMatch("b"))
     }

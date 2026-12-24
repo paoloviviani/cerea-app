@@ -7,9 +7,20 @@ extension ChatItems {
         return order[at + offset]
     }
 
-    /// The last version of an artifact that is not deleted or being written, to edit on.
+    /// The last version of an artifact that is not deleted or being written, to edit on. None for one
+    /// that another branch holds too: the server refuses every save there.
     public func editable(_ identifier: String) -> ArtifactVersion? {
-        guard whole, let latest = artifact(identifier)?.latest, latest.complete, !latest.deleted, !latest.partial,
+        guard numbersMatch(identifier) else { return nil }
+        return editableVersion(identifier)
+    }
+
+    /// It could be edited but for another branch of the chat.
+    public func heldElsewhere(_ identifier: String) -> Bool {
+        whole && elsewhere.contains(identifier) && editableVersion(identifier) != nil
+    }
+
+    private func editableVersion(_ identifier: String) -> ArtifactVersion? {
+        guard let latest = artifact(identifier)?.latest, latest.complete, !latest.deleted, !latest.partial,
               latest.type == .markdown || latest.type == .table else { return nil }
         return latest
     }
