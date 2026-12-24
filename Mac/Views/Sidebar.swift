@@ -44,7 +44,7 @@ struct SidebarView: View {
                                 .frame(maxWidth: .infinity).padding(.top, 24).padding(.horizontal, 8)
                         }
                         ForEach(store.found) { chat in
-                            ChatRow(store: store, chat: chat, subtitle: projectName(chat.projectID)) { listFocused = true }
+                            ChatRow(store: store, chat: chat, subtitle: projectName(chat.projectID)) { focusList() }
                         }
                     } else {
                         if !store.sidebar.projects.isEmpty {
@@ -53,7 +53,7 @@ struct SidebarView: View {
                         }
                         ForEach(groups, id: \.bucket) { group in
                             SectionHeading(title: heading(group.bucket))
-                            ForEach(group.items) { ChatRow(store: store, chat: $0) { listFocused = true } }
+                            ForEach(group.items) { ChatRow(store: store, chat: $0) { focusList() } }
                         }
                         if store.sidebar.hasMore {
                             // Coming into view asks for the next page.
@@ -83,6 +83,12 @@ struct SidebarView: View {
             }
             .onDeleteCommand { if store.renaming == nil { store.confirmingDelete = store.selection } }
         }
+    }
+
+    /// A chat was chosen: the keyboard stays with the list.
+    private func focusList() {
+        store.keyboard.wentElsewhere()
+        listFocused = true
     }
 
     private var groups: [(bucket: DayBucket, items: [ChatRowState])] {
@@ -126,7 +132,7 @@ struct SidebarView: View {
         .buttonStyle(RowButtonStyle(selected: false))
         .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
         if open {
-            ForEach(chats) { ChatRow(store: store, chat: $0, indent: 22) { listFocused = true } }
+            ForEach(chats) { ChatRow(store: store, chat: $0, indent: 22) { focusList() } }
         }
     }
 }

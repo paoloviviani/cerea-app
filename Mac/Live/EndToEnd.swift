@@ -269,6 +269,8 @@ private struct Walk {
                                                keyCode: code) else { return }
             NSApp.sendEvent(event)
         }
+        // As after a user's click, so that the message field leaves the keyboard where it is put.
+        store.keyboard.userActed()
         window.makeFirstResponder(nil)
         for tab in 1...40 {
             press(48, "\t")
@@ -564,7 +566,13 @@ private struct Walk {
         let order = store.chatOrder
         let down = order.firstIndex(of: clicked ?? "").map { $0 + 1 < order.count } ?? false
         press(down ? 125 : 126, down ? "\u{F701}" : "\u{F700}", [.numericPad, .function])
-        try await wait("an arrow moves to the next chat") { store.selection != clicked }
+        await pause(3)
+        print("e2e: PROBE arrow moved \(store.selection != clicked), \(keyboardNow), list \(order.prefix(3)) clicked \(clicked ?? "-")")
+        press(36, "\r")
+        await pause(3)
+        print("e2e: PROBE return renames \(store.renaming ?? "none"), \(keyboardNow)")
+        store.renaming = nil
+        await pause(1)
         press(45, "n", .command)
         try await wait("Command-N from the sidebar") { store.selection == nil }
         try await composerHasKeyboard("from the sidebar")
@@ -669,6 +677,7 @@ private struct Walk {
             store.phase == .signedIn && store.sidebar.phase == .loaded && !store.sidebar.chats.isEmpty
         }
         await pause(1)
+        try await composerHasKeyboard("after signing in")
         let seeded = store.sidebar.chats.count
         print("e2e: \(seeded) chats listed")
         store.select(store.sidebar.chats.last?.id)

@@ -30,6 +30,11 @@ struct CereaMacApp: App {
         live = LiveDriver(store: store, system: LiveSystem())
         #endif
         _store = State(initialValue: store)
+        // The first key or click ends the time in which the window's own choice doesn't count.
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
+            MainActor.assumeIsolated { store.keyboard.userActed() }
+            return event
+        }
     }
 
     var body: some Scene {

@@ -1,4 +1,5 @@
 import AppKit
+import CereaCore
 import SwiftUI
 
 /// The message field: grows with its text, sends on Return, takes files and pictures.
@@ -11,6 +12,7 @@ struct ComposerTextView: NSViewRepresentable {
     /// A new request to take the keyboard, when it is larger than the last one answered.
     var focus: Int
     var served: Int
+    var store: MacStore
     var onFocus: (Int) -> Void
     var onSend: () -> Void
     var onFiles: ([URL]) -> Void
@@ -23,6 +25,7 @@ struct ComposerTextView: NSViewRepresentable {
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         let view = TextView(frame: .zero)
+        view.store = store
         view.delegate = context.coordinator
         view.isRichText = false
         view.allowsUndo = true
@@ -68,7 +71,9 @@ struct ComposerTextView: NSViewRepresentable {
         }
         if focus > served {
             DispatchQueue.main.async {
-                view.window?.makeFirstResponder(view)
+                // A field on its way out leaves the request to the next one.
+                guard view.window != nil else { return }
+                view.takeKeyboard()
                 onFocus(focus)
             }
         }
@@ -117,17 +122,35 @@ struct ComposerTextView: NSViewRepresentable {
         var onFiles: ([URL]) -> Void = { _ in }
         var onPicture: (Data, String) -> Void = { _, _ in }
         var onResize: () -> Void = {}
+        weak var store: MacStore?
+        private var moves: NSKeyValueObservation?
 
-        /// Ready to type in, unless something else has the keyboard (the sidebar, the search). Asked
-        /// again shortly after: the composer this one replaces may still hold it.
+        func takeKeyboard() {
+            if window?.makeFirstResponder(self) == true { store?.keyboard.taken() }
+        }
+
+        /// Ready to type in when the store's `ComposerKeyboard` says so: asked when the field comes
+        /// into the window, and when the keyboard moves (the window picks a button at times).
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            for delay in [0, 0.4] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                    guard let self, let window, window.firstResponder == nil || window.firstResponder === window else { return }
-                    window.makeFirstResponder(self)
-                }
+            moves = window?.observe(\.firstResponder) { [weak self] _, _ in
+                DispatchQueue.main.async { self?.claim(appearing: false) }
             }
+            DispatchQueue.main.async { [weak self] in self?.claim(appearing: true) }
+        }
+
+        private func claim(appearing: Bool) {
+            guard let store, let window, window.firstResponder !== self else { return }
+            // After a move: never from another message field (the two would take turns), and not
+            // while VoiceOver is on, which moves the keyboard without a key or click.
+            if !appearing && (window.firstResponder is TextView || NSWorkspace.shared.isVoiceOverEnabled) { return }
+            let free = window.firstResponder == nil || window.firstResponder === window
+            if appearing ? store.keyboard.takesOnAppearing(free: free) : store.keyboard.takesAfterMove { takeKeyboard() }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil, let window { store?.keyboard.fieldLeft(focused: window.firstResponder === self) }
+            super.viewWillMove(toWindow: newWindow)
         }
 
         override func setFrameSize(_ newSize: NSSize) {

@@ -28,7 +28,8 @@ The `e2e` job builds the app and Cerea's `main` on the Mac runner, starts it wit
 (`scripts/real-server/run.mjs`) and runs the debug app with `--e2e` (see `Mac/Live/EndToEnd.swift`), which
 walks through it and pictures its window (artifact `e2e`): sign-in, streaming, failures, a question, an
 artifact, offline, edit, try again, versions, rename, projects, search, an attached file, delete, tool
-approvals, then a second launch that must start signed in on the same chat, and a third against a
+approvals, then relaunches that must start signed in on the same chat (two check where the keyboard goes,
+with macOS keyboard navigation on and off), and one against a
 self-signed HTTPS proxy (asked, trusted, a streaming reply, then the certificate is swapped and refused).
 The `package` job uploads `Cerea-arm64.zip` and `Cerea-x86_64.zip`, signed ad hoc: after unzipping,
 macOS asks to allow it in System Settings, Privacy & Security, the first time. Release builds have no
@@ -63,5 +64,9 @@ question, and a run that sticks there still passes, without `29-delete`.
 - What an approval shows is plain text through `PlainText.visible`: no Markdown, nothing cut.
 - The transcript stops following only on a user's scroll (`StickToBottom`); content that grows while no
   reply is written, such as an opened fold, stays put.
+- The message field takes the keyboard at launch, after sign-in and for New Chat and other commands, never
+  from the search, a rename or a chat chosen in the sidebar. With macOS "Keyboard navigation" on the window
+  gives the keyboard to a button on its own, so until the first key or click whatever has it doesn't count
+  (`ComposerKeyboard`).
 - What is typed, chosen or unfolded lives in `MacStore`, not in rows of a lazy list.
 - What is built for a finished message is kept (`TranscriptCache`): only what changes is built again.
