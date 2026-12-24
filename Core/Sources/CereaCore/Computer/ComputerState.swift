@@ -71,6 +71,10 @@ public struct ComputerState: Equatable, Sendable {
         case signInAgain
         case pairingFailed(String)
         case takeOverFailed(String)
+        /// This computer was removed or revoked on the server. The phase is `notConnected`: connect again.
+        case removed
+        /// The pairing another app made here belongs to another account; this app makes its own.
+        case otherAccount
         case folder(String)
         case connector(String)
         case other
@@ -116,6 +120,8 @@ public protocol ComputerActions: AnyObject {
     func setFoldersOn(_ on: Bool)
     func setConnector(_ id: String, enabled: Bool)
     func signInConnector(_ id: String)
+    /// Stops waiting for the browser.
+    func cancelConnectorSignIn(_ id: String)
     /// Makes the connectors file when there is none, and returns its path for the user's editor.
     func connectorsFile() -> String?
     func dismissProblem()
