@@ -120,10 +120,27 @@ struct LiveMapping {
                 return FileState(id: file.id, name: file.name, detail: detail(file), available: file.ref != nil)
             })
         case .subAgent(let agent):
-            return .subAgent(SubAgentState(id: agent.id, title: agent.title, state: run(agent.state),
-                                           steps: agent.steps.map { self.tool($0) }, report: agent.report))
+            var out = SubAgentState(id: agent.id, title: agent.title, state: run(agent.state),
+                                    steps: agent.steps.map { self.tool($0) }, report: agent.report)
+            out.kind = agent.kind
+            out.phase = agent.phase
+            out.model = agent.model
+            out.activity = agent.activity
+            out.answer = agent.answer
+            out.failure = agent.failure
+            out.place = agent.place
+            out.lastAddress = agent.lastAddress
+            out.leftOpen = agent.leftOpen
+            return .subAgent(out)
         case .task(let task):
-            return .task(TaskCardState(id: task.id, title: task.title, state: run(task.state), detail: task.detail))
+            var out = TaskCardState(id: task.id, title: task.title, state: run(task.state), detail: task.detail)
+            out.kind = task.kind
+            out.steps = task.steps
+            out.result = task.result
+            out.followUp = task.followUp
+            out.automatic = task.automatic
+            return .task(out)
+        case .memory(let memory): return .memory(memory)
         case .artifact(let artifact):
             return .artifact(ArtifactState(id: artifact.id, title: artifact.title, kind: artifact.kind,
                                            language: artifact.language, content: artifact.content, complete: artifact.complete))
@@ -156,6 +173,7 @@ struct LiveMapping {
         out.nested = tool.nested.map { self.tool($0) }
         out.truncated = tool.truncated
         out.writingBytes = tool.writingBytes
+        out.refused = tool.refused
         return out
     }
 

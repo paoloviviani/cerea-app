@@ -180,6 +180,8 @@ struct TranscriptBuilder {
             }
         }
         var called: [String: String] = [:]
+        // A helper's card stands for the call that asked for it.
+        let helpers = Set(updates.compactMap { $0.subAgent?.uuid ?? $0.browse?.uuid })
 
         // Gathered first: a tool's call, progress and result are separate updates.
         for update in updates {
@@ -209,7 +211,7 @@ struct TranscriptBuilder {
         func place(_ update: ReplyUpdate) {
             switch update.type.known {
             case .tool:
-                guard let uuid = update.tool?.uuid, parents[uuid] == nil,
+                guard let uuid = update.tool?.uuid, parents[uuid] == nil, !helpers.contains(uuid),
                       !runCalls.contains(uuid) || update.subtype == "error",
                       placed.insert(uuid).inserted, let tool = finished(uuid) else { return }
                 blocks.append(.tool(tool))
@@ -231,36 +233,76 @@ struct TranscriptBuilder {
                 self.made(last, into: &blocks)
             case .subAgent:
                 guard let agent = update.subAgent else { return }
-                let live = LiveSubAgent(id: agent.uuid, title: agent.title, state: run(agent.status, streaming),
-                                        steps: agent.steps.enumerated().map { i, s in
-                                            LiveTool(id: "\(agent.uuid)/\(i)", name: s.tool, state: run(s.outcome, false), summary: s.label)
-                                        })
+                let call = tools[agent.uuid]
+                var live = LiveSubAgent(id: agent.uuid, title: agent.title, state: .done)
+                live.kind = agent.preset == "research" ? .research : .delegate
+                live.model = agent.model.map { modelNames[$0] ?? $0 }
+                live.steps = agent.steps.enumerated().map { i, step in
+                    var row = LiveTool(id: "\(agent.uuid)/\(i)", name: step.tool,
+                                       state: step.outcome == "ok" ? .done : step.outcome == "running" && streaming ? .running : .failed,
+                                       summary: step.label)
+                    row.refused = step.outcome == "refused"
+                    return row
+                }
+                // A call moved to the background answers with a note for the assistant.
+                if agent.status != "background", call?.state == .done { live.answer = call?.result }
+                if call?.state == .failed { live.failure = call?.result }
+                live.phase = Self.phase(agent.status, answered: live.answer != nil, failed: live.failure != nil,
+                                        streaming: streaming)
+                live.state = Self.run(live.phase)
+                if live.phase == .working || live.phase == .waiting { live.activity = agent.activity }
                 replace(.subAgent(live), in: &blocks) { if case .subAgent(let a) = $0 { return a.id == agent.uuid }; return false }
             case .browse:
                 guard let browse = update.browse else { return }
-                let live = LiveSubAgent(id: browse.uuid, title: browse.goal, state: run(browse.status, streaming),
-                                        steps: browse.steps.map {
-                                            LiveTool(id: "\(browse.uuid)/\($0.id)", name: $0.action, state: run($0.state, false),
-                                                     summary: $0.page)
-                                        }, report: browse.stopNote)
+                var live = LiveSubAgent(id: browse.uuid, title: browse.goal, state: .done)
+                live.kind = .browse
+                live.model = browse.model.map { modelNames[$0] ?? $0 }
+                live.steps = browse.steps.map {
+                    LiveTool(id: "\(browse.uuid)/\($0.id)", name: $0.action, state: run($0.state, false), summary: $0.page ?? $0.note)
+                }
+                live.phase = Self.phase(browse.status, answered: false, failed: false, streaming: streaming)
+                live.state = Self.run(live.phase)
+                if live.phase == .working || live.phase == .waiting { live.activity = browse.waitingOn ?? browse.activity }
+                live.report = browse.stopNote ?? browse.stopDetail
+                live.place = browse.where?.name ?? browse.where?.kind
+                live.lastAddress = browse.finalUrl
+                live.leftOpen = browse.leftOpen
+                if let call = tools[browse.uuid], call.state == .done { live.answer = call.result }
                 replace(.subAgent(live), in: &blocks) { if case .subAgent(let a) = $0 { return a.id == browse.uuid }; return false }
             case .plan:
                 guard let plan = update.plan else { return }
-                let detail = plan.steps.map { "\($0.status == "completed" || $0.status == "done" ? "☑" : "☐") \($0.label ?? $0.step)" }
-                let done = plan.steps.allSatisfy { $0.status == "completed" || $0.status == "done" }
-                let card = LiveTask(id: plan.uuid, title: plan.goal, state: done ? .done : streaming ? .running : .waiting,
-                                    detail: detail.joined(separator: "\n"))
+                let steps = plan.steps.map { step in
+                    let state: LiveStep.State = switch step.status {
+                    case "completed", "done": .done
+                    case "in_progress", "running": streaming ? .running : .pending
+                    case "skipped", "cancelled": .skipped
+                    default: .pending
+                    }
+                    return LiveStep(label: step.label ?? step.step, state: state)
+                }
+                let done = steps.allSatisfy { $0.state == .done || $0.state == .skipped }
+                var card = LiveTask(id: plan.uuid, title: plan.goal, state: done ? .done : streaming ? .running : .waiting,
+                                    detail: plan.explanation)
+                card.kind = .plan
+                card.steps = steps
                 replace(.task(card), in: &blocks) { if case .task(let t) = $0 { return t.id == plan.uuid }; return false }
+            case .memory:
+                guard let memory = update.memory, placed.insert("memory/" + memory.uuid).inserted else { return }
+                blocks.append(.memory(memory))
             case .backgroundTask:
                 guard let task = update.backgroundTask else { return }
-                let card = LiveTask(id: task.taskId, title: task.summary ?? task.text ?? task.taskId,
+                var card = LiveTask(id: task.taskId, title: task.summary ?? task.text ?? task.taskId,
                                     state: run(task.state, task.state == "running"))
+                card.result = task.text
+                card.followUp = task.followUp == true
+                card.automatic = task.automatic == true
                 replace(.task(card), in: &blocks) { if case .task(let t) = $0 { return t.id == task.taskId }; return false }
             case .agentSession:
                 guard let session = update.agentSession else { return }
-                let card = LiveTask(id: session.sessionId, title: session.title,
+                var card = LiveTask(id: session.sessionId, title: session.title,
                                     state: session.action == "finished" || session.action == "ended" ? .done : .running,
                                     detail: session.labels.map { "\($0.device) · \($0.workspace)" })
+                card.kind = .session
                 replace(.task(card), in: &blocks) { if case .task(let t) = $0 { return t.id == session.sessionId }; return false }
             case .elicitation:
                 guard let ask = update.elicitation, let id = ask.request?.elicitationId ?? ask.elicitationId,
@@ -353,6 +395,25 @@ struct TranscriptBuilder {
     /// The same card as it now is, where it first appeared.
     private func replace(_ block: LiveBlock, in blocks: inout [LiveBlock], same: (LiveBlock) -> Bool) {
         if let i = blocks.firstIndex(where: same) { blocks[i] = block } else { blocks.append(block) }
+    }
+
+    static func phase(_ status: String, answered: Bool, failed: Bool, streaming: Bool) -> LiveWorkPhase {
+        if status == "background" { return .background }
+        if answered || status == "done" { return .done }
+        if failed && status != "stopped" || status == "failed" { return .failed }
+        if status == "stopped" { return .stopped }
+        // Parked on an approval: nothing streams, and it is not cut off.
+        if status == "waiting" { return .waiting }
+        return streaming ? .working : .stopped
+    }
+
+    static func run(_ phase: LiveWorkPhase) -> LiveRun {
+        switch phase {
+        case .working: .running
+        case .waiting: .waiting
+        case .done, .background: .done
+        case .failed, .stopped: .failed
+        }
     }
 
     private func run(_ status: String, _ streaming: Bool) -> LiveRun {

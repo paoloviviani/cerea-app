@@ -92,6 +92,11 @@ final class MacStore {
     }
     var composer = ComposerState()
     @ObservationIgnored var chatActions = ChatActions()
+    /// A helper's transcript read over the chat, and the chat whose background work is listed.
+    var shownWork: ShownWork?
+    var shownBackground: String?
+    /// For the pictures: what the transcript sheet shows without a server.
+    var sampleWork: WorkTranscriptState?
     var starters: [StarterState] = []
     var notifications = NotificationSettings() {
         didSet { if notifications != oldValue { actions.notificationsChanged() } }

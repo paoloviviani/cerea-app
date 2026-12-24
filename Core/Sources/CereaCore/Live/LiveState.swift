@@ -130,6 +130,8 @@ public enum LiveBlock: Equatable, Sendable {
     case files([LiveFile])
     case subAgent(LiveSubAgent)
     case task(LiveTask)
+    /// Something was stored in, or removed from, what the assistant remembers.
+    case memory(MemoryUpdate)
     case artifact(LiveArtifact)
     /// Earlier messages are being, or were, summarised for the model.
     case compaction(running: Bool)
@@ -160,6 +162,8 @@ public struct LiveTool: Identifiable, Equatable, Sendable {
     public var truncated = false
     /// Bytes of a long call that is still being written.
     public var writingBytes: Int? = nil
+    /// A helper's step the user or a rule refused.
+    public var refused = false
 }
 
 public struct LiveProgress: Equatable, Sendable {
@@ -168,19 +172,50 @@ public struct LiveProgress: Equatable, Sendable {
     public var lines: [String] = []
 }
 
+/// Where a helper stands, as the web says it.
+public enum LiveWorkPhase: Equatable, Sendable { case working, waiting, done, failed, stopped, background }
+
 public struct LiveSubAgent: Identifiable, Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case delegate, research, browse }
     public var id: String
     public var title: String
     public var state: LiveRun
     public var steps: [LiveTool] = []
+    /// Why a browsing stopped.
     public var report: String? = nil
+    public var kind: Kind = .delegate
+    public var phase: LiveWorkPhase = .done
+    public var model: String? = nil
+    /// What it does now.
+    public var activity: String? = nil
+    /// What it found, and why it failed.
+    public var answer: String? = nil
+    public var failure: String? = nil
+    /// Of a browsing: where it browses, the last address, what was left open.
+    public var place: String? = nil
+    public var lastAddress: String? = nil
+    public var leftOpen: String? = nil
+}
+
+public struct LiveStep: Equatable, Sendable {
+    public enum State: Equatable, Sendable { case pending, running, done, skipped }
+    public var label: String
+    public var state: State
 }
 
 public struct LiveTask: Identifiable, Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case plan, background, session }
     public var id: String
     public var title: String
     public var state: LiveRun
     public var detail: String? = nil
+    public var kind: Kind = .background
+    /// Of a plan.
+    public var steps: [LiveStep] = []
+    /// What a background task came back with, and how it was reported.
+    public var result: String? = nil
+    public var followUp = false
+    public var automatic = false
 }
 
 /// A file or picture of a message.

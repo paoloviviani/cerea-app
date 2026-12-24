@@ -123,6 +123,7 @@ enum BlockState: Equatable {
     case files([FileState])
     case subAgent(SubAgentState)
     case task(TaskCardState)
+    case memory(MemoryUpdate)
     case approval(ApprovalState)
     case question(QuestionState)
     case artifact(ArtifactState)
@@ -138,6 +139,7 @@ enum BlockState: Equatable {
         case .tool(let tool): "tool/" + tool.id
         case .subAgent(let agent): "agent/" + agent.id
         case .task(let task): "task/" + task.id
+        case .memory(let memory): "memory/" + memory.uuid
         case .approval(let ask): "ask/" + ask.id
         case .question(let ask): "ask/" + ask.id
         case .artifact(let artifact): "artifact/" + artifact.id
@@ -182,6 +184,7 @@ struct ToolCallState: Identifiable, Equatable {
     var nested: [ToolCallState] = []
     var truncated = false
     var writingBytes: Int? = nil
+    var refused = false
 }
 
 struct SourceState: Identifiable, Equatable {
@@ -222,6 +225,16 @@ struct SubAgentState: Identifiable, Equatable {
     var steps: [ToolCallState] = []
     var report: String? = nil
     var startsOpen = false
+    var kind: LiveSubAgent.Kind = .delegate
+    /// Nil: said by `state`, as for an agent session's.
+    var phase: LiveWorkPhase? = nil
+    var model: String? = nil
+    var activity: String? = nil
+    var answer: String? = nil
+    var failure: String? = nil
+    var place: String? = nil
+    var lastAddress: String? = nil
+    var leftOpen: String? = nil
 }
 
 struct TaskCardState: Identifiable, Equatable {
@@ -229,6 +242,11 @@ struct TaskCardState: Identifiable, Equatable {
     var title: String
     var state: RunState
     var detail: String? = nil
+    var kind: LiveTask.Kind = .background
+    var steps: [LiveStep] = []
+    var result: String? = nil
+    var followUp = false
+    var automatic = false
 }
 
 struct FailureState: Equatable {
