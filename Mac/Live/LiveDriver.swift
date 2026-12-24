@@ -11,6 +11,8 @@ final class LiveDriver {
     /// This computer's connection.
     private var computer: (any ComputerHost)?
     private var files: [String: LiveFile] = [:]
+    private var agentFiles: [String: LiveFile] = [:]
+    private var agentAsks: Set<String> = []
     private var restored = false
     private var applying = false
     /// When the screens were last redrawn, and whether a redraw is waiting.
@@ -43,6 +45,7 @@ final class LiveDriver {
         store.sidebar = SidebarState(phase: .loading)
         store.transcript = TranscriptState()
         store.composer = ComposerState()
+        store.agents = AgentsViewState()
         store.account = AccountState(name: "", server: "")
         store.notifications = system.notificationSettings
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
@@ -158,6 +161,19 @@ final class LiveDriver {
         }
         actions.removeAttachment = { engine.removeAttachment($0) }
         actions.openLink = { [system] in system.openLink($0) }
+        actions.attachToSession = { [weak self] urls, ref in
+            self?.store.agentsActions?.attach(urls, temporary: false, to: ref)
+        }
+        actions.attachDataToSession = { [weak self, system] data, name, ref in
+            if let url = system.temporaryFile(data, name: name) {
+                self?.store.agentsActions?.attach([url], temporary: true, to: ref)
+            }
+        }
+        actions.openAgentsOnTheWeb = { [weak self, system] in
+            guard let self else { return }
+            let server = store.account.server
+            if let url = URL(string: (server.contains("://") ? server : "https://" + server) + "/code") { system.openLink(url) }
+        }
         actions.openSystemNotifications = { [system] in system.openSystemNotifications() }
         actions.readLoginItem = { [weak self] in
             guard let self else { return }
@@ -175,11 +191,11 @@ final class LiveDriver {
         }
         actions.openLoginItems = { LoginItem.openSystemSettings() }
         actions.openFile = { [weak self] id in
-            guard let self, let file = files[id] else { return }
+            guard let self, let file = files[id] ?? agentFiles[id] else { return }
             Task { if let url = await engine.fetch(file) { self.system.open(url) } }
         }
         actions.saveFile = { [weak self] id in
-            guard let self, let file = files[id] else { return }
+            guard let self, let file = files[id] ?? agentFiles[id] else { return }
             system.chooseSave(ChatEngine.fileName(file.name)) { url in
                 Task { _ = await engine.save(file, to: url) }
             }
@@ -200,6 +216,24 @@ final class LiveDriver {
         store.folds = Folds()
         store.selection = nil
         store.search = ""
+        store.agents = AgentsViewState()
+        agentFiles = [:]
+        agentAsks = []
+    }
+
+    /// The one place where agent sessions reach the screens. Whoever makes the `AgentsEngine` sets
+    /// `store.agentsActions` to it, calls this from its `onChange`, and calls it once at the start.
+    /// It also gives `store.actions.signInAgain` what starts a sign-in the server takes as recent.
+    func showAgents(_ state: AgentsState) {
+        var mapping = LiveMapping()
+        let agents = mapping.agents(state)
+        agentFiles = mapping.files
+        if store.agents != agents { store.agents = agents }
+        let hasSessions = state.phase != .hidden
+        if store.notifications.hasSessions != hasSessions { store.notifications.hasSessions = hasSessions }
+        let asks = [agents.open, agents.beside].compactMap { $0 }
+            .flatMap { $0.transcript.messages.flatMap { $0.blocks.compactMap(\.openAsk) } }
+        if asks.contains(where: { agentAsks.insert($0).inserted }) { say(L("Something waits for your approval")) }
     }
 
     private func apply() {
