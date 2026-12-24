@@ -2,7 +2,6 @@ import CereaCore
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
-import ImageIO
 
 extension Attachment {
     var preview: PlatformImage? { isImage ? PlatformImage(data: data) : nil }
@@ -19,20 +18,6 @@ extension AttachmentRules {
     static func normalizedImage(_ data: Data, name: String) -> (data: Data, name: String, mime: String)? {
         let isPNG = data.starts(with: [0x89, 0x50, 0x4E, 0x47])
         let base = (name as NSString).deletingPathExtension
-        #if os(macOS)
-        // ImageIO applies the photo's orientation and never enlarges.
-        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                       kCGImageSourceCreateThumbnailWithTransform: true,
-                       kCGImageSourceThumbnailMaxPixelSize: 2048] as [CFString: Any]
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        let out = NSMutableData()
-        let type = isPNG ? UTType.png : UTType.jpeg
-        guard let destination = CGImageDestinationCreateWithData(out as CFMutableData, type.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else { return nil }
-        return (out as Data, base + (isPNG ? ".png" : ".jpg"), isPNG ? "image/png" : "image/jpeg")
-        #else
         guard let img = UIImage(data: data) else { return nil }
         var out = img
         if let small = reducedSize(width: img.size.width * img.scale, height: img.size.height * img.scale) {
@@ -44,7 +29,6 @@ extension AttachmentRules {
         if isPNG, let d = out.pngData() { return (d, base + ".png", "image/png") }
         guard let d = out.jpegData(compressionQuality: 0.85) else { return nil }
         return (d, base + ".jpg", "image/jpeg")
-        #endif
     }
 }
 
@@ -65,7 +49,6 @@ struct AttachButton: View {
             Image(systemName: "plus").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.inkMuted)
                 .frame(width: 34, height: 34).background(Color.hoverFill, in: Circle())
         }
-        .plainMenu()
         .fileImporter(isPresented: $showFiles, allowedContentTypes: multimodal ? [.item] : [.text, .pdf, .json, .xml, .item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             for url in urls { addFile(url) }

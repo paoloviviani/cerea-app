@@ -46,7 +46,6 @@ struct AgentsList: View {
                 .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
                 .overlay(RoundedRectangle(cornerRadius: Radius.lg).stroke(Color.line))
             }
-            .plainMenu()
             Menu {
                 if agents.workspaces.isEmpty { Text("No workspaces on this computer") }
                 ForEach(agents.workspaces) { w in
@@ -64,7 +63,6 @@ struct AgentsList: View {
                 .foregroundStyle(Color.ink).padding(.horizontal, 12).padding(.vertical, 9)
                 .background(Color.hoverFill, in: RoundedRectangle(cornerRadius: Radius.lg))
             }
-            .plainMenu()
             .disabled(agents.device?.online != true || agents.starting)
         }
         .padding(.horizontal, 14).padding(.bottom, 8)

@@ -171,7 +171,6 @@ struct ChatDetailView: View {
                     ForEach(app.models) { Text($0.name).tag($0.id) }
                 }
             } label: { chipLabel(chevron: true) }
-            .plainMenu()
         } else {
             chipLabel(chevron: false)
         }
