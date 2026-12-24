@@ -121,7 +121,38 @@ enum PictureRunner {
         }),
     ]
 
-    private static let shots: [Shot] = chatShots + agentShots
+    private static let shots: [Shot] = chatShots + agentShots + resourceShots
+
+    /// A Resources page with sample answers.
+    private static func resources(_ kind: ResourcePage, empty: Bool = false,
+                                  _ then: @escaping (MacStore, PageContext) -> Void = { _, _ in }) -> (MacStore) -> Void {
+        { store in
+            guard let context = SamplePages.context(empty: empty) else { return }
+            store.pages = context
+            store.page = .resources(kind)
+            then(store, context)
+        }
+    }
+
+    private static let resourceShots: [Shot] = [
+        Shot(name: "160-models", prepare: resources(.models)),
+        Shot(name: "161-model-settings", prepare: resources(.models) { store, _ in
+            store.resourceView.openModel = "example/careful"
+        }),
+        Shot(name: "162-assistants", prepare: resources(.models) { store, _ in store.resourceView.modelsTab = .assistants }),
+        Shot(name: "162-assistants-empty", both: false, prepare: resources(.models, empty: true) { store, _ in
+            store.resourceView.modelsTab = .assistants
+        }),
+        Shot(name: "163-assistant-form", prepare: resources(.models) { store, context in
+            store.resourceView.modelsTab = .assistants
+            store.resourceView.assistantForm = AssistantForm(id: nil, form: ResourceForm(context,
+                CustomModelDraft(name: "Menu helper", baseModelID: "example/swift-mini",
+                                 instructions: "You are a menu planner.")))
+        }),
+        Shot(name: "164-instructions", both: false, prepare: resources(.models) { store, _ in
+            store.resourceView.modelsTab = .instructions
+        }),
+    ]
 
     private static let chatShots: [Shot] = [
         Shot(name: "01-new-chat") { $0.select(nil) },
@@ -341,6 +372,13 @@ enum PictureRunner {
                 }
                 store.loginItem = .off
                 store.loginItemRefused = false
+                store.pages = SamplePages.context()
+                for (name, tab) in [("chats", SettingsTab.chats), ("general", .general), ("notifications", .notifications)] {
+                    store.settingsTab = tab
+                    await pause(1.0)
+                    try capture(settings, to: folder, name: "185-settings-\(name)-\(look)")
+                }
+                store.pages = nil
                 store.settingsTab = .computer
                 for (name, state) in Samples.computerStates {
                     store.computer = state

@@ -41,6 +41,7 @@ final class SampleDriver {
         store.dropTargeted = false
         store.settingsTab = .general
         store.confirmingDelete = nil
+        store.pages = nil
         store.computer = Samples.computer
         store.computerActions = self
         store.computerLogOpen = false
