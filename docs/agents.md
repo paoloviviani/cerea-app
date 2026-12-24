@@ -35,13 +35,23 @@ Everything read with one sign-in is in one `AgentsSpace`, dropped whole with it.
   again with the same id, and `withdraw` forgets it. Nothing is sent twice by itself.
 - A message needs words: the server takes none of files alone.
 - A slash command that comes from the folder's repository, runs shell lines or reads files is held
-  until the user allows it: `AgentSession.commandToConfirm` has the lines and files whole, then
-  `confirmCommand` or `cancelCommand` (which gives the typed text back). The `templateHash` allowed
+  until the user allows it: `AgentSession.commandToConfirm` has the lines and files as the computer
+  lists them, then `confirmCommand` or `cancelCommand` (which gives the typed text back). galopin
+  cuts a shell line to 200 bytes and lists at most ten; at either limit (`mayBeShortened`) the sheet
+  says that what is shown may have been shortened. The `templateHash` allowed
   is kept by computer and command name in `AgentsEnvironment.preferences`, with no end, as the web
   does; a command that changed is asked about again. The command list is read again after each run.
-- A new session's permissions are set before its first message. If they can't be, or the computer
-  names none although Plan or Ask was chosen, the message is kept as not sent
-  (`LiveProblem.permissionsNotSet`); Try Again sets them first.
+- A prompt never runs under looser permissions than the last choice, unless the user sends it
+  knowing that. A new session's permissions are set before its first message. A message written
+  while permissions are being set, or after one held for them, waits for them too; a later choice
+  replaces the one a message waits for. Requests for permissions go one after another.
+- If they are not taken, the message is kept as not sent (`LiveProblem.permissionsNotSet`); Try
+  Again sets them first. If the sign-in lapses meanwhile, it is kept as not sent too.
+- A computer with no permissions setting (an old galopin: `not_supported_by_computer`, and the
+  session names no `permissions`) can never take them. What waits is held once
+  (`LiveProblem.noPermissionsSetting`); Try Again sends anyway, and later messages of that session
+  are not held. A computer that names no permissions is asked for them only when Plan or Ask was
+  chosen.
 - `plan` is the mode a new session starts with under Plan, `build` under the others, else the
   computer's first.
 - When the sign-in ends, what was not sent goes back to the drafts, by `AgentRef.draftKey`.

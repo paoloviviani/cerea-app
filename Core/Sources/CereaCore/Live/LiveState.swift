@@ -309,6 +309,8 @@ public enum LiveProblem: Equatable, Sendable {
     case alreadyAnswered, modelGone, chatChanged
     /// Of an agent session: the permissions chosen for it were not taken.
     case permissionsNotSet
+    /// Of an agent session: its computer has no permissions setting. Sending again sends anyway.
+    case noPermissionsSetting
     /// The server's words for the user.
     case server(String)
     case other

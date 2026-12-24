@@ -254,6 +254,8 @@ struct LiveMapping {
         case .gone: L("It is no longer there.")
         case .fileWithheld: L("The file is withheld.")
         case .permissionsNotSet: L("The computer didn't take the permissions you chose, so the message wasn't sent.")
+        case .noPermissionsSetting:
+            L("This computer has no permissions setting, so the agent can't be held to your choice. Update galopin on it, or try again to send anyway.")
         case .alreadyAnswered: L("It was already answered.")
         case .modelGone: L("This chat's model is gone. Choose another.")
         case .chatChanged: L("The chat changed. Send it again.")

@@ -264,8 +264,9 @@ final class AgentsSpace {
         }
         for computer in askReads.keys { refreshAsks(computer) }
         if changes != nil { readChanges() }
-        // A sheet that could not be filled is filled now.
-        if let draft, !draft.starting, draft.models.isEmpty, draft.modes.isEmpty, !draft.loading {
+        // A sheet that could not be filled, or is being filled over what may be a dead connection,
+        // is filled now.
+        if let draft, !draft.starting, draft.loading || (draft.models.isEmpty && draft.modes.isEmpty) {
             self.draft?.problem = nil
             loadStart()
         }

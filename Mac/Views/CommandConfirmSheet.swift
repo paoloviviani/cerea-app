@@ -2,7 +2,7 @@ import CereaCore
 import SwiftUI
 
 /// Asks before a slash command runs for the first time, or after it changed: the shell lines it runs
-/// and the files it reads, whole. Return does not run it: it may still be on its way from the field.
+/// and the files it reads, as the computer lists them. Return does not run it: it may still be on its way from the field.
 struct CommandConfirmSheet: View {
     let command: AgentCommandConfirm
     let run: () -> Void
@@ -27,6 +27,10 @@ struct CommandConfirmSheet: View {
                     }
                     ForEach(Array(command.shell.enumerated()), id: \.offset) { _, line in
                         MonoBox(title: L("Shell command"), text: PlainText.visible(line), lines: nil)
+                    }
+                    if command.mayBeShortened {
+                        Text(L("The computer may have shortened what is shown here."))
+                            .textFont(12).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
                     }
                     if command.runsShell && command.shell.isEmpty {
                         Text(L("It runs shell commands that the computer did not list."))

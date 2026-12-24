@@ -537,6 +537,18 @@ final class AgentsReviewTests: AgentsEngineCase {
         XCTAssertEqual(sends.count, 2)
     }
 
+    func testAShellListAtTheComputersLimitsMayBeShortened() {
+        func shortened(_ shell: [String]) -> Bool {
+            AgentCommandConfirm(id: "m", name: "ship", shell: shell).mayBeShortened
+        }
+        XCTAssertFalse(shortened([String(repeating: "x", count: 199)]))
+        XCTAssertTrue(shortened(["ls", String(repeating: "x", count: 200)]))
+        // Bytes, not letters.
+        XCTAssertTrue(shortened([String(repeating: "é", count: 100)]))
+        XCTAssertFalse(shortened(Array(repeating: "ls", count: 9)))
+        XCTAssertTrue(shortened(Array(repeating: "ls", count: 10)))
+    }
+
     func testOneThatOnlyReadsFilesIsShownToo() async throws {
         agents.commands = [command("sum", "h1", ["fileRefs": ["a.txt"]])]
         serve(); make()
@@ -614,14 +626,136 @@ final class AgentsReviewTests: AgentsEngineCase {
         XCTAssertEqual(sends[0].body["text"] as? String, "And this")
     }
 
+    private var notSetting: FakeAgents.Answer { .init(status: 409, code: "not_supported_by_computer") }
+    private var refusedOnce: FakeAgents.Answer { .init(status: 409, code: "conflict") }
+    private var asked: [String?] { agents.calls("PATCH /agents").map { $0.body["permissions"] as? String } }
+
     func testAComputerThatNamesNoPermissionsIsNotTrustedWithPlanOrAsk() async throws {
         agents.noPermissions = true
-        agents.fail["PATCH /agents"] = .init(status: 409, code: "not_supported_by_computer")
+        agents.fail["PATCH /agents"] = notSetting
         serve(); make()
         await start("Careful", .ask)
-        await until { _ in notSent == [.permissionsNotSet] }
-        XCTAssertEqual(agents.calls("PATCH /agents").first?.body["permissions"] as? String, "ask")
+        await until { _ in notSent == [.noPermissionsSetting] }
+        XCTAssertEqual(asked, ["ask"])
         XCTAssertTrue(sends.isEmpty)
+        // Said once: trying again sends it anyway, and later ones are not held.
+        engine.retry(try XCTUnwrap(engine.state.open?.messages.last?.id), of: ref(of: engine.state))
+        await wait("sent") { sends.count == 1 }
+        XCTAssertTrue(engine.send("And this", to: ref(of: engine.state)))
+        await wait("sent too") { sends.count == 2 }
+        XCTAssertEqual(asked, ["ask"])
+    }
+
+    func testAllThatWaitForASettingThatIsNotThereAreHeld() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        agents.gates["PATCH /agents"] = gate
+        agents.noPermissions = true
+        agents.fail["PATCH /agents"] = notSetting
+        agents.modes = [["id": "build", "label": "Build"], ["id": "plan", "label": "Plan"]]
+        serve(); make()
+        await start("Look only", .plan)
+        XCTAssertEqual(agents.calls("POST /agents")[0].body["modeId"] as? String, "plan")
+        await wait("setting") { !asked.isEmpty }
+        XCTAssertTrue(engine.send("And this", to: ref(of: engine.state)))
+        gate.signal()
+        await until { _ in notSent == [.noPermissionsSetting, .noPermissionsSetting] }
+        XCTAssertTrue(sends.isEmpty)
+    }
+
+    func testWithoutAFirstMessageTheNextOneSaysThatThereIsNoSetting() async throws {
+        agents.noPermissions = true
+        agents.fail["PATCH /agents"] = notSetting
+        serve(); make()
+        await start("", .plan)
+        await until { $0.notice != nil }
+        agents.edit { $0.fail["PATCH /agents"] = self.notSetting }
+        XCTAssertTrue(engine.send("Look only", to: ref(of: engine.state)))
+        await until { _ in notSent == [.noPermissionsSetting] }
+        XCTAssertTrue(sends.isEmpty)
+    }
+
+    func testANewChoiceReplacesTheOneAHeldMessageWaitsFor() async throws {
+        agents.fail["PATCH /agents"] = refusedOnce
+        serve(); make()
+        await start("Go", .allow)
+        await until { _ in notSent == [.permissionsNotSet] }
+        engine.setPermissions(.plan, of: ref(of: engine.state))
+        await wait("the choice") { asked.count == 2 }
+        engine.retry(try XCTUnwrap(engine.state.open?.messages.last?.id), of: ref(of: engine.state))
+        await wait("sent") { sends.count == 1 }
+        XCTAssertEqual(asked, ["allow", "deny"])
+    }
+
+    private func sendWhileChanging(refused: Bool) async -> DispatchSemaphore {
+        let gate = DispatchSemaphore(value: 0)
+        agents.gates["PATCH /agents"] = gate
+        if refused { agents.fail["PATCH /agents"] = refusedOnce }
+        serve(); make()
+        await openSession()
+        engine.setPermissions(.plan, of: ref)
+        XCTAssertTrue(engine.send("Look only", to: ref))
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(sends.isEmpty)
+        return gate
+    }
+
+    func testAMessageSentWhileThePermissionsChangeGoesAfterTheyAreTaken() async throws {
+        let gate = await sendWhileChanging(refused: false)
+        gate.signal()
+        await wait("sent") { sends.count == 1 }
+        XCTAssertEqual(asked, ["deny"])
+    }
+
+    func testAMessageSentWhileThePermissionsChangeIsHeldWhenTheyAreNotTaken() async throws {
+        let gate = await sendWhileChanging(refused: true)
+        gate.signal()
+        await until { _ in notSent == [.permissionsNotSet] }
+        XCTAssertTrue(sends.isEmpty)
+        XCTAssertEqual(asked, ["deny"])
+    }
+
+    func testAMessageAfterAHeldOneWaitsForTheSamePermissions() async throws {
+        agents.fail["PATCH /agents"] = refusedOnce
+        serve(); make()
+        await start("Look only", .plan)
+        await until { _ in notSent == [.permissionsNotSet] }
+        agents.edit { $0.fail["PATCH /agents"] = self.refusedOnce }
+        XCTAssertTrue(engine.send("And this", to: ref(of: engine.state)))
+        await until { _ in notSent == [.permissionsNotSet, .permissionsNotSet] }
+        XCTAssertEqual(asked, ["deny", "deny"])
+        XCTAssertTrue(sends.isEmpty)
+    }
+
+    func testALapseWhileThePermissionsAreSetKeepsTheMessageToTryAgain() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        agents.gates["PATCH /agents"] = gate
+        serve(); make()
+        await start("Look only", .plan)
+        await wait("setting") { !asked.isEmpty }
+        agents.edit { $0.fail["GET /computers"] = .init(status: 401, code: "reauth_required") }
+        engine.reload()
+        await until { $0.phase == .signInAgain }
+        gate.signal()
+        // Nothing of the session is shown until the sign-in: time for the answer to be taken.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        engine.signedInAgain()
+        await until { _ in notSent == [.other] }
+        XCTAssertTrue(sends.isEmpty)
+        engine.retry(try XCTUnwrap(engine.state.open?.messages.last?.id), of: ref(of: engine.state))
+        await wait("sent") { sends.count == 1 }
+    }
+
+    func testAnotherNetworkWhileTheSheetLoadsLoadsItAgain() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        agents.gates["GET /agents/engines"] = gate
+        serve(); make()
+        await until { $0.sessions.count == 1 }
+        engine.beginStart(computer: nil, folder: nil)
+        await wait("loading") { agents.calls("GET /agents/engines").count == 1 }
+        engine.networkChanged()
+        await wait("again") { agents.calls("GET /agents/engines").count == 2 }
+        gate.signal()
+        await until { $0.start?.loading == false && $0.start?.engine != nil }
     }
 
     func testOneThatNamesNoPermissionsRunsWhenNothingWasToBeAsked() async throws {

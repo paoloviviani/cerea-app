@@ -14,6 +14,8 @@ struct AgentPendingSend {
     var unsure = false
     /// What the session's permissions must be set to before it is sent.
     var needs: AgentPermissions?
+    /// Handed to the server, which has not refused it.
+    var posted = false
     /// The command it runs, while it waits for the user's word.
     var confirm: AgentCommandRecord?
     /// What was attached, to give back when the command is not run.
@@ -50,6 +52,13 @@ final class SessionView {
     var pending: [AgentPendingSend] = []
     /// The send before the next one.
     var sending: Task<Void, Never>?
+    /// The last request for permissions, and how many there were.
+    var changing: Task<Void, Never>?
+    var asked = 0
+    /// Permissions chosen that the next message still has to wait for.
+    var choice: AgentPermissions?
+    /// The computer has no permissions setting, and a message was held to say so.
+    var noSetting = false
     var loadingEarlier = false
     var earlierFailed = false
 

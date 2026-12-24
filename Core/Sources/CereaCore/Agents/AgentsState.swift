@@ -108,6 +108,9 @@ public struct AgentCommandConfirm: Identifiable, Equatable, Sendable {
         self.id = id; self.name = name; self.arguments = arguments; self.fromProject = fromProject
         self.runsShell = runsShell; self.shell = shell; self.files = files
     }
+    /// galopin cuts a shell line to 200 bytes and lists at most ten: at either limit, what is shown
+    /// may not be all that runs.
+    public var mayBeShortened: Bool { shell.count >= 10 || shell.contains { $0.utf8.count >= 200 } }
 }
 
 /// A session on screen: in the window, or beside a chat.
