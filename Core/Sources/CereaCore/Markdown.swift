@@ -57,8 +57,10 @@ public enum MarkdownBlock: Equatable, Sendable {
         func end(of i: Int, close: String, bare: Bool, lines: [String]) -> Int? {
             let from = i + 1
             let found = close == "$$" ? dollar[from] : bracket[from]
-            guard found < lines.count, found < fence[from] else { return nil }
+            guard found < lines.count else { return nil }
             let line = lines[found], open = close == "$$" ? "$$" : "\\["
+            // A code fence between the two ends the search, but for a block with both marks on their own.
+            if fence[from] < found, !bare || line != close { return nil }
             if line.hasPrefix(open), line.dropFirst(2).range(of: close) != nil { return nil }
             // Across an empty line only a mark that plainly closes a block counts.
             if blank[from] < found, !bare || !line.hasSuffix(close) { return nil }

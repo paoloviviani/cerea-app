@@ -165,7 +165,7 @@ final class FakeChats: @unchecked Sendable {
             let page = json(["items": locked {
                 messages[path[1], default: []].filter { !$0.unlisted || r.query["leaf"] != nil }.reversed().map { message($0, in: path[1]) }
             }])
-            wait(r.query["leaf"] == nil ? "messages" : "leaf")
+            wait(r.query["leaf"] != nil && locked({ holds["leaf"] != nil }) ? "leaf" : "messages")
             return .json(page)
         case ("POST", 3, "conversations") where path[2] == "messages":
             wait("post")
