@@ -45,11 +45,16 @@ enum MathInline {
         var out = AttributedString()
         for run in runs {
             var part = AttributedString(run.text)
-            var font = Font.system(size: run.level == 0 ? size : (size * 0.72).rounded(), design: .serif)
+            /// The size at a depth of scripts.
+            func points(_ depth: Int) -> CGFloat { depth == 0 ? size : (size * (depth == 1 ? 0.72 : 0.6)).rounded() }
+            var font = Font.system(size: points(run.levels.count), design: .serif)
             if run.italic { font = font.italic() }
             if run.bold { font = font.bold() }
             part.font = font
-            if run.level != 0 { part.baselineOffset = run.level > 0 ? size * 0.38 : -size * 0.18 }
+            // Each script is moved from the line of the one it stands on.
+            if !run.levels.isEmpty {
+                part.baselineOffset = run.levels.enumerated().reduce(0) { $0 + points($1.offset) * ($1.element > 0 ? 0.38 : -0.18) }
+            }
             out += part
         }
         return out
@@ -92,7 +97,7 @@ private struct MathDrawing: View {
                     .overlay { RadicalShape(hook: font * 0.62).stroke(lineWidth: 1) }
             }
         case .scripts(let base, let sub, let sup, let limits):
-            ScriptLayout(limits: limits) {
+            ScriptLayout(limits: limits, font: font) {
                 draw(base)
                 slot(sup)
                 slot(sub)
@@ -187,6 +192,8 @@ private struct FractionLayout: Layout {
 /// Subviews: the base, what is raised and what is lowered; with `limits` over and under the base.
 private struct ScriptLayout: Layout {
     let limits: Bool
+    /// The size of the base's letters.
+    let font: CGFloat
 
     private struct Places {
         var size: CGSize = .zero
@@ -207,11 +214,14 @@ private struct ScriptLayout: Layout {
             out.base = CGPoint(x: (width - base.width) / 2, y: sup.height)
             out.sub = CGPoint(x: (width - sub.width) / 2, y: sup.height + base.height)
         } else {
-            let top = max(0, sup.height / 2 - base.height * 0.18), bottom = max(0, sub.height / 2 - base.height * 0.18)
+            // How far a script reaches into its base: by the letters, so that a tall script stands
+            // above the line and one on a tall base stays near its corner.
+            let reach = min(base.height * 0.54, font * 0.65)
+            let top = max(0, sup.height - reach), bottom = max(0, sub.height - reach)
             out.size = CGSize(width: base.width + max(sup.width, sub.width) + 0.5, height: top + base.height + bottom)
             out.base = CGPoint(x: 0, y: top)
-            out.sup = CGPoint(x: base.width + 0.5, y: top + base.height * 0.18 - sup.height / 2)
-            out.sub = CGPoint(x: base.width + 0.5, y: top + base.height * 0.82 - sub.height / 2)
+            out.sup = CGPoint(x: base.width + 0.5, y: top + reach - sup.height)
+            out.sub = CGPoint(x: base.width + 0.5, y: top + base.height - reach)
         }
         out.axis = out.base.y + dimensions[.mathAxis]
         return out

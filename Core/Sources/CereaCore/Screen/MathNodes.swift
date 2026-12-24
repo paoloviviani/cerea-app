@@ -33,6 +33,8 @@ public indirect enum MathNode: Equatable, Sendable {
 public enum MathParser {
     public static let longest = 4000
     static let deepest = 24
+    /// The most rows of a formula, and cells of a row: each is a view.
+    static let mostRows = 60, mostCells = 20
 
     public static func parse(_ source: String) -> MathNode? {
         guard source.count <= longest else { return nil }
@@ -132,7 +134,11 @@ public enum MathParser {
                     if end != nil { return nil }
                     break
                 }
-                if c == "&" { at += 1; closeCell(); continue }
+                if c == "&" {
+                    at += 1; closeCell()
+                    guard cells.count < MathParser.mostCells else { return nil }
+                    continue
+                }
                 if c == "}" {
                     if end == "}" { at += 1; break }
                     return nil
@@ -145,6 +151,8 @@ public enum MathParser {
                         // A spacing such as `\\[4pt]` is left out.
                         if next == "[" { while let n = next, n != "]" { at += 1 }; at += 1 }
                         closeCell(); rows.append(cells); cells = []
+                        // One more may follow, empty, after a closing `\\`.
+                        guard rows.count <= MathParser.mostRows else { return nil }
                         continue
                     }
                     if name == "end" {
@@ -162,7 +170,8 @@ public enum MathParser {
                 if items.count > 600 { return nil }
             }
             if !items.isEmpty || !cells.isEmpty || rows.isEmpty { closeCell(); rows.append(cells) }
-            return rows
+            if rows.last == [.row([])], rows.count > 1 { rows.removeLast() }
+            return rows.count <= MathParser.mostRows && rows.allSatisfy({ $0.count <= MathParser.mostCells }) ? rows : nil
         }
 
         private mutating func group(depth: Int) -> MathNode? {
@@ -362,8 +371,7 @@ public enum MathParser {
                 fences = ("", "", .center)
             default: return nil
             }
-            guard var rows = rows(until: "env:" + env, depth: depth), rows.count <= 60, rows.allSatisfy({ $0.count <= 20 }) else { return nil }
-            if let last = rows.last, last == [.row([])] { rows.removeLast() }
+            guard let rows = rows(until: "env:" + env, depth: depth) else { return nil }
             return .grid(rows, open: fences.0, close: fences.1, align: fences.2)
         }
     }
