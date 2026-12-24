@@ -82,6 +82,28 @@ final class SealTests: XCTestCase {
         return results
     }
 
+    /// A page gets the libraries that the web interface allows too, and still no request of its own.
+    func testAPageGetsItsLibraries() async throws {
+        let library = "https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"
+        guard let (_, answer) = try? await URLSession.shared.data(from: URL(string: library)!),
+              (answer as? HTTPURLResponse)?.statusCode == 200 else { throw XCTSkip("no way to the library from here") }
+        let page = """
+        <!doctype html><script src="\(library)"></script><script>
+        window.__asked = 'open';
+        fetch('\(library)').then(function(){ window.__asked = 'answered'; }, function(){ window.__asked = 'refused'; });
+        </script>
+        """
+        let view = try await SealedWebView.make(html: page, policy: SealedPolicy(kind: .artifact))
+        window.contentView?.addSubview(view.webView)
+        view.load()
+        for _ in 0..<200 where view.progress == .loading { try await pause(0.1) }
+        try await pause(1.5)
+        let seen = try await view.webView.evaluateJavaScript("(window.React ? React.version : 'none') + ' ' + window.__asked") as? String
+        view.close()
+        view.webView.removeFromSuperview()
+        XCTAssertEqual(seen, "18.3.1 refused")
+    }
+
     private static func wait(_ id: String) -> Double {
         if id.hasPrefix("webrtc-") { return 3 }
         if id == "webtransport" { return 2 }

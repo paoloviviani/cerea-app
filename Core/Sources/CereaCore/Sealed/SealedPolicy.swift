@@ -25,6 +25,14 @@ public struct SealedPolicy: Equatable, Sendable {
     /// Declared sources that were refused, for the log.
     public private(set) var dropped: [String]
 
+    /// The sites a page of the assistant's may load script from, as in the web interface (PREVIEW_CSP):
+    /// models write pages that expect these libraries. Script only: no request, picture or font.
+    public static let scriptHosts = ["https://cdn.tailwindcss.com", "https://unpkg.com", "https://cdn.jsdelivr.net"]
+    public static let styleHosts = ["https://cdn.tailwindcss.com"]
+
+    private var scripts: [String] { kind == .artifact ? Self.scriptHosts : [] }
+    private var styles: [String] { kind == .artifact ? Self.styleHosts : [] }
+
     private static let maxDomains = 32
 
     /// `ownOrigins`: where Cerea itself is served. A page may never be given it.
@@ -88,7 +96,7 @@ public struct SealedPolicy: Equatable, Sendable {
     /// The hosts a proxy must let through (`ProxyConfiguration.excludedDomains`).
     public var declaredHosts: [String] {
         var hosts: [String] = []
-        for value in connectDomains + resourceDomains + frameDomains {
+        for value in connectDomains + resourceDomains + frameDomains + scripts {
             if let s = Self.parse(value), !hosts.contains(s.host) { hosts.append(s.host) }
         }
         return hosts
@@ -97,14 +105,15 @@ public struct SealedPolicy: Equatable, Sendable {
     public var contentSecurityPolicy: String {
         let own = Self.scheme + ":"
         let resource = resourceDomains.isEmpty ? "" : " " + resourceDomains.joined(separator: " ")
+        let script = scripts.map { " " + $0 }.joined(), style = styles.map { " " + $0 }.joined()
         let connect = connectDomains.isEmpty ? "'none'" : connectDomains.joined(separator: " ")
         let frame = frameDomains.isEmpty ? "'none'" : frameDomains.joined(separator: " ")
         // Artifacts are compiled in the page (Babel), so they need eval; MCP apps are not given it.
         let eval = kind == .artifact ? " 'unsafe-eval' 'wasm-unsafe-eval'" : ""
         return [
             "default-src 'none'",
-            "script-src 'unsafe-inline'\(eval) \(own)\(resource)",
-            "style-src 'unsafe-inline' \(own)\(resource)",
+            "script-src 'unsafe-inline'\(eval) \(own)\(resource)\(script)",
+            "style-src 'unsafe-inline' \(own)\(resource)\(style)",
             "img-src data: blob: \(own)\(resource)",
             "media-src data: blob:\(resource)",
             "font-src data:\(resource)",
@@ -170,6 +179,10 @@ public struct SealedPolicy: Equatable, Sendable {
         }
         var rules: [[String: Any]] = [["trigger": ["url-filter": ".*"], "action": ["type": "block"]]]
         rules += allowed.map { ["trigger": ["url-filter": $0], "action": ["type": "ignore-previous-rules"]] }
+        rules += scripts.compactMap(Self.parse).map {
+            ["trigger": ["url-filter": "^https://\(Self.escapeFilter($0.host))/", "resource-type": ["script", "style-sheet"]],
+             "action": ["type": "ignore-previous-rules"]]
+        }
         let data = (try? JSONSerialization.data(withJSONObject: rules, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }

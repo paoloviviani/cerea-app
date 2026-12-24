@@ -22,6 +22,20 @@ final class SealedPolicyTests: XCTestCase {
         return result
     }
 
+    /// The three sites of the web interface, for script; nothing else of theirs, and nobody else's.
+    func testAnArtifactLoadsLibrariesOnly() {
+        let p = SealedPolicy(kind: .artifact), csp = p.contentSecurityPolicy
+        let hosts = "https://cdn.tailwindcss.com https://unpkg.com https://cdn.jsdelivr.net"
+        XCTAssertTrue(csp.contains("script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' cerea-sealed: \(hosts);"), csp)
+        XCTAssertTrue(csp.contains("style-src 'unsafe-inline' cerea-sealed: https://cdn.tailwindcss.com;"), csp)
+        for closed in ["img-src data: blob: cerea-sealed:;", "media-src data: blob:;", "font-src data:;", "connect-src 'none'", "frame-src 'none'", "form-action 'none'"] {
+            XCTAssertTrue(csp.contains(closed), closed)
+        }
+        XCTAssertTrue(p.contentRuleList.contains(#""resource-type":["script","style-sheet"]"#), p.contentRuleList)
+        XCTAssertFalse(SealedPolicy(kind: .mcpApp).contentRuleList.contains("unpkg"))
+        XCTAssertFalse(SealedPolicy(kind: .mcpApp).contentSecurityPolicy.contains("unpkg"))
+    }
+
     func testAPageThatDeclaresNothingReachesNothing() throws {
         let p = SealedPolicy(kind: .mcpApp)
         let csp = p.contentSecurityPolicy
@@ -93,7 +107,8 @@ final class SealedPolicyTests: XCTestCase {
     }
 
     func testHostAllowList() {
-        XCTAssertEqual(SealedPolicy(kind: .artifact).networkHostAllowList, [])
+        XCTAssertEqual(SealedPolicy(kind: .mcpApp).networkHostAllowList, [])
+        XCTAssertEqual(SealedPolicy(kind: .artifact).networkHostAllowList, ["cdn.tailwindcss.com", "unpkg.com", "cdn.jsdelivr.net"])
         XCTAssertEqual(SealedPolicy(kind: .mcpApp, connect: ["wss://live.example.org:8443"]).networkHostAllowList, ["live.example.org"])
         // The list is of exact hosts, so a wildcard cannot be on it.
         XCTAssertNil(SealedPolicy(kind: .mcpApp, resources: ["https://*.cdn.example.net"]).networkHostAllowList)

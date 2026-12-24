@@ -67,10 +67,10 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         configuration.allowsAirPlayForMediaPlayback = false
         configuration.userContentController.add(try await ruleList(policy))
         // A proxy nothing can connect to (a multicast address refuses TCP), with no way round it.
-        // Connections to this computer's own addresses do not go through it. Declared hosts would
-        // need `excludedDomains`; none are declared so far.
+        // Connections to this computer's own addresses do not go through it, nor do the declared hosts.
         var proxy = ProxyConfiguration(httpCONNECTProxy: NWEndpoint.hostPort(host: "224.0.0.1", port: 9))
         proxy.allowFailover = false
+        proxy.excludedDomains = policy.declaredHosts
         configuration.websiteDataStore.proxyConfigurations = [proxy]
         for script in [SealedPolicy.linkGuardScript, SealedPolicy.guardScript] {
             configuration.userContentController.addUserScript(
