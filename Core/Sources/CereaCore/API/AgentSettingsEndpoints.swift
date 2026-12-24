@@ -158,6 +158,13 @@ extension CereaClient {
         try await decode(Call(path: ["agents", "auto-approval"], timeout: 60))
     }
 
+    /// True when the reviewer keeps failing: requests come to the user for now.
+    public func autoApprovalDegraded() async throws -> Bool {
+        struct Status: Decodable { var degraded: Bool? }
+        let status: Status = try await decode(Call(path: ["agents", "auto-approval", "status"], timeout: 60))
+        return status.degraded == true
+    }
+
     public func setAutoApproval(_ draft: AutoApprovalDraft) async throws -> AutoApproval {
         try await decode(Call(method: "PATCH", path: ["agents", "auto-approval"],
                               body: try Self.json(draft.body), timeout: 60))

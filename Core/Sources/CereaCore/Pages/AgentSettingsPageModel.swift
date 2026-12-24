@@ -18,6 +18,7 @@ public final class AgentSettingsPageModel {
     public private(set) var connectorProblem: LiveProblem?
     public private(set) var savingConnectors = false
 
+    public private(set) var reviewerFailing = false
     /// The sign-in is too old for agents: the browser is needed again.
     public private(set) var needsSignIn = false
 
@@ -71,6 +72,10 @@ public final class AgentSettingsPageModel {
         default: break
         }
         await readConnectors()
+        if phase == .loaded,
+           case .success(let failing)? = await context.attempt({ try await context.client.autoApprovalDegraded() }) {
+            reviewerFailing = failing
+        }
     }
 
     /// Opens the browser for a new sign-in, then reads again.

@@ -57,9 +57,10 @@ struct MemoryPageView: View {
     }
 
     private func state(_ page: MemoryPageModel, _ on: Bool?) -> String {
-        guard on == true, page.phase == .loaded, !page.memories.isEmpty else { return "" }
+        guard page.phase == .loaded, !page.memories.isEmpty else { return "" }
+        guard on == true else { return L("\(page.memories.count) saved") }
         let omitted = page.omitted
-        return omitted == 0 ? L("All of them are in use")
+        return omitted == 0 ? L("\(page.memories.count) saved, all in use")
             : L("\(page.memories.count - omitted) in use, \(omitted) too old to fit")
     }
 

@@ -4,6 +4,7 @@ import SwiftUI
 
 /// The user's computers, as connectors.
 struct ComputersSectionView: View {
+    static let extensionHelp = URL(string: "https://paoloviviani.github.io/Cerea/docs/browser-extension/")!
     let store: MacStore
     let page: ConnectorsPageModel
     @State private var removing: ComputerListing?
@@ -144,6 +145,9 @@ struct AddComputerView: View {
             command(L("Enroll it for connectors"), "~/.local/bin/galopin enroll --connectors-only --cerea '\(address)'")
             command(L("Keep it running"), "~/.local/bin/galopin run")
             command(L("Optional: set up its browser"), "~/.local/bin/galopin browser setup && ~/.local/bin/galopin browser enable")
+            Link(L("To use the browser you already have instead, add the Cerea browser extension"),
+                 destination: ComputersSectionView.extensionHelp)
+                .textFont(11)
             Text(L("This Mac is connected from Settings, under This Computer.")).textFont(11).foregroundStyle(Color.inkFaint)
             if let guide = URL(string: "https://paoloviviani.github.io/Cerea/docs/local-connectors/") {
                 Button(L("Guide, with the Browser Extension")) { store.actions.openLink(guide) }.buttonStyle(.link).textFont(12)

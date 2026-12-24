@@ -149,6 +149,10 @@ private struct AutoApprovalSection: View {
                 warn(L("Your administrator has not switched reviewers on yet. Until then the cards of an Auto session come to you."))
             }
 
+            if page.reviewerFailing {
+                warn(L("The reviewer keeps failing: requests come to you for now."))
+            }
+
             sessions($form.value)
             rows($form.value)
             reviewer($form.value)
