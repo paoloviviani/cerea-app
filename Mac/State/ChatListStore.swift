@@ -18,7 +18,7 @@ extension MacStore {
     }
 
     /// A new chat made in the project and opened.
-    func newChat(inProject id: String) {
+    @MainActor func newChat(inProject id: String) {
         guard let pages else { return }
         Task {
             switch await pages.newChat(in: id, key: UUID().uuidString) {
@@ -32,7 +32,7 @@ extension MacStore {
     }
 
     /// The project's page, or its folder in the sidebar where there is no page.
-    func showProject(_ id: String) {
+    @MainActor func showProject(_ id: String) {
         if can(.project(id)) {
             page = .project(id)
         } else {

@@ -141,6 +141,10 @@ UI text: short, user-side, says "users" not "people", no marketing.
 - Pure decisions live in `Core/Sources/CereaCore/Screen` with tests: day headings, stick to bottom,
   drafts, reading direction, syntax colouring, list and quote grouping.
 - Strings go through `L("…")`; `scripts/strings.py` keeps `Mac/Localizable.xcstrings` in step (CI checks it).
+- The pages besides a chat (All Chats, Projects, a project) are in `Mac/Pages`, over models in
+  `Core/Sources/CereaCore/Pages`. ⌘K is `Mac/Views/CommandPalette.swift`. Shared pieces: `SearchChooser` (a
+  searchable choice), `AddFiles` with `FileAdder` (files with progress), `ShareWith` (users and groups),
+  `SaveBar` (Save and Discard).
 
 ## Pictures
 `Cerea --pictures <folder>` writes every screen and state as PNG (light, dark, 1280x800 and minimum size, more
