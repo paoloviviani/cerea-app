@@ -32,7 +32,7 @@ struct TranscriptBuilder {
     var unsent: [String: LiveProblem] = [:]
     /// What a reply is writing now, by message.
     var drafts: [String: [ReplyDraft]] = [:]
-    /// Thumbnails by version id.
+    /// Thumbnails by the id of the file shown.
     var thumbnail: (String) -> Data? = { _ in nil }
     var conversationID = ""
     /// A reply of the chat is being written: nothing can be tried again meanwhile.
@@ -130,13 +130,28 @@ struct TranscriptBuilder {
         if !others.isEmpty { blocks.append(.files(others)) }
     }
 
+    /// Files a run or a tool made: a card where each was last made in this reply. Made again, a file
+    /// keeps its version's id with other content, so `turn` is part of what is shown.
+    private func made(_ files: [(file: ProducedFile, turn: Int)], into blocks: inout [LiveBlock]) {
+        var images: [LiveFile] = [], others: [LiveFile] = []
+        for (file, turn) in files {
+            let mime = FileKind.mime(of: file.name)
+            let id = (file.versionId ?? "made/" + file.name) + (turn > 1 ? "/\(turn)" : "")
+            let live = self.file(id: id, name: file.name, mime: mime, size: file.size, fileID: file.fileId,
+                                 versionID: file.versionId, gone: file.uploaded == false, withheld: false)
+            if FileKind.isPicture(mime), live.ref != nil { images.append(live) } else { others.append(live) }
+        }
+        if !images.isEmpty { blocks.append(.images(images)) }
+        if !others.isEmpty { blocks.append(.files(others)) }
+    }
+
     private func file(id: String, name: String, mime: String, size: Int?, fileID: String?, versionID: String?,
                       gone: Bool, withheld: Bool) -> LiveFile {
         var live = LiveFile(id: id, name: name, mime: mime, size: size)
         live.withheld = withheld
         if let fileID, let versionID, !gone, !withheld {
             live.ref = FileVersionRef(conversationID: conversationID, fileID: fileID, versionID: versionID)
-            if mime.hasPrefix("image/") { live.thumbnail = thumbnail(versionID) }
+            if mime.hasPrefix("image/") { live.thumbnail = thumbnail(id) }
         }
         return live
     }
@@ -150,11 +165,19 @@ struct TranscriptBuilder {
         var made: [MessageFile] = message.files
         var placed: Set<String> = []
         var failure: String?
+        // The run's row stands for the call that started it.
+        var runCalls: Set<String> = []
+        // How often each file was made; its card is where it was made last.
+        var madeCount: [String: Int] = [:]
 
         // Gathered first: a tool's call, progress and result are separate updates.
         for update in updates {
             if let tool = update.tool { merge(tool, subtype: update.subtype, into: &tools) }
-            if let run = update.codeExecution { merge(run, into: &tools) }
+            if let run = update.codeExecution {
+                merge(run, into: &tools)
+                if let call = run.toolUuid { runCalls.insert(call) }
+                for file in run.files where !file.name.isEmpty { madeCount[file.name, default: 0] += 1 }
+            }
             if let file = update.file, !made.contains(where: { $0.fileId == file.fileId && $0.name == file.name }) {
                 made.append(MessageFile(file))
             }
@@ -162,17 +185,29 @@ struct TranscriptBuilder {
             if let status = update.statusUpdate, status.status == "error" { failure = status.message ?? failure }
         }
 
+        var madeSoFar: [String: Int] = [:]
+
         func place(_ update: ReplyUpdate) {
             switch update.type.known {
             case .tool:
-                guard let uuid = update.tool?.uuid, update.tool?.parentUuid == nil, placed.insert(uuid).inserted,
-                      var tool = tools[uuid] else { return }
+                guard let uuid = update.tool?.uuid, update.tool?.parentUuid == nil,
+                      !runCalls.contains(uuid) || update.subtype == "error",
+                      placed.insert(uuid).inserted, var tool = tools[uuid] else { return }
                 if tool.state == .running, !streaming { tool.state = .failed }
                 blocks.append(.tool(tool))
             case .codeExecution:
-                guard let run = update.codeExecution, run.toolUuid == nil, let id = run.executionId,
-                      placed.insert(id).inserted, let tool = tools[id] else { return }
-                blocks.append(.tool(tool))
+                guard let run = update.codeExecution else { return }
+                if let id = run.executionId, placed.insert(id).inserted, var tool = tools[id] {
+                    if tool.state == .running, !streaming { tool.state = .failed }
+                    blocks.append(.tool(tool))
+                }
+                var last: [(file: ProducedFile, turn: Int)] = []
+                for file in run.files where !file.name.isEmpty {
+                    let turn = madeSoFar[file.name, default: 0] + 1
+                    madeSoFar[file.name] = turn
+                    if turn == madeCount[file.name] { last.append((file, turn)) }
+                }
+                self.made(last, into: &blocks)
             case .subAgent:
                 guard let agent = update.subAgent else { return }
                 let live = LiveSubAgent(id: agent.uuid, title: agent.title, state: run(agent.status, streaming),
@@ -256,7 +291,7 @@ struct TranscriptBuilder {
                                                  kind: made.artifactType ?? "code", content: made.content, complete: false)))
         }
 
-        let produced = made.filter { file in !file.name.isEmpty }
+        let produced = made.filter { file in !file.name.isEmpty && madeCount[file.name] == nil }
         attachments(produced, into: &blocks)
         // Answered, and the reply does not record it yet.
         for (ask, _) in answered where ask.messageId == message.id && !placed.contains("ask/" + ask.id) {
@@ -319,7 +354,7 @@ struct TranscriptBuilder {
     }
 
     private func merge(_ update: CodeExecutionUpdate, into tools: inout [String: LiveTool]) {
-        guard let id = update.executionId, update.toolUuid == nil else { return }
+        guard let id = update.executionId else { return }
         var tool = tools[id] ?? LiveTool(id: id, name: "python", state: .running)
         if let code = update.code { tool.arguments = code }
         if let outcome = update.outcome {

@@ -473,6 +473,25 @@ final class ChatEngineTests: EngineTestCase {
         XCTAssertNil(try store.entry("leaving " + fake.issuer))
     }
 
+    /// Cerea is under `/chat` here, and nothing but that at the address typed.
+    func testCereaIsFoundWithoutItsPath() async throws {
+        let origin = String(fake.issuer.dropLast("/chat".count))
+        // Not Cerea anywhere: said of the address as it was typed.
+        fake.set { $0.discoveryOverride = (404, "<html>") }
+        engine.submitServer(origin + "/other")
+        await until { if case .setup(let s) = $0.phase { return s.problem != nil } else { return false } }
+        XCTAssertEqual(engine.state.phase, .setup(LiveSetup(address: origin + "/other", problem: .notCerea)))
+        fake.set { $0.discoveryOverride = nil }
+        for typed in [origin, fake.issuer + "/conversation/1"] {
+            engine.submitServer(typed)
+            await until { $0.phase == .signedIn && $0.sidebar.phase == .loaded }
+            XCTAssertEqual(engine.state.account.server, fake.issuer)
+            engine.signOut()
+        }
+        XCTAssertEqual(ChatEngine.otherAddresses(URL(string: "https://a.b/chat")!), ["https://a.b"])
+        XCTAssertEqual(ChatEngine.otherAddresses(URL(string: "https://a.b")!), ["https://a.b/chat"])
+    }
+
     func testCancelAndRefusalInTheBrowser() async throws {
         allow = nil
         engine.submitServer(fake.issuer)

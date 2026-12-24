@@ -7,21 +7,21 @@ extension Account {
             for case .images(let images) in message.blocks {
                 for image in images where image.thumbnail == nil {
                     // Asked again when it failed (a few times) or was let go from memory.
-                    guard let ref = image.ref, thumbnails[ref.versionID] == nil, thumbnailsFailed[ref.versionID, default: 0] < 3,
-                          thumbnailsAsked.insert(ref.versionID).inserted else { continue }
+                    guard let ref = image.ref, thumbnails[image.id] == nil, thumbnailsFailed[image.id, default: 0] < 3,
+                          thumbnailsAsked.insert(image.id).inserted else { continue }
                     Task { [weak self] in
                         guard let self else { return }
                         let result = await attempt({
-                            try await self.client.thumbnail(ref, size: .medium, contentKey: ref.versionID, cache: nil)
+                            try await self.client.thumbnail(ref, size: .medium, contentKey: image.id, cache: nil)
                         })
-                        thumbnailsAsked.remove(ref.versionID)
+                        thumbnailsAsked.remove(image.id)
                         switch result {
                         case .success(let data):
-                            thumbnails[ref.versionID] = data
+                            thumbnails[image.id] = data
                             // One too large to keep is not fetched over and over.
-                            if thumbnails[ref.versionID] == nil { thumbnailsFailed[ref.versionID] = 3 }
+                            if thumbnails[image.id] == nil { thumbnailsFailed[image.id] = 3 }
                             changed()
-                        case .failure: thumbnailsFailed[ref.versionID, default: 0] += 1
+                        case .failure: thumbnailsFailed[image.id, default: 0] += 1
                         case nil: break
                         }
                     }
@@ -91,6 +91,9 @@ extension ChatEngine {
     private func marked(_ file: URL, what: LiveNotice.What) -> Bool {
         do {
             try env.quarantine(file)
+            // The copy that is opened is the app's: another program must save elsewhere, or what the
+            // user wrote would be replaced by the next Open and removed at sign-out.
+            if what == .open { try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: file.path) }
             return true
         } catch {
             try? FileManager.default.removeItem(at: file)

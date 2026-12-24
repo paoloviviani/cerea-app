@@ -715,6 +715,54 @@ final class FixRuleTests: XCTestCase {
         builder.messages(tree: MessageTree([message]), path: [message]).first?.blocks ?? []
     }
 
+    private func run(_ subtype: String, after: Int = 0, id: String, _ payload: [String: JSONValue]) -> ReplyUpdate {
+        ReplyUpdate(type: "codeExecution", subtype: subtype, id: id, afterPart: after, payload: .object(payload))
+    }
+
+    private func madeFile(_ name: String, version: String? = nil, uploaded: Bool? = nil) -> JSONValue {
+        var out: [String: JSONValue] = ["name": .string(name), "size": .number(10)]
+        if let version { out["fileId"] = .string("f-" + name); out["versionId"] = .string(version) }
+        if let uploaded { out["uploaded"] = .bool(uploaded) }
+        return .object(out)
+    }
+
+    /// What `doc_create` and the other tools make comes with `codeExecution`, not with `file`.
+    func testAFileAToolMadeHasOneCardWhereItWasMadeLast() {
+        let parts = ["one", "two"].enumerated().map { MessagePart(id: "p\($0.offset)", type: .text, text: $0.element) }
+        var message = reply([
+            run("outputs", after: 1, id: "a", ["runKey": .string("a"), "files": .array([madeFile("x.docx", version: "v")])]),
+            run("outputs", after: 2, id: "b", ["runKey": .string("b"), "files": .array([
+                madeFile("x.docx", version: "v"), madeFile("chart.png", version: "c"), madeFile("lost.csv", uploaded: false)])]),
+        ], parts: parts)
+        message.files = [MessageFile(fileId: "f-x.docx", versionId: "v", name: "x.docx", mime: "a/b", size: 10, available: true,
+                                     withheld: nil, pages: nil, durationSeconds: nil, extractionError: nil)]
+        let shown = blocks(TranscriptBuilder(), message)
+        guard shown.count == 4, case .images(let pictures) = shown[2], case .files(let files) = shown[3] else {
+            return XCTFail("\(shown)")
+        }
+        XCTAssertEqual(Array(shown.prefix(2)), [LiveBlock.markdown("one"), LiveBlock.markdown("two")])
+        XCTAssertEqual(pictures.map { $0.name }, ["chart.png"])
+        XCTAssertEqual(files.map { $0.name }, ["x.docx", "lost.csv"])
+        XCTAssertEqual(files[0].ref?.versionID, "v")
+        XCTAssertEqual(files[0].id, "v/2", "the same version with other content is shown anew")
+        XCTAssertNil(files[1].ref, "never kept by the server")
+    }
+
+    /// The run's row stands for its call, with the files after it.
+    func testAPythonRunHasOneRow() {
+        let call = ReplyUpdate(type: "tool", subtype: "call", id: "t", afterPart: 0, payload: .object([
+            "uuid": .string("t"), "call": .object(["name": .string("execute_code"), "parameters": .object(["code": .string("1")])])]))
+        let shown = blocks(TranscriptBuilder(), reply([
+            call,
+            run("request", id: "e", ["executionId": .string("e"), "toolUuid": .string("t"), "code": .string("1")]),
+            run("resolved", id: "e", ["executionId": .string("e"), "files": .array([madeFile("a.csv", version: "v")]),
+                                      "outcome": .object(["ok": .bool(true), "stdout": .string("hi"), "stderr": .string("")])]),
+        ]))
+        guard shown.count == 2, case .tool(let tool) = shown[0], case .files(let files) = shown[1] else { return XCTFail("\(shown)") }
+        XCTAssertEqual([tool.name, tool.arguments, tool.result], ["python", "1", "hi"])
+        XCTAssertEqual(files.map(\.name), ["a.csv"])
+    }
+
     func testCompactionSaysHowItStands() {
         func update(_ status: String) -> ReplyUpdate {
             ReplyUpdate(type: "compaction", id: "c", afterPart: 0, payload: .object(["status": .string(status)]))

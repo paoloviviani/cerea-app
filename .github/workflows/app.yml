@@ -85,6 +85,7 @@ jobs:
           cat logs/display.log || true
           # The runner's icon service can stop answering, which hangs any alert: start it afresh.
           sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
+          clang -fobjc-arc -framework AppKit scripts/warm-icons.m -o "$RUNNER_TEMP/warm-icons" && "$RUNNER_TEMP/warm-icons" "$app" || true
           # Opened as a user would, so that the window is the active one. Scrollbars as with a trackpad.
           : > logs/pictures.log
           open -n -W --stdout "$PWD/logs/pictures.log" --stderr "$PWD/logs/pictures.log" "$app" --args \
@@ -200,6 +201,7 @@ jobs:
           clang -fobjc-arc -framework Foundation -framework CoreGraphics ../app/scripts/retina-display.m -o "$RUNNER_TEMP/retina" \
             && { "$RUNNER_TEMP/retina" > "$out/logs/display.log" 2>&1 & display=$!; sleep 6; }
           sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
+          clang -fobjc-arc -framework AppKit ../app/scripts/warm-icons.m -o "$RUNNER_TEMP/warm-icons" && "$RUNNER_TEMP/warm-icons" "$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app" || true
           # A screen that dozes off gives empty pictures.
           caffeinate -d -i -u -t 1500 & awake=$!
           # The "browser" the app opens for sign-in.
@@ -263,6 +265,7 @@ jobs:
           clang -fobjc-arc -framework Foundation -framework CoreGraphics ../app/scripts/retina-display.m -o "$RUNNER_TEMP/retina" \
             && { "$RUNNER_TEMP/retina" > "$out/logs/display-agents.log" 2>&1 & display=$!; sleep 6; }
           sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
+          clang -fobjc-arc -framework AppKit ../app/scripts/warm-icons.m -o "$RUNNER_TEMP/warm-icons" && "$RUNNER_TEMP/warm-icons" "$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app" || true
           caffeinate -d -i -u -t 700 & awake=$!
           printf '#!/bin/sh\ncd "%s" && CHROMIUM= CEREA_APP_NAME=Cerea exec "%s" drive.mjs "$1" allow >> "%s" 2>&1\n' \
             "$PWD" "$(which node)" "$out/logs/browser-agents.log" > "$RUNNER_TEMP/browser-agents.sh"

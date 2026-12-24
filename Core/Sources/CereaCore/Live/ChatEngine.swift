@@ -251,11 +251,17 @@ public final class ChatEngine {
         signInTask = Task {
             var session: SignInSession?
             do {
-                let made = try env.session(typed, tokens)
+                var made = try env.session(typed, tokens)
                 session = made
                 watch(made)
                 if let at = Self.place(made.server.absoluteString) { _ = made.trust.takeRefusal(host: at.host, port: at.port) }
-                _ = try await made.discovery()
+                do {
+                    _ = try await made.discovery()
+                } catch let error as SignInError where renewing == nil && Self.answersElsewhere(error) {
+                    guard let found = try await elsewhere(made.server) else { throw error }
+                    made = found
+                    session = found
+                }
                 try Task.checkCancellation()
                 let listener = try LoopbackReturn()
                 self.listener = listener
@@ -317,6 +323,34 @@ public final class ChatEngine {
                 changed()
             }
         }
+    }
+
+    /// Something answered there, and it is not a Cerea at this address.
+    private static func answersElsewhere(_ error: SignInError) -> Bool {
+        switch error {
+        case .noPublicAPI, .serverRedirected, .issuerMismatch, .unsafeAddress: true
+        default: false
+        }
+    }
+
+    /// Where Cerea can be on the server that was typed: it is served under `/chat` unless it was set
+    /// up otherwise, and a user can paste the address of any of its pages.
+    static func otherAddresses(_ server: URL) -> [String] {
+        let typed = server.absoluteString, origin = Server.origin(of: server)
+        var out: [String] = []
+        for address in [typed.hasSuffix("/chat") ? origin : typed + "/chat", origin + "/chat", origin]
+        where address != typed && !out.contains(address) { out.append(address) }
+        return out
+    }
+
+    /// The same server's Cerea under another path: only one that names that very address as its own.
+    private func elsewhere(_ server: URL) async throws -> SignInSession? {
+        for address in Self.otherAddresses(server) {
+            guard let session = try? env.session(address, tokens) else { continue }
+            if (try? await session.discovery()) != nil { return session }
+            try Task.checkCancellation()
+        }
+        return nil
     }
 
     static func setupProblem(_ error: any Error) -> LiveSetupProblem {

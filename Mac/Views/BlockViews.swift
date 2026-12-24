@@ -2,6 +2,7 @@ import AppKit
 import CereaCore
 import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BlockView: View {
     let block: BlockState
@@ -29,7 +30,7 @@ struct BlockView: View {
         case .tool(let tool): ToolRow(tool: tool)
         case .sources(let sources): SourcesView(sources: sources)
         case .images(let images): ImagesView(images: images, actions: actions)
-        case .files(let files): FilesView(files: files, actions: actions)
+        case .files(let files): MadeFilesView(files: files, actions: actions)
         case .artifact(let artifact): ArtifactCard(artifact: artifact) { show(artifact) }
         case .subAgent(let agent): SubAgentView(agent: agent)
         case .task(let task): TaskView(task: task)
@@ -378,6 +379,64 @@ struct FilesView: View {
                 }
             }
         }
+    }
+}
+
+/// Files the assistant made: one card for each, as wide as an artifact's.
+struct MadeFilesView: View {
+    let files: [FileState]
+    let actions: MacActions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(files) { file in
+                MadeFileCard(file: file, open: { actions.openFile(file.id) }, save: { actions.saveFile(file.id) })
+                    .contextMenu { if file.available { FileMenu(id: file.id, actions: actions) } }
+            }
+        }
+    }
+}
+
+struct MadeFileCard: View {
+    let file: FileState
+    let open: () -> Void
+    let save: () -> Void
+
+    private var ending: String { (file.name as NSString).pathExtension }
+    private var kind: String? { ending.isEmpty ? nil : UTType(filenameExtension: ending)?.localizedDescription }
+    private var symbol: String {
+        switch ending.lowercased() {
+        case "xlsx", "xls", "ods", "csv", "tsv": "tablecells"
+        case "pptx", "ppt", "odp": "rectangle.on.rectangle"
+        case "pdf": "doc.richtext"
+        case "zip", "tar", "gz": "doc.zipper"
+        case "mp3", "wav", "m4a", "ogg": "waveform"
+        case "mp4", "mov", "webm": "film"
+        case "png", "jpg", "jpeg", "gif", "webp", "svg": "photo"
+        default: "doc.text"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).textFont(15).foregroundStyle(Color.inkMuted).frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: (file.name as NSString).lastPathComponent)
+                    .textFont(13, .medium).lineLimit(1).truncationMode(.middle)
+                Text(verbatim: [kind, file.detail].compactMap { $0 }.joined(separator: " · "))
+                    .textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if file.available {
+                IconButton(symbol: "arrow.down.circle", label: L("Save \(file.name)"), size: 14, action: save)
+                Button(L("Open"), action: open)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(radius: Radius.md)
+        .help(file.name)
+        .accessibilityElement(children: .contain)
     }
 }
 
