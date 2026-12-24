@@ -8,6 +8,8 @@ final class Account {
     let session: SignInSession
     let client: CereaClient
     let engine: ChatEngine
+    /// What the pages outside a chat work with.
+    let pages: PageContext
     let sender: any MessageSender
     var key = ""
     private(set) var closed = false
@@ -73,6 +75,7 @@ final class Account {
         self.engine = engine
         let client = CereaClient(session: session)
         self.client = client
+        pages = PageContext(client: client, engine: engine)
         sender = APISender(client: client, pacing: engine.env.pacing)
         pager = CursorPager { try await client.conversations(cursor: $0) }
         thumbnails = ByteCache(limit: engine.env.thumbnailBytes)
@@ -81,6 +84,7 @@ final class Account {
 
     func close() {
         closed = true
+        pages.close()
         stopStreams()
         searchTask?.cancel()
         retryTask?.cancel()
@@ -122,6 +126,9 @@ final class Account {
             switch await attempt({ try await self.client.me() }) {
             case .success(let me):
                 self.me = me
+                if pages.features != me.features { pages.features = me.features }
+                pages.limits = me.limits
+                pages.revision = (try? await client.session.discovery().revision) ?? pages.revision
                 if let user = me.user { engine.apply(user) }
                 changed()
             case .failure(let error):

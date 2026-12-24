@@ -223,6 +223,9 @@ public final class ChatEngine {
         }
     }
 
+    /// Nil when nobody is signed in. Another one after each sign-in.
+    public var pages: PageContext? { account?.pages }
+
     // MARK: Signing in
 
     public func submitServer(_ typed: String) {

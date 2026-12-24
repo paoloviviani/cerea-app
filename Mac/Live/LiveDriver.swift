@@ -306,6 +306,7 @@ final class LiveDriver {
         let composer = mapping.composer(state.composer)
         files = mapping.files
 
+        if store.pages !== engine.pages { store.pages = engine.pages }
         if store.account != account { store.account = account }
         if store.connection != connection { store.connection = connection }
         if store.sidebar != sidebar { store.sidebar = sidebar }

@@ -12,6 +12,7 @@ extension MacStore {
 
     /// The row of the sidebar that stands for what the window shows.
     var sidebarKey: SidebarKey? {
+        if page != nil { return nil }
         if let open = openHead { return .session(open.top) }
         return selection.map(SidebarKey.chat)
     }
@@ -37,6 +38,7 @@ extension MacStore {
 
     /// The window shows this session.
     func openSession(_ ref: AgentRef) {
+        page = nil
         editing = nil
         hint = nil
         shownArtifact = nil
@@ -55,6 +57,7 @@ extension MacStore {
     }
 
     func follow(_ ref: AgentRef) {
+        page = nil
         shownArtifact = nil
         agentsDo { $0.open(ref, in: .beside) }
     }

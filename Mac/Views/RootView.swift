@@ -36,6 +36,9 @@ private struct MainWindow: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 264, max: 380)
         } detail: {
             // A page the assistant made, the Changes of the session, or the session followed beside the chat.
+            Group {
+            if let page = store.page, let pages = store.pages { PageHost(store: store, page: page, context: pages) }
+            else {
             SidePanel(shown: panelShown, fills: store.shownArtifact != nil && store.artifactFills,
                       wide: store.shownArtifact != nil) {
                 Group {
@@ -51,6 +54,8 @@ private struct MainWindow: View {
                 } else {
                     AgentSessionView(store: store, place: .beside)
                 }
+            }
+            }
             }
             // Over the panel too, which can cover the rest.
             .overlay(alignment: .top) {
@@ -128,6 +133,7 @@ extension EnvironmentValues {
 func pickFiles(_ store: MacStore, session: AgentRef? = nil) {
     // They go to a message that has to be seen.
     store.artifactFills = false
+    store.page = nil
     let panel = NSOpenPanel()
     panel.allowsMultipleSelection = true
     panel.canChooseDirectories = false

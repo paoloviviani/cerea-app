@@ -110,6 +110,15 @@ final class MacStore {
         shownArtifact = nil
         focusComposer += 1
     }
+    /// A page instead of the chat or session: all chats, a project, the tools and so on. The chat
+    /// under it stays chosen and comes back with "Write a Message".
+    var page: AppPage? = nil {
+        didSet { if page != oldValue, page != nil { pageOpened() } }
+    }
+    /// What the pages work with; another one for each sign-in.
+    var pages: PageContext? {
+        didSet { if pages !== oldValue { page = nil } }
+    }
     /// A new chat gets its id from the server after it starts: the views keep their state.
     var renamedChats: [String: String] = [:]
     /// This computer, as the engine sees it. What the user does there goes to `computerActions`.
@@ -202,7 +211,10 @@ final class MacStore {
 
     // Counters the views watch, so a menu command can reach them.
     var focusComposer = 0 {
-        didSet { keyboard.asked() }
+        didSet {
+            page = nil
+            keyboard.asked()
+        }
     }
     @ObservationIgnored var keyboard = ComposerKeyboard()
     /// The last request the composer answered: one made before it appeared is still due.
@@ -249,6 +261,7 @@ final class MacStore {
     }
 
     func select(_ id: String?) {
+        page = nil
         leaveSession()
         // The panel belongs to the chat that started its session.
         if let beside = besideHead, beside.chatID != id { closeBeside() }

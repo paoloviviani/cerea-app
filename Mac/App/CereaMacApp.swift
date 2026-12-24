@@ -230,7 +230,7 @@ struct MacCommands: Commands {
                 .keyboardShortcut("r").disabled(!signedIn)
             Button(store.changesShown ? L("Hide Changes") : L("Show Changes")) { show { store.toggleChanges() } }
                 .keyboardShortcut("0", modifiers: [.command, .option])
-                .disabled(!signedIn || store.openHead == nil || store.openHead?.readOnly == true)
+                .disabled(!signedIn || store.page != nil || store.openHead == nil || store.openHead?.readOnly == true)
             Divider()
             Button(L("Bigger Text")) { textSize = min(textSize + 1, TextSize.largest.rawValue) }.keyboardShortcut("+")
             Button(L("Smaller Text")) { textSize = max(textSize - 1, 0) }.keyboardShortcut("-")
@@ -240,6 +240,7 @@ struct MacCommands: Commands {
         CommandMenu(L("Chat")) {
             Button(L("Write a Message")) {
                 show {
+                    store.page = nil
                     store.artifactFills = false
                     store.focusComposer += 1
                 }
@@ -251,13 +252,13 @@ struct MacCommands: Commands {
                 .keyboardShortcut(".").disabled(!store.stoppable)
             Button(L("Try Again")) { if let id = store.lastReply { store.actions.retry(id) } }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(store.openHead != nil || store.lastReply == nil || !store.canRevise)
+                .disabled(store.page != nil || store.openHead != nil || store.lastReply == nil || !store.canRevise)
             Button(L("Copy Last Reply")) {
                 let messages = store.agentSession?.transcript.messages ?? store.transcript.messages
                 copyToPasteboard(messages.last { $0.role == .assistant }?.text ?? "")
             }
             .keyboardShortcut("c", modifiers: [.command, .shift])
-            .disabled(store.openHead == nil && !store.lastReplyHasText)
+            .disabled(store.page != nil || store.openHead == nil && !store.lastReplyHasText)
             Divider()
             Button(L("Previous Chat")) { show { store.step(-1) } }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option]).disabled(!signedIn)
