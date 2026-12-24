@@ -149,7 +149,9 @@ extension MacStore {
         // Under a page they are there and not seen: closing it shows them.
         let covered = panel != nil
         panel = nil
-        if covered, agentChanges != nil { return }
+        if covered, agentChanges != nil || code.tab != nil { return }
+        // Another tab of the panel is open: this asks for the changes.
+        code.tab = nil
         agentsDo { $0.showChanges(agentChanges == nil ? .session : nil) }
     }
 

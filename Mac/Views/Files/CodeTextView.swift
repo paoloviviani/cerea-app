@@ -8,16 +8,74 @@ struct CodeTextView: NSViewRepresentable {
     let text: String
     var language = ""
     var wrap = false
+    /// Nil: read only. Else told what was typed.
+    var edit: ((String) -> Void)? = nil
+    /// Told the selected lines (from 1) and their text; nil when nothing is selected.
+    var selected: ((CodeSelection?) -> Void)? = nil
+    /// Scrolls to this line, from 1; the count makes the same line asked twice scroll twice.
+    var goTo: (line: Int, count: Int)? = nil
     @Environment(\.textScale) private var scale
 
-    final class Holder {
+    final class Holder: NSObject, NSTextViewDelegate {
         var shown: String? = nil
         var language = ""
         var scale: CGFloat = 0
         var wrap: Bool? = nil
+        var edit: ((String) -> Void)? = nil
+        var selected: ((CodeSelection?) -> Void)? = nil
+        var went = 0
+
+        func textDidChange(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            let now = view.string
+            shown = now
+            if let ruler = view.enclosingScrollView?.verticalRulerView as? LineNumbers { ruler.reset(size: (12 * scale).rounded()) }
+            // Very long files keep the colours they have.
+            if now.utf16.count <= 100_000, !view.hasMarkedText(), let storage = view.textStorage {
+                CodeTextView.colour(storage, language: language)
+            }
+            edit?(now)
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let selected, let view = notification.object as? NSTextView else { return }
+            let range = view.selectedRange()
+            let value: CodeSelection?
+            if range.length == 0 {
+                value = nil
+            } else {
+                let string = view.string as NSString
+                let lines = string.lineRange(for: range)
+                let from = string.substring(to: lines.location).utf16.filter { $0 == 10 }.count + 1
+                var picked = string.substring(with: lines)
+                if picked.hasSuffix("\n") { picked.removeLast() }
+                let to = from + picked.utf16.filter { $0 == 10 }.count
+                value = CodeSelection(from: from, to: to, text: picked)
+            }
+            // Not while the view is being made.
+            DispatchQueue.main.async { selected(value) }
+        }
     }
 
     func makeCoordinator() -> Holder { Holder() }
+
+    fileprivate static func colour(_ storage: NSTextStorage, language: String) {
+        let text = storage.string
+        let whole = NSRange(location: 0, length: storage.length)
+        storage.beginEditing()
+        storage.addAttribute(.foregroundColor, value: Palette.ink, range: whole)
+        for span in SyntaxColors.spans(text, language: language) where span.start + span.length <= storage.length {
+            let color: NSColor = switch span.kind {
+            case .comment: Palette.codeComment
+            case .string: Palette.codeString
+            case .number: Palette.codeNumber
+            case .keyword: Palette.codeKeyword
+            case .name: Palette.codeName
+            }
+            storage.addAttribute(.foregroundColor, value: color, range: NSRange(location: span.start, length: span.length))
+        }
+        storage.endEditing()
+    }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -30,6 +88,14 @@ struct CodeTextView: NSViewRepresentable {
         layout.addTextContainer(container)
         let view = FindTextView(frame: .zero, textContainer: container)
         view.isEditable = false
+        view.delegate = context.coordinator
+        view.allowsUndo = true
+        view.isAutomaticQuoteSubstitutionEnabled = false
+        view.isAutomaticDashSubstitutionEnabled = false
+        view.isAutomaticTextReplacementEnabled = false
+        view.isAutomaticSpellingCorrectionEnabled = false
+        view.isContinuousSpellCheckingEnabled = false
+        view.smartInsertDeleteEnabled = false
         view.isRichText = false
         view.drawsBackground = false
         view.usesFindBar = true
@@ -62,42 +128,69 @@ struct CodeTextView: NSViewRepresentable {
             container.size = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
             if wrap { view.setFrameSize(NSSize(width: scroll.contentSize.width, height: view.frame.height)) }
         }
+        holder.edit = edit
+        holder.selected = selected
+        view.isEditable = edit != nil
+        view.setAccessibilityLabel(edit == nil ? L("Source") : L("Editor"))
+        defer { go(view, holder) }
         guard holder.shown != text || holder.language != language || holder.scale != scale else { return }
-        let grew = holder.shown.map { !$0.isEmpty && text.hasPrefix($0) } ?? false
+        let grew = edit == nil && (holder.shown.map { !$0.isEmpty && text.hasPrefix($0) } ?? false)
         holder.shown = text
         holder.language = language
         holder.scale = scale
         let size = (12 * scale).rounded()
-        let styled = NSMutableAttributedString(string: text, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: size, weight: .regular),
-            .foregroundColor: Palette.ink,
-        ])
-        for span in SyntaxColors.spans(text, language: language) where span.start + span.length <= styled.length {
-            let color: NSColor = switch span.kind {
-            case .comment: Palette.codeComment
-            case .string: Palette.codeString
-            case .number: Palette.codeNumber
-            case .keyword: Palette.codeKeyword
-            case .name: Palette.codeName
-            }
-            styled.addAttribute(.foregroundColor, value: color, range: NSRange(location: span.start, length: span.length))
-        }
+        let font = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        view.typingAttributes = [.font: font, .foregroundColor: Palette.ink]
+        view.insertionPointColor = Palette.ink
+        let styled = NSTextStorage(string: text, attributes: [.font: font, .foregroundColor: Palette.ink])
+        CodeTextView.colour(styled, language: language)
         view.textStorage?.setAttributedString(styled)
+        // What was there before can't be undone into another file.
+        view.undoManager?.removeAllActions()
         if let ruler = scroll.verticalRulerView as? LineNumbers { ruler.reset(size: size) }
         // While it is written, the end stays in view.
         if grew { view.scrollToEndOfDocument(nil) }
     }
+
+    private func go(_ view: NSTextView, _ holder: Holder) {
+        guard let goTo, goTo.count != holder.went else { return }
+        holder.went = goTo.count
+        let string = view.string as NSString
+        var at = 0, line = 1
+        while line < goTo.line, at < string.length {
+            at = NSMaxRange(string.lineRange(for: NSRange(location: at, length: 0)))
+            line += 1
+        }
+        let range = string.lineRange(for: NSRange(location: min(at, string.length), length: 0))
+        view.setSelectedRange(range)
+        DispatchQueue.main.async { view.scrollRangeToVisible(range) }
+    }
+}
+
+/// Lines selected in a `CodeTextView`, from 1.
+struct CodeSelection: Equatable {
+    var from: Int
+    var to: Int
+    var text: String
 }
 
 /// ⌘F and ⌘G find in the text that has the keyboard, without a menu of the app's for it.
 private final class FindTextView: NSTextView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if isEditable, window?.firstResponder === self, flags == [.command, .option],
+           event.charactersIgnoringModifiers?.lowercased() == "f" {
+            let item = NSMenuItem()
+            item.tag = NSTextFinder.Action.showReplaceInterface.rawValue
+            performTextFinderAction(item)
+            return true
+        }
         guard window?.firstResponder === self, flags.contains(.command), !flags.contains(.option),
               let key = event.charactersIgnoringModifiers?.lowercased() else { return super.performKeyEquivalent(with: event) }
         let action: NSTextFinder.Action
         switch key {
-        case "f": action = .showFindInterface
+        // ⇧⌘F searches the folder's files where there are some.
+        case "f" where !flags.contains(.shift): action = .showFindInterface
         case "g": action = flags.contains(.shift) ? .previousMatch : .nextMatch
         default: return super.performKeyEquivalent(with: event)
         }

@@ -6,6 +6,8 @@ import SwiftUI
 @Observable
 final class CodeUI {
     var sheet: CodeSheet?
+    /// The tab beside a session when it is not the changes.
+    var tab: CodePanelTab?
     /// The sheet's model, kept while it is open.
     @ObservationIgnored private var models: [String: AnyObject] = [:]
     @ObservationIgnored private weak var context: PageContext?

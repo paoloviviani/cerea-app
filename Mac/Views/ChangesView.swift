@@ -31,7 +31,6 @@ struct ChangesView: View {
             HStack {
                 Text(L("Changes")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
                 Spacer()
-                IconButton(symbol: "xmark", label: L("Hide Changes"), size: 11) { store.agentsActions?.showChanges(nil) }
             }
             Picker(L("Which changes"), selection: Binding(get: { changes.scope },
                                                           set: { store.agentsActions?.showChanges($0) })) {

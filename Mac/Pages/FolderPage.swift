@@ -67,6 +67,10 @@ struct FolderPage: View {
         } else {
             switch tab {
             case .sessions: sessions(machine, folder)
+            case .files:
+                if let context = store.pages {
+                    FilesPanel(store: store, context: context, computer: machine, folderID: folder.id)
+                }
             }
         }
     }
@@ -107,15 +111,18 @@ struct FolderPage: View {
 }
 
 enum FolderTab: Hashable {
-    case sessions
+    case sessions, files
 
     var title: String {
         switch self {
+        case .files: L("Files")
         case .sessions: L("Sessions")
         }
     }
 
     static func offered(_ machine: AgentComputer, _ folder: AgentFolder) -> [FolderTab] {
-        [.sessions]
+        var tabs: [FolderTab] = [.sessions]
+        if machine.abilities.files { tabs.append(.files) }
+        return tabs
     }
 }

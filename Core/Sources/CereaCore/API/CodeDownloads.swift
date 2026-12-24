@@ -1,0 +1,72 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+extension CereaClient {
+    /// A file, or a folder as a zip, written to `destination` as it arrives. The server breaks the
+    /// connection off when the file changes on the way: what arrived is removed.
+    public func downloadWorkspaceFile(computer: String, workspace: String, path: String, zip: Bool,
+                                      to destination: URL,
+                                      progress: (@Sendable (_ received: Int) -> Void)? = nil) async throws {
+        try await download(downloadCall(computer: computer, workspace: workspace, path: path, zip: zip),
+                           to: destination, progress: progress)
+    }
+
+    /// One version of a file a session showed.
+    public func downloadAgentArtifact(id: String, version: String, to destination: URL) async throws {
+        try await download(Call(path: ["agents", "artifacts", id, "versions", version, "content"], timeout: 3600),
+                           to: destination, progress: nil)
+    }
+
+    private func download(_ call: Call, to destination: URL,
+                          progress: (@Sendable (_ received: Int) -> Void)?) async throws {
+        let transport = StreamTransport(trust: session.trust)
+        defer { transport.invalidate() }
+        var refused: String?
+        for _ in 0..<2 {
+            let asked = try await request(call)
+            let signed = try await session.authorised(asked, refused: refused)
+            let (response, body) = try await transport.open(signed.request)
+            guard response.statusCode == 200 else {
+                var data = Data()
+                for try await chunk in body {
+                    data.append(chunk)
+                    if data.count > 65_536 { break }
+                }
+                let problem = APIError.from(status: response.statusCode, data: data, retryAfter: nil)
+                if response.statusCode == 401 {
+                    if problem.code == .reauth_required {
+                        throw SignInError.reauthRequired(Reauthentication(maxAge: SignInSession.maxAge(response),
+                                                                          signInID: signed.signInID))
+                    }
+                    if refused == nil { refused = signed.token; continue }
+                }
+                throw problem
+            }
+            let part = destination.appendingPathExtension("part")
+            let files = FileManager.default
+            try? files.removeItem(at: part)
+            guard files.createFile(atPath: part.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+            var done = false
+            defer { if !done { try? files.removeItem(at: part) } }
+            let handle = try FileHandle(forWritingTo: part)
+            defer { try? handle.close() }
+            var received = 0
+            for try await chunk in body {
+                try handle.write(contentsOf: chunk)
+                received += chunk.count
+                progress?(received)
+            }
+            // A connection broken off short of the length it named.
+            let length = response.value(forHTTPHeaderField: "Content-Length").flatMap { Int($0) }
+            if let length, length != received { throw SignInError.unavailable(retryAfter: nil) }
+            try handle.close()
+            try? files.removeItem(at: destination)
+            try files.moveItem(at: part, to: destination)
+            done = true
+            return
+        }
+        throw APIError(status: 401, code: Open(.invalid_token))
+    }
+}
