@@ -34,6 +34,7 @@ final class LiveDriver {
         environment.diagnose = { await LiveSystem.diagnose($0) }
         environment.pasted = system.pasted
         environment.quarantine = { try LiveSystem.quarantine($0) }
+        environment.deviceLocation = { await LocationReader.shared.read() }
         environment.forgetAccount = { system.forgetNotifications() }
         environment.returnUnsent = { texts in
             for unsent in texts { store.drafts.giveBack(unsent.text, to: unsent.chatID) }

@@ -16,14 +16,44 @@ public final class PageContext {
     public internal(set) var revision = 0
     @ObservationIgnored public private(set) var closed = false
     @ObservationIgnored private weak var engine: ChatEngine?
+    @ObservationIgnored private var kept: SettingsStore?
 
     init(client: CereaClient, engine: ChatEngine?) {
         self.client = client; self.engine = engine
     }
 
-    func close() { closed = true }
+    func close() { closed = true; kept = nil }
+
+    /// One for the account, so that every screen shows the same choices.
+    public var userSettings: SettingsStore {
+        if let kept { return kept }
+        let made = SettingsStore(self)
+        kept = made
+        return made
+    }
+
+    /// Where the server is, for links to what only its web interface has.
+    public var serverAddress: URL { client.session.server }
 
     public func has(_ feature: String) -> Bool { features[feature] == true }
+
+    /// The settings as a page read or saved them, for the composer and the rest of the app.
+    public func settingsChanged(_ settings: Settings?) {
+        guard !closed, let settings else { return }
+        engine?.adopt(settings)
+    }
+
+    /// Models, assistants or connectors changed on a page: the composer reads them again.
+    public func choicesChanged() {
+        guard !closed else { return }
+        engine?.rereadChoices()
+    }
+
+    /// Every chat was deleted: the list and the chat on screen are read again.
+    public func chatsDeleted() {
+        guard !closed else { return }
+        engine?.forgetAllChats()
+    }
 
     /// Runs a request. Nil when the account is gone or the task was cancelled: then nothing is shown.
     public func attempt<T: Sendable>(_ body: () async throws -> T) async -> Result<T, LiveProblem>? {
@@ -34,8 +64,13 @@ public final class PageContext {
             return .success(value)
         } catch {
             guard !closed, !Task.isCancelled, !(error is CancellationError) else { return nil }
-            return .failure(engine?.problem(error) ?? .other)
+            return .failure(problem(error))
         }
+    }
+
+    /// Without an engine (tests, sample pictures) only what the server said is told.
+    private func problem(_ error: any Error) -> LiveProblem {
+        engine?.problem(error) ?? (error as? APIError).map { ChatEngine.problem(of: $0) } ?? .other
     }
 
     /// As `attempt`, for what asks for a sign-in of the last days: the browser is opened once and the
@@ -55,7 +90,7 @@ public final class PageContext {
                     }
                 }
             } else {
-                failed(engine?.problem(error) ?? .other)
+                failed(problem(error))
             }
         }
     }

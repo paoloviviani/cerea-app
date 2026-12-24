@@ -10,7 +10,7 @@ final class Account {
     let engine: ChatEngine
     /// What the pages outside a chat work with.
     let pages: PageContext
-    let sender: any MessageSender
+    var sender: any MessageSender
     var key = ""
     private(set) var closed = false
 
@@ -76,10 +76,19 @@ final class Account {
         let client = CereaClient(session: session)
         self.client = client
         pages = PageContext(client: client, engine: engine)
-        sender = APISender(client: client, pacing: engine.env.pacing)
+        let plain = APISender(client: client, pacing: engine.env.pacing)
+        sender = plain
         pager = CursorPager { try await client.conversations(cursor: $0) }
         thumbnails = ByteCache(limit: engine.env.thumbnailBytes)
         draftModel = engine.env.preferences.string(ChatEngine.Key.model)
+        if let locate = engine.env.deviceLocation {
+            var located = plain
+            located.location = { [weak self] in
+                guard await self?.settings?.locationMode == "device" else { return nil }
+                return await locate()
+            }
+            sender = located
+        }
     }
 
     func close() {
@@ -147,7 +156,7 @@ final class Account {
     }
 
     /// What the composer and the sidebar offer. Each on its own: one that fails leaves the others.
-    private func readChoices() async {
+    func readChoices() async {
         if case .success(let page) = await attempt({ try await self.all { try await self.client.models(cursor: $0) } }) {
             models = page
             changed()

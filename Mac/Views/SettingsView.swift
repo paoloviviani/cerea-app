@@ -12,6 +12,8 @@ struct MacSettingsView: View {
             general.tabItem { Label(L("General"), systemImage: "gearshape") }.tag(SettingsTab.general)
             ComputerSettingsView(store: store)
                 .tabItem { Label(L("This Computer"), systemImage: "laptopcomputer") }.tag(SettingsTab.computer)
+            ChatSettingsView(store: store)
+                .tabItem { Label(L("Chats"), systemImage: "bubble.left") }.tag(SettingsTab.chats)
             look.tabItem { Label(L("Appearance"), systemImage: "circle.lefthalf.filled") }.tag(SettingsTab.appearance)
             notifications.tabItem { Label(L("Notifications"), systemImage: "bell") }.tag(SettingsTab.notifications)
             about.tabItem { Label(L("About"), systemImage: "info.circle") }.tag(SettingsTab.about)
@@ -44,9 +46,10 @@ struct MacSettingsView: View {
                 }
             }
             startAtLogin
+            if let context = store.pages { GeneralAccountSections(context: context) }
         }
         .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(height: 560)
         .onAppear { store.actions.readLoginItem() }
         // The user may have changed it in System Settings.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -120,9 +123,10 @@ struct MacSettingsView: View {
             Section {
                 Toggle(L("Play a sound"), isOn: $store.notifications.sound)
             }
+            if let context = store.pages { BrowserNotificationSections(context: context) }
         }
         .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(height: 560)
     }
 
     private var about: some View {
