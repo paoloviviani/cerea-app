@@ -228,12 +228,15 @@ enum PictureRunner {
                     try capture(settings, to: folder, name: "40-settings-\(name)-\(look)")
                 }
                 store.settingsTab = .general
-                for (name, item) in [("approval", LoginItemState.needsApproval), ("refused", .failed)] {
+                for (name, item, refused) in [("approval", LoginItemState.needsApproval, false),
+                                              ("refused", .off, true), ("refused-on", .on, true)] {
                     store.loginItem = item
+                    store.loginItemRefused = refused
                     await pause(1.0)
                     try capture(settings, to: folder, name: "40-settings-general-login-\(name)-\(look)")
                 }
                 store.loginItem = .off
+                store.loginItemRefused = false
                 store.settingsTab = .computer
                 for (name, state) in Samples.computerStates {
                     store.computer = state

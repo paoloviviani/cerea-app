@@ -283,9 +283,10 @@ jobs:
       # Only this step sees the key: nothing is built in it.
       - name: Signing certificate
         env:
-          CEREA_SIGNING: ${{ secrets.CEREA_SIGNING }}
+          # Builds of a pull request are signed ad hoc: only what the owner starts or pushes gets the key.
+          CEREA_SIGNING: ${{ github.event_name != 'pull_request' && secrets.CEREA_SIGNING || '' }}
         run: |
-          if [ -z "$CEREA_SIGNING" ]; then echo "No certificate here: signed ad hoc."; exit 0; fi
+          if [ -z "$CEREA_SIGNING" ]; then echo "::warning::No certificate here: signed ad hoc, so macOS takes each build for a new app."; exit 0; fi
           scripts/signing-keychain.sh add "$RUNNER_TEMP/signing" >> "$GITHUB_ENV"
       # galopin and Node go in, then everything is signed from the inside out and checked.
       - name: Sign and zip

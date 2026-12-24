@@ -61,6 +61,15 @@ struct ComputerChoices: Codable, Equatable {
             issuer = s.issuer; clientID = s.clientID
         }
 
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            address = try c.decodeIfPresent(String.self, forKey: .address) ?? ""
+            origin = try c.decodeIfPresent(String.self, forKey: .origin) ?? ""
+            identityProvider = try c.decodeIfPresent(String.self, forKey: .identityProvider) ?? ""
+            issuer = try c.decodeIfPresent(String.self, forKey: .issuer)
+            clientID = try c.decodeIfPresent(String.self, forKey: .clientID)
+        }
+
         var pairing: Pairing.Server {
             Pairing.Server(address: address, origin: origin, identityProvider: identityProvider, issuer: issuer, clientID: clientID)
         }
@@ -76,16 +85,44 @@ struct ComputerChoices: Codable, Equatable {
         var foldersDecided = false
         var foldersPending = false
         var server: Server
+
+        init(directory: String, takenOver: Bool = false, server: Server) {
+            self.directory = directory; self.takenOver = takenOver; self.server = server
+        }
+
+        /// A file of an older or newer app lacks fields: they keep their defaults. Only the
+        /// directory has none.
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            directory = try c.decode(String.self, forKey: .directory)
+            takenOver = try c.decodeIfPresent(Bool.self, forKey: .takenOver) ?? false
+            off = try c.decodeIfPresent(Bool.self, forKey: .off) ?? false
+            foldersDecided = try c.decodeIfPresent(Bool.self, forKey: .foldersDecided) ?? false
+            foldersPending = try c.decodeIfPresent(Bool.self, forKey: .foldersPending) ?? false
+            server = try c.decodeIfPresent(Server.self, forKey: .server)
+                ?? Server(Pairing.Server(address: "", origin: "", identityProvider: ""))
+        }
     }
 
     var accounts: [String: Record] = [:]
 
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        accounts = try c.decodeIfPresent([String: Record].self, forKey: .accounts) ?? [:]
+    }
+
     static func file(_ support: String) -> String { support + "/this-computer.json" }
 
+    /// A file that can't be read is set aside, so that the next save does not write over it.
     static func read(_ support: String) -> ComputerChoices {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: file(support))),
-              let found = try? JSONDecoder().decode(ComputerChoices.self, from: data) else { return ComputerChoices() }
-        return found
+        let path = file(support)
+        guard FileManager.default.fileExists(atPath: path) else { return ComputerChoices() }
+        if let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+           let found = try? JSONDecoder().decode(ComputerChoices.self, from: data) { return found }
+        try? FileManager.default.moveItem(atPath: path, toPath: "\(path).unreadable-\(Int(Date().timeIntervalSince1970 * 1000))")
+        return ComputerChoices()
     }
 
     func write(_ support: String) throws {

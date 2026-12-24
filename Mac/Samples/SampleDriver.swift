@@ -45,6 +45,7 @@ final class SampleDriver {
         store.computerActions = self
         store.computerLogOpen = false
         store.loginItem = .off
+        store.loginItemRefused = false
     }
 
     private func nextID() -> String { serial += 1; return "new-\(serial)" }

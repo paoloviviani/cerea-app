@@ -66,7 +66,7 @@ struct MacSettingsView: View {
                     Button(L("Open System Settings")) { store.actions.openLoginItems() }.tint(.brand)
                 }
             }
-            if store.loginItem == .failed {
+            if store.loginItemRefused {
                 HStack {
                     Label(L("macOS didn't accept the change."), systemImage: "exclamationmark.circle")
                     Spacer()

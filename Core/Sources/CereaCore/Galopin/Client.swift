@@ -130,7 +130,8 @@ public final class GalopinClient: @unchecked Sendable {
         let provider = server.identityProvider
         let log = onLine
         let signIn = SignIn()
-        let r = execute(GalopinArguments.enroll(address: server.address, options: opts, replace: replace, home: userHome),
+        let r = execute(GalopinArguments.enroll(address: server.address, options: opts, replace: replace, home: userHome,
+                                                issuer: server.issuer, clientID: server.clientID, gateway: server.gateway),
                         timeout: timeout, extraEnvironment: ["GALOPIN_NO_BROWSER": "1"],
                         onStart: { signIn.started($0) }) { line in
             guard line.hasPrefix("authorize-url: ") else { return }
@@ -208,7 +209,7 @@ public final class GalopinClient: @unchecked Sendable {
                        onState: @escaping @Sendable (GalopinSupervisor.State) -> Void,
                        since: Intent?, installEngine: Bool) -> Bool {
         if let server, case .other(let address) = pairing(with: server) {
-            onLine("Not starting galopin: this computer is paired with \(address), not this server.")
+            onLine("Not starting the connection: this computer is paired with \(address), not this server.")
             return false
         }
         let asked = (since ?? intent).generation
