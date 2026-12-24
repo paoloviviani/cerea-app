@@ -11,6 +11,7 @@ struct SidePanel<Pane: View, Panel: View>: View {
     @ViewBuilder let panel: Panel
     @AppStorage("sidePanelWidth", store: AppDefaults.current) private var width = 420.0
     @State private var before: Double?
+    @State private var pointing = false
     @Environment(\.layoutDirection) private var direction
 
     private let leastPanel = 300.0, mostPanel = 760.0, leastPane = 320.0
@@ -23,8 +24,12 @@ struct SidePanel<Pane: View, Panel: View>: View {
             pane
                 .frame(width: shown && !covers ? total - side : total)
                 .frame(width: total, height: room.size.height, alignment: .leading)
-                .disabled(covers)
+                .allowsHitTesting(!covers)
                 .accessibilityHidden(covers)
+                // What is typed goes to nothing that can't be seen.
+                .onChange(of: covers) { _, covers in
+                    if covers { NSApp.keyWindow?.makeFirstResponder(nil) }
+                }
                 .overlay(alignment: .trailing) {
                     if shown {
                         panel
@@ -35,11 +40,20 @@ struct SidePanel<Pane: View, Panel: View>: View {
         }
     }
 
+    /// The pointer over the edge; put back once, also when the panel goes from under it.
+    private func point(_ over: Bool) {
+        guard over != pointing else { return }
+        pointing = over
+        if over { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+    }
+
     private func edge(_ side: Double) -> some View {
-        Divider()
+        Rectangle().fill(Color(nsColor: .separatorColor))
+            .frame(width: 1)
             .frame(width: 9)
             .contentShape(Rectangle())
-            .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .onHover { point($0) }
+            .onDisappear { point(false) }
             // Of the window: the edge moves under the pointer.
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { drag in
