@@ -159,7 +159,7 @@ private struct NativeGrid: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard let tableColumn, let column = Int(tableColumn.identifier.rawValue) else { return nil }
             let identifier = NSUserInterfaceItemIdentifier("cell")
-            let field = tableView.makeView(withIdentifier: identifier, owner: nil) as? NSTextField ?? {
+            let field = tableView.makeView(withIdentifier: identifier, owner: nil) as? NSTextField ?? { () -> NSTextField in
                 let field = NSTextField(string: "")
                 field.identifier = identifier
                 field.isBordered = false
