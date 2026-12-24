@@ -123,6 +123,11 @@ struct ComposerTextView: NSViewRepresentable {
 
         func undoManager(for view: NSTextView) -> UndoManager? { undo }
 
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let view, parent.claims else { return }
+            parent.store.composerCaret = view.selectedRange().location
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let view else { return }
             parent.text = view.string
@@ -206,7 +211,12 @@ struct ComposerTextView: NSViewRepresentable {
         private func take(_ board: NSPasteboard) -> Bool {
             let found = files(board)
             if !found.isEmpty { onFiles(found); return true }
-            guard board.string(forType: .string) == nil else { return false }
+            if let text = board.string(forType: .string) {
+                // A long paste becomes a file, as in the web interface.
+                guard LongPaste.asFile, text.utf16.count >= DictationText.longPaste else { return false }
+                onPicture(Data(text.utf8), DictationText.pastedName(text))
+                return true
+            }
             if let png = board.data(forType: .png) ?? board.data(forType: .tiff)
                 .flatMap({ NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }) {
                 onPicture(png, L("Pasted picture.png"))

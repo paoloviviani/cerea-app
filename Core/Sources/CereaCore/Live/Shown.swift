@@ -92,6 +92,7 @@ extension Account {
             return live
         }
         out.streaming = streaming
+        out.choices = choices()
         return out
     }
 }

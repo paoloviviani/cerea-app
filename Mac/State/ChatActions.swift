@@ -15,4 +15,13 @@ struct ChatActions {
     var retryModel: (@MainActor (_ message: String, _ model: String) -> Void)? = nil
     var retryEffort: (@MainActor (_ message: String, _ level: String) -> Void)? = nil
     var cost: (@MainActor (_ message: String) async -> MessageCost?)? = nil
+
+    // The message box.
+    var setAsks: @MainActor (Bool) -> Void = { _ in }
+    var setNewChatsAsk: @MainActor (Bool) -> Void = { _ in }
+    var setWebSearch: @MainActor (Bool) -> Void = { _ in }
+    var setKnowledge: @MainActor ([LiveChoices.Base]) -> Void = { _ in }
+    var knowledgeChoices: @MainActor () async -> [LiveChoices.Base]? = { nil }
+    var defaultEffort: (@MainActor () -> Void)? = nil
+    var transcribe: (@MainActor (_ file: URL, _ type: String) async -> String?)? = nil
 }

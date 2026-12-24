@@ -43,3 +43,15 @@ final class ChatMessageTests: XCTestCase {
         XCTAssertNil(Refusals.effort("500 upstream error"))
     }
 }
+
+final class DictationTextTests: XCTestCase {
+    func testWordsGoInAtTheCaretWithSpaces() {
+        XCTAssertEqual(DictationText.insert("two", into: "one three", at: 3).text, "one two three")
+        XCTAssertEqual(DictationText.insert("two", into: "", at: 9).text, "two")
+        XCTAssertEqual(DictationText.insert("yes", into: "no.", at: 2).text, "no yes.")
+        let inside = DictationText.insert("x", into: "a😀b", at: 2)
+        XCTAssertEqual(inside.text, "a x 😀b")
+        XCTAssertEqual(DictationText.pastedName("  [1]"), "Pasted Content.json")
+        XCTAssertEqual(DictationText.pastedName("hello"), "Pasted Content.txt")
+    }
+}

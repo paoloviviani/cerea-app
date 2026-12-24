@@ -358,6 +358,35 @@ public struct LiveComposer: Equatable, Sendable {
     public var attachments: [LiveAttachment] = []
     /// A reply of this chat is being written: the button stops it.
     public var streaming = false
+    public var choices = LiveChoices()
+}
+
+/// What the message box offers besides the model, for the open chat or the one not yet started.
+public struct LiveChoices: Equatable, Sendable {
+    public struct Base: Equatable, Sendable, Identifiable {
+        public var id: String
+        public var name: String
+        public init(id: String, name: String) { self.id = id; self.name = name }
+    }
+
+    /// The assistant asks before it acts, in this chat.
+    public var asks = true
+    /// What new chats start with.
+    public var newChatsAsk = true
+    /// "Allow" is decided by a reviewer on this server.
+    public var reviewer = false
+    /// Nil: the server has no web search.
+    public var webSearch: Bool? = nil
+    /// The server has knowledge bases and can list them.
+    public var knowledgeOffered = false
+    public var knowledge: [Base] = []
+    /// The thinking level was chosen for this chat, so it can go back to the default.
+    public var effortChosen = false
+    public var canTranscribe = false
+    public var canAudio = false
+    public var canImage = false
+
+    public init() {}
 }
 
 // MARK: Problems
@@ -379,6 +408,7 @@ public enum LiveProblem: Equatable, Sendable {
 public struct LiveNotice: Equatable, Sendable {
     public enum What: Equatable, Sendable {
         case rename, move, delete, answer, stop, open, download, attach, model, connector, search, chatDeleted
+        case setting, dictation
     }
     /// New with each notice.
     public var id: Int

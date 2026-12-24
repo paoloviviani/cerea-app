@@ -69,9 +69,15 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSLocalNetworkUsageDescription: "Cerea connects to your own server when it is on your local network."
+        NSMicrophoneUsageDescription: "Cerea uses the microphone when you dictate a message."
         # As on iOS, above.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+    # The hardened runtime gives the microphone only with this.
+    entitlements:
+      path: Generated/Mac/Cerea.entitlements
+      properties:
+        com.apple.security.device.audio-input: true
     settings:
       base:
         PRODUCT_NAME: Cerea

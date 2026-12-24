@@ -55,6 +55,7 @@ extension CereaClient {
             "timezone": .string(timeZone),
         ]
         if message.mode != .retry {
+            if message.dictated { body["dictated"] = .bool(true) }
             body["messageId"] = .string(message.messageID)
             if !message.text.isEmpty { body["text"] = .string(message.text) }
             if !message.uploadIDs.isEmpty { body["uploads"] = .array(message.uploadIDs.map(JSONValue.string)) }

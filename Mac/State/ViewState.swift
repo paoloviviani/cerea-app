@@ -377,6 +377,7 @@ struct ComposerState: Equatable {
     var connectors: [ConnectorState] = []
     var attachments: [AttachmentState] = []
     var streaming = false
+    var choices = LiveChoices()
 
     var model: ModelState? { models.first { $0.id == modelID } }
 }

@@ -10,6 +10,13 @@ enum ChatWiring {
         actions.retryModel = { engine.retry($0, model: $1) }
         actions.retryEffort = { engine.retry($0, effort: $1) }
         actions.cost = { await engine.cost(of: $0) }
+        actions.setAsks = { engine.setAsks($0) }
+        actions.setNewChatsAsk = { engine.setNewChatsAsk($0) }
+        actions.setWebSearch = { engine.setWebSearch($0) }
+        actions.setKnowledge = { engine.setKnowledge($0) }
+        actions.knowledgeChoices = { await engine.knowledgeChoices() }
+        actions.defaultEffort = { engine.defaultEffort() }
+        actions.transcribe = { await engine.transcribe($0, type: $1) }
         return actions
     }
 }

@@ -307,6 +307,8 @@ struct LiveMapping {
         case .connector: L("Couldn't change the connector.")
         case .search: L("Couldn't search.")
         case .chatDeleted: L("This chat was deleted.")
+        case .setting: L("Couldn't change this setting.")
+        case .dictation: L("Couldn't write down the recording.")
         }
         if notice.what == .chatDeleted { return what }
         return what + " " + words(notice.problem)

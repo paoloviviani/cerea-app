@@ -56,6 +56,12 @@ final class Account {
     /// The new chat's choices, kept until it is made.
     var draftModel: String?
     var draftEffort: String?
+    /// Chosen for the chat not yet started.
+    var draftApproval: ToolApproval?
+    var draftWebSearch: Bool?
+    var draftKnowledge: [LiveChoices.Base] = []
+    /// The chat ("" for a new one) whose text holds spoken words.
+    var dictatedIn: String?
     var draftAttachments: [PendingFile] = []
 
     let thumbnails: ByteCache

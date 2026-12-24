@@ -43,3 +43,13 @@ public struct MemoryUndo: Equatable, Sendable {
         }
     }
 }
+
+extension CereaClient {
+    /// The first hundred knowledge bases, for the message box's chooser (API revision 2).
+    public func knowledgeChoices() async throws -> [LiveChoices.Base] {
+        struct Item: Decodable { var id: String; var name: String }
+        struct Answer: Decodable { var items: [Item] }
+        let answer: Answer = try await decode(Call(path: ["knowledge-bases"], query: [("limit", "100")]))
+        return answer.items.map { LiveChoices.Base(id: $0.id, name: $0.name) }
+    }
+}
