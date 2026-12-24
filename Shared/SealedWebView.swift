@@ -65,12 +65,23 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.preferences.isElementFullscreenEnabled = false
         configuration.allowsAirPlayForMediaPlayback = false
+        configuration.userContentController.add(try await ruleList(policy))
+        // A proxy nothing can connect to (a multicast address refuses TCP), with no way round it.
+        // Connections to this computer's own addresses do not go through it. Declared hosts would
+        // need `excludedDomains`; none are declared so far.
+        var proxy = ProxyConfiguration(httpCONNECTProxy: NWEndpoint.hostPort(host: "224.0.0.1", port: 9))
+        proxy.allowFailover = false
+        configuration.websiteDataStore.proxyConfigurations = [proxy]
         for script in [SealedPolicy.linkGuardScript, SealedPolicy.guardScript] {
             configuration.userContentController.addUserScript(
                 WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
         guard let hosts = policy.networkHostAllowList else {
             throw SetupFailure(description: "the policy's hosts cannot be listed")
+        }
+        if hasHostList {
+            // Private API, reached by key-value coding (which finds `_setAllowedNetworkHosts:`).
+            configuration.setValue(NSSet(array: hosts), forKey: "allowedNetworkHosts")
         }
         if hasWebRTCSwitch {
             // Private API, reached by key-value coding: WebKit has no public switch.
