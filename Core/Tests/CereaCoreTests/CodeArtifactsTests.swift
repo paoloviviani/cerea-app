@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class CodeArtifactsTests: CodeModelCase {
     func testListsCopiesAndPagesOn() async {
-        server.on("GET /api/v3/agents/artifacts",
+        server.on("GET /agents/artifacts",
             Scripted.json(["items": [["id": "a", "path": "out/report.md", "versions": [
                 ["id": "v2", "size": 3, "createdAt": "2026-01-02T00:00:00Z"],
                 ["id": "v1", "size": 2, "createdAt": "2026-01-01T00:00:00Z"]]]], "nextCursor": "c"]),
