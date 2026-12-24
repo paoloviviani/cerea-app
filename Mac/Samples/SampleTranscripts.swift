@@ -29,12 +29,25 @@ extension Samples {
         case "schedule": schedule
         case "long": long
         case "launch-1": attachmentsChat
+        case "delegated": delegatedChat
         default:
             TranscriptState(messages: [
                 user("\(chat)-u", "Can you give me a short outline?"),
                 reply("\(chat)-a", [.markdown("Sure. Three parts:\n\n1. What changes\n2. Who it affects\n3. What to do next")]),
             ])
         }
+    }
+
+    /// A chat that started a session on a computer.
+    static var delegatedChat: TranscriptState {
+        TranscriptState(messages: [
+            user("d-u", "The upload test fails one time in ten. Have an agent on my laptop fix it."),
+            reply("d-a", [
+                .task(TaskCardState(id: SampleAgents.delegated.agent, title: "Fix the flaky upload test", state: .running,
+                                    detail: "Ada's laptop · shop-app")),
+                .markdown("I started a session in shop-app. I'll tell you when it has finished."),
+            ]),
+        ])
     }
 
     static var markdown: TranscriptState {

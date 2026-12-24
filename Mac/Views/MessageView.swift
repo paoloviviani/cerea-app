@@ -1,3 +1,4 @@
+import CereaCore
 import SwiftUI
 
 struct MessageView: View {
@@ -8,10 +9,14 @@ struct MessageView: View {
     /// A footer button has the keyboard.
     @FocusState private var focus: String?
     @FocusState private var editorFocused: Bool
+    /// Set in an agent session: its messages are a list, nothing in them is edited or tried again.
+    @Environment(\.agentContext) private var agent
 
     private var text: String { message.text }
     private var actions: MacActions { store.actions }
-    private var editing: Bool { store.editing == message.id }
+    private var editing: Bool { agent == nil && store.editing == message.id }
+    /// What keeps a user's bubble off the near edge.
+    private var indent: CGFloat { agent?.place == .beside ? 32 : 96 }
 
     var body: some View {
         Group {
@@ -57,7 +62,7 @@ struct MessageView: View {
                     .directedBubble(text)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(Color.bubble, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
-                    .padding(.leading, 96)
+                    .padding(.leading, indent)
             }
             // "Not sent", under the words it is about.
             ForEach(blocks, id: \.key) { item in
@@ -138,7 +143,9 @@ struct MessageView: View {
             if let branch = message.branch { branchControl(branch) }
             Group {
                 if !text.isEmpty { CopyButton(text: text, label: L("Copy message")).focused($focus, equals: "copy") }
-                if message.role == .user {
+                if agent != nil {
+                    EmptyView()
+                } else if message.role == .user {
                     IconButton(symbol: "pencil", label: L("Edit message"), size: 11) { store.startEdit(message) }
                         .focused($focus, equals: "edit")
                         .disabled(!store.canRevise)
@@ -182,7 +189,9 @@ struct MessageView: View {
 
     @ViewBuilder private var menu: some View {
         if !text.isEmpty { Button(L("Copy Message")) { copyToPasteboard(text) } }
-        if message.role == .user {
+        if agent != nil {
+            EmptyView()
+        } else if message.role == .user {
             Button(L("Edit Message")) { store.startEdit(message) }.disabled(!store.canRevise)
         } else {
             Button(L("Try Again")) { actions.retry(message.id) }.disabled(!store.canRevise)

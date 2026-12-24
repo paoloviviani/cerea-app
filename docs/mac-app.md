@@ -24,7 +24,21 @@ separate target.
   progress until it has loaded, and says so if it can't.
 - No App Sandbox: a later version starts galopin, whose agents and connectors work on the user's files,
   and a program started from a sandboxed app is sandboxed too. The Hardened Runtime is on.
-- Not done: dictation, schedules, agent sessions, terminals, maths.
+- Not done: dictation, schedules, terminals, maths. Agent sessions have their screens; they show nothing
+  until an engine is connected to them.
+
+## Agent sessions
+The screens draw `AgentsState` (Core/Sources/CereaCore/Agents) and call `AgentsActions`. `LiveDriver.showAgents`
+is the one place they are filled: `Mac/Live/AgentsMapping.swift` turns a session's messages into the chats' view
+state, so the same transcript, cards and composer draw both. Whoever makes the engine also sets
+`store.agentsActions` and `store.actions.signInAgain`.
+- The sidebar has one list of chats and the sessions the user started (30 days after their last activity), and
+  "Computers" below, closed at first.
+- A session takes the window; its Changes, or a session followed beside a chat, take the inspector on the right.
+- A chat's session card names the session and not its computer: it offers "Follow Here" and "Open in Agents"
+  when the listed sessions name exactly one that fits.
+- A sub-agent's card opens the session with the card's id on the same computer.
+- Agent sessions that are absent (`hidden`) show nothing anywhere.
 
 ## This computer
 Settings, "This Computer" connects the Mac so that chats can use its shared folders and connectors. The screen

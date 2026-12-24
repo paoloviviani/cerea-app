@@ -1,0 +1,93 @@
+import CereaCore
+import Foundation
+
+/// `AgentsState` to the screens' values, and the words for its codes.
+extension LiveMapping {
+    mutating func agents(_ state: AgentsState) -> AgentsViewState {
+        var out = AgentsViewState()
+        out.phase = state.phase
+        out.computers = state.computers
+        out.sessions = state.sessions.map { row in
+            var row = row
+            if row.title.isEmpty { row.title = L("New Session") }
+            return row
+        }
+        out.chatMarks = state.chatMarks
+        out.open = state.open.map { session($0) }
+        out.beside = state.beside.map { session($0) }
+        out.changes = state.changes
+        out.start = state.start
+        out.startProblem = state.start?.problem.map(Self.words)
+        out.notice = state.notice.map { NoticeState(id: $0.id, text: Self.words($0)) }
+        return out
+    }
+
+    private mutating func session(_ session: AgentSession) -> SessionState {
+        var out = SessionState(ref: session.ref)
+        out.title = session.title.isEmpty ? L("New Session") : session.title
+        out.computer = session.computer
+        out.folder = session.folder
+        var transcript = TranscriptState()
+        transcript.phase = switch session.phase {
+        case .loading: .loading
+        case .failed: .failed
+        case .ready: .ready
+        }
+        transcript.hasEarlier = session.hasEarlier
+        transcript.loadingEarlier = session.loadingEarlier
+        transcript.earlierFailed = session.earlierFailed
+        transcript.messages = session.messages.map { message in
+            var shown = self.message(message)
+            // A session is a list: nothing in it is tried again.
+            shown.blocks = shown.blocks.map { block in
+                if case .failure(var failure) = block { failure.canRetry = false; return .failure(failure) }
+                return block
+            }
+            return shown
+        }
+        out.transcript = transcript
+        out.link = session.link
+        out.turn = session.turn
+        out.queued = session.queued
+        out.plan = session.plan
+        out.contextUsed = session.contextUsed
+        out.permissions = session.permissions
+        out.models = session.models.map {
+            ModelState(id: $0.id, name: $0.name, detail: $0.detail, efforts: $0.efforts)
+        }
+        out.modelID = session.modelID
+        out.effort = session.effort
+        out.attachments = session.attachments.map { attachment($0) }
+        out.parent = session.parent
+        out.chatID = session.chatID
+        return out
+    }
+
+    static func words(_ problem: AgentsProblem) -> String {
+        switch problem {
+        case .offline: L("The server didn't answer. Check your connection.")
+        case .unsure: L("The computer didn't answer. It may have happened: look before trying again.")
+        case .computerOffline: L("The computer is offline.")
+        case .notSupported: L("This computer can't do that.")
+        case .askChanged: L("What is asked has changed. Look at it again.")
+        case .alreadyAnswered: L("It was already answered.")
+        case .server(let text): text
+        case .other: L("Something went wrong.")
+        }
+    }
+
+    static func words(_ notice: AgentsNotice) -> String {
+        let what = switch notice.what {
+        case .send: L("Couldn't send your message.")
+        case .stop: L("Couldn't stop the session.")
+        case .rename: L("Couldn't rename the session.")
+        case .delete: L("Couldn't delete the session.")
+        case .answer: L("Couldn't send your answer.")
+        case .setting: L("Couldn't change the setting.")
+        case .withdraw: L("Couldn't withdraw the message.")
+        case .attach: L("Couldn't attach the file.")
+        case .open: L("Couldn't open the session.")
+        }
+        return what + " " + words(notice.problem)
+    }
+}

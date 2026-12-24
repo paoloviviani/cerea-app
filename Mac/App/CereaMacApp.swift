@@ -217,13 +217,20 @@ struct MacCommands: Commands {
         SidebarCommands()
         CommandGroup(replacing: .newItem) {
             Button(L("New Chat")) { show { store.newChat() } }.keyboardShortcut("n").disabled(!signedIn)
-            Button(L("Attach Files…")) { show { pickFiles(store) } }.keyboardShortcut("o").disabled(!signedIn)
+            Button(L("New Session…")) { show { store.startSession() } }
+                .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!signedIn || !store.agents.ready)
+            Button(L("Attach Files…")) { show { pickFiles(store) } }.keyboardShortcut("o")
+                .disabled(!signedIn || store.agents.open?.readOnly == true)
         }
         CommandGroup(after: .textEditing) {
             Button(L("Search Chats")) { show { store.showSearch() } }.keyboardShortcut("f").disabled(!signedIn)
         }
         CommandGroup(before: .toolbar) {
-            Button(L("Reload")) { store.actions.reload() }.keyboardShortcut("r").disabled(!signedIn)
+            Button(L("Reload")) { store.actions.reload(); store.agentsActions?.reload() }
+                .keyboardShortcut("r").disabled(!signedIn)
+            Button(store.changesShown ? L("Hide Changes") : L("Show Changes")) { show { store.toggleChanges() } }
+                .keyboardShortcut("0", modifiers: [.command, .option])
+                .disabled(!signedIn || store.agents.open == nil || store.agents.open?.readOnly == true)
             Divider()
             Button(L("Bigger Text")) { textSize = min(textSize + 1, TextSize.largest.rawValue) }.keyboardShortcut("+")
             Button(L("Smaller Text")) { textSize = max(textSize - 1, 0) }.keyboardShortcut("-")
@@ -232,23 +239,37 @@ struct MacCommands: Commands {
         }
         CommandMenu(L("Chat")) {
             Button(L("Write a Message")) { show { store.focusComposer += 1 } }.keyboardShortcut("l").disabled(!signedIn)
-            Button(L("Stop Reply")) { store.actions.stop() }.keyboardShortcut(".").disabled(!store.composer.streaming)
+            Button(store.agents.open != nil ? L("Stop Session") : L("Stop Reply")) { store.stopWhatRuns() }
+                .keyboardShortcut(".").disabled(!store.stoppable)
             Button(L("Try Again")) { if let id = store.lastReply { store.actions.retry(id) } }
-                .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(store.lastReply == nil || !store.canRevise)
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(store.agents.open != nil || store.lastReply == nil || !store.canRevise)
             Button(L("Copy Last Reply")) {
-                copyToPasteboard(store.transcript.messages.last { $0.role == .assistant }?.text ?? "")
+                let messages = store.agents.open?.transcript.messages ?? store.transcript.messages
+                copyToPasteboard(messages.last { $0.role == .assistant }?.text ?? "")
             }
-            .keyboardShortcut("c", modifiers: [.command, .shift]).disabled(!store.lastReplyHasText)
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+            .disabled(store.agents.open == nil && !store.lastReplyHasText)
             Divider()
             Button(L("Previous Chat")) { show { store.step(-1) } }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option]).disabled(!signedIn)
             Button(L("Next Chat")) { show { store.step(1) } }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option]).disabled(!signedIn)
             Divider()
-            Button(L("Rename…")) { show { store.startRename(store.selection) } }
-                .disabled(!signedIn || store.selection == nil)
-            Button(L("Delete Chat…")) { show { store.confirmingDelete = store.selection } }
-                .keyboardShortcut(.delete, modifiers: [.command, .shift]).disabled(!signedIn || store.selection == nil)
+            Button(L("Rename…")) {
+                show {
+                    if let open = store.agents.open { store.startRename(session: open.parent ?? open.ref) }
+                    else { store.startRename(store.selection) }
+                }
+            }
+            .disabled(!signedIn || store.sidebarKey == nil)
+            Button(store.agents.open != nil ? L("Delete Session…") : L("Delete Chat…")) {
+                show {
+                    if let open = store.agents.open { store.confirmingSessionDelete = open.parent ?? open.ref }
+                    else { store.confirmingDelete = store.selection }
+                }
+            }
+            .keyboardShortcut(.delete, modifiers: [.command, .shift]).disabled(!signedIn || store.sidebarKey == nil)
         }
     }
 }

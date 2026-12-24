@@ -46,6 +46,13 @@ final class SampleDriver {
         store.computerLogOpen = false
         store.loginItem = .off
         store.loginItemRefused = false
+        store.agents = AgentsViewState()
+        store.agentsActions = self
+        store.computersOpen = false
+        store.closedComputers = []
+        store.renamingSession = nil
+        store.confirmingSessionDelete = nil
+        store.startText = ""
     }
 
     private func nextID() -> String { serial += 1; return "new-\(serial)" }
@@ -206,6 +213,8 @@ final class SampleDriver {
         actions.trustCertificate = { [weak self] in self?.store.phase = .signedIn }
         actions.changeServer = { [weak self] in self?.store.phase = .setup(SetupState(address: Samples.account.server)) }
         actions.signOut = { [weak self] in self?.store.phase = .setup(SetupState(address: Samples.account.server)) }
+        actions.attachToSession = { [weak self] urls, ref in self?.attach(urls, temporary: false, to: ref) }
+        actions.signInAgain = { [weak self] in self?.store.agents = SampleAgents.agents }
         actions.setStartAtLogin = { [weak self] on in self?.store.loginItem = on ? .on : .off }
         store.actions = actions
     }

@@ -1,0 +1,205 @@
+import CereaCore
+import Foundation
+
+// What the screens show of agent sessions: the contract's plain values as they are, and a session
+// with its messages as the chats' own view state, so that one renderer draws both.
+
+struct AgentsViewState: Equatable {
+    var phase = AgentsState.Phase.hidden
+    var computers: [AgentComputer] = []
+    /// Newest first.
+    var sessions: [AgentRow] = []
+    var chatMarks: [String: AgentRow.Mark] = [:]
+    /// The session in the window; nil: a chat is there.
+    var open: SessionState? = nil
+    var beside: SessionState? = nil
+    var changes: AgentChanges? = nil
+    var start: AgentStart? = nil
+    /// Why the new session was not started, in words.
+    var startProblem: String? = nil
+    var notice: NoticeState? = nil
+
+    var hidden: Bool { phase == .hidden }
+    /// Sessions are listed only once the server has said which there are.
+    var ready: Bool { phase == .ready }
+
+    func computer(_ id: String) -> AgentComputer? { computers.first { $0.id == id } }
+
+    func row(_ ref: AgentRef) -> AgentRow? { sessions.first { $0.id == ref } }
+
+    /// The session a card of a chat speaks of. The card names the session and not its computer, and
+    /// ids are unique only on one computer: one that the chat started comes first, and two that fit
+    /// equally well are not guessed between.
+    func session(ofCard id: String, chat: String?) -> AgentRef? {
+        let named = sessions.filter { $0.id.agent == id }
+        if let chat {
+            let own = named.filter { $0.chatID == chat }
+            if own.count == 1 { return own[0].id }
+        }
+        return named.count == 1 ? named[0].id : nil
+    }
+}
+
+struct SessionState: Equatable {
+    var ref: AgentRef
+    var title = ""
+    var computer = ""
+    var folder = ""
+    var transcript = TranscriptState(phase: .loading)
+    var link = AgentSession.Link.live
+    var turn = AgentSession.Turn.idle
+    var queued: [AgentQueued] = []
+    var plan: [AgentPlanItem] = []
+    var contextUsed: Double? = nil
+    var permissions: AgentPermissions? = nil
+    var models: [ModelState] = []
+    var modelID: String? = nil
+    var effort: String? = nil
+    var attachments: [AttachmentState] = []
+    var parent: AgentRef? = nil
+    var chatID: String? = nil
+
+    init(ref: AgentRef) { self.ref = ref }
+
+    var model: ModelState? { models.first { $0.id == modelID } }
+
+    /// A turn is going on: "Stop" ends it.
+    var busy: Bool {
+        switch turn {
+        case .running, .waiting, .retrying: true
+        case .idle, .failed: false
+        }
+    }
+
+    var readOnly: Bool { parent != nil }
+
+    /// Why what is typed can't go now; nil when it can.
+    enum Wait: Equatable {
+        case offline(computer: String)
+        case unconfirmed(computer: String)
+        case expired(computer: String)
+        case unreachable
+    }
+
+    func wait(_ status: AgentComputer.Status?) -> Wait? {
+        switch status {
+        case .offline: .offline(computer: computer)
+        case .unconfirmed: .unconfirmed(computer: computer)
+        case .expired: .expired(computer: computer)
+        case .online, nil: link == .offline ? .unreachable : nil
+        }
+    }
+
+    func canSend(_ draft: String, _ status: AgentComputer.Status?) -> Bool {
+        !readOnly && phase == .ready && wait(status) == nil
+            && attachments.allSatisfy { $0.failed == nil && !$0.uploading }
+            && (!draft.allSatisfy(\.isWhitespace) || !attachments.isEmpty)
+    }
+
+    var phase: TranscriptPhase { transcript.phase }
+
+    /// What drafts of this session are kept by; no chat has such an id.
+    var draftKey: String { "agent/" + ref.computer + "/" + ref.agent }
+}
+
+// MARK: - Plan
+
+enum PlanSummary {
+    /// Done and in all; what was cancelled counts for neither.
+    static func count(_ plan: [AgentPlanItem]) -> (done: Int, of: Int) {
+        let kept = plan.filter { $0.state != .cancelled }
+        return (kept.filter { $0.state == .done }.count, kept.count)
+    }
+
+    /// What is being done now, or else comes next.
+    static func current(_ plan: [AgentPlanItem]) -> String? {
+        (plan.first { $0.state == .running } ?? plan.first { $0.state == .pending })?.text
+    }
+}
+
+// MARK: - Sidebar
+
+/// A row of the sidebar that can be chosen.
+enum SidebarKey: Hashable { case chat(String), session(AgentRef) }
+
+/// The one list of chats and sessions.
+enum SidebarEntry: Identifiable, Equatable {
+    case chat(ChatRowState)
+    case session(AgentRow)
+
+    var id: SidebarKey {
+        switch self {
+        case .chat(let chat): .chat(chat.id)
+        case .session(let row): .session(row.id)
+        }
+    }
+
+    var updated: Date? {
+        switch self {
+        case .chat(let chat): chat.updated
+        case .session(let row): row.updated
+        }
+    }
+}
+
+enum AgentSidebar {
+    /// A session the user started keeps its own row this long after it was last active.
+    static let kept: TimeInterval = 30 * 24 * 3600
+
+    /// The sessions with a row of their own: those no chat started.
+    static func listed(_ sessions: [AgentRow], now: Date = Date()) -> [AgentRow] {
+        sessions.filter { row in
+            row.chatID == nil && (row.updated.map { now.timeIntervalSince($0) <= kept } ?? true)
+        }
+    }
+
+    static func entries(chats: [ChatRowState], sessions: [AgentRow], now: Date = Date()) -> [SidebarEntry] {
+        chats.map(SidebarEntry.chat) + listed(sessions, now: now).map(SidebarEntry.session)
+    }
+
+    static func matching(_ sessions: [AgentRow], _ search: String) -> [AgentRow] {
+        sessions.filter { $0.title.localizedStandardContains(search) }
+            .sorted { ($0.updated ?? .distantPast) > ($1.updated ?? .distantPast) }
+    }
+
+    /// The sessions of a folder of a computer, newest first.
+    static func sessions(_ sessions: [AgentRow], computer: String, folder: String) -> [AgentRow] {
+        sessions.filter { $0.id.computer == computer && $0.folderID == folder }
+    }
+
+    /// The sessions the open "Computers" section shows, top to bottom.
+    static func tree(_ computers: [AgentComputer], _ all: [AgentRow], closed: Set<String>) -> [AgentRef] {
+        computers.flatMap { computer -> [AgentRef] in
+            guard !closed.contains(computer.id) else { return [] }
+            return computer.folders.flatMap { sessions(all, computer: computer.id, folder: $0.id).map(\.id) }
+        }
+    }
+
+    /// The rows as they are shown, for the arrows and "Next Chat". A search shows the chats it
+    /// found and then the sessions. One shown twice is stepped over once.
+    static func order(projects: [String], open: Set<String>, chats: [ChatRowState], sessions: [AgentRow],
+                      tree: [AgentRef], found: (chats: [ChatRowState], sessions: [AgentRow])?,
+                      now: Date = Date(), calendar: Calendar = .current) -> [SidebarKey] {
+        if let found {
+            return found.chats.map { .chat($0.id) } + found.sessions.map { .session($0.id) }
+        }
+        var out: [SidebarKey] = []
+        for project in projects where open.contains(project) {
+            out += chats.filter { $0.projectID == project }.map { .chat($0.id) }
+        }
+        let loose = chats.filter { chat in chat.projectID.map { !projects.contains($0) } ?? true }
+        let groups = DayBucket.group(entries(chats: loose, sessions: sessions, now: now), date: \.updated,
+                                     now: now, calendar: calendar)
+        out += groups.flatMap { $0.items.map(\.id) }
+        var seen = Set(out)
+        for ref in tree where seen.insert(.session(ref)).inserted { out.append(.session(ref)) }
+        return out
+    }
+
+    /// The one `by` places further, stopping at the ends; from nowhere, the first or the last.
+    static func step(_ order: [SidebarKey], from: SidebarKey?, by: Int) -> SidebarKey? {
+        guard !order.isEmpty else { return nil }
+        guard let from, let i = order.firstIndex(of: from) else { return by > 0 ? order.first : order.last }
+        return order[min(max(i + by, 0), order.count - 1)]
+    }
+}

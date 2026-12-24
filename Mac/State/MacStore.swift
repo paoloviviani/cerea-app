@@ -55,6 +55,19 @@ struct MacActions {
     var readLoginItem: () -> Void = {}
     var setStartAtLogin: (Bool) -> Void = { _ in }
     var openLoginItems: () -> Void = {}
+
+    // What agent sessions need of the Mac; the rest goes to `MacStore.agentsActions`.
+    var attachToSession: ([URL], AgentRef) -> Void = { _, _ in }
+    var attachDataToSession: (Data, String, AgentRef) -> Void = { _, _, _ in } // pasted picture, file name
+    var signInAgain: () -> Void = {}
+    /// The web interface's page for agents.
+    var openAgentsOnTheWeb: () -> Void = {}
+}
+
+/// A session's title being edited, in the list or under "Computers": the same session can be in both.
+struct SessionRename: Equatable {
+    var ref: AgentRef
+    var inComputers: Bool
 }
 
 /// What is chosen and typed in a question, by field id.
@@ -94,6 +107,25 @@ final class MacStore {
     /// "Sign In Again" there: what the user asked for goes on after it.
     @ObservationIgnored var signInForComputer: () -> Void = {}
     var computerLogOpen = false
+    /// Agent sessions, as the engine sees them. What the user does there goes to `agentsActions`.
+    var agents = AgentsViewState() {
+        didSet { agentsChanged(oldValue) }
+    }
+    @ObservationIgnored weak var agentsActions: (any AgentsActions)?
+    /// The "Computers" section of the sidebar: closed until the user opens it.
+    var computersOpen = false {
+        didSet { if persists, computersOpen != oldValue { AppDefaults.current.set(computersOpen, forKey: "computersOpen") } }
+    }
+    var closedComputers: Set<String> = []
+    var renamingSession: SessionRename? = nil
+    var confirmingSessionDelete: AgentRef? = nil
+    /// The first message of the new-session sheet.
+    var startText = ""
+    /// As `toBottom`, for the session in the window and the one beside a chat.
+    var sessionToBottom = 0
+    var besideToBottom = 0
+    var focusBeside = 0
+    @ObservationIgnored var servedBesideFocus = 0
     var loginItem = LoginItemState.off
     /// macOS didn't accept the last change; `loginItem` still says what is true.
     var loginItemRefused = false
@@ -177,6 +209,7 @@ final class MacStore {
             drafts = saved
         }
         let last = AppDefaults.current.string(forKey: "selectedChat")
+        computersOpen = AppDefaults.current.bool(forKey: "computersOpen")
         persists = true
         // A chat that was still being made when the app quit is not there.
         guard let last, !last.hasPrefix("new-") else { return }
@@ -186,6 +219,9 @@ final class MacStore {
     }
 
     func select(_ id: String?) {
+        leaveSession()
+        // The panel belongs to the chat that started its session.
+        if let beside = agents.beside, beside.chatID != id { closeBeside() }
         selection = id
         actions.open(id)
     }
@@ -215,8 +251,9 @@ final class MacStore {
                         found: search.isEmpty ? nil : found.map(\.id))
     }
 
+    /// The arrows, and "Previous" and "Next" in the menu: chats and sessions as they are listed.
     func step(_ by: Int) {
-        if let next = ChatOrder.step(chatOrder, from: selection, by: by) { select(next) }
+        if let next = AgentSidebar.step(sidebarOrder, from: sidebarKey, by: by) { choose(next) }
     }
 
     /// Edits the title in the sidebar, showing the row first.
@@ -255,12 +292,19 @@ final class MacStore {
     }
 
     /// Files are attached; folders and links are said to be left out.
-    func attach(_ urls: [URL]) {
+    func attach(_ urls: [URL], to session: AgentRef? = nil) {
         let sorted = Attachables.sort(urls) { url in
             var folder: ObjCBool = false
             return FileManager.default.fileExists(atPath: url.path, isDirectory: &folder) && folder.boolValue
         }
-        if !sorted.files.isEmpty { actions.attach(sorted.files) }
+        if !sorted.files.isEmpty {
+            if let session = session ?? agents.open?.ref {
+                // A sub-agent is only read.
+                if agents.open?.ref != session || agents.open?.readOnly != true { actions.attachToSession(sorted.files, session) }
+            } else {
+                actions.attach(sorted.files)
+            }
+        }
         if !sorted.folders.isEmpty { hint = L("Folders can't be attached. Choose the files in them.") }
         else if !sorted.links.isEmpty { hint = L("Only files can be attached. Paste a link into your message instead.") }
     }

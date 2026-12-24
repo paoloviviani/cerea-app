@@ -93,7 +93,7 @@ struct LiveMapping {
         return out
     }
 
-    private mutating func message(_ message: LiveMessage) -> MessageState {
+    mutating func message(_ message: LiveMessage) -> MessageState {
         var out = MessageState(id: message.id, role: message.role == .user ? .user : .assistant,
                                blocks: message.blocks.map { block($0) })
         out.time = message.time
@@ -226,17 +226,19 @@ struct LiveMapping {
         out.connectors = composer.connectors.map {
             ConnectorState(id: $0.id, name: $0.name, on: $0.on, needsSignIn: $0.needsSignIn, locked: $0.locked)
         }
-        out.attachments = composer.attachments.map { a in
-            var detail = Self.bytes(a.size)
-            if let sent = a.sent, a.size > 0 {
-                let percent = String(min(100, sent * 100 / a.size))
-                detail = sent >= a.size ? L("Processing…") : L("Uploading, \(percent)%")
-            }
-            return AttachmentState(id: a.id, name: a.name, detail: detail, thumbnail: a.thumbnail,
-                                   failed: a.failed.map(Self.words), uploading: a.sent != nil && a.failed == nil)
-        }
+        out.attachments = composer.attachments.map(attachment)
         out.streaming = composer.streaming
         return out
+    }
+
+    func attachment(_ a: LiveAttachment) -> AttachmentState {
+        var detail = Self.bytes(a.size)
+        if let sent = a.sent, a.size > 0 {
+            let percent = String(min(100, sent * 100 / a.size))
+            detail = sent >= a.size ? L("Processing…") : L("Uploading, \(percent)%")
+        }
+        return AttachmentState(id: a.id, name: a.name, detail: detail, thumbnail: a.thumbnail,
+                               failed: a.failed.map(Self.words), uploading: a.sent != nil && a.failed == nil)
     }
 
     // MARK: Words

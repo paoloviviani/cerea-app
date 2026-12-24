@@ -52,7 +52,8 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
         func on(_ key: String, _ standard: Bool) -> Bool { kept.string(key).map { $0 == "1" } ?? standard }
         // Off until the user turns them on: that is when macOS is asked.
         notificationSettings = NotificationSettings(replies: on("notifyReplies", false), approvals: on("notifyApprovals", false),
-                                                    sessions: false, sound: on("notifySound", true), hasSessions: false)
+                                                    sessions: on("notifySessions", false), sound: on("notifySound", true),
+                                                    hasSessions: false)
     }
 
     func start(engine: ChatEngine, store: MacStore, computer: (any ComputerHost)?) {
@@ -208,8 +209,10 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
         notificationSettings = settings
         preferences.set(settings.replies ? "1" : "0", forKey: "notifyReplies")
         preferences.set(settings.approvals ? "1" : "0", forKey: "notifyApprovals")
+        preferences.set(settings.sessions ? "1" : "0", forKey: "notifySessions")
         preferences.set(settings.sound ? "1" : "0", forKey: "notifySound")
-        guard (settings.replies && !before.replies) || (settings.approvals && !before.approvals) else { return }
+        guard (settings.replies && !before.replies) || (settings.approvals && !before.approvals)
+                || (settings.sessions && !before.sessions) else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
             Task { @MainActor in blocked(!granted) }
         }

@@ -8,7 +8,9 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SearchField(text: $store.search, placeholder: L("Search chats"), focus: store.focusSearch)
+            SearchField(text: $store.search,
+                        placeholder: store.agents.hidden ? L("Search chats") : L("Search chats and sessions"),
+                        focus: store.focusSearch)
                 .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 8)
             content
             Divider()
@@ -26,7 +28,7 @@ struct SidebarView: View {
         case .failed:
             SidebarMessage(title: L("Chats couldn't be loaded"), button: L("Try Again")) { store.actions.reload() }
         case .loaded:
-            if store.sidebar.chats.isEmpty && store.sidebar.projects.isEmpty {
+            if store.sidebar.chats.isEmpty && store.sidebar.projects.isEmpty && store.agents.hidden {
                 SidebarMessage(title: L("No chats yet"), button: L("New Chat")) { store.newChat() }
             } else {
                 list
@@ -39,12 +41,20 @@ struct SidebarView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     if !store.search.isEmpty {
-                        if store.found.isEmpty {
-                            Text(L("No chats match “\(store.search)”")).textFont(12).foregroundStyle(Color.inkFaint)
+                        let sessions = store.foundSessions
+                        if store.found.isEmpty && sessions.isEmpty {
+                            Text(store.agents.hidden ? L("No chats match “\(store.search)”") : L("Nothing matches “\(store.search)”"))
+                                .textFont(12).foregroundStyle(Color.inkFaint)
                                 .frame(maxWidth: .infinity).padding(.top, 24).padding(.horizontal, 8)
                         }
                         ForEach(store.found) { chat in
                             ChatRow(store: store, chat: chat, subtitle: projectName(chat.projectID)) { focusList() }
+                        }
+                        if !sessions.isEmpty {
+                            SectionHeading(title: L("Agent Sessions"))
+                            ForEach(sessions) { row in
+                                SessionListRow(store: store, row: row) { focusList() }
+                            }
                         }
                     } else {
                         if !store.sidebar.projects.isEmpty {
@@ -53,7 +63,12 @@ struct SidebarView: View {
                         }
                         ForEach(groups, id: \.bucket) { group in
                             SectionHeading(title: heading(group.bucket))
-                            ForEach(group.items) { ChatRow(store: store, chat: $0) { focusList() } }
+                            ForEach(group.items) { entry in
+                                switch entry {
+                                case .chat(let chat): ChatRow(store: store, chat: chat) { focusList() }
+                                case .session(let row): SessionListRow(store: store, row: row) { focusList() }
+                                }
+                            }
                         }
                         if store.sidebar.hasMore {
                             // Coming into view asks for the next page.
@@ -62,6 +77,7 @@ struct SidebarView: View {
                                 .onAppear { store.actions.loadMoreChats() }
                                 .accessibilityLabel(L("Loading chats…"))
                         }
+                        if !store.agents.hidden { ComputersSection(store: store) { focusList() } }
                     }
                 }
                 .padding(.horizontal, 10).padding(.bottom, 12)
@@ -71,32 +87,56 @@ struct SidebarView: View {
             .focusEffectDisabled()
             // A row asked to be renamed may be out of sight.
             .onChange(of: store.renaming) { _, id in if let id { proxy.scrollTo(id) } }
+            .onChange(of: store.renamingSession) { _, rename in
+                if let rename { proxy.scrollTo(SessionRowID(ref: rename.ref, inComputers: rename.inComputers)) }
+            }
             .onAppear { if let id = store.renaming { proxy.scrollTo(id) } }
             // As key presses: a focused scroll view keeps the arrows from `onMoveCommand`.
             .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-                guard store.renaming == nil, press.modifiers.isDisjoint(with: [.command, .option, .control, .shift])
+                guard !renamingSomething, press.modifiers.isDisjoint(with: [.command, .option, .control, .shift])
                 else { return .ignored }
                 store.step(press.key == .downArrow ? 1 : -1)
-                if let id = store.selection { proxy.scrollTo(id) }
+                switch store.sidebarKey {
+                case .chat(let id): proxy.scrollTo(id)
+                case .session(let ref):
+                    let listed = !store.search.isEmpty || AgentSidebar.listed(store.knownSessions).contains { $0.id == ref }
+                    proxy.scrollTo(SessionRowID(ref: ref, inComputers: !listed))
+                case nil: break
+                }
                 return .handled
             }
             .onKeyPress(.return) {
-                guard store.renaming == nil, let id = store.selection else { return .ignored }
-                store.startRename(id)
+                guard !renamingSomething else { return .ignored }
+                switch store.sidebarKey {
+                case .chat(let id): store.startRename(id)
+                case .session(let ref): store.startRename(session: ref)
+                case nil: return .ignored
+                }
                 return .handled
             }
-            .onDeleteCommand { if store.renaming == nil { store.confirmingDelete = store.selection } }
+            .onDeleteCommand {
+                guard !renamingSomething else { return }
+                switch store.sidebarKey {
+                case .chat(let id): store.confirmingDelete = id
+                case .session(let ref): store.confirmingSessionDelete = ref
+                case nil: break
+                }
+            }
         }
     }
 
-    /// A chat was chosen: the keyboard stays with the list.
+    private var renamingSomething: Bool { store.renaming != nil || store.renamingSession != nil }
+
+    /// A row was chosen: the keyboard stays with the list.
     private func focusList() {
         store.keyboard.wentElsewhere()
         listFocused = true
     }
 
-    private var groups: [(bucket: DayBucket, items: [ChatRowState])] {
-        DayBucket.group(store.sidebar.chats.filter { $0.projectID == nil }, date: \.updated)
+    private var groups: [(bucket: DayBucket, items: [SidebarEntry])] {
+        DayBucket.group(AgentSidebar.entries(chats: store.sidebar.chats.filter { $0.projectID == nil },
+                                             sessions: store.knownSessions),
+                        date: \.updated)
     }
 
     private func heading(_ bucket: DayBucket) -> String {
@@ -128,8 +168,12 @@ struct SidebarView: View {
                 Image(systemName: "folder").textFont(13).foregroundStyle(Color.inkMuted)
                 Text(project.name).textFont(13).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
-                if !open, chats.contains(where: { $0.mark == .waiting }) { MarkView(mark: .waiting) }
-                else if !open, chats.contains(where: { $0.mark == .live }) { MarkView(mark: .live) }
+                let theirs = chats.compactMap { store.agents.chatMarks[$0.id] }
+                if !open, chats.contains(where: { $0.mark == .waiting }) || theirs.contains(.needsYou) {
+                    MarkView(mark: .waiting)
+                } else if !open, chats.contains(where: { $0.mark == .live }) || theirs.contains(.working) {
+                    MarkView(mark: .live)
+                }
             }
             .padding(.horizontal, 6).frame(minHeight: 28)
         }
@@ -205,7 +249,9 @@ private struct ChatRow: View {
     @State private var over = false
     @Environment(\.textScale) private var scale
 
-    private var selected: Bool { store.selection == chat.id }
+    private var selected: Bool { store.sidebarKey == .chat(chat.id) }
+    /// What the sessions this chat started are doing.
+    private var sessions: AgentRow.Mark { store.agents.hidden ? AgentRow.Mark.none : store.agents.chatMarks[chat.id] ?? AgentRow.Mark.none }
 
     var body: some View {
         Group {
@@ -235,6 +281,8 @@ private struct ChatRow: View {
                 if over {
                     // Room for the menu button drawn above the row.
                     Color.clear.frame(width: 18, height: 1)
+                } else if sessions != .none && chat.mark != .waiting {
+                    SessionMarkView(mark: sessions, words: true)
                 } else {
                     MarkView(mark: chat.mark)
                 }
@@ -290,6 +338,235 @@ struct ChatMenu: View {
         }
         Divider()
         Button(L("Delete…"), role: .destructive) { store.confirmingDelete = chat.id }
+    }
+}
+
+/// What a session's row is found by, to scroll to it: it can be in the list and under "Computers".
+private struct SessionRowID: Hashable {
+    var ref: AgentRef
+    var inComputers: Bool
+}
+
+private struct SessionListRow: View {
+    @Bindable var store: MacStore
+    let row: AgentRow
+    /// Under its computer and folder, whose names it needn't repeat.
+    var inComputers = false
+    var indent: CGFloat = 0
+    let focusList: () -> Void
+    @State private var over = false
+    @Environment(\.textScale) private var scale
+
+    private var selected: Bool { store.sidebarKey == .session(row.id) }
+
+    var body: some View {
+        Group {
+            if store.renamingSession == SessionRename(ref: row.id, inComputers: inComputers) {
+                RenameField(title: row.title, label: L("Title"), size: (13 * scale).rounded()) {
+                    store.renameSession(row.id, to: $0)
+                }
+                .padding(.leading, indent)
+                .frame(minHeight: 28)
+            } else {
+                button
+            }
+        }
+        .id(SessionRowID(ref: row.id, inComputers: inComputers))
+    }
+
+    private var button: some View {
+        Button { store.openSession(row.id); focusList() } label: {
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: row.title).textFont(13, selected ? .medium : .regular).lineLimit(1)
+                        .truncationMode(.tail).foregroundStyle(Color.ink)
+                    if !inComputers {
+                        HStack(spacing: 4) {
+                            Image(systemName: "desktopcomputer").textFont(9).accessibilityHidden(true)
+                            Text(verbatim: row.computer).textFont(11).lineLimit(1)
+                        }
+                        .foregroundStyle(selected ? Color.inkMuted : Color.inkFaint)
+                    }
+                }
+                Spacer(minLength: 2)
+                if over {
+                    Color.clear.frame(width: 18, height: 1)
+                } else {
+                    SessionMarkView(mark: row.mark, words: true)
+                }
+            }
+            .padding(.leading, 8 + indent).padding(.trailing, 8).padding(.vertical, 4)
+            .frame(minHeight: 28)
+        }
+        .buttonStyle(RowButtonStyle(selected: selected))
+        .overlay(alignment: .trailing) {
+            if over {
+                Menu { menu } label: {
+                    Image(systemName: "ellipsis").textFont(12, .medium).foregroundStyle(Color.inkMuted)
+                        .frame(width: 22, height: 20).contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .padding(.trailing, 4)
+                .accessibilityLabel(L("Session actions"))
+            }
+        }
+        .onHover { over = $0 }
+        .contextMenu { menu }
+        .help(row.title + "\n" + row.folder + " · " + row.computer)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .accessibilityHint(L("Agent session"))
+    }
+
+    @ViewBuilder private var menu: some View {
+        Button(L("Rename")) { store.startRename(session: row.id, inComputers: inComputers) }
+        Divider()
+        Button(L("Delete…"), role: .destructive) { store.confirmingSessionDelete = row.id }
+    }
+}
+
+/// Computers, their folders and the sessions in them, closed until the user opens it.
+private struct ComputersSection: View {
+    @Bindable var store: MacStore
+    let focusList: () -> Void
+
+    private var agents: AgentsViewState { store.agents }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            header
+            switch agents.phase {
+            case .hidden: EmptyView()
+            case .loading:
+                if store.computersOpen {
+                    ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        .accessibilityLabel(L("Loading computers…"))
+                }
+            case .signInAgain:
+                if store.computersOpen {
+                    AgentsSignInCard(store: store).padding(.top, 4)
+                } else {
+                    quiet(L("Sign in again to see your computers"), button: L("Sign In")) { store.actions.signInAgain() }
+                }
+            case .failed:
+                quiet(L("Computers couldn't be loaded"), button: L("Try Again")) { store.agentsActions?.reload() }
+            case .ready:
+                if store.computersOpen {
+                    action(L("New Session…"), symbol: "plus") { store.startSession() }
+                    ForEach(agents.computers) { computer($0) }
+                }
+            }
+        }
+        .padding(.top, 14)
+    }
+
+    private var header: some View {
+        let open = store.computersOpen
+        let online = String(agents.computers.filter { $0.status == .online }.count)
+        return Button { store.computersOpen.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right").textFont(9, .semibold)
+                    .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
+                Text(L("Computers")).textFont(11, .semibold)
+                Spacer(minLength: 4)
+                if agents.ready {
+                    // What waits under a closed section is not lost.
+                    if !open, store.knownSessions.contains(where: { $0.mark == .needsYou }) {
+                        SessionMarkView(mark: .needsYou)
+                    }
+                    Text(L("\(online) online")).textFont(11)
+                }
+            }
+            .foregroundStyle(Color.inkFaint)
+            .padding(.horizontal, 6).frame(minHeight: 24)
+        }
+        .buttonStyle(RowButtonStyle(selected: false))
+        .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func quiet(_ text: String, button: String, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(text).textFont(12).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
+            Button(button, action: action).buttonStyle(.link).textFont(12)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+    }
+
+    private func action(_ title: String, symbol: String, indent: CGFloat = 0, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).textFont(12).frame(width: 16)
+                Text(title).textFont(13)
+            }
+            .foregroundStyle(Color.inkMuted)
+            .padding(.leading, 8 + indent).padding(.trailing, 8).frame(minHeight: 28)
+        }
+        .buttonStyle(RowButtonStyle(selected: false))
+    }
+
+    @ViewBuilder private func computer(_ computer: AgentComputer) -> some View {
+        let open = !store.closedComputers.contains(computer.id)
+        Button {
+            if open { store.closedComputers.insert(computer.id) } else { store.closedComputers.remove(computer.id) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right").textFont(9, .semibold).foregroundStyle(Color.inkFaint)
+                    .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
+                Image(systemName: computer.cloud ? "cloud" : "desktopcomputer").textFont(12).foregroundStyle(Color.inkMuted)
+                Text(verbatim: computer.name).textFont(13, .medium).lineLimit(1)
+                Spacer(minLength: 4)
+                if computer.status != .online {
+                    Text(computerStatusWord(computer.status)).textFont(11).fixedSize()
+                        .foregroundStyle(computer.status == .offline ? Color.inkFaint : Color.warn)
+                }
+            }
+            .padding(.horizontal, 6).frame(minHeight: 28)
+        }
+        .buttonStyle(RowButtonStyle(selected: false))
+        .help(computer.cloud ? L("A cloud environment. It is started and stopped in the web interface.") : computer.name)
+        .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
+        .contextMenu {
+            Button(L("New Session…")) { store.startSession(computer: computer.id) }.disabled(computer.status != .online)
+            Button(L("Open on the Web")) { store.actions.openAgentsOnTheWeb() }
+        }
+        if open {
+            if computer.status == .unconfirmed {
+                quiet(L("Confirm this computer in the web interface first."), button: L("Open on the Web")) {
+                    store.actions.openAgentsOnTheWeb()
+                }
+            } else if computer.status == .expired {
+                quiet(L("This computer has to be connected again."), button: L("Open on the Web")) {
+                    store.actions.openAgentsOnTheWeb()
+                }
+            }
+            if computer.failed {
+                Text(L("Couldn't be read. Showing what was last heard.")).textFont(11).foregroundStyle(Color.inkFaint)
+                    .fixedSize(horizontal: false, vertical: true).padding(.leading, 30)
+            }
+            ForEach(computer.folders) { folder($0, of: computer) }
+        }
+    }
+
+    @ViewBuilder private func folder(_ folder: AgentFolder, of computer: AgentComputer) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "folder").textFont(12).foregroundStyle(Color.inkFaint)
+            Text(verbatim: folder.name).textFont(12, .medium).foregroundStyle(Color.inkMuted).lineLimit(1)
+            Spacer(minLength: 4)
+            if computer.status == .online {
+                IconButton(symbol: "plus", label: L("New session in \(folder.name)"), size: 10) {
+                    store.startSession(computer: computer.id, folder: folder.id)
+                }
+            }
+        }
+        .padding(.leading, 28).padding(.trailing, 4).frame(minHeight: 26)
+        .help(folder.path)
+        .contextMenu {
+            Button(L("New Session…")) { store.startSession(computer: computer.id, folder: folder.id) }
+                .disabled(computer.status != .online)
+        }
+        ForEach(AgentSidebar.sessions(store.knownSessions, computer: computer.id, folder: folder.id)) { row in
+            SessionListRow(store: store, row: row, inComputers: true, indent: 30) { focusList() }
+        }
     }
 }
 
