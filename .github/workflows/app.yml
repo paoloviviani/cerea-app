@@ -51,7 +51,8 @@ jobs:
         run: |
           mkdir -p logs
           if ! xcodebuild -project CereaPad.xcodeproj -scheme CereaMac -destination 'generic/platform=macOS' \
-              -derivedDataPath build/mac CODE_SIGNING_ALLOWED=NO build > logs/macos.log 2>&1; then
+              -derivedDataPath build/mac CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES \
+              -IDEBuildingContinueBuildingAfterErrors=YES build > logs/macos.log 2>&1; then
             grep -E 'error:|BUILD FAILED' logs/macos.log | sed "s|$PWD/||" | awk '!seen[$0]++' | head -200
             exit 1
           fi
