@@ -259,6 +259,9 @@ public final class GalopinClient: @unchecked Sendable {
         return state == .stopped || state == .gaveUp ? nil : start
     }
 
+    /// `shutdown` was called: nothing runs or starts any more.
+    public var isShutDown: Bool { lock.lock(); defer { lock.unlock() }; return closed }
+
     /// For quit: ends the commands under way and the supervised run, and waits for them. Nothing is
     /// started afterwards. At most about 20 seconds: all are signalled at once.
     public func shutdown() {

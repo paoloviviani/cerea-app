@@ -1,0 +1,272 @@
+import AppKit
+import CereaCore
+import SwiftUI
+
+/// Settings, "This Computer": coding agents on this Mac, and their engines.
+@MainActor
+struct ComputerCodingSections: View {
+    @Bindable var store: MacStore
+    @State private var confirmingOff = false
+
+    private var computer: ComputerState { store.computer }
+    private var coding: ComputerCoding { store.computer.coding }
+    private var actions: (any ComputerActions)? { store.computerActions }
+
+    var body: some View {
+        agents
+    }
+
+    // MARK: Coding agents
+
+    private var agents: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) { state }
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } header: {
+            Text(L("Coding agents"))
+        }
+        .sheet(isPresented: Binding(get: { store.computerAgentsForm != nil },
+                                    set: { if !$0 { store.computerAgentsForm = nil } })) {
+            ComputerAgentsSheet(store: store)
+        }
+        .confirmationDialog(L("Turn off coding agents on this Mac?"), isPresented: $confirmingOff) {
+            Button(L("Turn Off"), role: .destructive) { actions?.disableAgents() }
+        } message: {
+            Text(L("Cerea connects this Mac again without coding agents. You sign in once in your browser. Folders and connectors stay as they are. Agent sessions can't be continued until you turn coding agents on again."))
+        }
+    }
+
+    @ViewBuilder private var state: some View {
+        if let switching = coding.switching {
+            progress(switching)
+        } else if computer.codingAgents {
+            confirmation
+            if coding.changeable {
+                Button(L("Turn Off…")) { confirmingOff = true }.buttonStyle(AppButtonStyle())
+                    .disabled(computer.busy && !computer.confirming)
+            } else {
+                note(L("Another app made this connection, so change coding agents there."))
+            }
+        } else if coding.allowed == false {
+            note(L("Coding agents aren't available for your account."))
+        } else if !coding.changeable {
+            note(L("Another app made this connection. To run coding agents from here, disconnect, then connect this Mac again."))
+        } else {
+            note(L("Off. When they are on, Cerea can run coding agents on this Mac, in the folders you choose."))
+            Button(L("Turn On…")) { store.computerAgentsForm = coding.options }.buttonStyle(AppButtonStyle())
+                .disabled(computer.busy || coding.allowed != true)
+        }
+    }
+
+    @ViewBuilder private func progress(_ switching: ComputerCoding.Switching) -> some View {
+        switch switching {
+        case .installing(let engine, let line):
+            waiting(L("Installing \(ComputerCoding.name(engine))…"))
+            if !line.isEmpty { note(ComputerWords.plain(line)) }
+            cancel
+        case .signingIn:
+            waiting(L("Waiting for your browser"))
+            note(L("Finish signing in there, then come back here."))
+            cancel
+        case .finishing:
+            waiting(L("Connecting this Mac again…"))
+        }
+    }
+
+    private var cancel: some View {
+        Button(L("Cancel")) { actions?.cancelAgents() }.buttonStyle(AppButtonStyle())
+    }
+
+    @ViewBuilder private var confirmation: some View {
+        switch coding.confirmation {
+        case .unknown:
+            status(L("On"), symbol: "hourglass", color: .inkMuted)
+            note(L("Waiting for your server to say whether this Mac is confirmed."))
+        case .waiting:
+            status(L("Waiting for your confirmation"), symbol: "exclamationmark.circle.fill", color: .warn)
+            note(L("Agents can't use this Mac until you confirm it in the web interface. Its folders and connectors wait too."))
+            openWeb(L("Confirm in the Browser"), kind: .primary)
+        case .confirmed:
+            status(L("On, and confirmed"), symbol: "checkmark.circle.fill", color: .ok)
+        case .switchedOff:
+            status(L("Switched off on your server"), symbol: "pause.circle.fill", color: .warn)
+            note(L("Coding agents were switched off for this Mac in the web interface. Switch them on there, under Computers."))
+            openWeb(L("Open in the Browser"), kind: .plain)
+        }
+    }
+
+    @ViewBuilder private func openWeb(_ title: String, kind: AppButtonStyle.Kind) -> some View {
+        if let url = coding.confirmationURL {
+            Button(title) { NSWorkspace.shared.open(url) }.buttonStyle(AppButtonStyle(kind: kind))
+        }
+    }
+
+    private func status(_ words: String, symbol: String, color: Color) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).textFont(13).foregroundStyle(color).accessibilityHidden(true)
+            Text(verbatim: words).textFont(13, .medium)
+        }
+    }
+
+    private func waiting(_ words: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+            Text(verbatim: words).textFont(13, .medium)
+        }
+    }
+
+    private func note(_ words: String) -> some View {
+        Text(verbatim: words).textFont(12).foregroundStyle(Color.inkMuted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// What coding agents may do on this Mac, chosen before they are switched on.
+@MainActor
+struct ComputerAgentsSheet: View {
+    @Bindable var store: MacStore
+
+    private var coding: ComputerCoding { store.computer.coding }
+    private var options: ComputerCoding.Options { store.computerAgentsForm ?? ComputerCoding.Options() }
+
+    private func value<T>(_ path: WritableKeyPath<ComputerCoding.Options, T>) -> Binding<T> {
+        Binding(get: { options[keyPath: path] }, set: { store.computerAgentsForm?[keyPath: path] = $0 })
+    }
+
+    /// opencode can't be installed from here, so it has to be there.
+    private var engineMissing: Bool {
+        options.engine == "opencode" && coding.engines.first { $0.id == "opencode" }?.installed == false
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                engine
+                billing
+                permissions
+                folders
+            }
+            .formStyle(.grouped)
+            Divider()
+            HStack {
+                Spacer()
+                Button(L("Cancel")) { store.computerAgentsForm = nil }.buttonStyle(AppButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                Button(L("Turn On")) {
+                    let chosen = options
+                    store.computerAgentsForm = nil
+                    store.computerActions?.enableAgents(chosen)
+                }
+                .buttonStyle(AppButtonStyle(kind: .primary))
+                .keyboardShortcut(.defaultAction)
+                .disabled(!options.isComplete || engineMissing)
+            }
+            .padding(14)
+        }
+        .frame(width: 520, height: 540)
+    }
+
+    private var engine: some View {
+        Section {
+            Picker(L("Engine"), selection: value(\.engine)) {
+                ForEach(ComputerCoding.engineIDs, id: \.self) { Text(verbatim: ComputerCoding.name($0)).tag($0) }
+            }
+            if engineMissing {
+                HStack {
+                    Text(L("opencode is not installed on this Mac.")).textFont(12).foregroundStyle(Color.warn)
+                    Spacer()
+                    Link(L("How to Install It"), destination: ComputerLinks.opencode).textFont(12)
+                }
+            } else if coding.engines.first(where: { $0.id == options.engine })?.installed == false {
+                note(L("It is installed first. This can take a few minutes."))
+            }
+        } footer: {
+            Text(L("The program that does the coding."))
+        }
+    }
+
+    private var billing: some View {
+        Section {
+            Picker(L("Who pays"), selection: Binding(
+                get: { if case .group = options.billing { true } else { false } },
+                set: { store.computerAgentsForm?.billing = $0 ? .group("") : .defaultGroup })) {
+                Text(L("My default group")).tag(false)
+                Text(L("Another group")).tag(true)
+            }
+            if case .group(let name) = options.billing {
+                TextField(L("Group name"), text: Binding(get: { name },
+                                                          set: { store.computerAgentsForm?.billing = .group($0) }))
+            }
+        }
+    }
+
+    private var permissions: some View {
+        Section(L("What this Mac allows")) {
+            Toggle(L("Terminals: open a shell on this Mac from Cerea"), isOn: value(\.terminals))
+            Toggle(L("Browse files"), isOn: value(\.files))
+            Toggle(L("Save files from the file browser"), isOn: value(\.saveFiles))
+                .disabled(!options.files)
+            Toggle(L("Use a project's own opencode setup, which can run programs"), isOn: value(\.projectConfig))
+                .disabled(options.engine != "opencode")
+        }
+    }
+
+    private var folders: some View {
+        Section {
+            Picker(L("Folders agents may open"), selection: value(\.anyFolder)) {
+                Text(L("Only these folders")).tag(false)
+                Text(L("Any folder on this Mac")).tag(true)
+            }
+            .pickerStyle(.radioGroup)
+            if !options.anyFolder {
+                ForEach(options.folders, id: \.self) { folder in
+                    HStack {
+                        Image(systemName: "folder").textFont(13).foregroundStyle(Color.inkMuted).accessibilityHidden(true)
+                        Text(verbatim: (folder as NSString).abbreviatingWithTildeInPath)
+                            .textFont(12).lineLimit(1).truncationMode(.middle)
+                            .environment(\.layoutDirection, .leftToRight)
+                        Spacer()
+                        IconButton(symbol: "minus.circle",
+                                   label: L("Remove \((folder as NSString).lastPathComponent)")) {
+                            store.computerAgentsForm?.folders.removeAll { $0 == folder }
+                        }
+                    }
+                    .help(folder)
+                }
+                Button(L("Add Folder…")) { chooseFolders() }.buttonStyle(AppButtonStyle())
+            }
+        } footer: {
+            Text(L("Next, you sign in once in your browser and confirm this Mac in the web interface. Chats can also read the folders your agents open."))
+        }
+    }
+
+    private func note(_ words: String) -> some View {
+        Text(verbatim: words).textFont(12).foregroundStyle(Color.inkMuted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func chooseFolders() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.canCreateDirectories = true
+        panel.prompt = L("Add")
+        let store = store
+        let done: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK else { return }
+            MainActor.assumeIsolated {
+                for url in panel.urls where store.computerAgentsForm?.folders.contains(url.path) == false {
+                    store.computerAgentsForm?.folders.append(url.path)
+                }
+            }
+        }
+        if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: done) }
+        else { panel.begin(completionHandler: done) }
+    }
+}
+
+/// Pages outside the app.
+enum ComputerLinks {
+    static let opencode = URL(string: "https://opencode.ai/docs/#install") ?? URL(fileURLWithPath: "/")
+}

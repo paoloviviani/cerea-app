@@ -84,6 +84,12 @@ enum ComputerWords {
             (L("The folder couldn't be changed."), words(why, or: L("Try again.")))
         case .connector(let why):
             (L("Couldn't change the connector."), words(why, or: L("Try again.")))
+        case .agents(let why):
+            (L("Coding agents weren't changed."), words(why, or: L("Try again.")))
+        case .engine(let why):
+            (L("The engine wasn't installed."), words(why, or: L("Try again.")))
+        case .tool(let why):
+            (L("The coding tool couldn't be set up."), words(why, or: L("Try again.")))
         case .other:
             (L("Something went wrong."), L("Try again."))
         }

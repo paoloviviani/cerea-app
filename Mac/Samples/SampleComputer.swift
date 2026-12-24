@@ -24,6 +24,7 @@ extension Samples {
             ComputerState.Connector(id: "db", name: "Lab database", enabled: false,
                                     status: .failed("It did not start. Check its command in the connectors file.")),
         ]
+        state.coding = sampleCoding
         state.log = [
             "12:01:02 starting",
             "12:01:03 connected to chat.example.org",
@@ -31,6 +32,48 @@ extension Samples {
             "12:01:05 connector calendar needs a sign-in",
         ]
         return state
+    }
+
+    static var sampleCoding: ComputerCoding {
+        var coding = ComputerCoding()
+        coding.allowed = true
+        coding.changeable = true
+        coding.confirmation = .unknown
+        coding.engines = [
+            ComputerCoding.Engine(id: "opencode", name: "opencode", installed: true, installable: false),
+            ComputerCoding.Engine(id: "goose", name: "goose", installed: true, installable: true),
+            ComputerCoding.Engine(id: "vibe", name: "Vibe", installed: false, installable: true),
+        ]
+        coding.options.folders = ["/Users/ada/Projects/launch"]
+        coding.shimDirectory = "/Users/ada/Library/Application Support/Cerea/computer/shims/galopin-shims"
+        coding.confirmationURL = URL(string: "https://chat.example.org/code")
+        return coding
+    }
+
+    /// Coding agents in every state.
+    static var codingStates: [(String, ComputerState)] {
+        func state(agents: Bool, _ change: (inout ComputerCoding) -> Void = { _ in }) -> ComputerState {
+            var out = computerState(.connected(.running(online: true)))
+            out.folders = []
+            out.connectors = []
+            out.log = []
+            out.codingAgents = agents
+            change(&out.coding)
+            return out
+        }
+        var failed = state(agents: false)
+        failed.problem = .agents("opencode is not installed on this Mac. Install it first, or choose another engine.")
+        return [
+            ("off", state(agents: false)),
+            ("not-available", state(agents: false) { $0.allowed = false }),
+            ("installing", state(agents: false) { $0.switching = .installing(engine: "goose", line: "Installing goose 1.9.0 (this can take a few minutes)…") }),
+            ("signing-in", state(agents: false) { $0.switching = .signingIn }),
+            ("waiting", state(agents: true) { $0.confirmation = .waiting }),
+            ("confirmed", state(agents: true) { $0.confirmation = .confirmed }),
+            ("switched-off", state(agents: true) { $0.confirmation = .switchedOff }),
+            ("another-app", state(agents: true) { $0.confirmation = .confirmed; $0.changeable = false }),
+            ("failed", failed),
+        ]
     }
 
     static var computerStates: [(String, ComputerState)] {
@@ -111,6 +154,20 @@ extension SampleDriver: ComputerActions {
     }
 
     func connectorsFile() -> String? { nil }
+
+    func enableAgents(_ options: ComputerCoding.Options) {
+        store.computer.codingAgents = true
+        store.computer.coding.confirmation = .waiting
+    }
+
+    func disableAgents() { store.computer.codingAgents = false }
+    func cancelAgents() { store.computer.coding.switching = nil }
+    func installEngine(_ id: String) {
+        if let i = store.computer.coding.engines.firstIndex(where: { $0.id == id }) { store.computer.coding.engines[i].installed = true }
+    }
+    func stopEngineInstall() {
+        for i in store.computer.coding.engines.indices { store.computer.coding.engines[i].working = nil }
+    }
     func dismissProblem() { store.computer.problem = nil }
 }
 #endif

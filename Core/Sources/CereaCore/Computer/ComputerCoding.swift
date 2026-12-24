@@ -1,0 +1,111 @@
+import Foundation
+
+/// What the "This computer" screens show about coding agents, engines and coding tools.
+public struct ComputerCoding: Equatable, Sendable {
+    /// What this Mac lets coding agents do, chosen when they are switched on.
+    public struct Options: Equatable, Sendable {
+        public enum Billing: Equatable, Sendable {
+            /// The user's default billing group.
+            case defaultGroup
+            case group(String)
+        }
+
+        /// `opencode`, `goose` or `vibe`.
+        public var engine = "opencode"
+        public var billing = Billing.defaultGroup
+        public var terminals = true
+        public var files = true
+        public var saveFiles = false
+        public var projectConfig = false
+        /// Agents may open any folder. Never the choice to begin with.
+        public var anyFolder = false
+        /// The folders agents may open, when not any.
+        public var folders: [String] = []
+
+        public init() {}
+
+        /// A choice that can be made: a folder unless any is allowed, a group name when one is billed.
+        public var isComplete: Bool {
+            if !anyFolder && folders.isEmpty { return false }
+            if case .group(let name) = billing, name.trimmingCharacters(in: .whitespaces).isEmpty { return false }
+            return true
+        }
+    }
+
+    /// Whether this Mac's coding agents may be used, as the server has it.
+    public enum Confirmation: Equatable, Sendable {
+        /// The server has not said yet.
+        case unknown
+        /// The user has to confirm this computer in the web interface.
+        case waiting
+        case confirmed
+        /// Switched off for this computer on the server.
+        case switchedOff
+    }
+
+    public enum Switching: Equatable, Sendable {
+        /// The engine is downloaded and installed; its last line.
+        case installing(engine: String, line: String)
+        /// galopin waits for the sign-in in the browser.
+        case signingIn
+        case finishing
+    }
+
+    public struct Engine: Equatable, Sendable, Identifiable {
+        public var id: String
+        public var name: String
+        public var installed: Bool
+        /// Cerea installs and updates it (goose, Vibe).
+        public var installable: Bool
+        /// Installing or updating now: its last line.
+        public var working: String?
+        /// What the last install said when it worked.
+        public var note: String?
+
+        public init(id: String, name: String, installed: Bool, installable: Bool, working: String? = nil, note: String? = nil) {
+            self.id = id; self.name = name; self.installed = installed; self.installable = installable
+            self.working = working; self.note = note
+        }
+    }
+
+    public struct Tool: Equatable, Sendable, Identifiable {
+        public var id: String
+        public var name: String
+        public var installed: Bool
+        /// Typing its name goes through Cerea (once the folder of commands is on PATH).
+        public var byDefault: Bool
+
+        public init(id: String, name: String, installed: Bool, byDefault: Bool) {
+            self.id = id; self.name = name; self.installed = installed; self.byDefault = byDefault
+        }
+    }
+
+    /// The account may use coding agents; nil while the server has not said.
+    public var allowed: Bool?
+    /// The connection was made by this app, so it can be made again with or without coding agents.
+    public var changeable = false
+    public var switching: Switching?
+    public var confirmation = Confirmation.unknown
+    /// The form's starting values: what was chosen before, or the usual ones.
+    public var options = Options()
+    public var engines: [Engine] = []
+    public var tools: [Tool] = []
+    /// The folder to put first on PATH for the tools set up.
+    public var shimDirectory = ""
+    /// The page where a computer with coding agents is confirmed.
+    public var confirmationURL: URL?
+
+    public init() {}
+
+    /// The name of an engine or a tool.
+    public static func name(_ id: String) -> String {
+        switch id {
+        case "vibe": "Vibe"
+        case "claude": "Claude Code"
+        default: id
+        }
+    }
+
+    public static let engineIDs = ["opencode", "goose", "vibe"]
+    public static let toolIDs = ["opencode", "goose", "vibe", "claude"]
+}

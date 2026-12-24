@@ -6,13 +6,17 @@ import Glibc
 @testable import CereaCore
 
 /// The server's side of one computer: the list, its connectors and the switches.
-private final class FakeComputers: @unchecked Sendable {
+final class FakeComputers: @unchecked Sendable {
     private let lock = NSLock()
     var computers: [(id: String, name: String, machine: String)] = []
     /// Connectors on the computers: (computer, name on it, enabled, status).
     var connectors: [(computer: String, server: String, enabled: Bool, status: String)] = []
     var reauth = false
     var noComputers = false
+    /// What the list says about a computer's coding agents, by its id.
+    var agents: [String: (pending: Bool, used: Bool, switchable: Bool)] = [:]
+    /// Computers the list says are offline.
+    var offline: Set<String> = []
     var computersStatus = 200
     var connectorsStatus = 200
     var patchStatus = 200
@@ -59,8 +63,15 @@ private final class FakeComputers: @unchecked Sendable {
             case ("GET", "/computers"):
                 if computersStatus != 200 { return json(["code": "nope", "status": computersStatus], status: computersStatus) }
                 if noComputers { return json(["code": "not_found", "status": 404], status: 404) }
-                return json(["items": computers.map { ["id": $0.id, "name": $0.name, "machineId": $0.machine, "online": true] },
-                             "nextCursor": NSNull()])
+                let items = computers.map { c -> [String: Any] in
+                    var item: [String: Any] = ["id": c.id, "name": c.name, "machineId": c.machine, "online": !offline.contains(c.id)]
+                    if let a = agents[c.id] {
+                        item["pending"] = a.pending
+                        item["agents"] = ["used": a.used, "switchable": a.switchable]
+                    }
+                    return item
+                }
+                return json(["items": items, "nextCursor": NSNull()])
             case ("DELETE", "/computers"):
                 deleted.append(r.query["id"] ?? "")
                 computers.removeAll { $0.id == r.query["id"] }
@@ -92,7 +103,7 @@ private final class FakeComputers: @unchecked Sendable {
 }
 
 /// The engine's measuring clock, moved by hand.
-private final class Uptime: @unchecked Sendable {
+final class Uptime: @unchecked Sendable {
     private let lock = NSLock()
     private var seconds: TimeInterval = 1000
     var now: TimeInterval { lock.lock(); defer { lock.unlock() }; return seconds }
@@ -101,20 +112,20 @@ private final class Uptime: @unchecked Sendable {
 
 @MainActor
 final class ComputerEngineTests: APITestCase {
-    private static let machine = "0123456789abcdef0123456789abcdef"
-    private var server = FakeComputers()
-    private var opened: [URL] = []
-    private var engines: [ComputerEngine] = []
-    private var others: [Process] = []
-    private var orphaned: [Int32] = []
-    private var uptime = Uptime()
+    static let machine = "0123456789abcdef0123456789abcdef"
+    var server = FakeComputers()
+    var opened: [URL] = []
+    var engines: [ComputerEngine] = []
+    var others: [Process] = []
+    var orphaned: [Int32] = []
+    var uptime = Uptime()
 
-    private var home: String { dir + "/home" }
-    private var support: String { dir + "/support" }
-    private var own: String { support + "/galopin" }
-    private var defaultDirectory: String { home + "/.config/galopin" }
-    private var profile: String { home + "/.config/Cerea/profiles/0123456789ab/galopin" }
-    private var origin: String { "http://127.0.0.1:\(fake.port)" }
+    var home: String { dir + "/home" }
+    var support: String { dir + "/support" }
+    var own: String { support + "/galopin" }
+    var defaultDirectory: String { home + "/.config/galopin" }
+    var profile: String { home + "/.config/Cerea/profiles/0123456789ab/galopin" }
+    var origin: String { "http://127.0.0.1:\(fake.port)" }
 
     override func setUp() async throws {
         try await super.setUp()
@@ -138,12 +149,14 @@ final class ComputerEngineTests: APITestCase {
         try write("node", to: dir + "/node/bin/node")
         try write(Digest256.hex(of: Data("node".utf8)) + "\n24.0.0\n", to: dir + "/node/.node-sha256")
         try write(credentials(origin), to: dir + "/creds.json")
+        try write(#"{"cerea_origin":"\#(origin)","issuer":"https://id.example/realm","engine":"opencode","bill_to_default":true,"refresh_token":"a"}"#,
+                  to: dir + "/agentcreds.json")
         try write(script, to: dir + "/galopin", mode: 0o700)
         authorize("https://id.example/a?redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcallback&state=s3cret")
     }
 
     /// A session keeps what discovery said, so another is made to read it again.
-    private func rereadDiscovery() throws {
+    func rereadDiscovery() throws {
         let clock = clock
         session = try SignInSession(server: fake.address, store: TokenStore(directory: dir + "/sign-in"),
                                     now: { clock.now }, sleep: { clock.sleep($0) })
@@ -157,7 +170,7 @@ final class ComputerEngineTests: APITestCase {
         try await super.tearDown()
     }
 
-    private var script: String {
+    var script: String {
         """
         #!/bin/sh
         D="\(dir)"
@@ -166,14 +179,30 @@ final class ComputerEngineTests: APITestCase {
         at=$(dirname "$creds")
         case "$1" in
         version) echo 1.2.3 ;;
+        engine)
+          echo "Installing $3 (this can take a few minutes)…"
+          while [ -f $D/slowengine ]; do sleep 0.05; done
+          [ -f $D/nouv ] && { echo "error: Mistral Vibe needs uv, which was not found"; exit 1; }
+          own=$(dirname "$0")
+          if [ "$3" = goose ]; then mkdir -p "$own/galopin-goose"; echo x > "$own/galopin-goose/goose"
+          else mkdir -p "$own/galopin-vibe/venv/bin"; echo x > "$own/galopin-vibe/venv/bin/python"; fi
+          echo "Installed $3 1.0." ;;
         enroll)
           echo "$*" >> $D/enrolls
           cat $D/authorize
           while [ ! -f $D/signed ]; do sleep 0.05; done
           [ -f $D/nosave ] && exit 0
+          [ -f $D/enrollfails ] && { echo "error: model discovery failed"; exit 1; }
           mkdir -p "$at"
-          echo \(Self.machine) > "$at/machine-id"
-          cp $D/creds.json "$creds"
+          case "$*" in
+          *--connectors-only*)
+            if [ -f "$creds" ]; then echo ffffffffffffffffffffffffffffffff > "$at/machine-id"; else echo \(Self.machine) > "$at/machine-id"; fi
+            cp $D/creds.json "$creds" ;;
+          *)
+            [ -f "$at/machine-id" ] || echo \(Self.machine) > "$at/machine-id"
+            cp $D/agentcreds.json "$creds"
+            echo '{"terminal":"allowed","files":"read","fileWrite":"denied","workspaceRoots":["/agreed"]}' > "$at/policy.json" ;;
+          esac
           while [ -f $D/linger ]; do sleep 0.05; done ;;
         run)
           [ -f $D/locked ] && { echo "error: another galopin is already running with this pairing. Stop it first"; exit 1; }
@@ -207,25 +236,25 @@ final class ComputerEngineTests: APITestCase {
         """
     }
 
-    private func write(_ text: String, to path: String, mode: Int = 0o600) throws {
+    func write(_ text: String, to path: String, mode: Int = 0o600) throws {
         try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent,
                                                 withIntermediateDirectories: true)
         try Data(text.utf8).write(to: URL(fileURLWithPath: path))
         try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: path)
     }
 
-    private func read(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
-    private func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
-    private func authorize(_ url: String) { try? write("authorize-url: \(url)\n", to: dir + "/authorize") }
-    private func credentials(_ cerea: String, mode: String = "connectors") -> String {
+    func read(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
+    func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
+    func authorize(_ url: String) { try? write("authorize-url: \(url)\n", to: dir + "/authorize") }
+    func credentials(_ cerea: String, mode: String = "connectors") -> String {
         #"{"cerea_origin":"\#(cerea)","issuer":"https://id.example/realm","mode":"\#(mode)","refresh_token":"r"}"#
     }
-    private var runs: [Int32] { read(dir + "/runs").split(separator: "\n").compactMap { Int32($0) } }
-    private var alive: [Int32] { runs.filter { kill($0, 0) == 0 } }
-    private var enrolls: [String] { read(dir + "/enrolls").split(separator: "\n").map(String.init) }
+    var runs: [Int32] { read(dir + "/runs").split(separator: "\n").compactMap { Int32($0) } }
+    var alive: [Int32] { runs.filter { kill($0, 0) == 0 } }
+    var enrolls: [String] { read(dir + "/enrolls").split(separator: "\n").map(String.init) }
 
     /// `signsIn`: the sign-in in the browser is made at once.
-    private func environment(signsIn: Bool = true) -> ComputerEnvironment {
+    func environment(signsIn: Bool = true) -> ComputerEnvironment {
         let signed = dir + "/signed"
         var env = ComputerEnvironment(
             bundledGalopin: dir + "/galopin", bundledNode: dir + "/node", supportDirectory: support, homeDirectory: home,
@@ -245,14 +274,14 @@ final class ComputerEngineTests: APITestCase {
         return env
     }
 
-    private func engine(_ env: ComputerEnvironment? = nil, key: String = "s\nu1") -> ComputerEngine {
+    func engine(_ env: ComputerEnvironment? = nil, key: String = "s\nu1") -> ComputerEngine {
         let engine = ComputerEngine(environment: env ?? environment())
         engines.append(engine)
         engine.setAccount(ComputerAccount(client: client, key: key))
         return engine
     }
 
-    private func until(_ what: String = "", file: StaticString = #filePath, line: UInt = #line,
+    func until(_ what: String = "", file: StaticString = #filePath, line: UInt = #line,
                        _ condition: () -> Bool) async {
         let end = Date().addingTimeInterval(15)
         while Date() < end {
@@ -262,9 +291,9 @@ final class ComputerEngineTests: APITestCase {
         XCTFail("timed out \(what): \(engines.last.map { "\($0.state)" } ?? "")", file: file, line: line)
     }
 
-    private let online = ComputerState.Phase.connected(.running(online: true))
+    let online = ComputerState.Phase.connected(.running(online: true))
 
-    private func connected(_ env: ComputerEnvironment? = nil) async -> ComputerEngine {
+    func connected(_ env: ComputerEnvironment? = nil) async -> ComputerEngine {
         let e = engine(env)
         await until("not connected") { e.state.phase == .notConnected(existing: nil) }
         e.connect()
@@ -275,7 +304,7 @@ final class ComputerEngineTests: APITestCase {
     }
 
     /// A galopin of another app, holding the pairing in `directory`.
-    private func other(_ directory: String, binary: String? = nil) async throws -> Process {
+    func other(_ directory: String, binary: String? = nil) async throws -> Process {
         try write(script, to: dir + "/other/galopin", mode: 0o700)
         let p = Process()
         p.executableURL = URL(fileURLWithPath: binary ?? dir + "/other/galopin")
@@ -289,7 +318,7 @@ final class ComputerEngineTests: APITestCase {
     }
 
     /// A galopin whose starter has ended, as one an app left behind. Returns its process id.
-    private func orphan(_ binary: String, _ directory: String) async throws -> Int32 {
+    func orphan(_ binary: String, _ directory: String) async throws -> Int32 {
         let file = directory + "/credentials.json"
         let shell = Process()
         shell.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -311,12 +340,12 @@ final class ComputerEngineTests: APITestCase {
     }
 
     /// Gone, or ended and not yet collected by whoever got it.
-    private func ended(_ pid: Int32) -> Bool {
+    func ended(_ pid: Int32) -> Bool {
         !ComputerEnvironment.ps().contains { $0.pid == pid && !$0.command.contains("<defunct>") }
     }
 
     /// The feed says something changed: the engine reads the server again.
-    private func look(_ e: ComputerEngine) async throws {
+    func look(_ e: ComputerEngine) async throws {
         e.computerFeed()
         try await Task.sleep(nanoseconds: 100_000_000)
     }
@@ -638,12 +667,12 @@ final class ComputerEngineTests: APITestCase {
 
     // MARK: What a pairing leaves behind
 
-    private func setAsideDirectories(_ name: String = "galopin") -> [String] {
+    func setAsideDirectories(_ name: String = "galopin") -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: support)) ?? [])
             .filter { $0.hasPrefix(name + ".unpaired-") }.map { support + "/" + $0 }
     }
 
-    private func disconnected(_ e: ComputerEngine) async {
+    func disconnected(_ e: ComputerEngine) async {
         e.disconnect()
         await until("disconnected") { !e.state.busy && e.state.phase == .notConnected(existing: nil) }
     }
@@ -690,12 +719,12 @@ final class ComputerEngineTests: APITestCase {
 
     // MARK: Another account's pairing
 
-    private func otherPairing() throws {
+    func otherPairing() throws {
         try write(credentials(origin), to: defaultDirectory + "/credentials.json")
         try write(Self.machine, to: defaultDirectory + "/machine-id")
     }
 
-    private let offered = ComputerState.Phase.notConnected(existing: .init(codingAgents: false, inUse: false))
+    let offered = ComputerState.Phase.notConnected(existing: .init(codingAgents: false, inUse: false))
 
     func testAnotherAccountsPairingIsNotOffered() async throws {
         try otherPairing()
@@ -825,7 +854,7 @@ final class ComputerEngineTests: APITestCase {
 
     // MARK: Removed computers
 
-    private func removedThenPairedAnew(_ marker: String) async throws {
+    func removedThenPairedAnew(_ marker: String) async throws {
         let e = await connected()
         try write("{\"mine\":1}", to: own + "/mcp.json")
         try write("", to: dir + "/" + marker)
@@ -1099,7 +1128,7 @@ final class ComputerEngineTests: APITestCase {
         XCTAssertTrue(enrolls[0].contains("--client-id app-client"), enrolls[0])
     }
 
-    private func savedButNotRecorded() async throws -> ComputerEngine {
+    func savedButNotRecorded() async throws -> ComputerEngine {
         try write("", to: dir + "/linger")
         let e = engine()
         await until { e.state.phase == .notConnected(existing: nil) }

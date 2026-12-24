@@ -17,6 +17,10 @@ public enum GalopinArguments {
         public var allowProjectConfig: Bool
         public var workspaceRoots: [String]
         public var safeDirs: [String]
+        /// `--allow-terminal`: turns terminals on again where they were off before.
+        public var allowTerminal = false
+        /// Saving files in the file browser; nil keeps what galopin has.
+        public var saveFiles: Bool?
 
         public init(agent: Bool, flow: Flow = .auto, engine: String? = nil, group: String? = nil, defaultGroup: Bool = false,
                     noTerminal: Bool = false, noFiles: Bool = false, allowProjectConfig: Bool = false,
@@ -49,6 +53,8 @@ public enum GalopinArguments {
             if o.defaultGroup { a.append("--default-group") } else if let g = o.group, !g.isEmpty { a += ["--group", g] }
             if o.noTerminal { a.append("--no-terminal") }
             if o.noFiles { a.append("--no-files") }
+            if o.allowTerminal && !o.noTerminal { a.append("--allow-terminal") }
+            if let save = o.saveFiles { a.append(save ? "--allow-file-write" : "--no-file-write") }
             if o.allowProjectConfig { a.append("--allow-project-config") }
             for r in o.workspaceRoots { a += ["--workspace-root", expandHome(r, home: home)] }
             for d in o.safeDirs { a += ["--safe-dir", expandHome(d, home: home)] }

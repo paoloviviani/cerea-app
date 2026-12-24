@@ -79,6 +79,10 @@ public struct ComputerState: Equatable, Sendable {
         case noLink
         case folder(String)
         case connector(String)
+        /// Coding agents could not be switched on or off; the connection stays as it was.
+        case agents(String)
+        case engine(String)
+        case tool(String)
         case other
     }
 
@@ -92,6 +96,7 @@ public struct ComputerState: Equatable, Sendable {
     public var connectors: [Connector] = []
     /// This pairing also runs coding agents.
     public var codingAgents = false
+    public var coding = ComputerCoding()
     public var version = ""
     /// The last lines galopin wrote, without secrets.
     public var log: [String] = []
@@ -129,4 +134,13 @@ public protocol ComputerActions: AnyObject {
     /// Makes the connectors file when there is none, and returns its path for the user's editor.
     func connectorsFile() -> String?
     func dismissProblem()
+
+    /// Connects again with coding agents, as chosen: the browser opens for the sign-in.
+    func enableAgents(_ options: ComputerCoding.Options)
+    /// Connects again for folders and connectors only.
+    func disableAgents()
+    /// Stops switching coding agents; the connection stays as it was.
+    func cancelAgents()
+    func installEngine(_ id: String)
+    func stopEngineInstall()
 }

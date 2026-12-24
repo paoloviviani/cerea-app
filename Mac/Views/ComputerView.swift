@@ -49,6 +49,7 @@ struct ComputerSettingsView: View {
             if connected && !needsSignIn {
                 folders
                 connectors
+                ComputerCodingSections(store: store)
             }
             if !computer.log.isEmpty { log }
         }
@@ -193,7 +194,6 @@ struct ComputerSettingsView: View {
         default:
             EmptyView()
         }
-        if computer.codingAgents { explanation(L("This Mac also runs coding agents.")) }
         Flow(spacing: 8) {
             switch run {
             case .off, .failed:
