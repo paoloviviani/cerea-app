@@ -36,7 +36,7 @@ private struct MainWindow: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 264, max: 380)
         } detail: {
             Group {
-                if store.agents.open != nil { AgentSessionView(store: store, place: .window) }
+                if store.openHead != nil { AgentSessionView(store: store, place: .window) }
                 else { ChatDetail(store: store) }
             }
             .overlay(alignment: .top) {
@@ -49,9 +49,9 @@ private struct MainWindow: View {
             // The Changes of the session, or the session followed beside the chat.
             .inspector(isPresented: inspecting) {
                 Group {
-                    if store.agents.open != nil {
-                        if let changes = store.agents.changes { ChangesView(store: store, changes: changes) }
-                    } else if store.agents.beside != nil {
+                    if store.openHead != nil {
+                        if let changes = store.agentChanges { ChangesView(store: store, changes: changes) }
+                    } else if store.besideHead != nil {
                         AgentSessionView(store: store, place: .beside)
                     }
                 }
@@ -98,11 +98,11 @@ private struct MainWindow: View {
     }
 
     private var inspecting: Binding<Bool> {
-        Binding(get: { store.agents.open != nil ? store.agents.changes != nil : store.agents.beside != nil },
+        Binding(get: { store.openHead != nil ? store.agentChanges != nil : store.besideHead != nil },
                 set: { shown in
                     guard !shown else { return }
-                    if store.agents.open == nil { store.closeBeside() }
-                    else if store.agents.changes != nil { store.agentsActions?.showChanges(nil) }
+                    if store.openHead == nil { store.closeBeside() }
+                    else if store.agentChanges != nil { store.agentsActions?.showChanges(nil) }
                 })
     }
 }
@@ -137,13 +137,13 @@ func pickFiles(_ store: MacStore, session: AgentRef? = nil) {
     panel.prompt = L("Attach")
     // The chat or session it was asked for, on the chat window even from Settings.
     let chat = store.selection
-    let target = session ?? store.agents.open?.ref
+    let target = session ?? store.openHead?.ref
     let done: (NSApplication.ModalResponse) -> Void = { response in
         guard response == .OK else { return }
         if let target {
             store.attach(panel.urls, to: target)
         } else {
-            if store.selection != chat || store.agents.open != nil { store.select(chat) }
+            if store.selection != chat || store.openHead != nil { store.select(chat) }
             store.attach(panel.urls)
         }
     }

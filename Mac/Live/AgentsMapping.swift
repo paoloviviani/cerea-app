@@ -3,7 +3,8 @@ import Foundation
 
 /// `AgentsState` to the screens' values, and the words for its codes.
 extension LiveMapping {
-    mutating func agents(_ state: AgentsState) -> AgentsViewState {
+    /// The lists, and the sessions on screen; the Changes are shown as they are.
+    mutating func agents(_ state: AgentsState) -> (lists: AgentsViewState, open: SessionState?, beside: SessionState?) {
         var out = AgentsViewState()
         out.phase = state.phase
         out.computers = state.computers
@@ -13,13 +14,11 @@ extension LiveMapping {
             return row
         }
         out.chatMarks = state.chatMarks
-        out.open = state.open.map { session($0) }
-        out.beside = state.beside.map { session($0) }
-        out.changes = state.changes
+        let open = state.open.map { session($0) }, beside = state.beside.map { session($0) }
         out.start = state.start
         out.startProblem = state.start?.problem.map(Self.words)
         out.notice = state.notice.map { NoticeState(id: $0.id, text: Self.words($0)) }
-        return out
+        return (out, open, beside)
     }
 
     private mutating func session(_ session: AgentSession) -> SessionState {
@@ -59,6 +58,7 @@ extension LiveMapping {
         out.modelID = session.modelID
         out.effort = session.effort
         out.attachments = session.attachments.map { attachment($0) }
+        out.commandToConfirm = session.commandToConfirm
         out.parent = session.parent
         out.chatID = session.chatID
         return out

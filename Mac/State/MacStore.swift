@@ -111,6 +111,25 @@ final class MacStore {
     var agents = AgentsViewState() {
         didSet { agentsChanged(oldValue) }
     }
+    /// The sessions on screen and the Changes, apart from the lists: a session that works grows many
+    /// times a second, and the sidebar and the menu bar must not follow every word.
+    var agentSession: SessionState? {
+        didSet {
+            let head = agentSession.map(SessionHead.init)
+            if openHead != head { openHead = head }
+        }
+    }
+    var agentBeside: SessionState? {
+        didSet {
+            let head = agentBeside.map(SessionHead.init)
+            if besideHead != head { besideHead = head }
+        }
+    }
+    var agentChanges: AgentChanges?
+    private(set) var openHead: SessionHead? {
+        didSet { openSessionChanged(oldValue) }
+    }
+    private(set) var besideHead: SessionHead?
     @ObservationIgnored weak var agentsActions: (any AgentsActions)?
     /// The "Computers" section of the sidebar: closed until the user opens it.
     var computersOpen = false {
@@ -221,7 +240,7 @@ final class MacStore {
     func select(_ id: String?) {
         leaveSession()
         // The panel belongs to the chat that started its session.
-        if let beside = agents.beside, beside.chatID != id { closeBeside() }
+        if let beside = besideHead, beside.chatID != id { closeBeside() }
         selection = id
         actions.open(id)
     }
@@ -298,9 +317,9 @@ final class MacStore {
             return FileManager.default.fileExists(atPath: url.path, isDirectory: &folder) && folder.boolValue
         }
         if !sorted.files.isEmpty {
-            if let session = session ?? agents.open?.ref {
+            if let session = session ?? openHead?.ref {
                 // A sub-agent is only read.
-                if agents.open?.ref != session || agents.open?.readOnly != true { actions.attachToSession(sorted.files, session) }
+                if openHead?.ref != session || openHead?.readOnly != true { actions.attachToSession(sorted.files, session) }
             } else {
                 actions.attach(sorted.files)
             }

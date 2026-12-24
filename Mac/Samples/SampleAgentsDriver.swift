@@ -5,8 +5,8 @@ import Foundation
 /// Answers the screens' actions on agent sessions with sample data.
 extension SampleDriver: AgentsActions {
     private func changeSession(_ ref: AgentRef, _ edit: (inout SessionState) -> Void) {
-        if store.agents.open?.ref == ref { edit(&store.agents.open!) }
-        if store.agents.beside?.ref == ref { edit(&store.agents.beside!) }
+        if store.agentSession?.ref == ref { edit(&store.agentSession!) }
+        if store.agentBeside?.ref == ref { edit(&store.agentBeside!) }
     }
 
     private func row(_ ref: AgentRef, _ edit: (inout AgentRow) -> Void) {
@@ -16,23 +16,24 @@ extension SampleDriver: AgentsActions {
 
     func reload() {
         let notice = store.agents.notice
+        store.agentSession = nil
+        store.agentBeside = nil
+        store.agentChanges = nil
         store.agents = SampleAgents.agents
         store.agents.notice = notice
     }
 
     func open(_ ref: AgentRef?, in place: AgentPlace) {
         let session = ref.map { SampleAgents.session($0) }
-        var agents = store.agents
         switch place {
         case .window:
-            agents.open = session
-            agents.changes = nil
+            store.agentSession = session
+            store.agentChanges = nil
             // A session is followed in one place at a time.
-            if agents.beside?.ref == ref { agents.beside = nil }
+            if store.agentBeside?.ref == ref { store.agentBeside = nil }
         case .beside:
-            agents.beside = session
+            store.agentBeside = session
         }
-        store.agents = agents
     }
 
     func send(_ text: String, to ref: AgentRef) -> Bool {
@@ -54,6 +55,16 @@ extension SampleDriver: AgentsActions {
     func retry(_ message: String, of ref: AgentRef) {}
 
     func withdraw(_ queued: String, of ref: AgentRef) { changeSession(ref) { $0.queued.removeAll { $0.id == queued } } }
+
+    func confirmCommand(_ message: String, of ref: AgentRef) {
+        changeSession(ref) { $0.commandToConfirm = nil }
+    }
+
+    func cancelCommand(_ message: String, of ref: AgentRef) -> String? {
+        let command = store.session(in: .window)?.commandToConfirm
+        changeSession(ref) { $0.commandToConfirm = nil }
+        return command.map { "/" + $0.name }
+    }
 
     func stop(_ ref: AgentRef) {
         changeSession(ref) { session in
@@ -104,15 +115,15 @@ extension SampleDriver: AgentsActions {
 
     func delete(_ ref: AgentRef) {
         store.agents.sessions.removeAll { $0.id == ref }
-        if store.agents.open?.ref == ref { open(nil, in: .window) }
-        if store.agents.beside?.ref == ref { open(nil, in: .beside) }
+        if store.agentSession?.ref == ref { open(nil, in: .window) }
+        if store.agentBeside?.ref == ref { open(nil, in: .beside) }
     }
 
     func showChanges(_ scope: AgentChanges.Scope?) {
-        guard let scope else { store.agents.changes = nil; return }
+        guard let scope else { store.agentChanges = nil; return }
         var changes = SampleAgents.changes
         changes.scope = scope
-        store.agents.changes = changes
+        store.agentChanges = changes
     }
 
     func beginStart(computer: String?, folder: String?) {
@@ -134,12 +145,13 @@ extension SampleDriver: AgentsActions {
     }
 
     func start(_ text: String) {
-        // The sheet goes and the session comes at once, so that its field takes the keyboard.
+        // The sheet goes and the session comes at once, so that its field takes the keyboard: the
+        // session first, as with the engine.
+        store.agentChanges = nil
+        store.agentSession = SampleAgents.session(SampleAgents.working)
         var agents = store.agents
         agents.start = nil
         agents.startProblem = nil
-        agents.changes = nil
-        agents.open = SampleAgents.session(SampleAgents.working)
         store.agents = agents
     }
 

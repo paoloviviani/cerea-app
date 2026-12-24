@@ -505,7 +505,7 @@ public final class ChatEngine {
     func signInEnded() {
         guard let account else { return }
         let address = accountInfo.server
-        let unsent = account.unsentTexts()
+        let unsent = unsentTexts()
         if !unsent.isEmpty { env.returnUnsent(unsent) }
         dropAccount()
         env.preferences.set(nil, forKey: Key.signedIn)

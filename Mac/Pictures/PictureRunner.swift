@@ -58,14 +58,17 @@ enum PictureRunner {
             store.folds["/" + SampleAgents.session(SampleAgents.working).draftKey + "/plan", otherwise: false] = true
         }),
         Shot(name: "71-session-approval", prepare: session(SampleAgents.approval)),
+        Shot(name: "71-session-command", settle: 1.4, sheet: true, prepare: session(SampleAgents.working) { store in
+            store.agentSession?.commandToConfirm = SampleAgents.command
+        }),
         Shot(name: "72-session-retrying", both: false, prepare: session(SampleAgents.retrying)),
         Shot(name: "72-session-failed", prepare: session(SampleAgents.failed)),
         Shot(name: "73-computer-offline", prepare: session(SampleAgents.away)),
         Shot(name: "73-session-loading", both: false, prepare: session(SampleAgents.working) { store in
-            store.agents.open?.transcript = TranscriptState(phase: .loading)
+            store.agentSession?.transcript = TranscriptState(phase: .loading)
         }),
         Shot(name: "73-session-load-failed", both: false, prepare: session(SampleAgents.working) { store in
-            store.agents.open?.transcript = TranscriptState(phase: .failed)
+            store.agentSession?.transcript = TranscriptState(phase: .failed)
         }),
         Shot(name: "74-sub-agent", prepare: session(SampleAgents.sub)),
         Shot(name: "75-changes", settle: 1.4, prepare: session(SampleAgents.working) { store in
@@ -73,7 +76,7 @@ enum PictureRunner {
         }),
         Shot(name: "75-changes-wider", both: false, settle: 1.4, prepare: session(SampleAgents.working) { store in
             store.agentsActions?.showChanges(.uncommitted)
-            store.agents.changes?.wider = true
+            store.agentChanges?.wider = true
         }),
         Shot(name: "76-card-in-chat", prepare: { store in agents(store); store.select("delegated") }),
         Shot(name: "76-beside-chat", settle: 1.4, prepare: { store in
@@ -111,9 +114,9 @@ enum PictureRunner {
         Shot(name: "79-stress-scrolled-up", both: false, settle: 3, prepare: session(SampleAgents.stress),
              after: { scroll($0, to: 0.5) }),
         Shot(name: "79-stress-changes", settle: 3, timed: true, prepare: session(SampleAgents.working) { store in
-            store.agents.changes = SampleAgents.stressChanges
+            store.agentChanges = SampleAgents.stressChanges
             for file in SampleAgents.stressChanges.files {
-                store.folds["diff/" + (store.agents.open?.draftKey ?? "") + "/s/" + file.path, otherwise: false] = true
+                store.folds["diff/" + (store.openHead?.ref.draftKey ?? "") + "/s/" + file.path, otherwise: false] = true
             }
         }),
     ]

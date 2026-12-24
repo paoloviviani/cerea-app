@@ -12,6 +12,12 @@ struct AgentPendingSend {
     var problem: LiveProblem?
     /// It may have arrived: looked for before it is sent again.
     var unsure = false
+    /// What the session's permissions must be set to before it is sent.
+    var needs: AgentPermissions?
+    /// The command it runs, while it waits for the user's word.
+    var confirm: AgentCommandRecord?
+    /// What was attached, to give back when the command is not run.
+    var attached: [PendingFile] = []
 }
 
 /// One session that is, or was lately, on screen.
@@ -324,6 +330,13 @@ extension AgentsSpace {
         out.modelID = record?.modelId
         out.effort = record?.effort
         out.attachments = view.attachments.map(\.shown)
+        out.commandToConfirm = view.pending.first { $0.confirm != nil }.map { pending in
+            let command = pending.confirm!
+            return AgentCommandConfirm(id: pending.id, name: command.name,
+                                       arguments: Self.command(pending.text)?.arguments ?? "",
+                                       fromProject: command.origin == "project", runsShell: command.shell == true,
+                                       shell: command.shellSnippets ?? [], files: command.fileRefs ?? [])
+        }
         out.parent = view.parent ?? record?.parentId.map { AgentRef(computer: ref.computer, agent: $0) }
         out.chatID = chat(of: ref)
         return out

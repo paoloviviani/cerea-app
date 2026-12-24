@@ -46,6 +46,9 @@ final class SampleDriver {
         store.computerLogOpen = false
         store.loginItem = .off
         store.loginItemRefused = false
+        store.agentSession = nil
+        store.agentBeside = nil
+        store.agentChanges = nil
         store.agents = AgentsViewState()
         store.agentsActions = self
         store.computersOpen = false

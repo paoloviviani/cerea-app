@@ -12,6 +12,8 @@ public struct AgentsAccount: Sendable {
 /// The system, as far as the agent screens need it.
 public struct AgentsEnvironment {
     public var pacing: Pacing = .real
+    /// Where the commands the user has allowed are remembered, by computer.
+    public var preferences: any LivePreferences = HeldPreferences()
     public var notify: @MainActor (LiveNotification) -> Void
     /// The type of a file the user adds.
     public var mimeType: @MainActor (URL) -> String = AgentsEnvironment.type(of:)
@@ -31,6 +33,13 @@ public struct AgentsEnvironment {
                      "zip": "application/zip"]
         return known[file.pathExtension.lowercased()] ?? "application/octet-stream"
     }
+}
+
+/// Kept only while the app runs.
+final class HeldPreferences: LivePreferences {
+    private var values: [String: String] = [:]
+    func string(_ key: String) -> String? { values[key] }
+    func set(_ value: String?, forKey key: String) { values[key] = value }
 }
 
 /// The agent screens: computers, their sessions, the session on screen and what is done there. It
@@ -68,6 +77,9 @@ public final class AgentsEngine: AgentsActions {
         }
     }
 
+    /// What agent sessions were sent and do not have yet, for their drafts.
+    func unsentTexts() -> [UnsentText] { space?.unsentTexts() ?? [] }
+
     // MARK: The account and the system
 
     /// Who is signed in; nil after sign-out.
@@ -76,6 +88,12 @@ public final class AgentsEngine: AgentsActions {
            space.key == new.key || space.key.isEmpty || new.key.isEmpty {
             space.client = new.client
             if !new.key.isEmpty { space.key = new.key }
+            // A new sign-in while one was asked for: see whether it will do. Refusals still to
+            // come of what was asked before it say nothing about it.
+            if space.lapsed {
+                space.signIns += 1
+                space.refreshMachines()
+            }
             return
         }
         if new == nil, space == nil { return }
@@ -93,12 +111,14 @@ public final class AgentsEngine: AgentsActions {
     /// Another network: the streams of the old one are dead.
     public func networkChanged() {
         guard !suspended else { return }
+        space?.cancelReads()
         space?.stopStreams()
         space?.reload()
     }
 
     public func suspend() {
         suspended = true
+        space?.cancelReads()
         space?.stopStreams()
     }
 
@@ -122,6 +142,8 @@ public final class AgentsEngine: AgentsActions {
     /// Sends again a message that was not sent (its block is `.notSent`). Only on the user's word.
     public func retry(_ message: String, of ref: AgentRef) { space?.retry(message, of: ref) }
     public func withdraw(_ queued: String, of ref: AgentRef) { space?.withdraw(queued, of: ref) }
+    public func confirmCommand(_ message: String, of ref: AgentRef) { space?.confirmCommand(message, of: ref) }
+    public func cancelCommand(_ message: String, of ref: AgentRef) -> String? { space?.cancelCommand(message, of: ref) }
     public func stop(_ ref: AgentRef) { space?.stop(ref) }
     public func loadEarlier(_ ref: AgentRef) { space?.loadEarlier(ref) }
     public func answer(_ ask: String, action: String, values: [String: [String]], of ref: AgentRef) {

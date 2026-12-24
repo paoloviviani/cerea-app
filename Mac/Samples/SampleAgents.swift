@@ -199,6 +199,14 @@ enum SampleAgents {
         return out
     }
 
+    /// A command from the repository, with a long line.
+    static let command = AgentCommandConfirm(
+        id: "command", name: "release", arguments: "2.4.0", fromProject: true, runsShell: true,
+        shell: ["git log --oneline $(git describe --tags --abbrev=0)..HEAD",
+                "npm version $1 && npm run build && npm run test -- --coverage --reporter=verbose "
+                    + "&& ./scripts/publish.sh --channel stable --notify releases@example.org"],
+        files: ["CHANGELOG.md", "scripts/publish.sh"])
+
     // MARK: A new session
 
     static var start: AgentStart {

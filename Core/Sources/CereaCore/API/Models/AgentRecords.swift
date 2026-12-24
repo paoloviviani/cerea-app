@@ -32,6 +32,14 @@ public struct WorkspaceRecord: Decodable, Hashable, Sendable, Identifiable {
 public enum AgentState: String, Sendable { case idle, running, waiting_approval, error, gone }
 public enum AgentPermissionWire: String, Sendable { case deny, ask, auto, allow }
 
+/// A time, parsed once when it is read: the lists are sorted by it at every change.
+public struct AgentTime: Decodable, Hashable, Sendable {
+    public let date: Date?
+    public init(from decoder: any Decoder) throws {
+        date = parseDate(try decoder.singleValueContainer().decode(String.self))
+    }
+}
+
 public struct AgentRecord: Decodable, Hashable, Sendable, Identifiable {
     public struct Starter: Decodable, Hashable, Sendable {
         public var agentId: String
@@ -46,7 +54,7 @@ public struct AgentRecord: Decodable, Hashable, Sendable, Identifiable {
     /// Of a top session with its sub-agents; absent when there is nothing to show.
     public var treeState: Open<AgentState>?
     public var createdAt: String?
-    public var updatedAt: String?
+    public var updatedAt: AgentTime?
     public var modeId: String?
     public var modelId: String?
     public var effort: String?
@@ -98,7 +106,17 @@ public struct AgentEngineMode: Decodable, Hashable, Sendable, Identifiable {
 public struct AgentCommandRecord: Decodable, Hashable, Sendable, Identifiable {
     public var name: String
     public var templateHash: String?
+    /// `builtin`, `machine` or `project` (from the folder's repository).
+    public var origin: String?
+    public var shell: Bool?
+    public var shellSnippets: [String]?
+    public var fileRefs: [String]?
     public var id: String { name }
+
+    /// Whether the user is asked before it runs for the first time.
+    var needsWord: Bool {
+        origin == "project" || shell == true || shellSnippets?.isEmpty == false || fileRefs?.isEmpty == false
+    }
 }
 
 public struct AgentChangedFile: Decodable, Hashable, Sendable {

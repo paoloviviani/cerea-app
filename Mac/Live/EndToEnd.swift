@@ -1061,7 +1061,7 @@ extension Walk {
 // MARK: Agent sessions
 
 extension Walk {
-    private var session: SessionState? { store.agents.open }
+    private var session: SessionState? { store.agentSession }
 
     private var sessionBlocks: [BlockState] { session?.transcript.messages.flatMap(\.blocks) ?? [] }
 
@@ -1189,8 +1189,8 @@ extension Walk {
 
         store.toggleChanges()
         try await agentsWait("the changes list greet.py with its lines") {
-            store.changesShown && store.agents.changes?.phase == .ready
-                && store.agents.changes?.files.contains { $0.path == "greet.py" && $0.added == 1 && $0.removed == 1 } == true
+            store.changesShown && store.agentChanges?.phase == .ready
+                && store.agentChanges?.files.contains { $0.path == "greet.py" && $0.added == 1 && $0.removed == 1 } == true
         }
         await pause(1.5)
         try picture("84-changes")

@@ -220,7 +220,7 @@ struct MacCommands: Commands {
             Button(L("New Session…")) { show { store.startSession() } }
                 .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!signedIn || !store.agents.ready)
             Button(L("Attach Files…")) { show { pickFiles(store) } }.keyboardShortcut("o")
-                .disabled(!signedIn || store.agents.open?.readOnly == true)
+                .disabled(!signedIn || store.openHead?.readOnly == true)
         }
         CommandGroup(after: .textEditing) {
             Button(L("Search Chats")) { show { store.showSearch() } }.keyboardShortcut("f").disabled(!signedIn)
@@ -230,7 +230,7 @@ struct MacCommands: Commands {
                 .keyboardShortcut("r").disabled(!signedIn)
             Button(store.changesShown ? L("Hide Changes") : L("Show Changes")) { show { store.toggleChanges() } }
                 .keyboardShortcut("0", modifiers: [.command, .option])
-                .disabled(!signedIn || store.agents.open == nil || store.agents.open?.readOnly == true)
+                .disabled(!signedIn || store.openHead == nil || store.openHead?.readOnly == true)
             Divider()
             Button(L("Bigger Text")) { textSize = min(textSize + 1, TextSize.largest.rawValue) }.keyboardShortcut("+")
             Button(L("Smaller Text")) { textSize = max(textSize - 1, 0) }.keyboardShortcut("-")
@@ -239,17 +239,17 @@ struct MacCommands: Commands {
         }
         CommandMenu(L("Chat")) {
             Button(L("Write a Message")) { show { store.focusComposer += 1 } }.keyboardShortcut("l").disabled(!signedIn)
-            Button(store.agents.open != nil ? L("Stop Session") : L("Stop Reply")) { store.stopWhatRuns() }
+            Button(store.openHead != nil ? L("Stop Session") : L("Stop Reply")) { store.stopWhatRuns() }
                 .keyboardShortcut(".").disabled(!store.stoppable)
             Button(L("Try Again")) { if let id = store.lastReply { store.actions.retry(id) } }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(store.agents.open != nil || store.lastReply == nil || !store.canRevise)
+                .disabled(store.openHead != nil || store.lastReply == nil || !store.canRevise)
             Button(L("Copy Last Reply")) {
-                let messages = store.agents.open?.transcript.messages ?? store.transcript.messages
+                let messages = store.agentSession?.transcript.messages ?? store.transcript.messages
                 copyToPasteboard(messages.last { $0.role == .assistant }?.text ?? "")
             }
             .keyboardShortcut("c", modifiers: [.command, .shift])
-            .disabled(store.agents.open == nil && !store.lastReplyHasText)
+            .disabled(store.openHead == nil && !store.lastReplyHasText)
             Divider()
             Button(L("Previous Chat")) { show { store.step(-1) } }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option]).disabled(!signedIn)
@@ -258,14 +258,14 @@ struct MacCommands: Commands {
             Divider()
             Button(L("Rename…")) {
                 show {
-                    if let open = store.agents.open { store.startRename(session: open.parent ?? open.ref) }
+                    if let open = store.openHead { store.startRename(session: open.top) }
                     else { store.startRename(store.selection) }
                 }
             }
             .disabled(!signedIn || store.sidebarKey == nil)
-            Button(store.agents.open != nil ? L("Delete Session…") : L("Delete Chat…")) {
+            Button(store.openHead != nil ? L("Delete Session…") : L("Delete Chat…")) {
                 show {
-                    if let open = store.agents.open { store.confirmingSessionDelete = open.parent ?? open.ref }
+                    if let open = store.openHead { store.confirmingSessionDelete = open.top }
                     else { store.confirmingDelete = store.selection }
                 }
             }

@@ -47,7 +47,7 @@ final class LiveDriver {
         store.sidebar = SidebarState(phase: .loading)
         store.transcript = TranscriptState()
         store.composer = ComposerState()
-        store.agents = AgentsViewState()
+        clearAgents()
         store.account = AccountState(name: "", server: "")
         store.notifications = system.notificationSettings
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
@@ -100,7 +100,9 @@ final class LiveDriver {
     /// The coding agents on the user's computers, followed with the same sign-in.
     private func startAgents() {
         let system = system, engine = engine
-        let made = AgentsEngine(environment: AgentsEnvironment(notify: { system.post($0) }))
+        var environment = AgentsEnvironment(notify: { system.post($0) })
+        environment.preferences = system.preferences
+        let made = AgentsEngine(environment: environment)
         made.onChange = { [weak self] in self?.agentsChanged() }
         store.agentsActions = made
         store.actions.signInAgain = { engine.signInForAgents() }
@@ -111,10 +113,12 @@ final class LiveDriver {
     /// As `changed()`: a session that works grows many times a second.
     private func agentsChanged() {
         guard !agentsDue, let agents = engine.agents else { return }
+        // Made anew at each reading: once is enough.
+        let state = agents.state
         let wait = Duration.milliseconds(80) - (ContinuousClock.now - agentsDrawn)
         // What the user has just opened or closed shows at once.
-        let sameScreen = store.agents.open?.ref == agents.state.open?.ref && store.agents.beside?.ref == agents.state.beside?.ref
-        guard sameScreen, wait > .zero else { return showAgents(agents.state) }
+        let sameScreen = store.openHead?.ref == state.open?.ref && store.besideHead?.ref == state.beside?.ref
+        guard sameScreen, wait > .zero else { return showAgents(state) }
         agentsDue = true
         Task { [weak self] in
             try? await Task.sleep(for: wait)
@@ -246,21 +250,33 @@ final class LiveDriver {
         store.folds = Folds()
         store.selection = nil
         store.search = ""
-        store.agents = AgentsViewState()
+        clearAgents()
+        store.startText = ""
         agentFiles = [:]
         agentAsks = []
+    }
+
+    private func clearAgents() {
+        store.agentSession = nil
+        store.agentBeside = nil
+        store.agentChanges = nil
+        store.agents = AgentsViewState()
     }
 
     /// The one place where agent sessions reach the screens.
     private func showAgents(_ state: AgentsState) {
         agentsDrawn = .now
         var mapping = LiveMapping()
-        let agents = mapping.agents(state)
+        let (lists, open, beside) = mapping.agents(state)
         agentFiles = mapping.files
-        if store.agents != agents { store.agents = agents }
+        // The sessions first: what follows from one opening reads the sheet as it was.
+        if store.agentSession != open { store.agentSession = open }
+        if store.agentBeside != beside { store.agentBeside = beside }
+        if store.agentChanges != state.changes { store.agentChanges = state.changes }
+        if store.agents != lists { store.agents = lists }
         let hasSessions = state.phase != .hidden
         if store.notifications.hasSessions != hasSessions { store.notifications.hasSessions = hasSessions }
-        let asks = [agents.open, agents.beside].compactMap { $0 }
+        let asks = [open, beside].compactMap { $0 }
             .flatMap { $0.transcript.messages.flatMap { $0.blocks.compactMap(\.openAsk) } }
         if asks.contains(where: { agentAsks.insert($0).inserted }) { say(L("Something waits for your approval")) }
     }

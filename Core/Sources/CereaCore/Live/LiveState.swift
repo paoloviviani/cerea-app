@@ -307,6 +307,8 @@ public struct LiveComposer: Equatable, Sendable {
 public enum LiveProblem: Equatable, Sendable {
     case offline, replyRunning, tooLarge, unsupportedFile, rateLimited, limitReached, gone, fileWithheld
     case alreadyAnswered, modelGone, chatChanged
+    /// Of an agent session: the permissions chosen for it were not taken.
+    case permissionsNotSet
     /// The server's words for the user.
     case server(String)
     case other
@@ -337,7 +339,7 @@ public struct LiveNotification: Equatable, Sendable {
 
 /// Words that did not reach the server, to be put back where they were typed.
 public struct UnsentText: Equatable, Sendable {
-    /// Nil: the new chat.
+    /// Nil: the new chat. An agent session's is `AgentRef.draftKey`.
     public var chatID: String?
     public var text: String
     public init(chatID: String?, text: String) { self.chatID = chatID; self.text = text }

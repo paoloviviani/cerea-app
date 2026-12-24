@@ -10,10 +10,6 @@ struct AgentsViewState: Equatable {
     /// Newest first.
     var sessions: [AgentRow] = []
     var chatMarks: [String: AgentRow.Mark] = [:]
-    /// The session in the window; nil: a chat is there.
-    var open: SessionState? = nil
-    var beside: SessionState? = nil
-    var changes: AgentChanges? = nil
     var start: AgentStart? = nil
     /// Why the new session was not started, in words.
     var startProblem: String? = nil
@@ -40,6 +36,27 @@ struct AgentsViewState: Equatable {
     }
 }
 
+/// What the menus and the sidebar need of a session on screen: it changes seldom, its words often.
+struct SessionHead: Equatable {
+    var ref: AgentRef
+    var parent: AgentRef?
+    var chatID: String?
+    var title: String
+    var busy: Bool
+
+    init(_ session: SessionState) {
+        ref = session.ref
+        parent = session.parent
+        chatID = session.chatID
+        title = session.title
+        busy = session.busy
+    }
+
+    var readOnly: Bool { parent != nil }
+    /// The session itself, or the one a sub-agent belongs to.
+    var top: AgentRef { parent ?? ref }
+}
+
 struct SessionState: Equatable {
     var ref: AgentRef
     var title = ""
@@ -56,6 +73,7 @@ struct SessionState: Equatable {
     var modelID: String? = nil
     var effort: String? = nil
     var attachments: [AttachmentState] = []
+    var commandToConfirm: AgentCommandConfirm? = nil
     var parent: AgentRef? = nil
     var chatID: String? = nil
 
@@ -93,13 +111,13 @@ struct SessionState: Equatable {
     func canSend(_ draft: String, _ status: AgentComputer.Status?) -> Bool {
         !readOnly && phase == .ready && wait(status) == nil
             && attachments.allSatisfy { $0.failed == nil && !$0.uploading }
-            && (!draft.allSatisfy(\.isWhitespace) || !attachments.isEmpty)
+            // The server takes no message of files alone.
+            && !draft.allSatisfy(\.isWhitespace)
     }
 
     var phase: TranscriptPhase { transcript.phase }
 
-    /// What drafts of this session are kept by; no chat has such an id.
-    var draftKey: String { "agent/" + ref.computer + "/" + ref.agent }
+    var draftKey: String { ref.draftKey }
 }
 
 // MARK: - Plan

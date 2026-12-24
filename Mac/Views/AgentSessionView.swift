@@ -13,7 +13,17 @@ struct AgentSessionView: View {
 
     var body: some View {
         if let session {
-            if place == .window { window(session) } else { content(session) }
+            Group {
+                if place == .window { window(session) } else { content(session) }
+            }
+            // Closed by its own buttons only, so that no other way of going cancels or runs.
+            .sheet(isPresented: Binding(get: { session.commandToConfirm != nil }, set: { _ in })) {
+                if let command = store.session(in: place)?.commandToConfirm {
+                    CommandConfirmSheet(command: command, run: { store.runCommand(command, of: session.ref) },
+                                        cancel: { store.cancelCommand(command, of: session.ref) })
+                        .environment(store)
+                }
+            }
         }
     }
 

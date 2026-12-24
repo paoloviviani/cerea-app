@@ -15,7 +15,7 @@ struct NewSessionSheet: View {
     }
 
     private func ready(_ start: AgentStart) -> Bool {
-        start.computer != nil && start.folder != nil && !start.loading && !start.starting
+        start.computer != nil && start.folder != nil && start.engine != nil && !start.loading && !start.starting
             && store.agents.computer(start.computer ?? "")?.status == .online
     }
 

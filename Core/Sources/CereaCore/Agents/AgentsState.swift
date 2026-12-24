@@ -9,6 +9,8 @@ public struct AgentRef: Hashable, Codable, Sendable {
     public var computer: String
     public var agent: String
     public init(computer: String, agent: String) { self.computer = computer; self.agent = agent }
+    /// What drafts of this session are kept by; no chat has such an id.
+    public var draftKey: String { "agent/" + computer + "/" + agent }
 }
 
 // The iPhone and iPad app has an `AgentSession` of its own (Agents.swift) and no agent screens of
@@ -90,6 +92,24 @@ public struct AgentPlanItem: Equatable, Sendable {
     public init(text: String, state: State) { self.text = text; self.state = state }
 }
 
+/// A slash command that waits for the user's word: what it would run and read, whole.
+public struct AgentCommandConfirm: Identifiable, Equatable, Sendable {
+    /// The id of the message that runs it.
+    public var id: String
+    public var name: String
+    public var arguments: String
+    /// It comes from the folder's repository.
+    public var fromProject: Bool
+    public var runsShell: Bool
+    public var shell: [String]
+    public var files: [String]
+    public init(id: String, name: String, arguments: String = "", fromProject: Bool = false, runsShell: Bool = false,
+                shell: [String] = [], files: [String] = []) {
+        self.id = id; self.name = name; self.arguments = arguments; self.fromProject = fromProject
+        self.runsShell = runsShell; self.shell = shell; self.files = files
+    }
+}
+
 /// A session on screen: in the window, or beside a chat.
 public struct AgentSession: Equatable, Sendable {
     public enum Turn: Equatable, Sendable {
@@ -126,6 +146,8 @@ public struct AgentSession: Equatable, Sendable {
     public var modelID: String? = nil
     public var effort: String? = nil
     public var attachments: [LiveAttachment] = []
+    /// Set while a command waits for `confirmCommand` or `cancelCommand`.
+    public var commandToConfirm: AgentCommandConfirm? = nil
     /// Set on a sub-agent on screen: it is read, not written to.
     public var parent: AgentRef? = nil
     /// The chat that started it.
@@ -259,6 +281,11 @@ public protocol AgentsActions: AnyObject {
     /// Sends again a message that did not get through: `message` is the id of the one shown.
     func retry(_ message: String, of ref: AgentRef)
     func withdraw(_ queued: String, of ref: AgentRef)
+    /// Runs the command that waits (`commandToConfirm.id`), and does not ask about it again until
+    /// it changes.
+    func confirmCommand(_ message: String, of ref: AgentRef)
+    /// Forgets the command that waits; what was typed is given back for the draft.
+    func cancelCommand(_ message: String, of ref: AgentRef) -> String?
     func stop(_ ref: AgentRef)
     func loadEarlier(_ ref: AgentRef)
     /// `ask` and `action` are the ids the block shows, `values` those of its fields.

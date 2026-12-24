@@ -20,7 +20,7 @@ extension ChatEngine {
     @discardableResult
     public func edit(_ message: String, _ text: String) -> Bool { account?.edit(message, text) ?? false }
     /// Words that did not reach the server, for the composer.
-    public func unsentTexts() -> [UnsentText] { account?.unsentTexts() ?? [] }
+    public func unsentTexts() -> [UnsentText] { (account?.unsentTexts() ?? []) + (agents?.unsentTexts() ?? []) }
     public func showBranch(_ message: String, _ offset: Int) { account?.showBranch(message, offset) }
     public func answer(_ ask: String, action: String, values: [String: [String]]) { account?.answer(ask, action, values) }
     public func selectModel(_ id: String) { account?.selectModel(id) }

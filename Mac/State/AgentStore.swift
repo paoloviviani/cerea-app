@@ -12,7 +12,7 @@ extension MacStore {
 
     /// The row of the sidebar that stands for what the window shows.
     var sidebarKey: SidebarKey? {
-        if let open = agents.open { return .session(open.parent ?? open.ref) }
+        if let open = openHead { return .session(open.top) }
         return selection.map(SidebarKey.chat)
     }
 
@@ -46,9 +46,9 @@ extension MacStore {
     /// Back to the chat.
     func leaveSession() {
         // At once, so no frame shows the session under another row.
-        if agents.open != nil {
-            agents.open = nil
-            agents.changes = nil
+        if agentSession != nil {
+            agentSession = nil
+            agentChanges = nil
         }
         // Also when the one just asked for is not on screen yet.
         agentsDo { $0.open(nil, in: .window) }
@@ -57,12 +57,12 @@ extension MacStore {
     func follow(_ ref: AgentRef) { agentsDo { $0.open(ref, in: .beside) } }
 
     func closeBeside() {
-        guard agents.beside != nil else { return }
-        agents.beside = nil
+        guard agentBeside != nil else { return }
+        agentBeside = nil
         agentsDo { $0.open(nil, in: .beside) }
     }
 
-    func session(in place: AgentPlace) -> SessionState? { place == .window ? agents.open : agents.beside }
+    func session(in place: AgentPlace) -> SessionState? { place == .window ? agentSession : agentBeside }
 
     func computerStatus(_ ref: AgentRef) -> AgentComputer.Status? { agents.computer(ref.computer)?.status }
 
@@ -79,6 +79,18 @@ extension MacStore {
         var taken = false
         agentsDo { taken = $0.send(text, to: session.ref) }
         if !taken { drafts[key] = text }
+    }
+
+    /// The command that waits runs.
+    func runCommand(_ command: AgentCommandConfirm, of ref: AgentRef) {
+        agentsDo { $0.confirmCommand(command.id, of: ref) }
+    }
+
+    /// It does not: what was typed is the draft again.
+    func cancelCommand(_ command: AgentCommandConfirm, of ref: AgentRef) {
+        var text: String?
+        agentsDo { text = $0.cancelCommand(command.id, of: ref) }
+        if let text { drafts.giveBack(text, to: ref.draftKey) }
     }
 
     func startSession(computer: String? = nil, folder: String? = nil) {
@@ -114,46 +126,49 @@ extension MacStore {
 
     func deleteSession(_ ref: AgentRef) {
         var drafts = self.drafts
-        drafts.remove("agent/" + ref.computer + "/" + ref.agent)
+        drafts.remove(ref.draftKey)
         self.drafts = drafts
         agentsDo { $0.delete(ref) }
     }
 
     func sessionTitle(_ ref: AgentRef) -> String {
-        agents.row(ref)?.title ?? (agents.open?.ref == ref ? agents.open?.title : nil) ?? ""
+        agents.row(ref)?.title ?? (openHead?.ref == ref ? openHead?.title : nil) ?? ""
     }
 
-    var changesShown: Bool { agents.open != nil && agents.changes != nil }
+    var changesShown: Bool { openHead != nil && agentChanges != nil }
 
     func toggleChanges() {
-        guard let open = agents.open, !open.readOnly else { return }
-        agentsDo { $0.showChanges(agents.changes == nil ? .session : nil) }
+        guard let open = openHead, !open.readOnly else { return }
+        agentsDo { $0.showChanges(agentChanges == nil ? .session : nil) }
     }
 
     /// "Stop": the session on screen, the reply of the chat, or the session beside it.
     var stoppable: Bool {
-        if let open = agents.open { return open.busy && !open.readOnly }
-        return composer.streaming || agents.beside?.busy == true
+        if let open = openHead { return open.busy && !open.readOnly }
+        return composer.streaming || besideHead?.busy == true
     }
 
     func stopWhatRuns() {
-        if let open = agents.open {
+        if let open = openHead {
             if open.busy, !open.readOnly { agentsDo { $0.stop(open.ref) } }
         } else if composer.streaming {
             actions.stop()
-        } else if let beside = agents.beside, beside.busy {
+        } else if let beside = besideHead, beside.busy {
             agentsDo { $0.stop(beside.ref) }
         }
     }
 
+    func openSessionChanged(_ old: SessionHead?) {
+        guard old?.ref != openHead?.ref else { return }
+        editing = nil
+        hint = nil
+        // The new session is there: ready to go on writing.
+        if agents.start != nil, openHead != nil { focusComposer += 1 }
+    }
+
     func agentsChanged(_ old: AgentsViewState) {
-        if old.open?.ref != agents.open?.ref {
-            editing = nil
-            hint = nil
-            // The new session is there: ready to go on writing.
-            if old.start != nil, agents.open != nil { focusComposer += 1 }
-        }
-        if old.start != nil, agents.start == nil { startText = "" }
+        // Kept while the sheet is only hidden for a sign-in.
+        if old.start != nil, agents.start == nil, agents.phase != .signInAgain { startText = "" }
         if let renaming = renamingSession, agents.row(renaming.ref) == nil { renamingSession = nil }
     }
 }

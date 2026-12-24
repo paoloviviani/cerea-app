@@ -19,6 +19,11 @@ final class FakeAgents: @unchecked Sendable {
     var subagents: [[String: Any]] = []
     var commands: [[String: Any]] = []
     var changes: [String: Any] = ["files": []]
+    var modes: [[String: Any]] = [["id": "code", "label": "Code"]]
+    /// A session is made without permissions, as on a computer that has no such setting.
+    var noPermissions = false
+    /// Files are taken as uploads.
+    var uploads = false
     /// Every call of the area is refused with this.
     var refuse: Answer?
     /// The next call of a route (`POST /agents/messages`) is answered with this; `lose` then does the
@@ -58,6 +63,14 @@ final class FakeAgents: @unchecked Sendable {
 
     func handle(_ r: FakeCerea.Request) -> FakeCerea.Reply? {
         let route = "\(r.method) \(r.route)"
+        // A file of five bytes, taken in one piece.
+        if locked({ uploads }), r.route.hasPrefix("/uploads") {
+            let tus = ["Tus-Resumable: 1.0.0"]
+            if r.method == "POST" { return .init(status: 201, headers: tus + ["Location: /chat/api/v3/uploads/up1"]) }
+            if r.method == "PATCH" { return .init(status: 204, headers: tus + ["Upload-Offset: 5"]) }
+            return .json(object(["id": "up1", "name": "notes.txt", "type": "text/plain", "size": 5, "offset": 5,
+                                 "state": "ready"]))
+        }
         let area = r.route.hasPrefix("/agents") || r.route == "/computers" || r.route == "/workspaces"
         guard area, r.route != "/agents/events" else { return nil }
         let body = (try? JSONSerialization.jsonObject(with: Data(r.body.utf8))) as? [String: Any] ?? [:]
@@ -101,6 +114,7 @@ final class FakeAgents: @unchecked Sendable {
         case "POST /agents":
             var made = Self.agent("s\(100 + log.count)", body["title"] as? String ?? "New")
             made["workspaceId"] = body["workspaceId"]
+            if noPermissions { made["permissions"] = nil }
             agents[computer, default: []].append(made)
             return .json(object(["agent": made]), status: 201)
         case "PATCH /agents":
@@ -132,7 +146,7 @@ final class FakeAgents: @unchecked Sendable {
         case "GET /agents/engines/models":
             return list([["id": "m1", "label": "One", "efforts": ["low"]],
                          ["id": "m2", "label": "Two", "isDefault": true, "efforts": []]])
-        case "GET /agents/engines/modes": return list([["id": "code", "label": "Code"]])
+        case "GET /agents/engines/modes": return list(modes)
         default: return problem(404, "not_found")
         }
     }
@@ -148,6 +162,8 @@ class AgentsEngineCase: APITestCase {
     var notified: [LiveNotification] = []
     /// Waits of this long or longer do not pass by themselves.
     var holdsFrom: TimeInterval = 10
+    /// Kept when another engine is made, as over a restart of the app.
+    let preferences = MemoryPreferences()
 
     nonisolated static let ref = AgentRef(computer: "c1", agent: "s1")
     var ref: AgentRef { Self.ref }
@@ -175,6 +191,7 @@ class AgentsEngineCase: APITestCase {
         let from = holdsFrom
         var environment = AgentsEnvironment(notify: { [weak self] in self?.notified.append($0) })
         environment.pacing = TestPacing(holds: { $0 >= from }).pacing
+        environment.preferences = preferences
         engine = AgentsEngine(environment: environment)
         engine.setAccount(AgentsAccount(client: client, key: "server\nada"))
         engine.setActive(true)
@@ -215,6 +232,16 @@ class AgentsEngineCase: APITestCase {
         engine.open(ref, in: .window)
         await until("the session") { $0.open?.phase == .ready }
     }
+
+    func attachNotes() async throws {
+        agents.edit { $0.uploads = true }
+        let file = URL(fileURLWithPath: dir + "/notes.txt")
+        try Data("notes".utf8).write(to: file)
+        engine.attach([file], temporary: false, to: ref)
+        await until { $0.open?.attachments.first.map { $0.sent == nil && $0.failed == nil } == true }
+    }
+
+    var sends: [(query: [String: String], body: [String: Any])] { agents.calls("POST /agents/messages") }
 
     var blocks: [LiveBlock] { engine.state.open?.messages.flatMap(\.blocks) ?? [] }
     var card: LiveAsk? { blocks.lazy.compactMap { if case .ask(let ask) = $0 { ask } else { nil } }.first }

@@ -32,10 +32,14 @@ extension AgentsSpace {
         guard !closed, !lapsed, let view = views[ref], !view.gone, view.parent == nil,
               (record(ref) ?? view.record)?.parentId == nil,
               view.attachments.allSatisfy({ $0.ready && $0.failed == nil }),
-              !text.allSatisfy(\.isWhitespace) || !view.attachments.isEmpty else { return false }
+              // The server takes no message of files alone.
+              !text.allSatisfy(\.isWhitespace) else { return false }
         let files = view.attachments.map { LiveFile(id: $0.id, name: $0.name, mime: $0.type, size: $0.size) }
-        let pending = AgentPendingSend(id: UUID().uuidString.lowercased(), text: text, files: files,
-                                  uploads: view.attachments.compactMap(\.uploadID))
+        var pending = AgentPendingSend(id: UUID().uuidString.lowercased(), text: text, files: files,
+                                       uploads: view.attachments.compactMap(\.uploadID))
+        pending.attached = view.attachments
+        // One written after a message whose permissions are still being set waits for them too.
+        pending.needs = view.pending.first { $0.needs != nil && $0.problem == nil }?.needs
         // Sent: the files the app made for this are no longer needed, their uploads are.
         for attachment in view.attachments where attachment.temporary {
             try? FileManager.default.removeItem(at: attachment.file)
@@ -64,34 +68,114 @@ extension AgentsSpace {
         changed()
     }
 
+    /// The name and arguments of `/name arguments`.
+    static func command(_ text: String) -> (name: String, arguments: String)? {
+        guard text.hasPrefix("/") else { return nil }
+        let rest = text.dropFirst()
+        let name = String(rest.prefix { !$0.isWhitespace })
+        return (name, String(rest.dropFirst(name.count).drop { $0.isWhitespace }))
+    }
+
+    private static func confirmationsKey(_ computer: String) -> String { "agentCommands/" + computer }
+
+    /// The templates the user has allowed to run on a computer, by command name.
+    private func confirmations(_ computer: String) -> [String: String] {
+        engine.env.preferences.string(Self.confirmationsKey(computer))
+            .flatMap { try? JSONDecoder().decode([String: String].self, from: Data($0.utf8)) } ?? [:]
+    }
+
+    func confirmCommand(_ id: String, of ref: AgentRef) {
+        guard !lapsed, let view = views[ref], let i = view.pending.firstIndex(where: { $0.id == id }),
+              let command = view.pending[i].confirm else { return }
+        var all = confirmations(ref.computer)
+        all[command.name] = command.templateHash ?? ""
+        if let data = try? JSONEncoder().encode(all) {
+            engine.env.preferences.set(String(decoding: data, as: UTF8.self),
+                                       forKey: Self.confirmationsKey(ref.computer))
+        }
+        view.pending[i].confirm = nil
+        deliver(id, in: view)
+        changed()
+    }
+
+    func cancelCommand(_ id: String, of ref: AgentRef) -> String? {
+        guard let view = views[ref], let i = view.pending.firstIndex(where: { $0.id == id && $0.confirm != nil }) else {
+            return nil
+        }
+        let pending = view.pending.remove(at: i)
+        view.attachments = pending.attached + view.attachments
+        changed()
+        return pending.text
+    }
+
+    /// Sets what a message must run under. False when it did not take: the message is not sent.
+    private func allow(_ wanted: AgentPermissions, before id: String, _ view: SessionView) async -> Bool {
+        let client = client, ref = view.ref, wire = Self.wire(wanted)
+        switch await attempt({ try await client.updateAgent(ref, field: "permissions", value: .string(wire.rawValue)) }) {
+        case .success: break
+        case .failure(let error):
+            var problem = Self.sendProblem(error)
+            if error is APIError, problem != .offline, problem != .rateLimited { problem = .permissionsNotSet }
+            set(id, view, problem: problem)
+            show(.setting, error: error)
+            return false
+        case nil: return false
+        }
+        trees[ref.computer]?.agents[ref.agent]?.permissions = Open(wire)
+        view.record?.permissions = Open(wire)
+        for i in view.pending.indices where view.pending[i].needs == wanted && view.pending[i].problem == nil {
+            view.pending[i].needs = nil
+        }
+        refreshTree(ref.computer)
+        changed()
+        return true
+    }
+
     private func post(_ id: String, _ view: SessionView) async {
-        guard let pending = view.pending.first(where: { $0.id == id }), !view.has(id) else { return }
+        guard let pending = view.pending.first(where: { $0.id == id }), pending.confirm == nil, !view.has(id) else { return }
         guard !lapsed else { return set(id, view, problem: .other) }
+        if let wanted = pending.needs {
+            guard await allow(wanted, before: id, view), !closed, !lapsed else { return }
+        }
         let client = client, ref = view.ref
         var command: (name: String, arguments: String, templateHash: String?)?
-        if pending.text.hasPrefix("/") {
-            let rest = pending.text.dropFirst()
-            let name = String(rest.prefix { !$0.isWhitespace })
-            if view.commands == nil {
+        if let typed = Self.command(pending.text) {
+            var known = view.commands?.first { $0.name == typed.name }
+            // A name that is not held may be new.
+            if known == nil {
                 switch await attempt({ try await client.agentCommands(ref) }) {
                 case .success(let commands): view.commands = commands
-                // A command must not go as words.
                 case .failure(let error):
-                    set(id, view, problem: Self.sendProblem(error))
-                    return show(.send, error: error)
+                    // An engine without commands takes it as words.
+                    if (error as? APIError)?.code.known == .not_supported_by_computer {
+                        view.commands = []
+                    } else {
+                        // A command must not go as words.
+                        set(id, view, problem: Self.sendProblem(error))
+                        return show(.send, error: error)
+                    }
                 case nil: return
                 }
+                known = view.commands?.first { $0.name == typed.name }
             }
-            if let known = view.commands?.first(where: { $0.name == name }) {
-                let arguments = String(rest.dropFirst(name.count).drop { $0.isWhitespace })
-                command = (name, arguments, known.templateHash)
+            if let known {
+                if known.needsWord, confirmations(ref.computer)[known.name] != known.templateHash ?? "" {
+                    guard let i = view.pending.firstIndex(where: { $0.id == id }) else { return }
+                    view.pending[i].confirm = known
+                    return changed()
+                }
+                command = (typed.name, typed.arguments, known.templateHash)
             }
         }
+        // Withdrawn meanwhile.
+        guard view.pending.contains(where: { $0.id == id }) else { return }
         let run = command
         let sent = await attempt {
             try await client.sendToAgent(ref, text: run == nil ? pending.text : nil, command: run, messageID: id,
                                          uploads: pending.uploads)
         }
+        // It may have changed since it was read, and running one can change others.
+        if run != nil { view.commands = nil }
         switch sent {
         case .success: break
         case .failure(let error):
@@ -261,7 +345,7 @@ extension AgentsSpace {
         edit(apply)
         changed()
         let client = client
-        let task = Task { [weak self] in
+        Task { [weak self] in
             guard let self else { return }
             switch await attempt({ try await client.updateAgent(ref, field: field, value: value) }) {
             case .success: break
@@ -275,7 +359,6 @@ extension AgentsSpace {
             if let view = views[ref] { readDetail(view) }
             changed()
         }
-        if field == "permissions" { permissionsSet = task }
     }
 
     func rename(_ ref: AgentRef, to title: String) {
@@ -421,6 +504,11 @@ extension AgentsSpace {
         guard let before = draft, !before.starting else { return }
         var next = before
         change(&next)
+        // The mode follows the permissions while it is the one they came with.
+        if next.permissions != before.permissions, next.mode == before.mode,
+           before.mode == Self.mode(for: before.permissions, of: before.modes) {
+            next.mode = Self.mode(for: next.permissions, of: next.modes)
+        }
         if next.computer != before.computer {
             if next.folder == before.folder { next.folder = next.computer.flatMap { trees[$0]?.folders.first?.id } }
             next.engines = []; next.engine = nil
@@ -431,8 +519,14 @@ extension AgentsSpace {
         if reload { loadStart() } else { changed() }
     }
 
+    /// As the web: `plan` for Plan and `build` otherwise, when there are such.
+    static func mode(for permissions: AgentPermissions, of modes: [AgentChoice]) -> String? {
+        let wanted = permissions == .plan ? "plan" : "build"
+        return modes.first { $0.id == wanted }?.id ?? modes.first?.id
+    }
+
     /// The engines of the computer, and the models and modes of the one chosen, in the folder.
-    private func loadStart() {
+    func loadStart() {
         startNumber += 1
         let number = startNumber
         guard let computer = draft?.computer else {
@@ -468,7 +562,7 @@ extension AgentsSpace {
                 draft?.models = models.map { AgentChoice(id: $0.id, name: $0.label, efforts: $0.efforts) }
                 draft?.model = models.first { $0.isDefault == true }?.id ?? models.first?.id
                 draft?.modes = modes.map { AgentChoice(id: $0.id, name: $0.label, detail: $0.description ?? "") }
-                draft?.mode = modes.first?.id
+                if let found = draft { draft?.mode = Self.mode(for: found.permissions, of: found.modes) }
             case .failure(let error): draft?.problem = Self.sendProblem(error)
             }
             draft?.loading = false
@@ -549,14 +643,18 @@ extension AgentsSpace {
             open(ref, in: .window)
             views[ref]?.record = made
             // Making one takes no permissions: they are set before the first prompt runs with them.
-            if let held = made.permissions?.known, held != Self.wire(start.permissions) {
-                setPermissions(start.permissions, of: ref)
-                await permissionsSet?.value
-                // Not with more than was chosen.
-                guard record(ref)?.permissions?.known ?? views[ref]?.record?.permissions?.known
-                        == Self.wire(start.permissions) else { return }
+            // A computer that names none may not hold the session to what was chosen.
+            let chosen = start.permissions
+            let needs = made.permissions?.known != Self.wire(chosen)
+                && (made.permissions != nil || chosen == .plan || chosen == .ask) ? chosen : nil
+            if !text.allSatisfy(\.isWhitespace), let view = views[ref] {
+                var pending = AgentPendingSend(id: UUID().uuidString.lowercased(), text: text, files: [], uploads: [])
+                pending.needs = needs
+                view.pending.append(pending)
+                deliver(pending.id, in: view)
+            } else if let needs {
+                setPermissions(needs, of: ref)
             }
-            if !text.allSatisfy(\.isWhitespace) { _ = send(text, to: ref) }
             changed()
         }
     }

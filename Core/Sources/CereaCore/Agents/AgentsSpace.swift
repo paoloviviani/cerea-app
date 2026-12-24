@@ -5,25 +5,33 @@ import Foundation
 /// `interval` after the last began. So a burst of events costs two reads.
 @MainActor
 final class Coalesced {
-    private var running = false
+    private var task: Task<Void, Never>?
     private var again = false
     private var last: TimeInterval?
 
+    /// Gives up the read under way, whose connection may be dead: the next one starts at once.
+    func cancel() {
+        task?.cancel()
+        task = nil
+        again = false
+        last = nil
+    }
+
     func run(_ pacing: Pacing, every interval: TimeInterval, _ body: @escaping @MainActor () async -> Bool) {
-        if running { again = true; return }
-        running = true
-        Task { @MainActor in
+        if task != nil { again = true; return }
+        task = Task { @MainActor in
             var more = true
-            while more {
+            while more, !Task.isCancelled {
                 again = false
                 if let last {
                     let left = min(interval, last + interval - pacing.uptime())
                     if left > 0 { try? await pacing.sleep(left) }
                 }
+                if Task.isCancelled { return }
                 last = pacing.uptime()
                 more = await body() && again
             }
-            running = false
+            if !Task.isCancelled { task = nil }
         }
     }
 }
@@ -56,6 +64,8 @@ final class AgentsSpace {
     var reauthentication: Reauthentication?
     /// Counts recent sign-ins: a refusal of an earlier request asks for none.
     var signIns = 0
+    /// How often a recent sign-in was asked for.
+    private var lapses = 0
 
     var phase = AgentsState.Phase.loading
     var machines: [AgentMachine] = []
@@ -94,7 +104,6 @@ final class AgentsSpace {
     var changesNumber = 0
     /// Raised when the new-session sheet is opened or closed.
     var sheetNumber = 0
-    var permissionsSet: Task<Void, Never>?
 
     var draft: AgentStart?
     var startNumber = 0
@@ -132,6 +141,12 @@ final class AgentsSpace {
         engine.changed()
     }
 
+    func unsentTexts() -> [UnsentText] {
+        views.values.flatMap { view in view.pending.filter { !view.has($0.id) }.map { (view.ref, $0) } }
+            .sorted { $0.1.date < $1.1.date }
+            .map { UnsentText(chatID: $0.0.draftKey, text: $0.1.text) }
+    }
+
     // MARK: Problems
 
     /// Runs a request. Nil when the account is gone; a refusal for want of a recent sign-in is
@@ -143,7 +158,8 @@ final class AgentsSpace {
             guard !closed else { return nil }
             return .success(value)
         } catch {
-            guard !closed, !(error is CancellationError) else { return nil }
+            // A read given up fails in ways of its own.
+            guard !closed, !(error is CancellationError), !Task.isCancelled else { return nil }
             act(on: error, signIn: signIn)
             return .failure(error)
         }
@@ -210,6 +226,7 @@ final class AgentsSpace {
     /// Nil when only a stream said so: asking again says how to sign in.
     func lapse(_ renewal: Reauthentication?) {
         guard let renewal else { return refreshMachines() }
+        lapses += 1
         reauthentication = renewal
         stopStreams()
         changed()
@@ -226,6 +243,17 @@ final class AgentsSpace {
         for view in views.values { view.stopFollowing() }
     }
 
+    func cancelReads() {
+        machineReads.cancel()
+        linkReads.cancel()
+        for reads in askReads.values { reads.cancel() }
+        for tree in trees.values { tree.reads.cancel() }
+        for view in views.values {
+            view.details.cancel()
+            view.subagentReads.cancel()
+        }
+    }
+
     func reload() {
         guard !closed else { return }
         if phase == .failed { phase = .loading }
@@ -234,7 +262,13 @@ final class AgentsSpace {
         for ref in [openRef, besideRef].compactMap({ $0 }) {
             if let view = views[ref] { load(view) }
         }
+        for computer in askReads.keys { refreshAsks(computer) }
         if changes != nil { readChanges() }
+        // A sheet that could not be filled is filled now.
+        if let draft, !draft.starting, draft.models.isEmpty, draft.modes.isEmpty, !draft.loading {
+            self.draft?.problem = nil
+            loadStart()
+        }
         changed()
     }
 
@@ -267,6 +301,7 @@ final class AgentsSpace {
         guard !closed else { return }
         machineReads.run(pacing, every: 2) { [weak self] in
             guard let self, !closed, !engine.suspended else { return false }
+            let lapse = lapses
             switch await attempt({ try await self.allMachines() }) {
             case .success(let found):
                 machines = found.filter { $0.agents?.used == true && $0.kind != "browser" }
@@ -279,8 +314,16 @@ final class AgentsSpace {
                     refreshTree(machine.id)
                 }
                 for ref in [openRef, besideRef].compactMap({ $0 }) {
-                    if let view = views[ref], view.follower == nil { follow(view) }
+                    guard let view = views[ref] else { continue }
+                    // A stream that was refused gets another try; a session that is gone does not.
+                    if view.dead, !view.gone {
+                        view.dead = false
+                        view.stopFollowing()
+                    }
+                    if view.follower == nil { follow(view) }
                 }
+                // Read since it was asked for: the sign-in there is now will do.
+                if lapsed, lapse == lapses { signedInAgain() }
             case .failure(let error):
                 switch (error as? APIError)?.code.known {
                 case .forbidden?, .not_found?:
@@ -312,7 +355,8 @@ final class AgentsSpace {
     private func read(_ tree: ComputerTree, _ computer: String) async {
         let client = client
         tree.touched = [:]
-        defer { tree.touched = nil }
+        // One given up leaves it to the read that took its place.
+        defer { if !Task.isCancelled { tree.touched = nil } }
         let found = await attempt {
             async let folders = Self.folders(client, computer)
             async let agents = Self.agents(client, computer)
@@ -635,7 +679,7 @@ final class AgentsSpace {
                 guard linksFailed || linksAsked.contains(ref) else { continue }
                 out.append(AgentRow(id: ref, title: record.title, computer: machine.name,
                                     folder: tree.folder(record.workspaceId)?.name ?? "", folderID: record.workspaceId,
-                                    updated: parseDate(record.updatedAt), mark: mark(record, ref), chatID: chat(of: ref)))
+                                    updated: record.updatedAt?.date, mark: mark(record, ref), chatID: chat(of: ref)))
             }
         }
         return out.sorted {

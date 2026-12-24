@@ -7,7 +7,7 @@ struct ChangesView: View {
     let changes: AgentChanges
     @Environment(\.textScale) private var scale
 
-    private var place: String { "diff/" + (store.agents.open?.draftKey ?? "") + (changes.scope == .session ? "/s/" : "/u/") }
+    private var place: String { "diff/" + (store.openHead?.ref.draftKey ?? "") + (changes.scope == .session ? "/s/" : "/u/") }
 
     var body: some View {
         VStack(spacing: 0) {

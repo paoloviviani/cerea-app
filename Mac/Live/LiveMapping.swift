@@ -253,6 +253,7 @@ struct LiveMapping {
         case .limitReached: L("You reached a usage limit.")
         case .gone: L("It is no longer there.")
         case .fileWithheld: L("The file is withheld.")
+        case .permissionsNotSet: L("The computer didn't take the permissions you chose, so the message wasn't sent.")
         case .alreadyAnswered: L("It was already answered.")
         case .modelGone: L("This chat's model is gone. Choose another.")
         case .chatChanged: L("The chat changed. Send it again.")
