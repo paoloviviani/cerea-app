@@ -24,9 +24,26 @@ final class FakeSettings: @unchecked Sendable {
         return made
     }
 
+    private var readGate: DispatchSemaphore?
+    private var readArrived: (@Sendable () -> Void)?
+
+    /// The next read is answered, as things were, once the semaphore is signalled.
+    func holdRead(_ told: @escaping @Sendable () -> Void) -> DispatchSemaphore {
+        let made = DispatchSemaphore(value: 0)
+        locked { readGate = made; readArrived = told }
+        return made
+    }
+
     func handle(_ r: FakeCerea.Request) -> FakeCerea.Reply? {
         switch (r.method, r.route) {
         case ("GET", "/settings"), ("GET", "settings"):
+            let (gate, told) = locked { () -> (DispatchSemaphore?, (@Sendable () -> Void)?) in
+                let out = (readGate, readArrived)
+                readGate = nil; readArrived = nil
+                return out
+            }
+            told?()
+            gate?.wait()
             return .json(#"{"webSearchEnabled":true,"memoryEnabled":false,"instructions":"Be short","toolApprovalPolicy":"manual","notifications":{"chatTurn":false}}"#)
         case ("PATCH", "/settings"), ("PATCH", "settings"):
             let (gate, told, refused) = locked { () -> (DispatchSemaphore?, (@Sendable () -> Void)?, Bool) in
@@ -65,6 +82,21 @@ final class SettingsStoreTests: APITestCase {
 
     private func settled() async {
         while store.saving { try? await Task.sleep(nanoseconds: 2_000_000) }
+    }
+
+    /// A read that was on its way while a choice was saved does not take it back.
+    func testASlowReadDoesNotUndoASavedChoice() async throws {
+        var gate: DispatchSemaphore!
+        var loading: Task<Void, Never>!
+        await withCheckedContinuation { (arrived: CheckedContinuation<Void, Never>) in
+            gate = server.holdRead { arrived.resume() }
+            loading = Task { await store.load() }
+        }
+        store.change(.webSearch(false))
+        await settled()
+        gate.signal()
+        await loading.value
+        XCTAssertEqual(store.settings?.webSearchEnabled, false)
     }
 
     func testLoadAndOptimisticChange() async throws {

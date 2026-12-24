@@ -31,6 +31,9 @@ public final class AgentSettingsPageModel {
     public var logOutcome = ""
     public var logKind = ""
     @ObservationIgnored private var logRead = 0
+    /// Raised by each save, so that a read that was on its way then is not taken.
+    @ObservationIgnored private var approvalSaves = 0
+    @ObservationIgnored private var connectorSaves = 0
 
     @ObservationIgnored public let context: PageContext
     public var settings: SettingsStore { context.userSettings }
@@ -47,8 +50,10 @@ public final class AgentSettingsPageModel {
 
     private func read() async throws {
         let client = context.client
+        let saves = approvalSaves
         let found = try await guarded { try await client.autoApproval() }
         needsSignIn = false
+        if saves != approvalSaves { return }
         approval = found
         if let form { form.reload(AutoApprovalDraft(found)) }
         else { form = ResourceForm(context, AutoApprovalDraft(found)) }
@@ -57,7 +62,10 @@ public final class AgentSettingsPageModel {
 
     private func readConnectors() async {
         let client = context.client
-        switch await context.attempt({ try await self.guarded { try await client.agentConnectors() } }) {
+        let saves = connectorSaves
+        let answer = await context.attempt { try await self.guarded { try await client.agentConnectors() } }
+        if saves != connectorSaves { return }
+        switch answer {
         case .success(let found): connectors = found; connectorProblem = nil
         case .failure(let problem): connectorProblem = problem
         case nil: break
@@ -93,6 +101,7 @@ public final class AgentSettingsPageModel {
         let client = context.client
         await form.save { draft in
             let now = try await self.guarded { try await client.setAutoApproval(draft) }
+            self.approvalSaves += 1
             self.approval = now
             return AutoApprovalDraft(now)
         }
@@ -131,7 +140,9 @@ public final class AgentSettingsPageModel {
     private func sendConnectors(_ before: AgentConnectorChoices,
                                 _ send: @escaping @Sendable (CereaClient) async throws -> Void) async {
         savingConnectors = true
-        defer { savingConnectors = false }
+        // A read that returns while this is on its way, or began before it was taken, is old.
+        connectorSaves += 1
+        defer { connectorSaves += 1; savingConnectors = false }
         connectorProblem = nil
         let client = context.client
         if case .failure(let problem)? = await context.attempt({ try await self.guarded { try await send(client) } }) {

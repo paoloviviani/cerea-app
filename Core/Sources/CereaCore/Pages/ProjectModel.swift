@@ -29,6 +29,8 @@ public final class ProjectModel {
     @ObservationIgnored private let context: PageContext
     @ObservationIgnored private var loaded = false
     @ObservationIgnored private var fixed = false
+    /// Raised by each change the server took, so that a read that was on its way then is not taken.
+    @ObservationIgnored private var writes = 0
     /// Kept over a retry of "New Chat" so that one chat is made.
     @ObservationIgnored private var chatKey = UUID().uuidString
 
@@ -63,10 +65,11 @@ public final class ProjectModel {
     }
 
     private func read() async {
+        let before = writes
         let answer = await context.attempt { [client = context.client, id] in try await client.project(id) }
         switch answer {
         case .success(let found):
-            apply(found)
+            if before == writes { apply(found) }
             phase = .loaded
             await readChoices()
         case .failure(let error):
@@ -126,6 +129,7 @@ public final class ProjectModel {
         let answer = await context.attempt { [client = context.client, id] in try await client.change(project: id, patch) }
         switch answer {
         case .success(let found):
+            writes += 1
             sent?(self)
             apply(found)
             await context.projectsChanged()
@@ -183,6 +187,7 @@ public final class ProjectModel {
         let answer = await context.attempt { [client = context.client, id] in try await client.removeMember(member, project: id) }
         switch answer {
         case .success(let found):
+            writes += 1
             apply(found)
             await context.projectsChanged()
         case .failure(let error): problem = error
