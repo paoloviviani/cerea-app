@@ -1,0 +1,39 @@
+# What the Mac app carries
+
+`Cerea.app` has galopin and Node inside, for the This Computer screen. A build straight from Xcode has
+neither, and the app then says it is unavailable.
+
+| In the app | What | Added size, zipped |
+|---|---|---|
+| `Contents/Helpers/galopin` | built from the Cerea commit in `scripts/cerea-pin` (16–17 MB) | about 7 MB |
+| `Contents/Resources/node` | nodejs.org's Node, with npm and npx (136–139 MB) | about 44 MB |
+| `Contents/Resources/licenses` | the licences of both | |
+
+## One pin
+
+`scripts/cerea-pin` holds a full Cerea commit id. From that commit come:
+
+- galopin, built with the flags of Cerea's release (`CGO_ENABLED=0`, `-trimpath`, `-s -w`), its version set
+  to the one in Cerea's `package.json`;
+- Node's version and SHA-256, from `desktop/node-pins.json` (a download that does not match is not used);
+- the server of the `e2e` job, and the Node that job runs it with.
+
+To move to a newer Cerea, change the pin. The Go release is `GO_VERSION` in `.github/workflows/app.yml`.
+
+## Locally
+
+```sh
+scripts/bundle-deps.sh "$(uname -m)" build/deps        # macOS or Linux; git, curl, jq, Go 1.24+
+scripts/embed-deps.sh path/to/Cerea.app build/deps     # macOS; --hardened for a release build
+```
+
+Node is trimmed as Cerea's desktop app trims it (headers, manual pages, readme, changelog and corepack go).
+
+## Signing
+
+`embed-deps.sh` signs ad hoc from the inside out, without `--deep`: a debug build's own libraries, then
+galopin, then the app (with the Hardened Runtime when shipped).
+
+Node is **not** signed again. The nodejs.org binary is signed by the Node.js Foundation with the Hardened
+Runtime and the JIT entitlements V8 needs; signing it again would drop them, unless they were passed
+again, and would change the hash recorded in `node/.node-sha256`. For the same reason nothing strips it.
