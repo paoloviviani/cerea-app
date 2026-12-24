@@ -24,6 +24,7 @@ public struct AgentMachine: Decodable, Sendable, Identifiable, Redacted {
             public var web: Web?
         }
         public var used: Bool
+        public var neverReview: Bool?
         public var detail: Detail?
     }
     public var id: String

@@ -35,6 +35,11 @@ enum CodeSheet: Identifiable, Equatable {
     case fork(AgentRef, upto: String?)
     /// `text` is the message that will be taken back.
     case undo(AgentRef, message: String, text: String)
+    case addFolder(computer: String)
+    case worktree(computer: String, folder: String)
+    case renameFolder(computer: String, folder: String)
+    case removeFolder(computer: String, folder: String)
+    case removeComputer(String)
 
     var id: String {
         switch self {
@@ -42,6 +47,11 @@ enum CodeSheet: Identifiable, Equatable {
         case .connectors(let ref): "connectors/" + ref.draftKey
         case .fork(let ref, let upto): "fork/" + ref.draftKey + "/" + (upto ?? "")
         case .undo(let ref, let message, _): "undo/" + ref.draftKey + "/" + message
+        case .addFolder(let computer): "add/" + computer
+        case .worktree(let computer, let folder): "worktree/" + computer + "/" + folder
+        case .renameFolder(let computer, let folder): "rename/" + computer + "/" + folder
+        case .removeFolder(let computer, let folder): "remove/" + computer + "/" + folder
+        case .removeComputer(let computer): "forget/" + computer
         }
     }
 }

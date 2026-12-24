@@ -17,6 +17,13 @@ private struct CodeSheets: ViewModifier {
                 case .connectors(let ref): SessionConnectorsSheet(store: store, ref: ref)
                 case .fork(let ref, let upto): ForkSheet(store: store, ref: ref, upto: upto)
                 case .undo(let ref, let message, let text): UndoSheet(store: store, ref: ref, message: message, text: text)
+                case .addFolder(let computer): AddFolderSheet(store: store, computer: computer)
+                case .worktree(let computer, let folder): WorktreeSheet(store: store, computer: computer, folderID: folder)
+                case .renameFolder(let computer, let folder):
+                    RenameFolderSheet(store: store, computer: computer, folderID: folder)
+                case .removeFolder(let computer, let folder):
+                    RemoveFolderSheet(store: store, computer: computer, folderID: folder)
+                case .removeComputer(let computer): RemoveComputerSheet(store: store, computer: computer)
                 }
             }
             .environment(store)

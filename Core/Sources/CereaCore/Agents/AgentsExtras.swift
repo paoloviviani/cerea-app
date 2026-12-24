@@ -5,6 +5,7 @@ import Foundation
 extension AgentsSpace {
     static func abilities(_ machine: AgentMachine) -> ComputerAbilities {
         var out = ComputerAbilities()
+        out.neverReview = machine.agents?.neverReview == true
         guard let detail = machine.agents?.detail else { return out }
         out.roots = detail.web?.workspaceRoots ?? []
         if let can = detail.capabilities {

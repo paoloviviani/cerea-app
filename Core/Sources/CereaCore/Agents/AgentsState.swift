@@ -67,6 +67,8 @@ public struct ComputerAbilities: Equatable, Sendable {
     public var terminal = true
     /// The folders under which folders may be opened; empty while not told.
     public var roots: [String] = []
+    /// The reviewer never answers for this computer.
+    public var neverReview = false
     public init() {}
 }
 
