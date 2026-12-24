@@ -3,7 +3,7 @@
 #import <AppKit/AppKit.h>
 int main(int argc, const char **argv) {
     @autoreleasepool {
-        alarm(300);
+        alarm(100);
         NSDate *start = [NSDate date];
         for (int i = 1; i < argc; i++) {
             NSImage *icon = [[NSWorkspace sharedWorkspace] iconForFile:@(argv[i])];

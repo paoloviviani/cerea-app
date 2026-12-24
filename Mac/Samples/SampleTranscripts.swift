@@ -32,6 +32,11 @@ extension Samples {
         case "delegated": delegatedChat
         case SampleArtifacts.chat: SampleArtifacts.transcript
         case SampleArtifacts.writingChat: SampleArtifacts.writing
+        case "tool-words": toolWords
+        case "formulas": formulas
+        case "helpers": helpers
+        case "details": details
+        case "refused": refused
         default:
             TranscriptState(messages: [
                 user("\(chat)-u", "Can you give me a short outline?"),

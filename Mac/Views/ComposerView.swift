@@ -7,6 +7,7 @@ struct ComposerView: View {
     var place: AgentPlace? = nil
     @State private var height: CGFloat = 20
     @State private var choosingPermissions = false
+    @State private var dictation = Dictation()
     @Environment(\.textScale) private var scale
 
     private var session: SessionState? { place.flatMap { store.session(in: $0) } }
@@ -41,7 +42,14 @@ struct ComposerView: View {
             }
             field
             if place == nil {
-                chatControls
+                if let problem = dictation.problem {
+                    Text(problem).textFont(11).foregroundStyle(Color.warn)
+                        .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+                }
+                if dictation.busy { DictationBar(dictation: dictation) }
+                else if store.sampleDictating {
+                    DictationRow(levels: (0..<40).map { 0.15 + Double(($0 * 7) % 11) / 14 }, seconds: 12, cancel: {}, done: {})
+                } else { chatControls }
             } else if let session {
                 // The narrow panel has less room for names.
                 ViewThatFits(in: .horizontal) {
@@ -104,14 +112,34 @@ struct ComposerView: View {
 
     private var chatControls: some View {
         HStack(spacing: 4) {
-            IconButton(symbol: "plus", label: L("Attach files (⌘O)"), size: 14) { pickFiles(store) }
+            AddMenu(store: store, draft: text)
             if !state.models.isEmpty {
                 modelMenu(state.models, id: state.modelID, effort: state.effort, compact: false,
-                          select: { store.actions.selectModel($0) }, selectEffort: { store.actions.selectEffort($0 ?? "") })
+                          select: { store.actions.selectModel($0) }, selectEffort: { level in
+                              if let level, !level.isEmpty { store.actions.selectEffort(level) }
+                              else { store.chatActions.defaultEffort?() }
+                          },
+                          chosen: store.chatActions.defaultEffort == nil ? nil : state.choices.effortChosen)
             }
+            ApprovalMenu(store: store)
+            if state.choices.knowledgeOffered || !state.choices.knowledge.isEmpty { KnowledgeButton(store: store) }
             if !state.connectors.isEmpty { connectorMenu }
             Spacer(minLength: 8)
+            if state.choices.canTranscribe, store.chatActions.transcribe != nil {
+                IconButton(symbol: "mic", label: L("Start dictation"), size: 14) { dictate() }
+            }
             sendButton(stop: state.streaming, enabled: state.streaming || store.canSend)
+        }
+    }
+
+    private func dictate() {
+        guard let transcribe = store.chatActions.transcribe else { return }
+        let key = key
+        dictation.start { file, type in
+            guard let words = await transcribe(file, type), !words.isEmpty else { return }
+            // Into the text it was spoken for, at the caret when that is still on screen.
+            let caret = store.selection == key ? store.composerCaret : Int.max
+            store.drafts[key] = DictationText.insert(words, into: store.drafts[key], at: caret).text
         }
     }
 
@@ -204,8 +232,10 @@ struct ComposerView: View {
         .accessibilityLabel(stop ? L("Stop") : L("Send"))
     }
 
+    /// `chosen`: nil where the level cannot go back to the default; else whether one is chosen.
     private func modelMenu(_ models: [ModelState], id: String?, effort: String?, compact: Bool,
-                           select: @escaping (String) -> Void, selectEffort: @escaping (String?) -> Void) -> some View {
+                           select: @escaping (String) -> Void, selectEffort: @escaping (String?) -> Void,
+                           chosen: Bool? = nil) -> some View {
         let model = models.first { $0.id == id }
         return Menu {
             Picker(L("Model"), selection: Binding(get: { id ?? "" }, set: { select($0) })) {
@@ -213,7 +243,8 @@ struct ComposerView: View {
             }
             .pickerStyle(.inline)
             if let efforts = model?.efforts, !efforts.isEmpty {
-                Picker(L("Effort"), selection: Binding(get: { effort ?? "" }, set: { selectEffort($0) })) {
+                Picker(L("Effort"), selection: Binding(get: { chosen == false ? "" : effort ?? "" }, set: { selectEffort($0) })) {
+                    if chosen != nil { Text(L("Default")).tag("") }
                     ForEach(efforts, id: \.self) { e in Text(effortName(e)).tag(e) }
                 }
                 .pickerStyle(.inline)

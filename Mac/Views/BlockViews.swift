@@ -27,7 +27,7 @@ struct BlockView: View {
         switch block {
         case .markdown(let text): MarkdownText(text: text, streaming: streaming)
         case .reasoning(let reasoning): ReasoningView(state: reasoning)
-        case .tool(let tool): ToolRow(tool: tool)
+        case .tool(let tool): ToolRow(tool: tool).environment(\.toolMessage, messageID)
         case .sources(let sources): SourcesView(sources: sources)
         case .images(let images): ImagesView(images: images, actions: actions)
         case .files(let files): MadeFilesView(files: files, actions: actions)
@@ -35,22 +35,18 @@ struct BlockView: View {
         case .edited(let artifact): EditedCard(artifact: artifact) { show(artifact) }
         case .subAgent(let agent): SubAgentView(agent: agent)
         case .task(let task): TaskView(task: task)
+        case .memory(let memory): MemoryCard(memory: memory)
         case .approval(let approval): ApprovalCard(approval: approval, actions: actions)
         case .question(let question):
             QuestionCard(question: question, actions: actions,
                          draft: Binding(get: { store.answers[question.id] ?? AnswerDraft() },
                                         set: { store.answers[question.id] = $0 }))
-        case .failure(let failure): FailureView(failure: failure, blocked: retryBlocked) { actions.retry(messageID) }
+        case .failure(let failure):
+            ReplyFailure(failure: failure, messageID: messageID, blocked: retryBlocked, actions: actions, store: store)
         case .stopped:
             Label(L("Stopped"), systemImage: "stop.circle").textFont(12).foregroundStyle(Color.inkFaint)
-        case .compaction(let running):
-            HStack(spacing: 6) {
-                if running { LiveDot(color: .inkFaint) }
-                // The web's words.
-                Text(running ? L("Summarizing earlier messages…") : L("Earlier messages were summarized for the assistant"))
-                    .textFont(12).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
+        case .compaction(let running, let summary): CompactionNote(running: running, summary: summary)
+        case .waiting(let until, let reason): WaitingBanner(until: until, reason: reason, messageID: messageID)
         }
     }
 }
@@ -125,37 +121,6 @@ struct RunIcon: View {
         case .waiting: Image(systemName: "hand.raised").foregroundStyle(Color.warn).accessibilityLabel(L("Waiting for you"))
         case .done: Image(systemName: idle).accessibilityLabel(L("Done"))
         case .failed: Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.danger).accessibilityLabel(L("Failed"))
-        }
-    }
-}
-
-private func toolVerb(_ state: RunState) -> String {
-    switch state {
-    case .running: L("Using")
-    case .waiting: L("Waiting to use")
-    case .done: L("Used")
-    case .failed: L("Failed to use")
-    }
-}
-
-struct ToolRow: View {
-    let tool: ToolCallState
-    var body: some View {
-        FoldRow(startsOpen: tool.startsOpen, opens: tool.arguments != nil || tool.result != nil) {
-            RunIcon(state: tool.state).textFont(11).frame(width: 14)
-            Text(toolVerb(tool.state)).textFont(12).fixedSize()
-            Text(verbatim: tool.name).textFont(11, design: .monospaced)
-                .padding(.horizontal, 5).padding(.vertical, 1)
-                .background(Color.hoverFill, in: RoundedRectangle(cornerRadius: 4))
-                .lineLimit(1)
-            if let summary = tool.summary {
-                Text(verbatim: summary).textFont(12).foregroundStyle(Color.inkFaint).lineLimit(1).truncationMode(.tail)
-            }
-        } content: {
-            VStack(alignment: .leading, spacing: 8) {
-                if let arguments = tool.arguments { MonoBox(title: L("Arguments"), text: arguments).foldPlace("arguments") }
-                if let result = tool.result { MonoBox(title: L("Result"), text: result).foldPlace("result") }
-            }
         }
     }
 }
@@ -438,120 +403,6 @@ struct MadeFileCard: View {
         .card(radius: Radius.md)
         .help(file.name)
         .accessibilityElement(children: .contain)
-    }
-}
-
-private func stateWord(_ state: RunState) -> String {
-    switch state {
-    case .running: L("Running")
-    case .waiting: L("Waiting for you")
-    case .done: L("Done")
-    case .failed: L("Failed")
-    }
-}
-
-struct SubAgentView: View {
-    let agent: SubAgentState
-    private var fold = Fold("agent")
-    @Environment(MacStore.self) private var store: MacStore?
-    @Environment(\.agentContext) private var session
-    private var open: Bool { fold.isOpen(agent.startsOpen) }
-
-    init(agent: SubAgentState) { self.agent = agent }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-            Button { fold.set(!open) } label: {
-                HStack(spacing: 8) {
-                    RunIcon(state: agent.state, idle: "person.2").textFont(12).frame(width: 16)
-                    Text(verbatim: agent.title).textFont(13, .medium).lineLimit(1).truncationMode(.tail)
-                    Spacer(minLength: 8)
-                    Text(stateWord(agent.state)).textFont(11).foregroundStyle(Color.inkFaint).fixedSize()
-                    Image(systemName: "chevron.right").textFont(9, .semibold).foregroundStyle(Color.inkFaint)
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                }
-                .padding(.horizontal, 12).padding(.vertical, 9)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
-            // In a session a sub-agent has a transcript of its own.
-            if let session, let store {
-                IconButton(symbol: "arrow.up.right.square", label: L("Open the sub-agent's transcript"), size: 12) {
-                    store.agentsActions?.open(AgentRef(computer: session.ref.computer, agent: agent.id), in: session.place)
-                }
-                .padding(.trailing, 6)
-            }
-            }
-            if open {
-                Divider()
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(agent.steps) { ToolRow(tool: $0).foldPlace($0.id) }
-                    if let report = agent.report { MarkdownText(text: report, size: 13).padding(.top, 4) }
-                    if agent.steps.isEmpty && agent.report == nil {
-                        Text(agent.state == .running ? L("Working…") : L("No steps to show."))
-                            .textFont(12).foregroundStyle(Color.inkFaint)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-            }
-        }
-        .card(radius: Radius.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct TaskView: View {
-    let task: TaskCardState
-    @Environment(MacStore.self) private var store: MacStore?
-    @Environment(\.agentContext) private var agent
-
-    /// The session this card speaks of, when it is one and is known.
-    private var session: AgentRef? {
-        guard let store, !store.agents.hidden else { return nil }
-        guard let agent else { return store.agents.session(ofCard: task.id, chat: store.selection) }
-        let ref = AgentRef(computer: agent.ref.computer, agent: task.id)
-        return store.agents.row(ref) == nil ? nil : ref
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
-                RunIcon(state: task.state, idle: "checkmark.circle").textFont(13).frame(width: 16, height: 17)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: task.title).textFont(13, .medium).fixedSize(horizontal: false, vertical: true)
-                    if let detail = task.detail {
-                        Text(verbatim: detail).textFont(11).foregroundStyle(Color.inkFaint)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 8)
-                Text(stateWord(task.state)).textFont(11).foregroundStyle(Color.inkFaint).fixedSize()
-            }
-            .accessibilityElement(children: .combine)
-            if let session, let store { buttons(session, store).padding(.leading, 26) }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card(radius: Radius.md)
-    }
-
-    @ViewBuilder private func buttons(_ session: AgentRef, _ store: MacStore) -> some View {
-        Flow(spacing: 8) {
-            if let agent {
-                Button(L("Open Session")) { store.agentsActions?.open(session, in: agent.place) }
-                    .buttonStyle(AppButtonStyle())
-            } else {
-                if store.besideHead?.ref == session, store.panel == nil {
-                    Button(L("Close Panel")) { store.closeBeside() }.buttonStyle(AppButtonStyle())
-                } else {
-                    Button(L("Follow Here")) { store.follow(session) }.buttonStyle(AppButtonStyle())
-                }
-                Button(L("Open in Agents")) { store.openSession(session) }.buttonStyle(AppButtonStyle())
-            }
-        }
     }
 }
 

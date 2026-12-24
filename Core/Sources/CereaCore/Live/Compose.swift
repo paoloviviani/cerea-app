@@ -120,7 +120,7 @@ extension Account {
         change(chat, patch, what: .model) { $0.reasoningEffort = level }
     }
 
-    private func change(_ chat: Chat, _ patch: ConversationPatch, what: LiveNotice.What, shown: (inout Conversation) -> Void) {
+    func change(_ chat: Chat, _ patch: ConversationPatch, what: LiveNotice.What, shown: (inout Conversation) -> Void) {
         let before = chat.conversation
         if var next = chat.conversation { shown(&next); chat.conversation = next }
         changed()
@@ -239,8 +239,10 @@ extension Account {
             openID = chat.id
         }
         chat.moves += 1
-        let message = OutgoingMessage(conversationID: chat.id, text: text, parentID: chat.path.last?.id,
+        var message = OutgoingMessage(conversationID: chat.id, text: text, parentID: chat.path.last?.id,
                                       uploadIDs: held.compactMap(\.uploadID))
+        message.dictated = dictatedIn != nil && dictatedIn == (chat.isNew ? "" : chat.id)
+        dictatedIn = nil
         let files = held.map {
             MessageFile(fileId: nil, versionId: nil, name: $0.name, mime: $0.type, size: $0.size, available: nil,
                         withheld: nil, pages: nil, durationSeconds: nil, extractionError: nil)
@@ -250,7 +252,7 @@ extension Account {
         return true
     }
 
-    private func add(_ send: PendingSend, to chat: Chat) {
+    func add(_ send: PendingSend, to chat: Chat) {
         var send = send
         if send.order == 0 { sends += 1; send.order = sends }
         chat.pending[send.message.replyID] = send
@@ -459,11 +461,14 @@ extension Account {
         let key = chat.createKey
         chat.creating = true
         defer { chat.creating = false }
-        var result = await attempt({ try await self.client.createConversation(model: model, idempotencyKey: key) })
-        // Deleted, and the answer was lost: the same key finds it.
-        if chat.deleted, case .failure(let error) = result, Self.mayHaveArrived(error) {
-            result = await attempt({ try await self.client.createConversation(model: model, idempotencyKey: key) })
+        let knowledge = draftKnowledge.map(\.id), approval = draftApproval
+        func create() async -> Result<Conversation, any Error>? {
+            await attempt({ try await self.client.createConversation(model: model, knowledgeBaseIDs: knowledge,
+                                                                     toolApproval: approval, idempotencyKey: key) })
         }
+        var result = await create()
+        // Deleted, and the answer was lost: the same key finds it.
+        if chat.deleted, case .failure(let error) = result, Self.mayHaveArrived(error) { result = await create() }
         switch result {
         case .success(var conversation):
             if chat.deleted {
@@ -480,6 +485,14 @@ extension Account {
                     conversation = changed
                 }
             }
+            if let on = draftWebSearch {
+                var patch = ConversationPatch()
+                patch.setWebSearch(on)
+                if case .success(let changed) = await attempt({ try await self.client.change(conversation: conversation.id, patch) }) {
+                    conversation = changed
+                }
+            }
+            (draftApproval, draftWebSearch, draftKnowledge) = (nil, nil, [])
             if let title = chat.renamedTo,
                case .success(let renamed) = await attempt({ try await self.client.rename(conversation: conversation.id, title: title) }) {
                 conversation = renamed

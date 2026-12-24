@@ -75,12 +75,15 @@ targets:
             UTTypeConformsTo: [public.data]
         NSLocalNetworkUsageDescription: "Cerea connects to your own server when it is on your local network."
         NSLocationUsageDescription: "Cerea sends where this Mac is with your messages when you choose that in Settings."
+        NSMicrophoneUsageDescription: "Cerea uses the microphone when you dictate a message."
         # As on iOS, above.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+    # The hardened runtime gives the location and the microphone only with these.
     entitlements:
       path: Generated/Mac/Cerea.entitlements
       properties:
+        com.apple.security.device.audio-input: true
         com.apple.security.personal-information.location: true
     settings:
       base:

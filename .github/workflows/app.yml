@@ -10,6 +10,9 @@ on:
       runner:
         description: Mac runner label
         default: macos-26-intel
+      only:
+        description: "compile: build the Mac app and list the errors, nothing else"
+        default: ""
 
 permissions:
   contents: read
@@ -33,7 +36,28 @@ jobs:
           persist-credentials: false
       - run: swift test --package-path Core
 
+  # Quick answer for a branch that is being written.
+  compile:
+    if: ${{ inputs.only == 'compile' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: which xcodegen || brew install xcodegen
+      - run: xcodegen generate
+      - name: Build for macOS
+        run: |
+          mkdir -p logs
+          if ! xcodebuild -project CereaPad.xcodeproj -scheme CereaMac -destination 'generic/platform=macOS' \
+              -derivedDataPath build/mac CODE_SIGNING_ALLOWED=NO build > logs/macos.log 2>&1; then
+            grep -E 'error:|BUILD FAILED' logs/macos.log | sed "s|$PWD/||" | awk '!seen[$0]++' | head -200
+            exit 1
+          fi
+
   mac:
+    if: ${{ inputs.only != 'compile' }}
     # GitHub often has no Apple silicon runner to give; the Intel ones build the same code.
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 45
@@ -136,6 +160,7 @@ jobs:
   # The built app against a real Cerea with its stand-ins (database in memory, mock model and
   # sign-in provider), on the same Mac. It walks through the app and pictures its own window.
   e2e:
+    if: ${{ inputs.only != 'compile' }}
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 45
     steps:

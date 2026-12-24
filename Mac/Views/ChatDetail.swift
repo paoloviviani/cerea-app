@@ -48,7 +48,18 @@ struct ChatDetail: View {
             return true
         } isTargeted: { dropping = $0 }
         .navigationTitle(title)
+        .modifier(ChatSheets(store: store))
         .toolbar {
+            ToolbarItem(placement: .primaryAction) { ChatExportMenu(store: store) }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    store.shownBackground = store.selection
+                } label: {
+                    Label(L("Background work"), systemImage: "person.2")
+                }
+                .disabled(store.selection == nil)
+                .help(L("Helpers and background work of this chat"))
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     if let row = store.selectedRow { ChatMenu(store: store, chat: row) }

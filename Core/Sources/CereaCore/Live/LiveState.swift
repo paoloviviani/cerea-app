@@ -122,6 +122,11 @@ public struct LiveMessage: Identifiable, Equatable, Sendable {
     public var streaming = false
     /// "Try Again" on it is not taken now: a reply is being written.
     public var retryBlocked = false
+    /// Of a reply: tokens, speed and cost, and what a router chose.
+    public var stats: TurnStats? = nil
+    public var route: Route? = nil
+    /// Of a user's message: spoken, not typed.
+    public var dictated = false
 
     public init(id: String, role: Role, blocks: [LiveBlock]) {
         self.id = id; self.role = role; self.blocks = blocks
@@ -138,11 +143,15 @@ public enum LiveBlock: Equatable, Sendable {
     case files([LiveFile])
     case subAgent(LiveSubAgent)
     case task(LiveTask)
+    /// Something was stored in, or removed from, what the assistant remembers.
+    case memory(MemoryUpdate)
     case artifact(LiveArtifact)
     /// The user edited an artifact here.
     case edited(LiveArtifact)
     /// Earlier messages are being, or were, summarised for the model.
-    case compaction(running: Bool)
+    case compaction(running: Bool, summary: String? = nil)
+    /// The reply waits until a time before it goes on.
+    case waiting(until: Date, reason: String?)
     case ask(LiveAsk)
     case failure(reason: String, canRetry: Bool)
     /// A message that was not sent; "try again" sends it with the same ids.
@@ -157,21 +166,79 @@ public struct LiveTool: Identifiable, Equatable, Sendable {
     public var summary: String? = nil
     public var arguments: String? = nil
     public var result: String? = nil
+    /// Set for one of Cerea's own tools that the app has words for.
+    public var step: ToolStep? = nil
+    /// What a web search found, and passages of the knowledge: the result made readable.
+    public var hits: [SearchHit] = []
+    public var passages: [KnowledgePassage] = []
+    /// Of a running call.
+    public var progress: LiveProgress? = nil
+    /// Calls a code run made through its tools.
+    public var nested: [LiveTool] = []
+    /// The server keeps more of its input or output than it sent.
+    public var truncated = false
+    /// Bytes of a long call that is still being written.
+    public var writingBytes: Int? = nil
+    /// A helper's step the user or a rule refused.
+    public var refused = false
 }
 
+public struct LiveProgress: Equatable, Sendable {
+    public var done: Double
+    public var total: Double? = nil
+    public var lines: [String] = []
+
+    public init(done: Double, total: Double? = nil, lines: [String] = []) {
+        self.done = done; self.total = total; self.lines = lines
+    }
+}
+
+/// Where a helper stands, as the web says it.
+public enum LiveWorkPhase: Equatable, Sendable { case working, waiting, done, failed, stopped, background }
+
 public struct LiveSubAgent: Identifiable, Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case delegate, research, browse }
     public var id: String
     public var title: String
     public var state: LiveRun
     public var steps: [LiveTool] = []
+    /// Why a browsing stopped.
     public var report: String? = nil
+    public var kind: Kind = .delegate
+    public var phase: LiveWorkPhase = .done
+    public var model: String? = nil
+    /// What it does now.
+    public var activity: String? = nil
+    /// What it found, and why it failed.
+    public var answer: String? = nil
+    public var failure: String? = nil
+    /// Of a browsing: where it browses, the last address, what was left open.
+    public var place: String? = nil
+    public var lastAddress: String? = nil
+    public var leftOpen: String? = nil
+}
+
+public struct LiveStep: Equatable, Sendable {
+    public enum State: Equatable, Sendable { case pending, running, done, skipped }
+    public var label: String
+    public var state: State
+
+    public init(label: String, state: State) { self.label = label; self.state = state }
 }
 
 public struct LiveTask: Identifiable, Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case plan, background, session }
     public var id: String
     public var title: String
     public var state: LiveRun
     public var detail: String? = nil
+    public var kind: Kind = .background
+    /// Of a plan.
+    public var steps: [LiveStep] = []
+    /// What a background task came back with, and how it was reported.
+    public var result: String? = nil
+    public var followUp = false
+    public var automatic = false
 }
 
 /// A file or picture of a message.
@@ -312,6 +379,35 @@ public struct LiveComposer: Equatable, Sendable {
     public var attachments: [LiveAttachment] = []
     /// A reply of this chat is being written: the button stops it.
     public var streaming = false
+    public var choices = LiveChoices()
+}
+
+/// What the message box offers besides the model, for the open chat or the one not yet started.
+public struct LiveChoices: Equatable, Sendable {
+    public struct Base: Equatable, Sendable, Identifiable {
+        public var id: String
+        public var name: String
+        public init(id: String, name: String) { self.id = id; self.name = name }
+    }
+
+    /// The assistant asks before it acts, in this chat.
+    public var asks = true
+    /// What new chats start with.
+    public var newChatsAsk = true
+    /// "Allow" is decided by a reviewer on this server.
+    public var reviewer = false
+    /// Nil: the server has no web search.
+    public var webSearch: Bool? = nil
+    /// The server has knowledge bases and can list them.
+    public var knowledgeOffered = false
+    public var knowledge: [Base] = []
+    /// The thinking level was chosen for this chat, so it can go back to the default.
+    public var effortChosen = false
+    public var canTranscribe = false
+    public var canAudio = false
+    public var canImage = false
+
+    public init() {}
 }
 
 // MARK: Problems
@@ -334,6 +430,7 @@ public struct LiveNotice: Equatable, Sendable {
     public enum What: Equatable, Sendable {
         case rename, move, delete, answer, stop, open, download, attach, model, connector, search, chatDeleted
         case archive, retitle
+        case setting, dictation
     }
     /// New with each notice.
     public var id: Int

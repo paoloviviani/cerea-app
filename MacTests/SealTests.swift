@@ -100,7 +100,6 @@ final class SealTests: XCTestCase {
         try await pause(1.5)
         let seen = try await view.webView.evaluateJavaScript("(window.React ? React.version : 'none') + ' ' + window.__asked") as? String
         view.close()
-        view.webView.removeFromSuperview()
         XCTAssertEqual(seen, "18.3.1 refused")
     }
 

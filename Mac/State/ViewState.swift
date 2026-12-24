@@ -105,6 +105,9 @@ struct MessageState: Identifiable, Equatable {
     var streaming = false
     /// "Try Again" on it is not taken now: a reply is being written.
     var retryBlocked = false
+    var stats: TurnStats? = nil
+    var route: Route? = nil
+    var dictated = false
 
     /// The written text, without reasoning, tools and cards: what "Copy" takes.
     var text: String {
@@ -129,6 +132,7 @@ enum BlockState: Equatable {
     case files([FileState])
     case subAgent(SubAgentState)
     case task(TaskCardState)
+    case memory(MemoryUpdate)
     case approval(ApprovalState)
     case question(QuestionState)
     case artifact(ArtifactState)
@@ -138,7 +142,8 @@ enum BlockState: Equatable {
     /// A quiet line such as "Stopped".
     case stopped
     /// A quiet line: earlier messages are being summarised for the assistant, or were.
-    case compaction(running: Bool)
+    case compaction(running: Bool, summary: String? = nil)
+    case waiting(until: Date, reason: String?)
 
     /// What keeps a block's view its own while blocks come and go around it.
     private func key(_ index: Int) -> String {
@@ -146,6 +151,7 @@ enum BlockState: Equatable {
         case .tool(let tool): "tool/" + tool.id
         case .subAgent(let agent): "agent/" + agent.id
         case .task(let task): "task/" + task.id
+        case .memory(let memory): "memory/" + memory.uuid
         case .approval(let ask): "ask/" + ask.id
         case .question(let ask): "ask/" + ask.id
         case .artifact(let artifact): "artifact/" + artifact.id
@@ -184,6 +190,14 @@ struct ToolCallState: Identifiable, Equatable {
     var arguments: String? = nil
     var result: String? = nil
     var startsOpen = false
+    var step: ToolStep? = nil
+    var hits: [SearchHit] = []
+    var passages: [KnowledgePassage] = []
+    var progress: LiveProgress? = nil
+    var nested: [ToolCallState] = []
+    var truncated = false
+    var writingBytes: Int? = nil
+    var refused = false
 }
 
 struct SourceState: Identifiable, Equatable {
@@ -227,6 +241,16 @@ struct SubAgentState: Identifiable, Equatable {
     var steps: [ToolCallState] = []
     var report: String? = nil
     var startsOpen = false
+    var kind: LiveSubAgent.Kind = .delegate
+    /// Nil: said by `state`, as for an agent session's.
+    var phase: LiveWorkPhase? = nil
+    var model: String? = nil
+    var activity: String? = nil
+    var answer: String? = nil
+    var failure: String? = nil
+    var place: String? = nil
+    var lastAddress: String? = nil
+    var leftOpen: String? = nil
 }
 
 struct TaskCardState: Identifiable, Equatable {
@@ -234,6 +258,11 @@ struct TaskCardState: Identifiable, Equatable {
     var title: String
     var state: RunState
     var detail: String? = nil
+    var kind: LiveTask.Kind = .background
+    var steps: [LiveStep] = []
+    var result: String? = nil
+    var followUp = false
+    var automatic = false
 }
 
 struct FailureState: Equatable {
@@ -361,6 +390,7 @@ struct ComposerState: Equatable {
     var connectors: [ConnectorState] = []
     var attachments: [AttachmentState] = []
     var streaming = false
+    var choices = LiveChoices()
 
     var model: ModelState? { models.first { $0.id == modelID } }
 }

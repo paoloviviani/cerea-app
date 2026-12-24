@@ -104,6 +104,9 @@ struct LiveMapping {
         out.branch = message.branch.map { BranchState(index: $0.index, count: $0.count) }
         out.streaming = message.streaming
         out.retryBlocked = message.retryBlocked
+        out.stats = message.stats
+        out.route = message.route
+        out.dictated = message.dictated
         return out
     }
 
@@ -123,10 +126,27 @@ struct LiveMapping {
                 return FileState(id: file.id, name: file.name, detail: detail(file), available: file.ref != nil)
             })
         case .subAgent(let agent):
-            return .subAgent(SubAgentState(id: agent.id, title: agent.title, state: run(agent.state),
-                                           steps: agent.steps.map { self.tool($0) }, report: agent.report))
+            var out = SubAgentState(id: agent.id, title: agent.title, state: run(agent.state),
+                                    steps: agent.steps.map { self.tool($0) }, report: agent.report)
+            out.kind = agent.kind
+            out.phase = agent.phase
+            out.model = agent.model
+            out.activity = agent.activity
+            out.answer = agent.answer
+            out.failure = agent.failure
+            out.place = agent.place
+            out.lastAddress = agent.lastAddress
+            out.leftOpen = agent.leftOpen
+            return .subAgent(out)
         case .task(let task):
-            return .task(TaskCardState(id: task.id, title: task.title, state: run(task.state), detail: task.detail))
+            var out = TaskCardState(id: task.id, title: task.title, state: run(task.state), detail: task.detail)
+            out.kind = task.kind
+            out.steps = task.steps
+            out.result = task.result
+            out.followUp = task.followUp
+            out.automatic = task.automatic
+            return .task(out)
+        case .memory(let memory): return .memory(memory)
         case .artifact(let artifact): return .artifact(self.artifact(artifact))
         case .edited(let artifact): return .edited(self.artifact(artifact))
         case .ask(let ask): return self.ask(ask)
@@ -135,7 +155,8 @@ struct LiveMapping {
         case .notSent(let problem):
             return .failure(FailureState(reason: Self.words(problem), canRetry: true, title: L("Not sent")))
         case .stopped: return .stopped
-        case .compaction(let running): return .compaction(running: running)
+        case .compaction(let running, let summary): return .compaction(running: running, summary: summary)
+        case .waiting(let until, let reason): return .waiting(until: until, reason: reason)
         }
     }
 
@@ -154,8 +175,17 @@ struct LiveMapping {
     }
 
     private func tool(_ tool: LiveTool) -> ToolCallState {
-        ToolCallState(id: tool.id, name: tool.name, state: run(tool.state), summary: tool.summary,
-                      arguments: tool.arguments, result: tool.result)
+        var out = ToolCallState(id: tool.id, name: tool.name, state: run(tool.state), summary: tool.summary,
+                                arguments: tool.arguments, result: tool.result)
+        out.step = tool.step
+        out.hits = tool.hits
+        out.passages = tool.passages
+        out.progress = tool.progress
+        out.nested = tool.nested.map { self.tool($0) }
+        out.truncated = tool.truncated
+        out.writingBytes = tool.writingBytes
+        out.refused = tool.refused
+        return out
     }
 
     private func detail(_ file: LiveFile) -> String {
@@ -287,6 +317,8 @@ struct LiveMapping {
         case .chatDeleted: L("This chat was deleted.")
         case .archive: L("Couldn't archive the chat.")
         case .retitle: L("Couldn't write a new title.")
+        case .setting: L("Couldn't change this setting.")
+        case .dictation: L("Couldn't write down the recording.")
         }
         if notice.what == .chatDeleted { return what }
         return what + " " + words(notice.problem)

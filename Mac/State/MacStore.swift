@@ -108,6 +108,16 @@ final class MacStore {
         }
     }
     var composer = ComposerState()
+    @ObservationIgnored var chatActions = ChatActions()
+    /// A helper's transcript read over the chat, and the chat whose background work is listed.
+    var shownWork: ShownWork?
+    var shownBackground: String?
+    /// Where the caret of the chat's message field is (UTF-16), for spoken words.
+    @ObservationIgnored var composerCaret = Int.max
+    /// For the pictures: what the transcript sheet shows without a server.
+    var sampleWork: WorkTranscriptState?
+    /// For the pictures: the message box as while speaking.
+    var sampleDictating = false
     var starters: [StarterState] = []
     var notifications = NotificationSettings() {
         didSet { if notifications != oldValue { actions.notificationsChanged() } }

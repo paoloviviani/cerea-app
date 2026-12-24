@@ -123,6 +123,11 @@ struct ComposerTextView: NSViewRepresentable {
 
         func undoManager(for view: NSTextView) -> UndoManager? { undo }
 
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let view, parent.claims else { return }
+            parent.store.composerCaret = view.selectedRange().location
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let view else { return }
             parent.text = view.string
