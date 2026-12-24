@@ -880,9 +880,12 @@ final class ComputerEngineTests: APITestCase {
         for _ in 0..<3 { try await look(e) }
         // An unreachable server does not count, however long.
         server.set { $0.computersStatus = 503 }
-        uptime.advance(120)
         e.computerFeed()
         await until("offline") { e.state.problem == .offline }
+        // Only now: a read still under way would come back two minutes late.
+        uptime.advance(120)
+        try await look(e)
+        XCTAssertEqual(e.state.problem, .offline)
         server.set { $0.computersStatus = 200 }
         e.computerFeed()
         await until("read again") { e.state.problem != .offline }

@@ -894,6 +894,83 @@ final class AgentsReviewTests: AgentsEngineCase {
         XCTAssertEqual(asked, ["allow"])
     }
 
+    private func shows(_ wire: String, _ permissions: AgentPermissions) async {
+        agents.edit { $0.agents["c1"]![0]["permissions"] = wire }
+        engine.reload()
+        await until { $0.open?.permissions == permissions }
+        try? await Task.sleep(nanoseconds: 200_000_000)
+    }
+
+    func testAReadThatShowsAnEarlierOfTwoUnknownAnswersSettlesNothing() async throws {
+        agents.agents["c1"]![0]["permissions"] = "allow"
+        serve(); make()
+        await openSession()
+        await until { $0.open?.permissions == .allow }
+        for (choice, count) in [(AgentPermissions.ask, 1), (.plan, 2)] {
+            agents.edit { $0.fail["PATCH /agents"] = self.unanswered }
+            engine.setPermissions(choice, of: ref)
+            await wait("asked") { asked.count == count }
+            await until { $0.open?.permissions == .allow }
+        }
+        await shows("ask", .ask)
+        XCTAssertTrue(engine.send("Look only", to: ref))
+        await wait("sent") { sends.count == 1 }
+        XCTAssertEqual(asked, ["ask", "deny", "deny"])
+    }
+
+    func testPlanIsNotForgottenWithTheMessageWhereTheSessionNamesNone() async throws {
+        agents.noPermissions = true
+        agents.fail["PATCH /agents"] = .init(status: 503, code: "computer_offline")
+        serve(); make()
+        await start("Look only", .plan)
+        await until { _ in notSent.count == 1 }
+        let made = ref(of: engine.state)
+        engine.withdraw(try XCTUnwrap(engine.state.open?.messages.last?.id), of: made)
+        await until { _ in notSent.isEmpty }
+        XCTAssertTrue(engine.send("Something else", to: made))
+        await wait("sent") { sends.count == 1 }
+        XCTAssertEqual(asked, ["deny", "deny"])
+    }
+
+    func testEveryMessageThatWaitedOnTheDoubtIsFreeWhenItIsOver() async throws {
+        await allowUnanswered()
+        for (text, count) in [("One", 1), ("Two", 2)] {
+            agents.edit { $0.fail["PATCH /agents"] = self.refusedOnce }
+            XCTAssertTrue(engine.send(text, to: ref))
+            await until { _ in notSent.count == count }
+        }
+        await shows("allow", .allow)
+        for count in 1...2 {
+            let held = engine.state.open?.messages.first { message in
+                message.blocks.contains { if case .notSent = $0 { true } else { false } }
+            }
+            engine.retry(try XCTUnwrap(held?.id), of: ref)
+            await wait("sent") { sends.count == count }
+            await until { _ in notSent.count == 2 - count }
+        }
+        XCTAssertEqual(asked, ["allow", "deny", "deny"])
+    }
+
+    func testAHeldMessageDoesNotBringBackAChoiceThatWasTaken() async throws {
+        agents.agents["c1"]![0]["permissions"] = "allow"
+        let gate = DispatchSemaphore(value: 0)
+        agents.gates["PATCH /agents"] = gate
+        serve(); make()
+        await openSession()
+        await until { $0.open?.permissions == .allow }
+        engine.setPermissions(.plan, of: ref)
+        XCTAssertTrue(engine.send("One", to: ref))
+        await wait("asked") { asked == ["deny"] }
+        agents.edit { $0.fail["PATCH /agents"] = self.unanswered }
+        gate.signal()
+        await until { _ in notSent.count == 1 }
+        await shows("deny", .plan)
+        await shows("auto", .auto)
+        XCTAssertTrue(engine.send("Two", to: ref))
+        await wait("sent") { sends.count == 1 }
+        XCTAssertEqual(asked, ["deny"])
+    }
+
     func testAnUnknownAnswerThatWasTakenAfterAllIsNotUndone() async throws {
         serve(); make()
         await openSession()

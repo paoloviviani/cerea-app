@@ -25,12 +25,14 @@ struct PermissionRequests {
     /// succeeds, or a read shows what it has, every message sets this first: the stricter of the last
     /// choice and what was there before.
     private(set) var floor: AgentPermissions?
-    private var doubted = false
+    /// Requests without an answer since then, and what the last of them asked for.
+    private var doubts = 0
+    private var doubtful: AgentPermissionWire?
     /// The computer has no permissions setting, and a message was held to say so.
     var noSetting = false
 
     /// Whether something here would be lost with the session's view.
-    var open: Bool { answered != made || choice != nil || doubted }
+    var open: Bool { answered != made || choice != nil || doubts > 0 }
 
     /// The number of a new request. `shown` is the computer's own while none is under way.
     mutating func begin(shown: Open<AgentPermissionWire>?) -> Int {
@@ -50,26 +52,30 @@ struct PermissionRequests {
 
     mutating func taken(_ wire: AgentPermissionWire) {
         confirmed = Open(wire)
-        doubted = false
+        doubts = 0
         floor = nil
     }
 
-    mutating func doubt() { doubted = true }
+    mutating func doubt(_ wire: AgentPermissionWire) {
+        doubts += 1
+        doubtful = wire
+    }
 
     /// After a last request that failed, or may have. `stricter` is of what it asked for and `confirmed`;
     /// one that a message made does not loosen what the user's choice left.
     mutating func keep(_ stricter: AgentPermissions, byMessage: Bool) {
-        guard doubted else { return }
+        guard doubts > 0 else { return }
         if byMessage, let floor, stricter.isLooser(than: floor) { return }
         floor = stricter
     }
 
     /// A read that started at `mark` came back. The same as before settles nothing: the change may still
-    /// be on its way. Returns whether the doubt is over.
+    /// be on its way. Nor does an earlier one of several. Returns whether the doubt is over.
     mutating func seen(_ shown: Open<AgentPermissionWire>?, since mark: Int?) -> Bool {
-        guard doubted, let mark, mark == self.mark, let shown, shown != confirmed else { return false }
+        guard doubts > 0, let mark, mark == self.mark, let shown, shown != confirmed,
+              doubts == 1 || shown.known == doubtful else { return false }
         confirmed = shown
-        doubted = false
+        doubts = 0
         floor = nil
         return true
     }
@@ -108,7 +114,14 @@ extension AgentsSpace {
         // But never for more than the screen shows: that was not taken, and this one was written since.
         let shown = Self.permissions((record(ref) ?? view.record)?.permissions?.known)
         let inherited = held?.needs.flatMap { needs in shown.map { needs.isLooser(than: $0) } == true ? nil : needs }
-        pending.needs = lacksSetting(view) ? nil : view.permissions.choice ?? inherited
+        // One kept from before the session named any.
+        if view.permissions.mark != nil, let shown, view.permissions.choice?.isLooser(than: shown) == true {
+            view.permissions.choice = nil
+        }
+        if !lacksSetting(view) {
+            pending.needs = view.permissions.choice ?? inherited
+            pending.doubtful = view.permissions.choice == nil && inherited != nil && held?.doubtful == true
+        }
         // Sent: the files the app made for this are no longer needed, their uploads are.
         for attachment in view.attachments where attachment.temporary {
             try? FileManager.default.removeItem(at: attachment.file)
@@ -493,8 +506,9 @@ extension AgentsSpace {
     /// What a session has was read, by a read that started at `mark`.
     func permissionsSeen(_ view: SessionView, _ record: AgentRecord, since mark: Int?) {
         guard view.permissions.seen(record.permissions, since: mark) else { return }
-        // They waited only because it was not known.
-        for i in view.pending.indices where view.pending[i].doubtful {
+        // What waited only because it was not known, or for what is there now.
+        let shown = Self.permissions(record.permissions?.known)
+        for i in view.pending.indices where view.pending[i].doubtful || view.pending[i].needs == shown {
             view.pending[i].needs = nil
             view.pending[i].doubtful = false
         }
@@ -522,7 +536,7 @@ extension AgentsSpace {
             let newest = view.permissions.end(number)
             switch done {
             case .success: view.permissions.taken(wire)
-            case .failure(let error): if Self.unsure(error) { view.permissions.doubt() }
+            case .failure(let error): if Self.unsure(error) { view.permissions.doubt(wire) }
             case nil: break
             }
             // An earlier answer changes nothing: the last choice is still to be answered.
@@ -543,6 +557,10 @@ extension AgentsSpace {
                     for i in view.pending.indices where view.pending[i].needs == wanted { view.pending[i].needs = nil }
                 }
                 view.permissions.keep(stricter, byMessage: only != nil)
+                // Nothing on screen would say that it was not taken: the next message asks for it again.
+                if had == nil, !view.permissions.noSetting, wanted == .plan || wanted == .ask {
+                    view.permissions.choice = wanted
+                }
             case nil: return nil
             }
             changed()

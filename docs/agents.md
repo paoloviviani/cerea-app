@@ -48,9 +48,9 @@ Everything read with one sign-in is in one `AgentsSpace`, dropped whole with it.
   just before the post. Requests for permissions go one after another; only the answer to the last
   says where the session stands. A refused one puts back what the computer last took.
 - A looser choice that was not taken is dropped: what waited for it goes under what the screen shows.
-  When an answer does not come, the computer may have either (`PermissionRequests.floor`). Until a request
-  succeeds or a read shows something else than before, each message first sets the stricter of the last
-  choice and what was there.
+  When an answer does not come, the computer may have either (`PermissionRequests.floor`). Until a
+  request succeeds or a read shows something else than before (the last of several, if more got no
+  answer), each message first sets the stricter of the last choice and what was there.
 - If they are not taken, the message is kept as not sent (`LiveProblem.permissionsNotSet`); Try
   Again sets them first. If the sign-in lapses meanwhile, it is kept as not sent too.
 - A computer with no permissions setting (an old galopin: `not_supported_by_computer`, and the
