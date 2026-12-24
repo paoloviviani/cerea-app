@@ -65,7 +65,14 @@ public struct AgentRow: Identifiable, Equatable, Sendable {
 }
 
 /// How approvals work in a session.
-public enum AgentPermissions: String, CaseIterable, Sendable { case plan, ask, auto, allow }
+/// From the strictest to the loosest.
+public enum AgentPermissions: String, CaseIterable, Sendable {
+    case plan, ask, auto, allow
+
+    func isLooser(than other: AgentPermissions) -> Bool {
+        Self.allCases.firstIndex(of: self)! > Self.allCases.firstIndex(of: other)!
+    }
+}
 
 public struct AgentChoice: Identifiable, Equatable, Sendable {
     public var id: String

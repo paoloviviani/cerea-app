@@ -61,6 +61,15 @@ struct ComposerTextView: NSViewRepresentable {
         guard let view = coordinator.view else { return }
         view.onFiles = onFiles
         view.onPicture = onPicture
+        // Disabled where a panel covers it: a request for the keyboard then waits until it is seen again.
+        let enabled = context.environment.isEnabled
+        view.isEditable = enabled
+        view.isSelectable = enabled
+        if !enabled, let window = view.window, window.firstResponder === view {
+            DispatchQueue.main.async {
+                if !view.isEditable, window.firstResponder === view { window.makeFirstResponder(nil) }
+            }
+        }
         if view.font?.pointSize != fontSize {
             view.font = .systemFont(ofSize: fontSize)
         }
@@ -73,10 +82,10 @@ struct ComposerTextView: NSViewRepresentable {
         } else if other {
             coordinator.undo.removeAllActions()
         }
-        if focus > served {
+        if enabled, focus > served {
             DispatchQueue.main.async {
                 // A field on its way out leaves the request to the next one.
-                guard view.window != nil else { return }
+                guard view.window != nil, view.isEditable else { return }
                 view.takeKeyboard()
                 onFocus(focus)
             }
@@ -146,7 +155,7 @@ struct ComposerTextView: NSViewRepresentable {
         }
 
         private func claim(appearing: Bool) {
-            guard let store, let window, window.firstResponder !== self else { return }
+            guard isEditable, let store, let window, window.firstResponder !== self else { return }
             // After a move: never from another message field (the two would take turns), and not
             // while VoiceOver is on, which moves the keyboard without a key or click.
             if !appearing && (window.firstResponder is TextView || NSWorkspace.shared.isVoiceOverEnabled) { return }

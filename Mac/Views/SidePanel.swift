@@ -24,12 +24,10 @@ struct SidePanel<Pane: View, Panel: View>: View {
             pane
                 .frame(width: shown && !covers ? total - side : total)
                 .frame(width: total, height: room.size.height, alignment: .leading)
-                .allowsHitTesting(!covers)
+                // Neither the pointer nor the keyboard reaches what can't be seen. The message field gives
+                // the keyboard up by itself when disabled (`ComposerTextView`).
+                .disabled(covers)
                 .accessibilityHidden(covers)
-                // What is typed goes to nothing that can't be seen.
-                .onChange(of: covers) { _, covers in
-                    if covers { NSApp.keyWindow?.makeFirstResponder(nil) }
-                }
                 .overlay(alignment: .trailing) {
                     if shown {
                         panel
@@ -53,7 +51,10 @@ struct SidePanel<Pane: View, Panel: View>: View {
             .frame(width: 9)
             .contentShape(Rectangle())
             .onHover { point($0) }
-            .onDisappear { point(false) }
+            .onDisappear {
+                point(false)
+                before = nil
+            }
             // Of the window: the edge moves under the pointer.
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { drag in

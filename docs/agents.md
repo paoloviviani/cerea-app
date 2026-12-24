@@ -47,6 +47,9 @@ Everything read with one sign-in is in one `AgentsSpace`, dropped whole with it.
   replaces the one a message waits for, also one whose arrival is not known. It is looked at again
   just before the post. Requests for permissions go one after another; only the answer to the last
   says where the session stands. A refused one puts back what the computer last took.
+- A looser choice that was refused is dropped: what waited for it goes back to what the screen shows. When
+  the answer is not known, the next message first sets the stricter of the choice and what was there before,
+  unless the session was read since and has the choice.
 - If they are not taken, the message is kept as not sent (`LiveProblem.permissionsNotSet`); Try
   Again sets them first. If the sign-in lapses meanwhile, it is kept as not sent too.
 - A computer with no permissions setting (an old galopin: `not_supported_by_computer`, and the

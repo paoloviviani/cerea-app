@@ -881,10 +881,11 @@ final class ComputerEngineTests: APITestCase {
         // An unreachable server does not count, however long.
         server.set { $0.computersStatus = 503 }
         uptime.advance(120)
-        try await look(e)
-        XCTAssertEqual(e.state.problem, .offline)
+        e.computerFeed()
+        await until("offline") { e.state.problem == .offline }
         server.set { $0.computersStatus = 200 }
-        try await look(e)
+        e.computerFeed()
+        await until("read again") { e.state.problem != .offline }
         XCTAssertTrue(exists(own + "/credentials.json"))
         uptime.advance(61)
         await until { e.state.problem == .otherAccount && !e.state.busy }

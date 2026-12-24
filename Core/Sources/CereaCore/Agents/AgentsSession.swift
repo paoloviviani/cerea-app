@@ -118,6 +118,7 @@ extension AgentsSpace {
     private func prune() {
         let idle = views.values.filter { view in
             view.ref != openRef && view.ref != besideRef && view.attachments.isEmpty && view.pending.isEmpty
+                && !view.permissions.open
         }.sorted { $0.used < $1.used }
         for view in idle.prefix(max(0, views.count - Self.kept)) {
             view.close()
@@ -288,7 +289,7 @@ extension AgentsSpace {
         return []
     }
 
-    private static func permissions(_ wire: AgentPermissionWire?) -> AgentPermissions? {
+    static func permissions(_ wire: AgentPermissionWire?) -> AgentPermissions? {
         switch wire {
         case .deny: .plan
         case .ask: .ask
