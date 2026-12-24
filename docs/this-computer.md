@@ -1,7 +1,7 @@
 # This computer
 
 `Core/Sources/CereaCore/Computer`. `ComputerEngine` shares folders and runs connectors of this
-computer in chats, with the galopin built into the app. `ComputerState.swift` is what the screens
+computer in chats, and runs coding agents on it, with the galopin built into the app. `ComputerState.swift` is what the screens
 show and may ask. macOS and Linux only.
 
 ## In the app
@@ -24,7 +24,7 @@ chat.computer = computer                        // who is signed in, and the fee
 
 - Connecting runs `galopin enroll --connectors-only --loopback`, with `--issuer` and `--client-id`
   from the server's enroll.json so that galopin asks nothing; the browser is opened only on the
-  server's identity provider. No coding agents and no browser use. A sign-in cancelled, or an app
+  server's identity provider. No coding agents until they are switched on, and no browser use. A sign-in cancelled, or an app
   quit, just as it finishes leaves no pairing: the credentials saved are set aside.
 - The computer is found on the server by its machine id, which is never logged or shown.
 - A new pairing counts once the server lists its computer for the account signed in to the app (the
@@ -62,13 +62,47 @@ chat.computer = computer                        // who is signed in, and the fee
   another app's directory only `credentials.json` is renamed. Nothing is deleted.
 - Without `API_REVISION` 2 or the right to connectors on computers: `notAllowed`.
 
+## Coding agents
+
+`ComputerEngine+Coding.swift`, `CodingFiles.swift`. Offered when `GET /me` has `features.agents`.
+
+- Switching on makes the pairing again with agents (`galopin enroll`); the computer keeps its machine
+  id. The options are those chosen on the screen: terminals and files on, saving files off, no folder
+  until one is picked, and any folder only when the user says so.
+- The user confirms the computer on the web (the server refuses apps). The screen says it waits and
+  opens the page; the confirmation is read from `GET /computers`.
+- Switching off makes a connectors-only pairing and keeps the same computer. Options are changed by
+  switching off and on.
+- Only the app's own pairing is switched: one taken over from another program is left as it is.
+- Before a switch the pairing is copied to `before-switch/`. A failure, a cancel, a quit or a crash
+  puts it back, so connectors and shared folders are not lost.
+
+## Engines and coding tools
+
+- `ComputerEngine+Engines.swift`: goose and Vibe are installed with `galopin engine install`, with
+  progress and Stop. opencode is found, not installed. galopin also looks in the usual tool folders.
+- `ComputerEngine+Tools.swift`: "Open" writes a `.command` file that takes itself away and runs
+  `galopin launch` with this pairing. "Always use Cerea" runs `galopin setup --default` with the
+  app's shim folder and adds this pairing to the two commands. They are removed when coding agents are
+  switched off and at Disconnect. The user adds the folder to `PATH`; the screen shows the line.
+
+## An earlier setup
+
+`ComputerEngine+Leftovers.swift`: a galopin background service, or the retired connector app (its
+LaunchAgent and app), is asked about once, in the window and in This Computer. "Remove" runs
+`galopin service uninstall`, stops and deletes the connector's LaunchAgent and moves its app to the
+Trash. What could not be removed is asked about again.
+
 ## Files, in the app's support directory
 
 | Path | What |
 |---|---|
-| `this-computer.json` (0600) | per account: the pairing's directory, taken over, switched off, folders switch, not yet listed; no tokens. One that can't be read is renamed to `….unreadable-<ms>`; with one bad record the others are kept and the file is copied there |
+| `this-computer.json` (0600) | per account: the pairing's directory, taken over, switched off, folders switch, not yet listed, a switch of coding agents under way; the answers about an earlier setup; no tokens. One that can't be read is renamed to `….unreadable-<ms>`; with one bad record the others are kept and the file is copied there |
 | `galopin/` | the pairing (`credentials.json`, `machine-id`, `mcp.json`, `files.json`) and `account`, a hash of whose they are |
 | `galopin-<hash>/` | the same, for another account or server while `galopin/` is taken |
-| `bin/`, `node/`, `shims/`, `npm-cache/` | the copies galopin and Node run from |
+| `bin/`, `node/`, `shims/`, `npm-cache/` | the copies galopin and Node run from; `shims/galopin-shims/` has the "Always use Cerea" commands |
+| `bin/galopin-goose/`, `bin/galopin-vibe/` | the engines the app installed |
+| `<pairing>/before-switch/` | the pairing as it was, while coding agents are being switched |
+| `launch/` | the one-time Terminal scripts |
 
 A pairing, shared folders or connectors of another server or account are never written over or reused.
