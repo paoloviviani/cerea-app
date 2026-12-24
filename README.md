@@ -122,6 +122,9 @@ Then pick a scheme and destination in Xcode: **CereaMac** on My Mac, or **CereaP
 iPad (real or simulator). The Mac app has the Hardened Runtime but no App Sandbox, and is
 signed to run locally.
 
+The Mac app that CI zips also carries galopin and Node; a build from Xcode does not. See
+[docs/packaging.md](docs/packaging.md) for what goes in and how to add it to a local build.
+
 To run on a real iPhone or iPad, copy `project.local.yml.example` to `project.local.yml`, put your
 Apple team id (and a bundle id prefix of your own) in it, and run `./generate.sh` again. A free Apple
 ID is enough (the app then expires after 7 days and needs reinstalling). Enable Developer Mode on the
@@ -141,6 +144,7 @@ swift test --package-path Core      # macOS or Linux
 GitHub Actions (`.github/workflows/app.yml`) runs these tests, builds both apps, loads hostile pages in
 the sealed view, pictures the Mac app's screens, walks through it against a real Cerea, and zips it for Apple silicon and Intel
 (artifact `Cerea-mac`). See [docs/mac-app.md](docs/mac-app.md).
+The zips hold galopin and Node ([docs/packaging.md](docs/packaging.md)).
 
 ## Layout
 
