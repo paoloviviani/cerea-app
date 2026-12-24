@@ -42,8 +42,8 @@ extension ResourcePage {
     /// Each kind adds itself once it works.
     @MainActor func available(_ context: PageContext) -> Bool {
         switch self {
-        case .models: true
-        case .knowledge, .memory, .skills, .connectors, .agents: false
+        case .models, .connectors: true
+        case .knowledge, .memory, .skills, .agents: false
         }
     }
 }

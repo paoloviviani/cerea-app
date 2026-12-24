@@ -14,6 +14,8 @@ final class ResourceViewState {
     var openModel: String?
     var assistantForm: AssistantForm?
     var instructionsForm: ResourceForm<String>?
+    var openConnector: String?
+    var connectorForm: ConnectorForm?
 
     /// The page model of the account that is signed in, made once. Another account starts anew.
     @MainActor
@@ -33,6 +35,8 @@ final class ResourceViewState {
         openModel = nil
         assistantForm = nil
         instructionsForm = nil
+        openConnector = nil
+        connectorForm = nil
     }
 }
 
@@ -42,4 +46,11 @@ enum ModelsTab: Hashable { case models, assistants, instructions }
 struct AssistantForm {
     var id: String?
     var form: ResourceForm<CustomModelDraft>
+}
+
+/// The connector being added (`id` nil) or changed, and as it was.
+struct ConnectorForm {
+    var id: String?
+    var before: ConnectorDraft
+    var form: ResourceForm<ConnectorDraft>
 }

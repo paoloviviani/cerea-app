@@ -14,6 +14,7 @@ struct ResourcesPage: View {
             Group {
                 switch kind {
                 case .models: ModelsPageView(store: store, context: context)
+                case .connectors: ConnectorsPageView(store: store, context: context)
                 default: EmptyView()
                 }
             }

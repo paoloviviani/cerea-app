@@ -4,7 +4,7 @@ import Foundation
 
 /// A server's answers for the pictures of the Resources pages and of the account's settings.
 enum SamplePages {
-    static let features = ["webSearch": true, "toolApprovalAuto": true, "knowledge": true, "memory": true,
+    static let features = ["browser": true, "webSearch": true, "toolApprovalAuto": true, "knowledge": true, "memory": true,
                            "usage": true, "agents": true, "localConnectors": true, "artifactSharing": true]
 
     @MainActor static func context(empty: Bool = false) -> PageContext? {
@@ -16,11 +16,36 @@ enum SamplePages {
 
     static func answer(_ path: String, query: [String: String], empty: Bool) -> (status: Int, body: String) {
         if empty, let none = emptied[path] { return (200, none) }
-        if let body = models[path] { return (200, body) }
+        if let body = models[path] ?? connectors[path] { return (200, body) }
+        if path == "connectors/detail" { return (200, connectorDetail) }
         return (404, #"{"code":"not_found","detail":""}"#)
     }
 
-    private static let emptied = ["custom-models": #"{"items":[]}"#]
+    private static let emptied = ["custom-models": #"{"items":[]}"#, "connectors": #"{"items":[]}"#,
+                                  "computers": #"{"items":[]}"#]
+
+    private static let connectorDetail = #"""
+    {"id":"connector:tracker","name":"Issue tracker","kind":"personal","enabled":true,"locked":false,"status":"ready","tools":[{"name":"search_issues","description":"Find issues by text, label or assignee."},{"name":"create_issue","description":"Open a new issue in a project."}],"url":"https://tracker.example.org/mcp","description":"The team's issues and boards","manageable":true,"appsAllowed":true,"auth":{"type":"oauth","scopes":["read","write"]},"connected":true,"credentialStored":true,"canSignIn":true,"keyRefused":false}
+    """#
+
+    private static let connectors: [String: String] = [
+        "connectors": #"""
+        {"items":[
+        {"id":"connector:tracker","name":"Issue tracker","kind":"personal","enabled":true,"status":"ready","tools":[],"detail":{"url":"https://tracker.example.org/mcp","description":"The team's issues and boards","manageable":true,"auth":{"type":"oauth"},"credentialStored":true,"canSignIn":true}},
+        {"id":"connector:calendar","name":"Calendar","kind":"personal","enabled":false,"status":"needs_sign_in","tools":[],"detail":{"url":"https://calendar.example.org/mcp/with/a/long/address/that/goes/on","manageable":true,"auth":{"type":"oauth"},"canSignIn":true}},
+        {"id":"base:search","name":"Paper search","kind":"deployment","enabled":true,"locked":true,"status":"ready","tools":[],"detail":{"url":"https://papers.example.org","auth":{"type":"managed"}}},
+        {"id":"connector:maps","name":"Maps","kind":"deployment","enabled":false,"status":"needs_sign_in","tools":[],"detail":{"url":"https://maps.example.org/mcp","description":"Each user brings their own key","auth":{"type":"own_key"},"keyHelpText":"Create a key with read access.","keyHelpUrl":"https://maps.example.org/keys"}},
+        {"id":"local:d1/notes","name":"notes","kind":"computer","enabled":true,"status":"ready","tools":[],"computer":{"id":"d1","name":"Ada's laptop","server":"notes","position":0,"transport":"stdio","description":"My notes folder","state":"ready"}},
+        {"id":"local:d1/crm","name":"crm","kind":"computer","enabled":false,"status":"needs_sign_in","tools":[],"computer":{"id":"d1","name":"Ada's laptop","server":"crm","position":1,"transport":"http","state":"needs-login"}}
+        ]}
+        """#,
+        "computers": #"""
+        {"items":[
+        {"id":"d1","name":"Ada's laptop","kind":"computer","online":true,"pending":false,"removable":true,"agents":{"used":false,"switchable":true},"connectors":{"servers":[],"browser":"ready","browserDefault":true}},
+        {"id":"d2","name":"lab-workstation-with-a-very-long-host-name","kind":"computer","online":false,"pending":true,"removable":true,"agents":{"used":false,"switchable":false},"connectors":{"servers":[],"browser":null}}
+        ]}
+        """#,
+    ]
 
     private static let models: [String: String] = [
         "models": #"""

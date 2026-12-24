@@ -152,6 +152,20 @@ enum PictureRunner {
         Shot(name: "164-instructions", both: false, prepare: resources(.models) { store, _ in
             store.resourceView.modelsTab = .instructions
         }),
+        Shot(name: "165-connectors", prepare: resources(.connectors)),
+        Shot(name: "166-connectors-empty", both: false, prepare: resources(.connectors, empty: true)),
+        Shot(name: "167-connector-detail", prepare: resources(.connectors) { store, _ in
+            store.resourceView.openConnector = "connector:tracker"
+        }),
+        Shot(name: "168-connector-add", prepare: resources(.connectors) { store, context in
+            var draft = ConnectorDraft()
+            draft.name = "Wiki"
+            draft.url = "https://wiki.example.org/mcp"
+            draft.kind = .ownApp
+            store.resourceView.connectorForm = ConnectorForm(id: nil, before: ConnectorDraft(),
+                                                             form: ResourceForm(context, draft))
+        }),
+        Shot(name: "169-computers", both: false, prepare: resources(.connectors), after: { scroll($0, to: 1) }),
     ]
 
     private static let chatShots: [Shot] = [
