@@ -22,6 +22,10 @@ enum PictureRunner {
         let name: String
         var both = true          // also at the minimum size
         var settle = 0.9
+        /// The sheet over the window is what is pictured.
+        var sheet = false
+        /// How long the window took to show it is printed.
+        var timed = false
         let prepare: (MacStore) -> Void
         var after: ((NSWindow) -> Void)? = nil
     }
@@ -30,7 +34,93 @@ enum PictureRunner {
         { store in store.select(id) }
     }
 
-    private static let shots: [Shot] = [
+    /// The sidebar with agent sessions in it, and one chat that started one.
+    private static func agents(_ store: MacStore) {
+        store.sidebar.chats.insert(ChatRowState(id: "delegated", title: "Flaky upload test", updated: Date()), at: 0)
+        store.agents = SampleAgents.agents
+    }
+
+    private static func session(_ ref: AgentRef, _ then: @escaping (MacStore) -> Void = { _ in }) -> (MacStore) -> Void {
+        { store in
+            agents(store)
+            store.openSession(ref)
+            then(store)
+        }
+    }
+
+    private static let agentShots: [Shot] = [
+        Shot(name: "70-sidebar-sessions") { store in agents(store); store.select("markdown") },
+        Shot(name: "70-computers") { store in
+            agents(store); store.select("markdown"); store.computersOpen = true
+        },
+        Shot(name: "71-session-working", prepare: session(SampleAgents.working)),
+        Shot(name: "71-session-plan-open", both: false, prepare: session(SampleAgents.working) { store in
+            store.folds["/" + SampleAgents.session(SampleAgents.working).draftKey + "/plan", otherwise: false] = true
+        }),
+        Shot(name: "71-session-approval", prepare: session(SampleAgents.approval)),
+        Shot(name: "72-session-retrying", both: false, prepare: session(SampleAgents.retrying)),
+        Shot(name: "72-session-failed", prepare: session(SampleAgents.failed)),
+        Shot(name: "73-computer-offline", prepare: session(SampleAgents.away)),
+        Shot(name: "73-session-loading", both: false, prepare: session(SampleAgents.working) { store in
+            store.agents.open?.transcript = TranscriptState(phase: .loading)
+        }),
+        Shot(name: "73-session-load-failed", both: false, prepare: session(SampleAgents.working) { store in
+            store.agents.open?.transcript = TranscriptState(phase: .failed)
+        }),
+        Shot(name: "74-sub-agent", prepare: session(SampleAgents.sub)),
+        Shot(name: "75-changes", settle: 1.4, prepare: session(SampleAgents.working) { store in
+            store.agentsActions?.showChanges(.session)
+        }),
+        Shot(name: "75-changes-wider", both: false, settle: 1.4, prepare: session(SampleAgents.working) { store in
+            store.agentsActions?.showChanges(.uncommitted)
+            store.agents.changes?.wider = true
+        }),
+        Shot(name: "76-card-in-chat", prepare: { store in agents(store); store.select("delegated") }),
+        Shot(name: "76-beside-chat", settle: 1.4, prepare: { store in
+            agents(store); store.select("delegated"); store.follow(SampleAgents.delegated)
+        }),
+        Shot(name: "77-new-session", both: false, settle: 1.4, sheet: true, prepare: { store in
+            agents(store); store.select("markdown"); store.startSession()
+        }),
+        Shot(name: "77-new-session-problem", both: false, settle: 1.4, sheet: true, prepare: { store in
+            agents(store); store.select("markdown"); store.startSession()
+            store.startText = "Find why the nightly build takes twice as long."
+            store.agents.startProblem = "The computer didn't answer. It may have happened: look before trying again."
+        }),
+        Shot(name: "78-sign-in-again", both: false) { store in
+            var state = AgentsViewState()
+            state.phase = .signInAgain
+            store.agents = state
+            store.select("markdown")
+        },
+        Shot(name: "78-sign-in-again-card", both: false) { store in
+            var state = AgentsViewState()
+            state.phase = .signInAgain
+            store.agents = state
+            store.select("markdown")
+            store.computersOpen = true
+        },
+        Shot(name: "78-agents-failed", both: false) { store in
+            var state = AgentsViewState()
+            state.phase = .failed
+            store.agents = state
+            store.select("markdown")
+        },
+        Shot(name: "79-search-sessions", both: false) { store in agents(store); store.select("markdown"); store.search = "the" },
+        Shot(name: "79-stress-session", settle: 3, timed: true, prepare: session(SampleAgents.stress)),
+        Shot(name: "79-stress-scrolled-up", both: false, settle: 3, prepare: session(SampleAgents.stress),
+             after: { scroll($0, to: 0.5) }),
+        Shot(name: "79-stress-changes", settle: 3, timed: true, prepare: session(SampleAgents.working) { store in
+            store.agents.changes = SampleAgents.stressChanges
+            for file in SampleAgents.stressChanges.files {
+                store.folds["diff/" + (store.agents.open?.draftKey ?? "") + "/s/" + file.path, otherwise: false] = true
+            }
+        }),
+    ]
+
+    private static let shots: [Shot] = chatShots + agentShots
+
+    private static let chatShots: [Shot] = [
         Shot(name: "01-new-chat") { $0.select(nil) },
         Shot(name: "02-markdown", prepare: open("markdown")),
         Shot(name: "03-markdown-top", prepare: open("markdown"), after: { scroll($0, to: 0) }),
@@ -175,12 +265,16 @@ enum PictureRunner {
             for (label, size) in [("", large), ("-min", small)] {
                 for shot in shots where label.isEmpty || shot.both {
                     driver.reset()
-                    await pause(0.15)
+                    store.folds = Folds()
+                    await pause(shot.sheet ? 0.6 : 0.15)
                     resize(window, to: size)
-                    shot.prepare(store)
+                    if shot.timed { timed(window, store, shot, name: "\(shot.name)-\(look)\(label)") }
+                    else { shot.prepare(store) }
                     await pause(shot.settle)
                     if let after = shot.after { after(window); await pause(0.8) }
-                    try capture(window, to: folder, name: "\(shot.name)-\(look)\(label)")
+                    if !shot.sheet { try capture(window, to: folder, name: "\(shot.name)-\(look)\(label)") }
+                    else if let sheet = window.attachedSheet { try capture(sheet, to: folder, name: "\(shot.name)-\(look)\(label)") }
+                    else { print("no sheet for \(shot.name)") }
                 }
             }
         }
@@ -195,8 +289,10 @@ enum PictureRunner {
             Palette.forceHighContrast = contrast
             NSApp.appearance = NSAppearance(named: appearance)
             defaults.set(textSize.rawValue, forKey: "textSize")
-            for shot in shots where ["02-markdown", "09-approval", "12-question", "13-agents-tasks", "17-composer-full"].contains(shot.name) {
+            for shot in shots where ["02-markdown", "09-approval", "12-question", "13-agents-tasks", "17-composer-full",
+                                       "70-computers", "71-session-working", "71-session-approval", "75-changes", "76-beside-chat"].contains(shot.name) {
                 driver.reset()
+                store.folds = Folds()
                 resize(window, to: large)
                 shot.prepare(store)
                 await pause(shot.settle + 0.3)
@@ -293,6 +389,19 @@ enum PictureRunner {
         }
 
         NSApp.appearance = nil
+    }
+
+    /// Prints how long the main thread took from the state changing to the window being drawn.
+    private static func timed(_ window: NSWindow, _ store: MacStore, _ shot: Shot, name: String) {
+        let clock = ContinuousClock()
+        let start = clock.now
+        shot.prepare(store)
+        // SwiftUI updates on the run loop's next turn.
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.001))
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        let took = clock.now - start
+        print("\(name): shown after \(took)")
     }
 
     private static func resize(_ window: NSWindow, to size: NSSize) {
