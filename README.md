@@ -32,6 +32,12 @@ What has been tested: end to end on a GitHub Intel Mac, against a real Cerea wit
 mock sign-in provider, and the logic on Linux. What has not: many real servers, and Apple silicon
 beyond building for it.
 
+### Getting it
+
+Download the `Cerea-mac` artifact of a run of the [app workflow](../../actions/workflows/app.yml)
+(you need to be signed in to GitHub). In it, `Cerea-arm64.zip` is for Apple silicon and
+`Cerea-x86_64.zip` for Intel.
+
 ### Opening it
 
 The app is not notarized, so macOS stops it the first time. Open it once, then go to **System
@@ -42,7 +48,8 @@ reloads and Cmd-, opens Settings.
 
 ## The iPhone and iPad app
 
-It signs in and talks to Cerea as it did before the Mac app.
+It still uses Cerea's own `/api/v2` with the signed-in session cookie, not the public API the Mac
+app uses, and its sign-in page is stricter than it was.
 
 - **Chats, Recent, Agents** in a themed sidebar, with Projects, search, rename and delete.
   Light and dark follow the system, or are set in Settings. Colors come from Cerea's own design tokens.

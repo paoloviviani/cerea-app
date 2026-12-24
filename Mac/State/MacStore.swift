@@ -84,7 +84,7 @@ final class MacStore {
     var shownArtifact: ArtifactState? = nil
     /// A new chat gets its id from the server after it starts: the views keep their state.
     var renamedChats: [String: String] = [:]
-    var about = AboutState(version: "0.1.0", project: URL(string: "https://github.com/paoloviviani/cerea-app")!)
+    var about = AboutState(version: "0.1.0", project: URL(string: "https://github.com/marcoSanti/cerea-app")!)
 
     /// nil is a new chat.
     var selection: String? {
