@@ -195,8 +195,8 @@ enum PictureRunner {
         Shot(name: "34-signing-in") { $0.phase = .signingIn(server: "chat.example.org") },
     ]
 
-    /// An alert asks the system's icon service for the app's icon, and on the CI Mac that can wait for minutes
-    /// or for ever.
+    /// Gives the app its icon from the bundle. It does not stop an alert from hanging on the CI Mac: making any
+    /// alert starts the system's icon service (`ISIconManager`), which can take minutes there or never answer.
     static func setAppIcon() {
         if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let icon = NSImage(contentsOf: url) {
             NSApp.applicationIconImage = icon

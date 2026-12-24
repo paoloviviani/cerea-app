@@ -144,7 +144,7 @@ as the `mac-pictures` artifact. The app's own drawing (`cacheDisplay`) is not us
 sidebar. Menus and context menus are not pictured; "more contrast" shows the app's colours, not the system controls'.
 The CI Mac's icon service sometimes stops answering, which hangs any alert: Settings is pictured before the delete
 question, and a run that sticks there still passes, without `29-delete`.
-The walks set the app's icon themselves for the same reason. A walk whose main thread stops for 20 s says
+Setting the app's icon first does not prevent it. A walk whose main thread stops for 20 s says
 `FROZEN` and leaves `frozen-*-spindump.txt` in the `e2e` artifact, and the job shows a warning.
 
 
