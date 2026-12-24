@@ -86,6 +86,8 @@ struct TranscriptState: Equatable {
     var earlierFailed = false
     /// The chat these are of; nil for a new one.
     var chat: String? = nil
+    /// Artifacts and files of the branch shown.
+    var items = ChatItems()
 }
 
 struct MessageState: Identifiable, Equatable {
@@ -126,6 +128,8 @@ enum BlockState: Equatable {
     case approval(ApprovalState)
     case question(QuestionState)
     case artifact(ArtifactState)
+    /// The user edited an artifact here.
+    case edited(ArtifactState)
     case failure(FailureState)
     /// A quiet line such as "Stopped".
     case stopped
@@ -141,6 +145,7 @@ enum BlockState: Equatable {
         case .approval(let ask): "ask/" + ask.id
         case .question(let ask): "ask/" + ask.id
         case .artifact(let artifact): "artifact/" + artifact.id
+        case .edited(let artifact): "edited/" + artifact.id
         default: "at/\(index)"
         }
     }
@@ -192,6 +197,9 @@ struct ImageState: Identifiable, Equatable {
 
 struct ArtifactState: Identifiable, Equatable {
     var id: String
+    /// Which artifact of the chat, and which of its versions; -1 when the change fits none.
+    var identifier = ""
+    var version = -1
     var title: String
     /// html, svg, code, markdown and so on.
     var kind: String

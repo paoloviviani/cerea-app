@@ -780,7 +780,7 @@ final class FixRuleTests: XCTestCase {
         var builder = TranscriptBuilder()
         builder.drafts = ["r": [draft]]
         XCTAssertEqual(blocks(builder, reply(status: .running)),
-                       [.artifact(LiveArtifact(id: "r/draft-d", title: "Page", kind: "html", content: "<h1>", complete: false))])
+                       [.artifact(LiveArtifact(id: "r/draft-d", identifier: "", version: -1, title: "Page", kind: "html", content: "<h1>", complete: false))])
         XCTAssertEqual(blocks(builder, reply()), [])
     }
 

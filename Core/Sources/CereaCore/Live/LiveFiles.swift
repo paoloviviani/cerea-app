@@ -88,6 +88,53 @@ extension ChatEngine {
         return marked(destination, what: .download)
     }
 
+    /// Reads the open chat again, after something was saved into it.
+    public func reread() {
+        guard let account, let chat = account.openChat else { return }
+        account.refresh(chat)
+    }
+
+    /// A copy of the user's own to drag out or share: writable, marked as from the internet, in the
+    /// app's folder, which is emptied at sign-out and at the next start.
+    public func copy(named name: String, of data: Data) -> URL? {
+        let folder = URL(fileURLWithPath: env.downloads).appendingPathComponent("copies")
+            .appendingPathComponent(UUID().uuidString)
+        let file = folder.appendingPathComponent(Self.fileName(name))
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            try data.write(to: file)
+            try env.quarantine(file)
+            return file
+        } catch { return nil }
+    }
+
+    /// As `copy(named:of:)`, of a file that was fetched.
+    public func copy(of source: URL, named name: String) -> URL? {
+        let folder = URL(fileURLWithPath: env.downloads).appendingPathComponent("copies")
+            .appendingPathComponent(UUID().uuidString)
+        let file = folder.appendingPathComponent(Self.fileName(name))
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            try FileManager.default.copyItem(at: source, to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            try env.quarantine(file)
+            return file
+        } catch { return nil }
+    }
+
+    /// Writes what the app made (an artifact, an export) where the user chose, marked in the same way.
+    public func write(_ data: Data, to destination: URL) -> Bool {
+        do {
+            try data.write(to: destination, options: .atomic)
+        } catch {
+            show(.download, .other)
+            return false
+        }
+        return marked(destination, what: .download)
+    }
+
     private func marked(_ file: URL, what: LiveNotice.What) -> Bool {
         do {
             try env.quarantine(file)

@@ -89,6 +89,7 @@ struct LiveMapping {
         out.loadingEarlier = transcript.loadingEarlier
         out.earlierFailed = transcript.earlierFailed
         out.chat = transcript.chatID
+        out.items = transcript.items
         out.messages = transcript.messages.map { message($0) }
         return out
     }
@@ -124,9 +125,8 @@ struct LiveMapping {
                                            steps: agent.steps.map { self.tool($0) }, report: agent.report))
         case .task(let task):
             return .task(TaskCardState(id: task.id, title: task.title, state: run(task.state), detail: task.detail))
-        case .artifact(let artifact):
-            return .artifact(ArtifactState(id: artifact.id, title: artifact.title, kind: artifact.kind,
-                                           language: artifact.language, content: artifact.content, complete: artifact.complete))
+        case .artifact(let artifact): return .artifact(self.artifact(artifact))
+        case .edited(let artifact): return .edited(self.artifact(artifact))
         case .ask(let ask): return self.ask(ask)
         case .failure(let reason, let canRetry):
             return .failure(FailureState(reason: reason.isEmpty ? L("No reason was given.") : reason, canRetry: canRetry))
@@ -135,6 +135,11 @@ struct LiveMapping {
         case .stopped: return .stopped
         case .compaction(let running): return .compaction(running: running)
         }
+    }
+
+    private func artifact(_ artifact: LiveArtifact) -> ArtifactState {
+        ArtifactState(id: artifact.id, identifier: artifact.identifier, version: artifact.version, title: artifact.title,
+                      kind: artifact.kind, language: artifact.language, content: artifact.content, complete: artifact.complete)
     }
 
     private func run(_ run: LiveRun) -> RunState {

@@ -150,7 +150,7 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// Opened only when its kind runs nothing; anything else is shown in the Finder.
-    private static let opens: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp", "pdf", "txt", "md",
+    static let opens: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp", "pdf", "txt", "md",
                                              "csv", "json", "docx", "xlsx", "pptx", "odt", "ods", "odp", "mp3", "m4a",
                                              "wav", "mp4", "mov"]
 

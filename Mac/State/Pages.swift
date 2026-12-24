@@ -29,7 +29,7 @@ extension MacStore {
     func pageOpened() {
         editing = nil
         hint = nil
-        shownArtifact = nil
+        panel = nil
         if openHead != nil { leaveSession() }
         keyboard.wentElsewhere()
     }

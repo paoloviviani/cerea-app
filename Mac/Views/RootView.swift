@@ -39,16 +39,15 @@ private struct MainWindow: View {
             Group {
             if let page = store.page, let pages = store.pages { PageHost(store: store, page: page, context: pages) }
             else {
-            SidePanel(shown: panelShown, fills: store.shownArtifact != nil && store.artifactFills,
-                      wide: store.shownArtifact != nil) {
+            SidePanel(shown: panelShown, fills: store.panel != nil && store.artifactFills,
+                      wide: store.panel != nil) {
                 Group {
                     if store.openHead != nil { AgentSessionView(store: store, place: .window) }
                     else { ChatDetail(store: store) }
                 }
             } panel: {
-                if let artifact = store.shownArtifact {
-                    // By its content too: another version has the same id.
-                    ArtifactPanel(store: store, artifact: artifact).id("\(artifact.id)/\(artifact.content.hashValue)")
+                if let content = store.panel {
+                    FilePanel(store: store, content: content)
                 } else if store.openHead != nil {
                     if let changes = store.agentChanges { ChangesView(store: store, changes: changes) }
                 } else {
@@ -57,6 +56,8 @@ private struct MainWindow: View {
             }
             }
             }
+            // Whether there is room beside the chat: a new artifact does not take a small window over.
+            .onGeometryChange(for: Bool.self) { $0.size.width >= 660 } action: { store.roomForPanel = $0 }
             // Over the panel too, which can cover the rest.
             .overlay(alignment: .top) {
                 if let hint = store.hint { NoticeBar(text: hint) { store.hint = nil } }
@@ -71,7 +72,7 @@ private struct MainWindow: View {
                                     set: { if !$0, store.agents.start != nil { store.agentsActions?.cancelStart() } })) {
             NewSessionSheet(store: store).environment(store)
         }
-        .environment(\.showArtifact) { store.shownArtifact = $0 }
+        .environment(\.showArtifact) { store.show($0) }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { store.newChat() } label: { Label(L("New Chat"), systemImage: "square.and.pencil") }
@@ -103,7 +104,7 @@ private struct MainWindow: View {
     }
 
     private var panelShown: Bool {
-        store.shownArtifact != nil || (store.openHead != nil ? store.agentChanges != nil : store.besideHead != nil)
+        store.panel != nil || (store.openHead != nil ? store.agentChanges != nil : store.besideHead != nil)
     }
 }
 

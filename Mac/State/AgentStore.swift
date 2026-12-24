@@ -41,7 +41,7 @@ extension MacStore {
         page = nil
         editing = nil
         hint = nil
-        shownArtifact = nil
+        panel = nil
         agentsDo { $0.open(ref, in: .window) }
     }
 
@@ -58,7 +58,7 @@ extension MacStore {
 
     func follow(_ ref: AgentRef) {
         page = nil
-        shownArtifact = nil
+        panel = nil
         agentsDo { $0.open(ref, in: .beside) }
     }
 
@@ -141,13 +141,13 @@ extension MacStore {
         agents.row(ref)?.title ?? (openHead?.ref == ref ? openHead?.title : nil) ?? ""
     }
 
-    var changesShown: Bool { openHead != nil && agentChanges != nil && shownArtifact == nil }
+    var changesShown: Bool { openHead != nil && agentChanges != nil && panel == nil }
 
     func toggleChanges() {
         guard let open = openHead, !open.readOnly else { return }
         // Under a page they are there and not seen: closing it shows them.
-        let covered = shownArtifact != nil
-        shownArtifact = nil
+        let covered = panel != nil
+        panel = nil
         if covered, agentChanges != nil { return }
         agentsDo { $0.showChanges(agentChanges == nil ? .session : nil) }
     }
@@ -170,7 +170,7 @@ extension MacStore {
 
     func openSessionChanged(_ old: SessionHead?) {
         guard old?.ref != openHead?.ref else { return }
-        shownArtifact = nil
+        panel = nil
         editing = nil
         hint = nil
         // The new session is there: ready to go on writing.

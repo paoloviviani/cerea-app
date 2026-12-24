@@ -20,9 +20,16 @@ separate target.
   the old server is signed out of
   (`SignIn/ServerTrust.swift`, used by every `URLSession` that talks to the server).
 - Sign-out and another account remove downloaded files, pasted pictures and delivered notifications.
-- A page from the assistant opens in the side panel (`SidePanel`), over whatever else is there, with its own
-  width. Enlarged, it takes the whole pane; the same web view moves, so the page keeps its state.
-  Closing it frees the web view and with it the page's scripts. The app's shortcuts reach the menu before the page.
+- Artifacts and files open in the side panel (`SidePanel`, `Views/Files/`), over whatever else is there, with its
+  own width. What a chat holds, and the versions of each, is folded from its messages in Core (`Artifacts/`), as the
+  web interface does. A new artifact opens the panel once while it is written, not over an edit, a session or a page,
+  and not in a narrow window. Enlarged, the panel takes the whole pane; the same web view moves, so a page keeps its
+  state. Closing it frees the web view and with it the page's scripts. The app's shortcuts reach the menu before the page.
+- HTML, React, SVG, Mermaid and slides are drawn in the sealed view. Documents, tables, code, text files, PDFs and
+  pictures are drawn natively; Office files, sound and video by Quick Look. A file is only ever opened in another app
+  when its kind runs nothing; others are shown in the Finder.
+- Documents and tables can be edited where the server offers it: saving makes a new version, and the editor gives way
+  while the assistant writes.
 - A page from the assistant may load script libraries from the same three public sites as in the web interface
   (`SealedPolicy.scriptHosts`), because models write pages that expect them. Nothing else is loaded, and pages make no
   requests of their own.

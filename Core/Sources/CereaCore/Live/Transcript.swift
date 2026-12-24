@@ -5,8 +5,8 @@ import Foundation
 final class TranscriptCache {
     struct Entry {
         var message: Message
-        /// The artifacts as they were before this message and after it.
-        var before: [String: String], after: [String: String]
+        /// What the chat held before this message and after it.
+        var before: ChatItems, after: ChatItems
         var live: LiveMessage
     }
     fileprivate var entries: [String: Entry] = [:]
@@ -39,8 +39,10 @@ struct TranscriptBuilder {
     var replying = false
     var cache: TranscriptCache?
 
-    func messages(tree: MessageTree, path: [Message]) -> [LiveMessage] {
-        var artifacts: [String: String] = [:]
+    func messages(tree: MessageTree, path: [Message]) -> [LiveMessage] { build(tree: tree, path: path).messages }
+
+    func build(tree: MessageTree, path: [Message]) -> (messages: [LiveMessage], items: ChatItems) {
+        var items = ChatItems()
         var out: [LiveMessage] = []
         let shown = path.filter { $0.role.known != .system }
         let placed = placeAsks(shown)
@@ -56,21 +58,21 @@ struct TranscriptBuilder {
             // Only what nothing outside the message can still change.
             let settled = !message.isUnfinished && placed[message.id] == nil && unsent[message.id] == nil
             var live: LiveMessage
-            if settled, let held = cache?.entries[message.id], held.message == message, held.before == artifacts {
+            if settled, let held = cache?.entries[message.id], held.message == message, held.before == items {
                 live = held.live
-                artifacts = held.after
+                items = held.after
                 // The same message as this one: comparing them next time is cheap.
                 cache?.entries[message.id]?.message = message
             } else {
-                let before = artifacts
-                live = build(message, asks: placed[message.id] ?? [], artifacts: &artifacts)
+                let before = items
+                live = build(message, asks: placed[message.id] ?? [], items: &items)
                 #if DEBUG
                 cache?.note(message.id)
                 #endif
                 // A picture's thumbnail comes later, and can be let go again.
                 let pictures = live.blocks.contains { if case .images = $0 { true } else { false } }
                 cache?.entries[message.id] = settled && !pictures
-                    ? .init(message: message, before: before, after: artifacts, live: live) : nil
+                    ? .init(message: message, before: before, after: items, live: live) : nil
             }
             if let position = tree.position(of: message.id), position.count > 1 {
                 (live.branchIndex, live.branchCount) = (position.index, position.count)
@@ -78,21 +80,36 @@ struct TranscriptBuilder {
             if replying, live.blocks.contains(where: \.offersRetry) { live.retryBlocked = true }
             out.append(live)
         }
-        return out
+        addHandEdits(&out, shown, items)
+        return (out, items)
     }
 
-    private func build(_ message: Message, asks: [Approval], artifacts: inout [String: String]) -> LiveMessage {
+    /// "You edited …" where the user was when saving. Added afterwards: a later message moves it.
+    private func addHandEdits(_ out: inout [LiveMessage], _ shown: [Message], _ items: ChatItems) {
+        let placed = handEditPlacements(shown)
+        guard !placed.isEmpty else { return }
+        for i in out.indices {
+            for card in placed[out[i].id] ?? [] {
+                let key = card.messageID + ":edit:" + card.edit.id
+                guard let artifact = items.artifact(card.edit.identifier),
+                      let version = artifact.versions.first(where: { $0.editID == key }) else { continue }
+                out[i].blocks.append(.edited(LiveArtifact(id: key, identifier: artifact.identifier, version: version.number,
+                                                          title: version.title, kind: version.type.rawValue,
+                                                          content: version.content)))
+            }
+        }
+    }
+
+    private func build(_ message: Message, asks: [Approval], items: inout ChatItems) -> LiveMessage {
         let user = message.role.known == .user
         var blocks: [LiveBlock] = []
         if user {
-            for edit in message.artifactEdits { artifacts[edit.identifier] = edit.content }
             attachments(message.files, into: &blocks)
             let text = message.parts.filter { $0.type.known == .text }.map(\.text).joined(separator: "\n\n")
             if !text.isEmpty { blocks.append(.markdown(text)) }
         } else {
-            for edit in message.artifactEdits where edit.beforeAssistant == true { artifacts[edit.identifier] = edit.content }
-            reply(message, asks: asks, artifacts: &artifacts, into: &blocks)
-            for edit in message.artifactEdits where edit.beforeAssistant != true { artifacts[edit.identifier] = edit.content }
+            let refs = items.apply(message)
+            reply(message, asks: asks, items: &items, refs: refs, into: &blocks)
         }
         if let problem = unsent[message.id] { blocks.append(.notSent(problem)) }
         var live = LiveMessage(id: message.id, role: user ? .user : .assistant, blocks: blocks)
@@ -158,7 +175,8 @@ struct TranscriptBuilder {
 
     // MARK: A reply
 
-    private func reply(_ message: Message, asks: [Approval], artifacts: inout [String: String], into blocks: inout [LiveBlock]) {
+    private func reply(_ message: Message, asks: [Approval], items: inout ChatItems, refs: [String: ArtifactRef],
+                       into blocks: inout [LiveBlock]) {
         let streaming = message.isUnfinished
         let updates = message.updates
         var tools: [String: LiveTool] = [:]
@@ -276,7 +294,7 @@ struct TranscriptBuilder {
             case .reasoning:
                 if !part.text.isEmpty { blocks.append(.reasoning(text: part.text, running: streaming && !part.complete)) }
             case .artifact:
-                blocks.append(.artifact(artifact(part, message: message.id, contents: &artifacts)))
+                if let ref = refs[part.id] { blocks.append(.artifact(artifact(part, message: message.id, ref: ref, items: items))) }
             default:
                 if !part.text.isEmpty { blocks.append(.markdown(part.text)) }
             }
@@ -286,9 +304,17 @@ struct TranscriptBuilder {
         // An artifact a tool is still writing has its card at once.
         for draft in streaming ? drafts[message.id] ?? [] : [] {
             guard let made = draft.artifactDraft else { continue }
+            let ref = items.apply(draft: made, of: message)
+            // The finished part is here: its card stands for it.
+            if ref == nil, made.identifier != nil, made.command != "update", message.parts.contains(where: { $0.identifier == made.identifier && $0.complete }) {
+                continue
+            }
             blocks.append(.artifact(LiveArtifact(id: "\(message.id)/draft-\(draft.id)",
-                                                 title: made.title ?? made.identifier ?? "",
-                                                 kind: made.artifactType ?? "code", content: made.content, complete: false)))
+                                                 identifier: ref?.identifier ?? made.identifier ?? "",
+                                                 version: ref?.version ?? items.artifact(made.identifier ?? "")?.versions.count ?? -1,
+                                                 title: made.title ?? items.artifact(made.identifier ?? "")?.latest.title ?? made.identifier ?? "",
+                                                 kind: ArtifactKind.normalize(made.artifactType ?? items.artifact(made.identifier ?? "")?.latest.type.rawValue).rawValue,
+                                                 content: made.content, complete: false)))
         }
 
         let produced = made.filter { file in !file.name.isEmpty && madeCount[file.name] == nil }
@@ -391,27 +417,15 @@ struct TranscriptBuilder {
         return outputs.isEmpty ? nil : pretty(.array(outputs))
     }
 
-    private func artifact(_ part: MessagePart, message: String, contents: inout [String: String]) -> LiveArtifact {
-        let identifier = part.identifier ?? part.id
-        var content = part.text
-        var complete = part.complete
-        if let edits = part.edits, part.operation?.known == .update {
-            if var base = contents[identifier] {
-                for edit in edits {
-                    if let found = base.range(of: edit.old) { base.replaceSubrange(found, with: edit.new) }
-                }
-                content = base
-            } else {
-                content = edits.map(\.new).joined(separator: "\n")
-                complete = false
-            }
-        } else if part.operation?.known == .update, content.isEmpty {
-            content = contents[identifier] ?? ""
-        }
-        if part.deleted == true { content = "" }
-        contents[identifier] = content
-        return LiveArtifact(id: "\(message)/\(part.id)", title: part.title ?? identifier, kind: part.artifactType ?? "code",
-                            language: part.language, content: content, complete: complete)
+    /// A card shows the version as the whole reply left it.
+    private func artifact(_ part: MessagePart, message: String, ref: ArtifactRef, items: ChatItems) -> LiveArtifact {
+        let version = items.artifact(ref.identifier)?.version(ref.version)
+        // A change that fits nothing: what it would have written is all there is.
+        let content = version?.content ?? (part.edits ?? []).map(\.new).joined(separator: "\n")
+        return LiveArtifact(id: "\(message)/\(part.id)", identifier: ref.identifier, version: ref.version,
+                            title: version?.title ?? part.title ?? ref.identifier,
+                            kind: (version?.type ?? ArtifactKind.normalize(part.artifactType)).rawValue,
+                            language: version?.language ?? part.language, content: content, complete: version?.complete ?? true)
     }
 
     // MARK: Asks
