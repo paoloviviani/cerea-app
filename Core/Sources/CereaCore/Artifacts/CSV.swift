@@ -11,7 +11,8 @@ public struct CSVTable: Equatable, Sendable {
     public static let shownLimit = 5000
 
     /// Every record. Never fails: a quote that is not closed keeps what is there.
-    public static func records(_ text: String) -> [[String]] {
+    /// `separator` a tab: tab-separated values, where a quote is text.
+    public static func records(_ text: String, separator: Unicode.Scalar = ",") -> [[String]] {
         var rows: [[String]] = []
         var row: [String] = []
         var field = String.UnicodeScalarView()
@@ -33,12 +34,12 @@ public struct CSVTable: Equatable, Sendable {
                 else { inQuotes = false; i += 1 }
                 continue
             }
+            if c == separator { content = true; endField(); i += 1; continue }
             switch c {
-            case "\"":
+            case "\"" where separator == ",":
                 // Only at the start of a field; elsewhere it is text.
                 if field.isEmpty { inQuotes = true; content = true } else { field.append(c) }
                 i += 1
-            case ",": content = true; endField(); i += 1
             case "\r", "\n":
                 endRow()
                 i += c == "\r" && i + 1 < scalars.count && scalars[i + 1] == "\n" ? 2 : 1
@@ -52,8 +53,8 @@ public struct CSVTable: Equatable, Sendable {
     }
 
     /// Nil when there is nothing for a grid; the text is then shown as it is.
-    public static func parse(_ text: String) -> CSVTable? {
-        let rows = records(text)
+    public static func parse(_ text: String, separator: Unicode.Scalar = ",") -> CSVTable? {
+        let rows = records(text, separator: separator)
         guard let header = rows.first, !header.isEmpty else { return nil }
         let width = header.count
         return CSVTable(header: header, rows: rows.dropFirst().map { row in
