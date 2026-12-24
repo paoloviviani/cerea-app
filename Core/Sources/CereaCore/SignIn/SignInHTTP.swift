@@ -48,7 +48,11 @@ final class SignInHTTP: Sendable {
         var request = request
         request.httpShouldHandleCookies = false
         sending?(request)
+        #if canImport(FoundationNetworking)
+        let (data, response) = try await LinuxRequest().run(request, on: session)
+        #else
         let (data, response) = try await session.data(for: request)
+        #endif
         guard let http = response as? HTTPURLResponse else { throw SignInError.badResponse(status: 0) }
         return (data, http)
     }
@@ -63,6 +67,43 @@ final class SignInHTTP: Sendable {
         return try await send(request)
     }
 }
+
+#if canImport(FoundationNetworking)
+/// `data(for:)` for Linux, where cancelling it just as it ends can deadlock: Foundation cancels while
+/// it holds the Swift task's lock, which the ending request needs. Here the cancel is made from elsewhere.
+private final class LinuxRequest: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: URLSessionDataTask?
+    private var cancelled = false
+
+    func run(_ request: URLRequest, on session: URLSession) async throws -> (Data, URLResponse) {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { done in
+                let task = session.dataTask(with: request) { data, response, error in
+                    if let data, let response, error == nil { return done.resume(returning: (data, response)) }
+                    done.resume(throwing: error ?? URLError(.unknown))
+                }
+                lock.lock()
+                self.task = task
+                let late = cancelled
+                lock.unlock()
+                task.resume()
+                if late { cancel() }
+            }
+        } onCancel: {
+            cancel()
+        }
+    }
+
+    private func cancel() {
+        lock.lock()
+        cancelled = true
+        let task = self.task
+        lock.unlock()
+        DispatchQueue.global().async { task?.cancel() }
+    }
+}
+#endif
 
 /// `application/x-www-form-urlencoded`: everything but the unreserved characters is percent-encoded.
 enum FormEncoding {
