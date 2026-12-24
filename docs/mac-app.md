@@ -37,13 +37,16 @@ separate target.
   progress until it has loaded, and says so if it can't.
 - No App Sandbox: a later version starts galopin, whose agents and connectors work on the user's files,
   and a program started from a sandboxed app is sandboxed too. The Hardened Runtime is on.
-- Not done: terminals, maths. Agent sessions have their screens; they show nothing
-  until an engine is connected to them.
+- Maths is drawn natively (`Screen/MathNodes.swift`): the LaTeX that answers commonly hold. A formula with
+  anything else shows as its source.
+- While the model works, the mountain ridge of the web interface stands under the reply
+  (`Screen/WorkingRidge.swift` has the art, its timing and where it stands). With Reduce Motion it is still.
+- Dictation records on the Mac and the server writes it down; the recording is removed afterwards.
 
 ## Agent sessions
 The screens draw `AgentsState` (Core/Sources/CereaCore/Agents) and call `AgentsActions`. `LiveDriver.showAgents`
 is the one place they are filled: `Mac/Live/AgentsMapping.swift` turns a session's messages into the chats' view
-state, so the same transcript, cards and composer draw both. Whoever makes the engine also sets
+state, so the same transcript, cards and composer draw both. `LiveDriver.startAgents` makes the engine and sets
 `store.agentsActions` and `store.actions.signInAgain`.
 - The sidebar has one list of chats and the sessions the user started (30 days after their last activity), and
   "Computers" below, closed at first.

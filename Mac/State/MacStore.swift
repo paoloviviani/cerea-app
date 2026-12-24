@@ -118,6 +118,9 @@ final class MacStore {
     var sampleWork: WorkTranscriptState?
     /// For the pictures: the message box as while speaking.
     var sampleDictating = false
+    /// Pictures hold the working ridge at one time, or as with Reduce Motion.
+    var sampleRidge: Double?
+    var sampleStill = false
     var starters: [StarterState] = []
     var notifications = NotificationSettings() {
         didSet { if notifications != oldValue { actions.notificationsChanged() } }

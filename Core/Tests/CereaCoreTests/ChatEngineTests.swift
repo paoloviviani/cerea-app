@@ -48,12 +48,16 @@ final class FakeChats: @unchecked Sendable {
     private(set) var answers: [String] = []
     /// The models asked for by the chats that were made.
     private(set) var made: [String] = []
+    /// The bodies of the changes to chats, in order.
+    private(set) var patches: [String] = []
+    /// The model a chat was changed to.
+    private var chosen: [String: String] = [:]
     var customModels: [[String: Any]] = []
     var customFailures = 0
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
-    /// Holds the next call of this kind: "messages", "post", "patch", "create", "models", "custom".
+    /// Holds the next call of this kind: "messages", "leaf" (the messages of a named branch), "post", "patch", "create", "models", "custom".
     func hold(_ kind: String, arrived: @escaping @Sendable () -> Void) -> DispatchSemaphore {
         let hold = Hold(arrived: arrived)
         locked { holds[kind] = hold }
@@ -112,7 +116,7 @@ final class FakeChats: @unchecked Sendable {
 
     private func conversation(_ id: String, _ title: String) -> [String: Any] {
         ["archivedAt": archived.contains(id) ? "2026-12-22T11:00:00.000Z" as Any : NSNull(),
-         "id": id, "title": title, "model": "m1", "projectId": NSNull(), "lastActivityAt": "2026-12-22T10:00:00.000Z",
+         "id": id, "title": title, "model": chosen[id] ?? "m1", "projectId": NSNull(), "lastActivityAt": "2026-12-22T10:00:00.000Z",
          "updatedAt": "2026-12-22T10:00:00.000Z", "titleByUser": false, "unread": false]
     }
 
@@ -143,12 +147,14 @@ final class FakeChats: @unchecked Sendable {
             guard let chat = locked({ chats.first { $0.id == path[1] } }) else { return problem(404, "not_found") }
             return .json(json(conversation(chat.id, chat.title)))
         case ("PATCH", 2, "conversations"):
+            locked { patches.append(r.body) }
             let fail = locked { let fail = patchFailures > 0; if fail { patchFailures -= 1 }; return fail }
             wait("patch")
             if fail { return problem(500, "internal") }
             return .json(json(locked {
                 let i = chats.firstIndex { $0.id == path[1] }!
                 if let title = body["title"] as? String { chats[i].title = title }
+                if let model = body["model"] as? String { chosen[path[1]] = model }
                 return conversation(chats[i].id, chats[i].title)
             }))
         case ("DELETE", 2, "conversations"):
@@ -159,7 +165,7 @@ final class FakeChats: @unchecked Sendable {
             let page = json(["items": locked {
                 messages[path[1], default: []].filter { !$0.unlisted || r.query["leaf"] != nil }.reversed().map { message($0, in: path[1]) }
             }])
-            wait("messages")
+            wait(r.query["leaf"] != nil && locked({ holds["leaf"] != nil }) ? "leaf" : "messages")
             return .json(page)
         case ("POST", 3, "conversations") where path[2] == "messages":
             wait("post")

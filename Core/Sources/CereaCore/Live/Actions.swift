@@ -14,6 +14,9 @@ extension ChatEngine {
     /// False when nothing was taken and the text should stay in the composer.
     @discardableResult
     public func send(_ text: String) -> Bool { account?.send(text) ?? false }
+    /// Sends words the app wrote, such as "Resume": the files the user is adding stay.
+    @discardableResult
+    public func sendBare(_ text: String) -> Bool { account?.send(text, bare: true) ?? false }
     public func stop() { account?.stopReply() }
     public func retry(_ message: String) { account?.retry(message) }
     /// False when it was not taken: the words stay in the editor.

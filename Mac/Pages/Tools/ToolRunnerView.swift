@@ -57,10 +57,11 @@ struct ToolRunnerView<Fields: View, Notes: View>: View {
     @ViewBuilder private var file: some View {
         if dictation.busy {
             DictationRow(levels: dictation.levels, seconds: dictation.seconds, writing: dictation.phase == .writing,
+                         asking: dictation.phase == .asking,
                          listening: L("Recording"), finish: L("Stop Recording"), working: L("Saving the recording…"),
                          cancel: { dictation.cancel() }, done: { dictation.done() })
                 .padding(10).card(radius: Radius.md)
-                .onDisappear { if dictation.phase == .recording { dictation.cancel() } }
+                .stopsDictation(dictation)
         } else if let source = model.source {
             HStack(spacing: 10) {
                 Image(systemName: "doc").foregroundStyle(Color.inkMuted).accessibilityHidden(true)

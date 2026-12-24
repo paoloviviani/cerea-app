@@ -15,19 +15,29 @@ public enum MarkdownGroup: Equatable, Sendable {
 
     public static func group(_ blocks: [MarkdownBlock]) -> [MarkdownGroup] {
         var out: [MarkdownGroup] = []
+        // Gathered and added whole: adding to what `out` holds would copy it each time.
+        var items: [Item] = [], lines: [String] = []
+        func close() {
+            if !items.isEmpty { out.append(.list(items)); items = [] }
+            if !lines.isEmpty { out.append(.quote(lines.joined(separator: "\n"))); lines = [] }
+        }
         for block in blocks {
+            switch block {
+            case .bullet: if !lines.isEmpty { close() }
+            case .quote: if !items.isEmpty { close() }
+            default: close()
+            }
             switch block {
             case let .bullet(marker, text, depth):
                 let item = Item(marker: marker, text: text, depth: depth)
-                if case .list(let items) = out.last { out[out.count - 1] = .list(items + [item]) }
-                else { out.append(.list([item])) }
+                items.append(item)
             case .quote(let text):
-                if case .quote(let before) = out.last { out[out.count - 1] = .quote(before + "\n" + text) }
-                else { out.append(.quote(text)) }
+                lines.append(text)
             default:
                 out.append(.block(block))
             }
         }
+        close()
         return out
     }
 }

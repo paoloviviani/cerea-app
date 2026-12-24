@@ -18,18 +18,20 @@ extension ChatEngine {
         return found
     }
 
-    /// The words of a recording; the next message of this chat is marked as dictated. Nil, with a
-    /// notice, when it cannot be written down.
-    public func transcribe(_ file: URL, type: String) async -> String? {
+    /// The words of a recording spoken for `chat` (nil: a new one); its next message is marked as
+    /// dictated. Nil when it was given up, and, with a notice, when it cannot be written down.
+    public func transcribe(_ file: URL, type: String, chat: String? = nil) async -> String? {
         guard let account else { return nil }
-        let chat = account.openChat.map { $0.isNew ? "" : $0.id } ?? ""
-        do {
-            let text = try await account.client.transcribe(file: file, type: type).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty { account.dictatedIn = chat }
+        switch await account.attempt({ try await account.client.transcribe(file: file, type: type) }) {
+        case .success(let written):
+            let text = written.trimmingCharacters(in: .whitespacesAndNewlines)
+            if Task.isCancelled { return nil }
+            if !text.isEmpty { account.dictatedIn = chat ?? "" }
             return text
-        } catch {
+        case .failure(let error):
             show(.dictation, problem(error))
             return nil
+        case nil: return nil
         }
     }
 }

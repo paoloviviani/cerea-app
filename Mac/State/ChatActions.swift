@@ -29,5 +29,8 @@ struct ChatActions {
     var setKnowledge: @MainActor ([LiveChoices.Base]) -> Void = { _ in }
     var knowledgeChoices: @MainActor () async -> [LiveChoices.Base]? = { nil }
     var defaultEffort: (@MainActor () -> Void)? = nil
-    var transcribe: (@MainActor (_ file: URL, _ type: String) async -> String?)? = nil
+    /// `chat`: the one spoken for, nil for a new chat.
+    var transcribe: (@MainActor (_ file: URL, _ type: String, _ chat: String?) async -> String?)? = nil
+    /// Sends words the app wrote; the files the user is adding stay for their next message.
+    var sendBare: @MainActor (String) -> Bool = { _ in false }
 }

@@ -27,7 +27,41 @@ public struct KnowledgePassage: Equatable, Sendable {
 public enum ToolResults {
     public static let most = 20
 
+    /// What was read before: a reply is built again at every step of its writing, and its searches
+    /// with it.
+    private final class Kept<Value>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var made: [String: Value] = [:]
+        private(set) var reads = 0
+
+        func value(_ text: String, _ read: (String) -> Value) -> Value {
+            lock.lock(); defer { lock.unlock() }
+            if let found = made[text] { return found }
+            if made.count >= 100 { made = [:] }
+            let value = read(text)
+            made[text] = value
+            reads += 1
+            return value
+        }
+    }
+
+    private static let keptHits = Kept<[SearchHit]>()
+    private static let keptPassages = Kept<[KnowledgePassage]>()
+    /// How often a result was read through, for the tests.
+    static var reads: Int { keptHits.reads + keptPassages.reads }
+
     public static func webHits(_ text: String) -> [SearchHit] {
+        // Without an address on a line of its own there is nothing to find.
+        guard text.range(of: "\nhttp", options: .literal) != nil else { return [] }
+        return keptHits.value(text, readHits)
+    }
+
+    public static func passages(_ text: String) -> [KnowledgePassage] {
+        guard text.hasPrefix("[Passages retrieved from ") else { return [] }
+        return keptPassages.value(text, readPassages)
+    }
+
+    private static func readHits(_ text: String) -> [SearchHit] {
         let lines = text.components(separatedBy: "\n")
         func heading(_ i: Int) -> (String, URL)? {
             guard i + 1 < lines.count,
@@ -56,9 +90,8 @@ public enum ToolResults {
         return out
     }
 
-    public static func passages(_ text: String) -> [KnowledgePassage] {
+    private static func readPassages(_ text: String) -> [KnowledgePassage] {
         let lines = text.components(separatedBy: "\n")
-        guard lines.first?.hasPrefix("[Passages retrieved from ") == true else { return [] }
         var out: [KnowledgePassage] = []
         var body: [String] = []
         var head: (String, String)?

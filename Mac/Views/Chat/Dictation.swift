@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import CereaCore
 import SwiftUI
@@ -21,6 +22,15 @@ final class Dictation {
     @ObservationIgnored private var ticking: Task<Void, Never>?
     @ObservationIgnored private var finish: (@MainActor (URL, String) async -> Void)?
     @ObservationIgnored private var writing: Task<Void, Never>?
+    /// Which try this is: an answer to a try that was given up changes nothing.
+    @ObservationIgnored private var round = 0
+    /// Recordings that are being made or written down, which the sweep leaves alone.
+    private static var inUse: Set<URL> = []
+
+    /// Removes recordings left behind, as by a quit while one was made.
+    static func sweep() {
+        Recordings.sweep(FileManager.default.temporaryDirectory, keeping: inUse)
+    }
 
     /// Longer than this is written down as it is.
     private static let limit = 15 * 60
@@ -31,16 +41,21 @@ final class Dictation {
         guard phase == .idle else { return }
         problem = nil
         self.finish = finish
-        phase = .asking
-        Task { @MainActor in
-            let allowed = await AVCaptureDevice.requestAccess(for: .audio)
-            guard phase == .asking else { return }
-            guard allowed else {
-                phase = .idle
-                problem = L("Cerea may not use the microphone. Allow it in System Settings, under Privacy & Security.")
-                return
+        round += 1
+        Self.sweep()
+        let refused = L("Cerea may not use the microphone. Allow it in System Settings, under Privacy & Security.")
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: record()
+        case .notDetermined:
+            // The system's question, on the first press; nothing says "Listening" before the answer.
+            phase = .asking
+            let asked = round
+            Task { @MainActor in
+                let allowed = await AVCaptureDevice.requestAccess(for: .audio)
+                guard asked == round, phase == .asking else { return }
+                if allowed { record() } else { phase = .idle; problem = refused }
             }
-            record()
+        default: problem = refused
         }
     }
 
@@ -53,11 +68,13 @@ final class Dictation {
         let prepared = try? AVAudioRecorder(url: file, settings: settings)
         prepared?.isMeteringEnabled = true
         guard let made = prepared, made.record() else {
+            try? FileManager.default.removeItem(at: file)
             phase = .idle
             problem = L("The recording could not be started. Check that a microphone is connected.")
             return
         }
         recorder = made
+        Self.inUse.insert(file)
         seconds = 0
         levels = []
         phase = .recording
@@ -83,22 +100,33 @@ final class Dictation {
         guard phase == .recording, let recorder else { return }
         ticking?.cancel()
         let file = recorder.url
-        recorder.stop()
         self.recorder = nil
         phase = .writing
+        let asked = round, finish = finish
         writing = Task { @MainActor in
+            // A moment more: the last word is still on its way from the microphone when Done is pressed.
+            try? await Task.sleep(for: .milliseconds(300))
+            recorder.stop()
             if !Task.isCancelled { await finish?(file, "audio/mp4") }
             try? FileManager.default.removeItem(at: file)
-            phase = .idle
+            Self.inUse.remove(file)
+            if asked == round { phase = .idle }
         }
     }
 
+    /// Gives up while the microphone is, or is about to be, open. What is being written down goes on.
+    func stopListening() {
+        if phase == .recording || phase == .asking { cancel() }
+    }
+
     func cancel() {
+        round += 1
         ticking?.cancel()
         writing?.cancel()
         if let recorder {
             recorder.stop()
             try? FileManager.default.removeItem(at: recorder.url)
+            Self.inUse.remove(recorder.url)
         }
         recorder = nil
         finish = nil
@@ -112,8 +140,21 @@ struct DictationBar: View {
 
     var body: some View {
         DictationRow(levels: dictation.levels, seconds: dictation.seconds, writing: dictation.phase == .writing,
-                     cancel: { dictation.cancel() }, done: { dictation.done() })
-            .onDisappear { if dictation.phase == .recording { dictation.cancel() } }
+                     asking: dictation.phase == .asking, cancel: { dictation.cancel() }, done: { dictation.done() })
+            .stopsDictation(dictation)
+    }
+}
+
+extension View {
+    /// Closes the microphone when what speaks into it goes: the view, or the window, which stays
+    /// alive on the Mac when it is closed.
+    @MainActor func stopsDictation(_ dictation: Dictation) -> some View {
+        onDisappear { dictation.stopListening() }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+                if (note.object as? NSWindow)?.identifier?.rawValue.hasPrefix(MacDelegate.mainWindow) == true {
+                    dictation.stopListening()
+                }
+            }
     }
 }
 
@@ -121,6 +162,8 @@ struct DictationRow: View {
     let levels: [Double]
     let seconds: Int
     var writing = false
+    /// The system is asking whether the microphone may be used.
+    var asking = false
     /// The same row records for the Tools, in other words.
     var listening = L("Listening")
     var finish = L("Stop Dictation")
@@ -132,9 +175,10 @@ struct DictationRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if writing {
+            if writing || asking {
                 ProgressView().controlSize(.small)
-                Text(verbatim: working).textFont(12).foregroundStyle(Color.inkMuted)
+                Text(verbatim: asking ? L("Waiting for permission to use the microphone…") : working)
+                    .textFont(12).foregroundStyle(Color.inkMuted)
                 Spacer(minLength: 8)
             } else {
                 Circle().fill(Color.danger).frame(width: 8, height: 8).accessibilityHidden(true)
@@ -150,7 +194,7 @@ struct DictationRow: View {
                 .accessibilityHidden(true)
             }
             Button(L("Cancel"), action: cancel).buttonStyle(AppButtonStyle()).keyboardShortcut(.cancelAction)
-            if !writing {
+            if !writing && !asking {
                 Button(finish, action: done).buttonStyle(AppButtonStyle(kind: .primary))
             }
         }

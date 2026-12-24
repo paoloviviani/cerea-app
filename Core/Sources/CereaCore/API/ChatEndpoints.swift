@@ -48,8 +48,13 @@ extension CereaClient {
     /// The first hundred knowledge bases, for the message box's chooser (API revision 2).
     public func knowledgeChoices() async throws -> [LiveChoices.Base] {
         struct Item: Decodable { var id: String; var name: String }
-        struct Answer: Decodable { var items: [Item] }
-        let answer: Answer = try await decode(Call(path: ["knowledge-bases"], query: [("limit", "100")]))
-        return answer.items.map { LiveChoices.Base(id: $0.id, name: $0.name) }
+        var out: [LiveChoices.Base] = [], cursor: String?
+        for _ in 0..<50 {
+            let found: Page<Item> = try await page(["knowledge-bases"], cursor: cursor, limit: 100)
+            out += found.items.map { LiveChoices.Base(id: $0.id, name: $0.name) }
+            cursor = found.nextCursor
+            if cursor == nil { break }
+        }
+        return out
     }
 }

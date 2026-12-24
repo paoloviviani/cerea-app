@@ -23,7 +23,8 @@ enum Chemistry {
         var attached = false
         while at < chars.count {
             let c = chars[at]
-            if word("<=>") || word("<->") { items.append(.atom("⇌", .spaced)); attached = false; continue }
+            if word("<=>") { items.append(.atom("⇌", .spaced)); attached = false; continue }
+            if word("<->") { items.append(.atom("↔", .spaced)); attached = false; continue }
             if word("->") { items.append(.atom("→", .spaced)); attached = false; continue }
             if word("<-") { items.append(.atom("←", .spaced)); attached = false; continue }
             if c == " " { at += 1; attached = false; continue }

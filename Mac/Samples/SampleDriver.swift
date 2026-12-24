@@ -33,6 +33,8 @@ final class SampleDriver {
         store.shownBackground = nil
         store.sampleWork = nil
         store.sampleDictating = false
+        store.sampleRidge = nil
+        store.sampleStill = false
         store.notifications = NotificationSettings()
         store.selection = nil
         store.panel = nil

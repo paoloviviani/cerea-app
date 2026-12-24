@@ -23,7 +23,7 @@ extension Samples {
         actions.retryModel = { _, _ in }
         actions.retryEffort = { _, _ in }
         actions.defaultEffort = {}
-        actions.transcribe = { _, _ in nil }
+        actions.transcribe = { _, _, _ in nil }
         actions.export = { _ in nil }
         actions.knowledgeChoices = { [.init(id: "k1", name: "Contracts"), .init(id: "k2", name: "Lab notes")] }
         return actions

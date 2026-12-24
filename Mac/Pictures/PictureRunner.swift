@@ -40,7 +40,7 @@ enum PictureRunner {
         store.agents = SampleAgents.agents
     }
 
-    private static func session(_ ref: AgentRef, _ then: @escaping (MacStore) -> Void = { _ in }) -> (MacStore) -> Void {
+    static func session(_ ref: AgentRef, _ then: @escaping (MacStore) -> Void = { _ in }) -> (MacStore) -> Void {
         { store in
             agents(store)
             store.openSession(ref)
@@ -122,6 +122,7 @@ enum PictureRunner {
     ]
 
     private static let shots: [Shot] = chatShots + agentShots + fileShots + navShots + resourceShots + partShots + toolShots + codeShots
+        + ridgeShots
 
     /// A sample session with a server behind its panel.
     private static func code(_ then: @escaping (MacStore, PageContext) -> Void) -> (MacStore) -> Void {
@@ -502,6 +503,7 @@ enum PictureRunner {
             for (label, size) in [("", large), ("-min", small)] {
                 for shot in shots where label.isEmpty || shot.both {
                     driver.reset()
+                    store.sampleRidge = 1.1
                     store.folds = Folds()
                     store.code.sheet = nil
                     store.code.tab = nil
@@ -532,6 +534,7 @@ enum PictureRunner {
             for shot in shots where ["02-markdown", "09-approval", "12-question", "13-agents-tasks", "17-composer-full",
                                        "70-computers", "71-session-working", "71-session-approval", "75-changes", "76-beside-chat"].contains(shot.name) {
                 driver.reset()
+                store.sampleRidge = 1.1
                 store.folds = Folds()
                 resize(window, to: large)
                 shot.prepare(store)
