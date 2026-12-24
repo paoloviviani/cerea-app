@@ -11,6 +11,9 @@ public struct MadeVersion: Equatable, Sendable, Identifiable {
     /// False when the server does not hold the content.
     public var kept = true
     public var withheld = false
+    /// How often it was written: a reply that writes a file again keeps the version's id, so this
+    /// is what tells that its content changed.
+    public var writes = 1
 }
 
 public struct MadeFile: Equatable, Sendable, Identifiable {
@@ -36,7 +39,23 @@ public struct ChatItems: Equatable, Sendable {
     public private(set) var order: [ChatItem] = []
     /// False while earlier messages of the branch are not loaded: versions may then be missing.
     public var whole = true
+    /// Identifiers that other branches of the chat hold too. The server counts an artifact's
+    /// versions over all branches, so its numbers are not these.
+    public var elsewhere: Set<String> = []
     public init() {}
+
+    /// Whether the server can be asked for a version of this artifact by its number.
+    public func numbersMatch(_ identifier: String) -> Bool { whole && !elsewhere.contains(identifier) }
+
+    /// The artifacts the messages off `path` write or hold edits of.
+    public static func identifiers(in messages: some Sequence<Message>, outside path: Set<String>) -> Set<String> {
+        var found: Set<String> = []
+        for message in messages where message.role.known == .assistant && !path.contains(message.id) {
+            for part in message.parts where part.type.known == .artifact { found.insert(part.identifier ?? part.id) }
+            for edit in message.artifactEdits { found.insert(edit.identifier) }
+        }
+        return found
+    }
 
     public func artifact(_ identifier: String) -> Artifact? { artifacts.artifact(identifier) }
     public func file(_ name: String) -> MadeFile? { files.first { $0.name == name } }
@@ -91,6 +110,7 @@ public struct ChatItems: Equatable, Sendable {
         if last.id == version.id || (oneVersion && last.messageID == version.messageID) {
             var new = version
             new.size = version.size ?? (last.id == version.id ? last.size : nil)
+            new.writes = last.writes + 1
             files[i].versions[files[i].versions.count - 1] = new
         } else if !files[i].versions.contains(where: { $0.id == version.id }) {
             files[i].versions.append(version)

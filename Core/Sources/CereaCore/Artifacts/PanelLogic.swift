@@ -53,16 +53,28 @@ extension Artifact {
 }
 
 extension MadeFile {
-    /// With the versions as the server lists them in place of those the messages name; one the
-    /// list does not have stays.
+    /// With what the server lists: its versions, in its order, and each one the messages name that
+    /// the list does not have: before the next one the list has, or at the end.
     public func listed(by file: ConversationFile) -> MadeFile {
         guard !file.versions.isEmpty else { return self }
-        let known = Set(file.versions.map(\.id))
-        let listed = file.versions.map { version in
+        let writes = Dictionary(versions.compactMap { v in v.versionID.map { ($0, v.writes) } }, uniquingKeysWith: max)
+        var merged = file.versions.map { version in
             MadeVersion(id: version.id, fileID: file.id, versionID: version.id, size: version.size,
-                        messageID: version.messageId ?? "")
+                        messageID: version.messageId ?? "", kept: version.available != false,
+                        withheld: version.withheld != nil, writes: writes[version.id] ?? 1)
         }
-        return MadeFile(name: name, versions: versions.filter { !known.contains($0.id) && $0.versionID == nil } + listed)
+        // Before the next one both know; what follows the last of those is the newest.
+        var waiting: [MadeVersion] = []
+        for version in versions {
+            if let found = merged.firstIndex(where: { $0.id == version.versionID || $0.id == version.id }) {
+                merged.insert(contentsOf: waiting, at: found)
+                waiting = []
+            } else {
+                waiting.append(version)
+            }
+        }
+        merged += waiting
+        return MadeFile(name: name, versions: merged)
     }
 }
 
