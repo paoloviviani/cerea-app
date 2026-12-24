@@ -977,6 +977,9 @@ final class AgentsReviewTests: AgentsEngineCase {
         agents.edit { $0.fail["PATCH /agents"] = .init(status: 504, code: "computer_did_not_answer") }
         engine.setPermissions(.allow, of: ref)
         await wait("asked") { asked == ["allow"] }
+        // Not only asked: the failure is in, and the screen is back to what was confirmed. A read
+        // started before it would not count.
+        await until { $0.open?.permissions == .ask }
         agents.edit { $0.agents["c1"]![0]["permissions"] = "allow" }
         engine.reload()
         await until { $0.open?.permissions == .allow }
