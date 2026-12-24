@@ -34,7 +34,7 @@ state, so the same transcript, cards and composer draw both. Whoever makes the e
 `store.agentsActions` and `store.actions.signInAgain`.
 - The sidebar has one list of chats and the sessions the user started (30 days after their last activity), and
   "Computers" below, closed at first.
-- A session takes the window; its Changes, or a session followed beside a chat, take the inspector on the right.
+- A session takes the window; its Changes, or a session followed beside a chat, take a panel on the right (`SidePanel`), which covers the pane where there is no room for both.
 - A chat's session card names the session and not its computer: it offers "Follow Here" and "Open in Agents"
   when the listed sessions name exactly one that fits.
 - A sub-agent's card opens the session with the card's id on the same computer.

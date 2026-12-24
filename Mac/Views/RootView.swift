@@ -35,33 +35,27 @@ private struct MainWindow: View {
             SidebarView(store: store)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 264, max: 380)
         } detail: {
-            Group {
-                if store.openHead != nil { AgentSessionView(store: store, place: .window) }
-                else { ChatDetail(store: store) }
-            }
-            // With an inspector, a pane whose content can't shrink pushes the window's content past its
-            // edges: each pane takes the size it is given, whatever is in it.
-            .frame(minWidth: 320, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-            .overlay(alignment: .top) {
-                if let hint = store.hint { NoticeBar(text: hint) { store.hint = nil } }
-                else if let notice = store.notice { NoticeBar(text: notice.text) { store.actions.dismissNotice() } }
-                else if let notice = store.agents.notice {
-                    NoticeBar(text: notice.text) { store.agentsActions?.dismissNotice() }
-                }
-            }
             // The Changes of the session, or the session followed beside the chat.
-            .inspector(isPresented: inspecting) {
+            SidePanel(shown: panelShown) {
                 Group {
-                    if store.openHead != nil {
-                        if let changes = store.agentChanges { ChangesView(store: store, changes: changes) }
-                    } else if store.besideHead != nil {
-                        AgentSessionView(store: store, place: .beside)
+                    if store.openHead != nil { AgentSessionView(store: store, place: .window) }
+                    else { ChatDetail(store: store) }
+                }
+                .overlay(alignment: .top) {
+                    if let hint = store.hint { NoticeBar(text: hint) { store.hint = nil } }
+                    else if let notice = store.notice { NoticeBar(text: notice.text) { store.actions.dismissNotice() } }
+                    else if let notice = store.agents.notice {
+                        NoticeBar(text: notice.text) { store.agentsActions?.dismissNotice() }
                     }
                 }
-                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-                .inspectorColumnWidth(min: 300, ideal: 420, max: 760)
-                .environment(store)
+            } panel: {
+                if store.openHead != nil {
+                    if let changes = store.agentChanges { ChangesView(store: store, changes: changes) }
+                } else {
+                    AgentSessionView(store: store, place: .beside)
+                }
             }
+            .frame(minWidth: 320)
         }
         .sheet(isPresented: Binding(get: { store.agents.start != nil },
                                     set: { if !$0, store.agents.start != nil { store.agentsActions?.cancelStart() } })) {
@@ -101,14 +95,7 @@ private struct MainWindow: View {
         }
     }
 
-    private var inspecting: Binding<Bool> {
-        Binding(get: { store.openHead != nil ? store.agentChanges != nil : store.besideHead != nil },
-                set: { shown in
-                    guard !shown else { return }
-                    if store.openHead == nil { store.closeBeside() }
-                    else if store.agentChanges != nil { store.agentsActions?.showChanges(nil) }
-                })
-    }
+    private var panelShown: Bool { store.openHead != nil ? store.agentChanges != nil : store.besideHead != nil }
 }
 
 private struct NoticeBar: View {

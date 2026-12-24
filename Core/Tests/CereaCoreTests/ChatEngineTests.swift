@@ -49,7 +49,7 @@ final class FakeChats: @unchecked Sendable {
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
-    /// Holds the next call of this kind: "messages", "post", "patch", "create".
+    /// Holds the next call of this kind: "messages", "post", "patch", "create", "models".
     func hold(_ kind: String, arrived: @escaping @Sendable () -> Void) -> DispatchSemaphore {
         let hold = Hold(arrived: arrived)
         locked { holds[kind] = hold }
@@ -185,6 +185,7 @@ final class FakeChats: @unchecked Sendable {
             }
             return FakeCerea.Reply(headers: ["Content-Type: image/png", "Etag: \"e\""], body: Data("PIXELS".utf8))
         case ("GET", 1, "models"):
+            wait("models")
             return .json(json(["items": [["id": "m1", "name": "Model One", "isDefault": true,
                                           "abilities": ["reasoningEfforts": ["low", "high"]]]]]))
         case ("GET", 1, "settings"): return .json("{}")

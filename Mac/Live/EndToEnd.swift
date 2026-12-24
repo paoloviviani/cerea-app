@@ -104,6 +104,20 @@ private struct Walk {
             + "connection \(store.connection), \(store.transcript.messages.count) messages, \(keyboardNow)")
     }
 
+    /// Ends a run that hangs, saying what the app was doing: a frozen main thread reaches no limit of its own.
+    private func giveUp(after seconds: Double, _ what: String) {
+        let file = folder.appendingPathComponent("frozen-\(what.replacingOccurrences(of: " ", with: "-")).txt").path
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+            print("e2e: \(what) took more than \(Int(seconds)) s")
+            let sample = Process()
+            sample.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+            sample.arguments = [String(ProcessInfo.processInfo.processIdentifier), "2", "-mayDie", "-file", file]
+            try? sample.run()
+            sample.waitUntilExit()
+            exit(1)
+        }
+    }
+
     /// Who has the keyboard, for a failure.
     private var keyboardNow: String {
         let responder = window?.firstResponder
@@ -940,10 +954,7 @@ extension Walk {
     /// quit while connected.
     func thisComputer(server: String, data: String) async throws {
         // Every step has its own limit; this is for one that hangs where no limit reaches.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 300) {
-            print("e2e: this computer took more than 300 s")
-            exit(1)
-        }
+        giveUp(after: 300, "this computer")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSApp.setActivationPolicy(.regular)
         await pause(2)
@@ -1114,10 +1125,7 @@ extension Walk {
     /// a chat and back, rename and delete.
     func agentSessions(server: String) async throws {
         // Every step has its own limit; this is for one that hangs where no limit reaches.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 300) {
-            print("e2e: agents took more than 300 s")
-            exit(1)
-        }
+        giveUp(after: 300, "agents")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSApp.setActivationPolicy(.regular)
         await pause(2)
@@ -1226,6 +1234,12 @@ extension Walk {
         try await wait("the chat replies") { idle && replyText.contains("A chat reply.") }
         await pause(1)
         try picture("87-chat")
+        store.confirmingDelete = store.selection
+        try await wait("asked before deleting the chat") { window?.attachedSheet != nil }
+        await pause(1)
+        try picture("87-delete-chat", sheet: true)
+        store.confirmingDelete = nil
+        try await wait("the question about the chat is closed") { window?.attachedSheet == nil }
         store.openSession(ref)
         try await agentsWait("back in the session, as it was") {
             session?.ref == ref && session?.transcript.phase == .ready && sessionTexts(.user) == said

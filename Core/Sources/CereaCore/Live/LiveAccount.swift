@@ -161,6 +161,22 @@ final class Account {
         }
     }
 
+    /// The models and the user's own choice, where they are not known yet. What went wrong, when there
+    /// is no model to use.
+    func readModels() async -> LiveProblem? {
+        var problem: LiveProblem?
+        if models.isEmpty {
+            switch await attempt({ try await self.all { try await self.client.models(cursor: $0) } }) {
+            case .success(let page): models = page
+            case .failure(let error): problem = engine.problem(error)
+            case nil: return .other
+            }
+        }
+        if settings == nil, case .success(let found) = await attempt({ try await self.client.settings() }) { settings = found }
+        changed()
+        return models.isEmpty && defaultModel == nil ? problem : nil
+    }
+
     /// A short list, whole.
     private func all<Item>(_ fetch: (String?) async throws -> Page<Item>) async throws -> [Item] {
         var out: [Item] = [], cursor: String?

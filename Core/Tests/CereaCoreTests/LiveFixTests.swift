@@ -75,6 +75,19 @@ final class SendFixTests: LiveFixCase {
         XCTAssertTrue(engine.state.transcript.messages.allSatisfy { !notSent($0) && $0.branchIndex == nil })
     }
 
+    /// Written just after signing in, before the models were read.
+    func testAMessageSentBeforeTheModelsAreKnownWaitsForThem() async throws {
+        let gate = await held("models") { self.engine.submitServer(self.fake.issuer) }
+        defer { gate.signal() }
+        await until { $0.phase == .signedIn && $0.sidebar.phase == .loaded }
+        XCTAssertTrue(engine.state.composer.models.isEmpty)
+        engine.open(nil)
+        XCTAssertTrue(engine.send("first"))
+        await until { !$0.composer.streaming && Self.texts($0) == ["first", "Hello world."] }
+        XCTAssertNil(engine.state.notice)
+        XCTAssertEqual(engine.state.composer.modelID, "m1")
+    }
+
     /// B1: and the same for the first message of a new chat.
     func testAFailedFirstMessageDoesNotBlockTheNewChat() async throws {
         await signIn()

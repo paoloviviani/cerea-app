@@ -444,6 +444,10 @@ extension Account {
 
     /// The new chat on the server, with the choices made for it. Nil when it is made.
     private func make(_ chat: Chat) async -> LiveProblem? {
+        // Written before the choices were read, just after signing in: with the user's own model, not a guess.
+        if draftModel == nil || !models.isEmpty, models.isEmpty || settings == nil {
+            if let problem = await readModels() { return problem }
+        }
         guard let model = defaultModel else {
             engine.show(.model, .other)
             return .other
