@@ -33,7 +33,8 @@ struct GitView: View {
                 if let problem = model.problem { failure(problem) }
                 list(model)
                 Divider()
-                commitBox(model)
+                // A view of its own: typing the message redraws only it.
+                CommitBox(model: model)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -156,7 +157,7 @@ struct GitView: View {
     private func row(_ model: GitModel, _ change: CodeGitState.Change, staged: Bool) -> some View {
         let key = GitModel.diffKey(change.path, staged: staged)
         let conflicted = change.conflicted == true
-        let letter = conflicted ? "U" : (staged ? change.staged : change.unstaged) ?? ""
+        let letter = conflicted ? "U" : CodeGitState.letter(staged ? change.staged : change.unstaged)
         let name = change.origPath.map { PlainText.visible($0) + " → " + PlainText.visible(change.path) }
             ?? PlainText.visible(change.path)
         return HStack(spacing: 8) {
@@ -169,6 +170,7 @@ struct GitView: View {
                         .rotationEffect(.degrees(open.contains(key) ? 90 : 0)).frame(width: 10)
                     Text(verbatim: letter).textFont(11, .semibold, design: .monospaced)
                         .foregroundStyle(conflicted || letter == "D" ? Color.danger : .warn).frame(width: 12)
+                        .accessibilityLabel(word(conflicted ? nil : staged ? change.staged : change.unstaged))
                     Text(verbatim: name).textFont(12).lineLimit(1).truncationMode(.head)
                     if conflicted { Text(L("Conflict")).textFont(10).foregroundStyle(Color.danger) }
                     Spacer(minLength: 4)
@@ -199,7 +201,7 @@ struct GitView: View {
             } else if found.before == nil && found.after == nil {
                 words(found.reason.map { PlainText.visible($0) } ?? L("Not shown: it may hold secrets."))
             } else {
-                let hunks = DiffHunks.hunks(old: found.before ?? "", new: found.after ?? "")
+                let hunks = model.hunks[GitModel.diffKey(change.path, staged: staged)] ?? []
                 if hunks.isEmpty {
                     words(L("No differences"))
                 } else {
@@ -211,12 +213,31 @@ struct GitView: View {
         }
     }
 
+    private func word(_ change: String?) -> String {
+        switch change {
+        case "added": L("Added")
+        case "modified": L("Modified")
+        case "deleted": L("Deleted")
+        case "renamed": L("Renamed")
+        case "copied": L("Copied")
+        case "type_changed": L("Type changed")
+        case "untracked": L("Untracked")
+        case nil: L("Conflict")
+        default: L("Modified")
+        }
+    }
+
     private func words(_ text: String) -> some View {
         Text(verbatim: text).textFont(12).foregroundStyle(Color.inkMuted)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 6)
     }
 
-    private func commitBox(_ model: GitModel) -> some View {
+}
+
+private struct CommitBox: View {
+    let model: GitModel
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             TextField(L("Commit message"), text: Binding(get: { model.message }, set: { model.message = $0 }), axis: .vertical)
                 .lineLimit(2...6).textFieldStyle(.roundedBorder)

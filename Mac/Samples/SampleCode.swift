@@ -52,8 +52,8 @@ enum SampleCode {
             ["path": "src/cart.ts", "line": 12, "text": "// total() is computed in checkout.ts"],
         ]]),
         "workspaces/git": json(["branch": "discount-codes", "changes": [
-            ["path": "src/checkout.ts", "unstaged": "M"], ["path": "test/checkout.test.ts", "staged": "A"],
-            ["path": "docs/codes.md", "origPath": "docs/coupons.md", "staged": "R"],
+            ["path": "src/checkout.ts", "unstaged": "modified"], ["path": "test/checkout.test.ts", "staged": "added"],
+            ["path": "docs/codes.md", "origPath": "docs/coupons.md", "staged": "renamed"],
         ]]),
         "workspaces/git/branches": json(["current": "discount-codes", "branches": [
             ["name": "discount-codes", "current": true], ["name": "main"],

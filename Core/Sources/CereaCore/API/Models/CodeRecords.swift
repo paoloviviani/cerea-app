@@ -102,7 +102,8 @@ public struct CodeGitState: Decodable, Sendable {
     public struct Change: Decodable, Hashable, Sendable, Identifiable {
         public var path: String
         public var origPath: String?
-        /// The status letter in the index, nil when nothing is staged.
+        /// What happened, as a word: `added`, `modified`, `deleted`, `renamed`, `copied`,
+        /// `type_changed` or `untracked`. `staged` is nil when nothing is staged.
         public var staged: String?
         public var unstaged: String?
         public var conflicted: Bool?
@@ -114,6 +115,20 @@ public struct CodeGitState: Decodable, Sendable {
             self.conflicted = conflicted
         }
     }
+    /// The letter git uses for a word of `Change`; one that is new shows as modified.
+    public static func letter(_ word: String?) -> String {
+        switch word {
+        case "added": "A"
+        case "deleted": "D"
+        case "renamed": "R"
+        case "copied": "C"
+        case "type_changed": "T"
+        case "untracked": "?"
+        case nil: ""
+        default: "M"
+        }
+    }
+
     public var branch: String?
     public var detached: Bool?
     public var head: String?

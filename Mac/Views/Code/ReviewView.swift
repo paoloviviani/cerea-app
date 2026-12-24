@@ -139,6 +139,8 @@ struct ReviewView: View {
         case .binary?: note(L("A binary file: there is no text to show."), symbol: "info.circle")
         case .large?: note(L("Too large to show."), symbol: "info.circle")
         case .protected?: note(L("Not shown: it may hold secrets."), symbol: "lock")
+        case nil where !model.ready(file):
+            ProgressView().controlSize(.small).padding(8)
         case nil:
             let reverted = model.reverted(file)
             let ref = session.ref
