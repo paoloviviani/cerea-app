@@ -3,7 +3,7 @@ import XCTest
 @testable import CereaCore
 
 /// Faults found in review of the chat.
-final class ChatFixTests: XCTestCase {
+final class ReviewedChatTests: XCTestCase {
     func testASearchResultIsReadOnce() {
         let found = "1. A page\nhttps://example.com/once\nWords."
         let before = ToolResults.reads
