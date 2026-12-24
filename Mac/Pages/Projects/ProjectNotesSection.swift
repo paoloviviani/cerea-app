@@ -4,6 +4,8 @@ import SwiftUI
 /// Notes every chat of the project reads.
 struct ProjectNotesSection: View {
     @Bindable var model: ProjectNotesModel
+    /// The server takes notes from this user.
+    let canAdd: Bool
     let openChat: (String) -> Void
     @State private var deleting: ProjectNote? = nil
 
@@ -19,7 +21,8 @@ struct ProjectNotesSection: View {
                 }
             case .loaded:
                 if model.items.isEmpty {
-                    Text(L("No project notes yet. Add one, or ask the assistant to remember something."))
+                    Text(canAdd ? L("No project notes yet. Add one, or ask the assistant to remember something.")
+                             : L("No project notes yet."))
                         .textFont(12).foregroundStyle(Color.inkFaint)
                 }
                 if !model.omitted.isEmpty {
@@ -27,7 +30,7 @@ struct ProjectNotesSection: View {
                         .textFont(12).foregroundStyle(Color.warn)
                 }
                 ForEach(model.items) { row($0) }
-                if !model.full { adding }
+                if canAdd && !model.full { adding }
             }
         }
         .task { await model.load() }

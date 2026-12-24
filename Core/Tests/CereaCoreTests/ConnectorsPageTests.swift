@@ -50,8 +50,27 @@ final class ConnectorsPageTests: APITestCase {
         try await super.setUp()
         server = FakeConnectors()
         routes { [server] in server.handle($0) }
-        page = ConnectorsPageModel(PageContext(client: client, engine: nil), pacing: TestPacing().pacing)
+        page = ConnectorsPageModel(context(revision: 2, features: ["localConnectors": true]),
+                                   pacing: TestPacing().pacing)
         await page.load()
+    }
+
+    private func context(revision: Int, features: [String: Bool]) -> PageContext {
+        let context = PageContext(client: client, engine: nil)
+        context.revision = revision
+        context.features = features
+        return context
+    }
+
+    func testComputersShowOnlyWhereTheServerOffersThem() async {
+        for (revision, features) in [(1, ["localConnectors": true]), (2, [:])] {
+            let page = ConnectorsPageModel(context(revision: revision, features: features))
+            await page.load()
+            XCTAssertTrue(page.computers.isEmpty)
+            XCTAssertFalse(page.computersOffered)
+            XCTAssertFalse(page.canAddComputer)
+        }
+        XCTAssertTrue(page.computersOffered)
     }
 
     private func until(_ done: () -> Bool) async {

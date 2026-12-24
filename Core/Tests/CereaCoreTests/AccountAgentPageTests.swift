@@ -63,9 +63,50 @@ final class AccountAgentPageTests: APITestCase {
         form.value.modelID = "judge"
         await page.save()
         let body = try XCTUnwrap(server.sent.first { $0.hasPrefix("PATCH /agents/auto-approval") })
-        XCTAssertTrue(body.contains(#""instructions":"""#), body)
+        XCTAssertFalse(body.contains("instructions"), body)
         form.value.instructions = "Never <<< that"
         XCTAssertEqual(form.value.marker, "<<<")
+    }
+
+    func testSavingApprovalSendsOnlyWhatChanged() async throws {
+        let page = AgentSettingsPageModel(context)
+        await page.load()
+        let form = try XCTUnwrap(page.form)
+        form.value.threshold = AutoApprovalDraft.threshold(typed: " 0,9 ")
+        form.value.perClass["web"] = "you"
+        await page.save()
+        let body = try XCTUnwrap(server.sent.first { $0.hasPrefix("PATCH /agents/auto-approval") })
+        let json = String(body.dropFirst("PATCH /agents/auto-approval ".count))
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        XCTAssertEqual(sent.keys.sorted(), ["perClass", "threshold"])
+        XCTAssertEqual(sent["perClass"] as? [String: String], ["web": "you"])
+        XCTAssertEqual(AutoApprovalDraft.threshold(typed: "high"), 0)
+    }
+
+    func testAnEditKeepsWhatChangedElsewhere() {
+        var old = AutoApprovalDraft(), new = AutoApprovalDraft()
+        new.enabled = true
+        new.perClass["web"] = "you"
+        var typed = old
+        typed.threshold = 0.9
+        typed.follow(new, from: old)
+        XCTAssertEqual(typed.threshold, 0.9)
+        XCTAssertTrue(typed.enabled)
+        XCTAssertEqual(typed.perClass["web"], "you")
+    }
+
+    func testAFailedOlderPageKeepsTheLog() async {
+        let page = AgentSettingsPageModel(context)
+        await page.readLog()
+        routes { _ in .json(#"{"code":"internal","detail":"Later."}"#, status: 500) }
+        await page.readLog(more: true)
+        XCTAssertEqual(page.logPhase, .loaded)
+        XCTAssertEqual(page.log.map(\.id), ["r1"])
+        XCTAssertNotNil(page.logMoreProblem)
+        routes { [server] in server.handle($0) }
+        await page.readLog(more: true)
+        XCTAssertEqual(page.log.map(\.id), ["r1", "r2"])
+        XCTAssertNil(page.logMoreProblem)
     }
 
     func testARefusedConnectorChoiceGoesBack() async {

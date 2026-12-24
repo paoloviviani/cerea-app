@@ -26,6 +26,9 @@ public final class AgentSettingsPageModel {
     public private(set) var log: [ReviewLogEntry] = []
     public private(set) var logPhase = ListPhase.loading
     public private(set) var logCursor: String?
+    public private(set) var logReadingMore = false
+    /// Why older entries did not come. What is listed stays.
+    public private(set) var logMoreProblem: LiveProblem?
     public private(set) var logComputers: [String: String] = [:]
     public var logComputer = ""
     public var logOutcome = ""
@@ -55,7 +58,7 @@ public final class AgentSettingsPageModel {
         needsSignIn = false
         if saves != approvalSaves { return }
         approval = found
-        if let form { form.reload(AutoApprovalDraft(found)) }
+        if let form { form.reload(AutoApprovalDraft(found)) { $0.follow($1, from: $2) } }
         else { form = ResourceForm(context, AutoApprovalDraft(found)) }
         phase = .loaded
     }
@@ -99,8 +102,9 @@ public final class AgentSettingsPageModel {
     public func save() async {
         guard let form, form.value.valid else { return }
         let client = context.client
+        let saved = form.saved
         await form.save { draft in
-            let now = try await self.guarded { try await client.setAutoApproval(draft) }
+            let now = try await self.guarded { try await client.setAutoApproval(draft, since: saved) }
             self.approvalSaves += 1
             self.approval = now
             return AutoApprovalDraft(now)
@@ -154,7 +158,7 @@ public final class AgentSettingsPageModel {
     // MARK: The reviewer's log
 
     public func readLog(more: Bool = false) async {
-        if more, logCursor == nil { return }
+        if more, logCursor == nil || logReadingMore { return }
         logRead += 1
         let read = logRead, client = context.client
         let computer = logComputer.isEmpty ? nil : logComputer
@@ -162,17 +166,20 @@ public final class AgentSettingsPageModel {
         let kind = logKind.isEmpty ? nil : logKind
         let cursor = more ? logCursor : nil
         if !more { logPhase = .loading; log = []; logCursor = nil }
+        logReadingMore = more
+        logMoreProblem = nil
         let answer = await context.attempt {
             try await self.guarded { try await client.reviewLog(computer: computer, outcome: outcome, kind: kind, cursor: cursor) }
         }
         guard read == logRead else { return }
+        logReadingMore = false
         switch answer {
         case .success(let page):
             log += page.items
             logCursor = page.nextCursor
             logPhase = .loaded
             for entry in page.items { logComputers[entry.computerId] = entry.computerName ?? entry.computerId }
-        case .failure(let problem): logPhase = .failed(problem)
+        case .failure(let problem): if more { logMoreProblem = problem } else { logPhase = .failed(problem) }
         case nil: break
         }
     }

@@ -86,7 +86,11 @@ private struct ProjectContent: View {
 
     private var subtitle: String? {
         guard let detail = model.detail else { return nil }
-        if !model.owner { return L("This project is shared with you. Only the owner changes its settings; you can add files and notes.") }
+        if !model.owner {
+            return model.canAddFiles && model.canAddNotes
+                ? L("This project is shared with you. Only the owner changes its settings; you can add files and notes.")
+                : L("This project is shared with you. Only the owner changes its settings.")
+        }
         let text = detail.description ?? ""
         return text.isEmpty ? nil : text
     }

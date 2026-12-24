@@ -35,6 +35,13 @@ public final class ConnectorsPageModel {
         self.context = context; self.pacing = pacing
     }
 
+    /// The computers' own section, and whether another computer can be added to it.
+    public var computersOffered: Bool { context.revision >= 2 && (canAddComputer || !computers.isEmpty) }
+    public var canAddComputer: Bool { context.revision >= 2 && context.has("localConnectors") }
+    private var mayHaveComputers: Bool {
+        context.revision >= 2 && ["localConnectors", "browser", "agents"].contains(where: context.has)
+    }
+
     public func load() async {
         reads += 1
         let read = reads
@@ -57,7 +64,8 @@ public final class ConnectorsPageModel {
             case .failure(let problem): if phase != .loaded { phase = .failed(problem) }
             }
         }
-        if let answer = await context.attempt({ try await context.all { try await client.computerListings(cursor: $0) } }),
+        if mayHaveComputers,
+           let answer = await context.attempt({ try await context.all { try await client.computerListings(cursor: $0) } }),
            read == reads {
             switch answer {
             case .success(let found): computers = found

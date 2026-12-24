@@ -4,6 +4,8 @@ import SwiftUI
 /// The project's own files: searched by its chats, or pinned to be read in full.
 struct ProjectFilesSection: View {
     let model: ProjectFilesModel
+    /// The server takes files from this user.
+    let canAdd: Bool
     let openChat: (String) -> Void
     @State private var removing: ProjectFile? = nil
 
@@ -19,14 +21,10 @@ struct ProjectFilesSection: View {
                 }
             case .loaded:
                 usage
-                AddFiles(adder: model.adder, add: { model.add($0) }) {
-                    if model.items.isEmpty && model.adder.items.isEmpty {
-                        Text(L("No files yet. Drop files here or add them. Chats in this project search them."))
-                            .textFont(12).foregroundStyle(Color.inkFaint)
-                            .frame(maxWidth: .infinity).padding(.vertical, 18)
-                            .card(radius: Radius.md)
-                    }
-                    ForEach(model.items) { row($0) }
+                if canAdd {
+                    AddFiles(adder: model.adder, add: { model.add($0) }) { list }
+                } else {
+                    list
                 }
             }
         }
@@ -39,6 +37,17 @@ struct ProjectFilesSection: View {
         } message: { file in
             Text(L("“\(file.name)” stops being searched, and the chats here stop reading it if it is pinned."))
         }
+    }
+
+    @ViewBuilder private var list: some View {
+        if model.items.isEmpty && model.adder.items.isEmpty {
+            Text(canAdd ? L("No files yet. Drop files here or add them. Chats in this project search them.")
+                     : L("No files yet."))
+                .textFont(12).foregroundStyle(Color.inkFaint)
+                .frame(maxWidth: .infinity).padding(.vertical, 18)
+                .card(radius: Radius.md)
+        }
+        ForEach(model.items) { row($0) }
     }
 
     private var note: String {

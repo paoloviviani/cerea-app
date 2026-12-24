@@ -91,6 +91,28 @@ final class ProjectsTests: EngineTestCase {
         XCTAssertEqual(model.draft.name, "Grant 2027")
     }
 
+    func testOnlyWhatTheServerTakesIsOffered() async throws {
+        project.set("permissions", ["change": false, "addNotes": true])
+        let model = ProjectModel(await context(), id: "p1")
+        await model.load()
+        XCTAssertTrue(model.canAddNotes)
+        XCTAssertFalse(model.canAddFiles)
+    }
+
+    func testOnlyOwnedProjectsAreChosenAndCounted() async throws {
+        let model = ProjectsModel(await context())
+        await model.load()
+        let own = model.list.items[0]
+        var shared = own
+        shared.id = "p2"; shared.role = "member"
+        model.list.items = [own, shared]
+        model.pick(own, range: false)
+        model.pick(shared, range: false)
+        model.pick(shared, range: true)
+        XCTAssertEqual(model.chosen.map(\.id), ["p1"])
+        XCTAssertEqual(model.picked.count, 1)
+    }
+
     func testAnOldServerOffersTheNameAndTheChatsOnly() async throws {
         let model = ProjectModel(await context(revision: 1), id: "p1")
         await model.load()

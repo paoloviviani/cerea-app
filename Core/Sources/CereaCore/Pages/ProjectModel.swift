@@ -46,6 +46,8 @@ public final class ProjectModel {
     public var owner: Bool { detail?.permissions?.change == true }
     public var canShare: Bool { detail?.permissions?.share == true }
     public var canDelete: Bool { detail?.permissions?.delete == true }
+    public var canAddFiles: Bool { detail?.permissions?.addFiles == true }
+    public var canAddNotes: Bool { detail?.permissions?.addNotes == true }
     public var dirty: Bool { draft != saved }
     public var hasKnowledge: Bool { context.has("knowledge") }
     public var hasNotes: Bool { context.has("memory") }

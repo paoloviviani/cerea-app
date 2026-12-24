@@ -29,6 +29,16 @@ public final class ProjectsModel {
     /// Only the owner deletes.
     public func owned(_ project: Project) -> Bool { project.role != "member" }
 
+    /// Those chosen that can be deleted, in the order shown: what the bar counts.
+    public var chosen: [Project] { list.items.filter { picked.contains($0.id) && owned($0) } }
+
+    /// ⌘-click or ⇧-click. Only the user's own projects are chosen.
+    public func pick(_ project: Project, range: Bool) {
+        guard owned(project) else { return }
+        if range { picked.extend(to: project.id, in: list.items.filter(owned).map(\.id)) }
+        else { picked.toggle(project.id) }
+    }
+
     public func load() async { await list.load() }
 
     public func readPastModels() async {

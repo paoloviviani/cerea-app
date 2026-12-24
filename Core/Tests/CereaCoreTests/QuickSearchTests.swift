@@ -27,8 +27,12 @@ final class QuickSearchTests: XCTestCase {
     }
 
     func testTheArrowsStopAtTheEnds() {
-        XCTAssertEqual(QuickSearch.step(0, by: -1, count: 3), 0)
-        XCTAssertEqual(QuickSearch.step(2, by: 1, count: 3), 2)
-        XCTAssertEqual(QuickSearch.step(0, by: 1, count: 0), 0)
+        XCTAssertEqual(QuickSearch.step("a", by: -1, in: ["a", "b", "c"]), "a")
+        XCTAssertEqual(QuickSearch.step("c", by: 1, in: ["a", "b", "c"]), "c")
+        XCTAssertEqual(QuickSearch.step(nil, by: 1, in: ["a", "b", "c"]), "b")
+        XCTAssertNil(QuickSearch.step("a", by: 1, in: []))
+        // Rows that arrive above keep the choice on its row.
+        XCTAssertEqual(QuickSearch.current("b", in: ["new", "a", "b"]), "b")
+        XCTAssertEqual(QuickSearch.current("gone", in: ["a"]), "a")
     }
 }

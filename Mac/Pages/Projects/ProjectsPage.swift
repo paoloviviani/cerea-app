@@ -37,7 +37,7 @@ private struct ProjectsList: View {
             }
         } content: {
             VStack(alignment: .leading, spacing: 10) {
-                if !model.picked.isEmpty { selectionBar }
+                if !model.chosen.isEmpty { selectionBar }
                 ProblemLine(problem: model.problem)
                 ListStates(phase: model.list.phase, empty: model.list.items.isEmpty && !model.list.hasMore,
                            nothing: L("No projects yet. Give a group of chats the same instructions and files."),
@@ -59,15 +59,13 @@ private struct ProjectsList: View {
         .onExitCommand { model.picked.clear() }
     }
 
-    private var chosen: [Project] { model.list.items.filter { model.picked.contains($0.id) && model.owned($0) } }
-
     private var selectionBar: some View {
         HStack(spacing: 10) {
-            Text(L("\(String(model.picked.count)) selected")).textFont(12, .medium)
+            Text(L("\(String(model.chosen.count)) selected")).textFont(12, .medium)
             Spacer(minLength: 4)
             if model.busy { ProgressView().controlSize(.small) }
-            Button(L("Delete…"), role: .destructive) { deleting = chosen }
-                .buttonStyle(AppButtonStyle(kind: .deny)).disabled(model.busy || chosen.isEmpty)
+            Button(L("Delete…"), role: .destructive) { deleting = model.chosen }
+                .buttonStyle(AppButtonStyle(kind: .deny)).disabled(model.busy)
             IconButton(symbol: "xmark", label: L("Clear Selection"), size: 11) { model.picked.clear() }
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
@@ -100,8 +98,8 @@ private struct ProjectsList: View {
         let keys = NSApp.currentEvent?.modifierFlags ?? []
         let selecting = model.canManage && (keys.contains(.command) || keys.contains(.shift) || !model.picked.isEmpty)
         if !selecting { store.page = .project(project.id) }
-        else if keys.contains(.shift) { model.picked.extend(to: project.id, in: model.list.items.map(\.id)) }
-        else { model.picked.toggle(project.id) }
+        else if model.owned(project) { model.pick(project, range: keys.contains(.shift)) }
+        else if model.chosen.isEmpty { store.page = .project(project.id) }
     }
 }
 
