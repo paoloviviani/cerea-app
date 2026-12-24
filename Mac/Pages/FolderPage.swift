@@ -7,7 +7,8 @@ struct FolderPage: View {
     let context: PageContext
     let computer: String
     let folderID: String
-    @State private var tab = FolderTab.sessions
+
+    private var tab: FolderTab { store.code.folderTabs[computer + "/" + folderID] ?? .sessions }
 
     var body: some View {
         let machine = store.agents.computer(computer)
@@ -49,7 +50,7 @@ struct FolderPage: View {
             if let machine, let folder {
                 let tabs = FolderTab.offered(machine, folder)
                 if tabs.count > 1 {
-                    Picker(L("Show"), selection: $tab) {
+                    Picker(L("Show"), selection: Binding(get: { tab }, set: { store.code.folderTabs[computer + "/" + folderID] = $0 })) {
                         ForEach(tabs, id: \.self) { Text(verbatim: $0.title).tag($0) }
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
