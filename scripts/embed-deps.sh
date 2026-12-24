@@ -57,5 +57,6 @@ if [ "$archs" = "$(uname -m)" ]; then
   "$node/bin/node" -e 'let n=0; for (let i=0;i<1e7;i++) n+=i; if (!n) process.exit(1)'
 fi
 
-du -sh "$galopin" "$node" "$app"
+du -sh "$galopin" "$node"
+du -sh "$app"
 echo "embed-deps: $app ($archs) has galopin and Node, and its signature verifies"
