@@ -61,10 +61,12 @@ struct CereaMacApp: App {
 
 final class MacDelegate: NSObject, NSApplicationDelegate {
     nonisolated static let mainWindow = "main"
-    @MainActor static var showMain: () -> Void = {}
+    /// Opens the main window. Set by whatever has SwiftUI's `openWindow`: the menus, which are there
+    /// also when no window is, and the window itself.
+    @MainActor static var openMain: () -> Void = {}
     /// Stops what runs for this computer, before the app quits. Nil: nothing to stop.
     @MainActor static var shutdown: (@MainActor () async -> Void)?
-    /// The app was opened at login, and its window has not been closed yet.
+    /// The app was opened at login, and the user has not asked for its window yet.
     @MainActor static var startingHidden = false
     /// The longest a quit waits for `shutdown`.
     private static let patience: TimeInterval = 10
@@ -79,10 +81,27 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
         guard LoginItem.openedTheApp else { return }
         Self.startingHidden = true
         Self.closeMainWindow()
-        // SwiftUI may order the window in after this.
-        DispatchQueue.main.async { Self.closeMainWindow() }
-        // A window the user asks for later is not to be closed.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { Self.startingHidden = false }
+        // SwiftUI may order the window in at any later moment, more than once on a slow login.
+        Task { @MainActor in
+            let end = Date().addingTimeInterval(10)
+            while Self.startingHidden && Date() < end {
+                Self.closeMainWindow()
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            Self.startingHidden = false
+        }
+    }
+
+    /// The user asks for the main window: it opens, and stays open also just after a login.
+    @MainActor static func showMain() {
+        startingHidden = false
+        openMain()
+    }
+
+    /// A click on the Dock icon, or the app opened again.
+    @MainActor func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if flag { Self.startingHidden = false } else { Self.showMain() }
+        return true
     }
 
     /// At login only the menu bar item shows: the window is closed as soon as there is one.
@@ -90,7 +109,6 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
         guard startingHidden else { return }
         for window in NSApp.windows where window.identifier?.rawValue.hasPrefix(mainWindow) == true && window.isVisible {
             window.close()
-            startingHidden = false
         }
     }
 
@@ -122,7 +140,7 @@ private struct WindowOpener: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         Color.clear.onAppear {
-            MacDelegate.showMain = { openWindow(id: MacDelegate.mainWindow) }
+            MacDelegate.openMain = { openWindow(id: MacDelegate.mainWindow) }
             // Opened at login, and the window came after the app finished launching.
             DispatchQueue.main.async { MacDelegate.closeMainWindow() }
         }
@@ -138,8 +156,8 @@ struct StatusMenu: View {
     private var signedIn: Bool { store.phase == .signedIn }
 
     private func open() {
-        MacDelegate.startingHidden = false
-        openWindow(id: MacDelegate.mainWindow)
+        MacDelegate.openMain = { openWindow(id: MacDelegate.mainWindow) }
+        MacDelegate.showMain()
         NSApp.activate()
     }
 
@@ -183,12 +201,19 @@ struct MacCommands: Commands {
     private var signedIn: Bool { store.phase == .signedIn }
 
     private func show(_ then: () -> Void) {
-        openWindow(id: MacDelegate.mainWindow)      // it may have been closed
+        register()
+        MacDelegate.showMain()      // it may have been closed
         then()
     }
 
+    /// The menus are built also when the app starts without a window: a click on a notification
+    /// can open one from then on.
+    private func register() {
+        MacDelegate.openMain = { openWindow(id: MacDelegate.mainWindow) }
+    }
 
     var body: some Commands {
+        let _ = register()
         SidebarCommands()
         CommandGroup(replacing: .newItem) {
             Button(L("New Chat")) { show { store.newChat() } }.keyboardShortcut("n").disabled(!signedIn)

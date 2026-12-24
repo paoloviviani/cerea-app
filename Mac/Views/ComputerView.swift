@@ -10,6 +10,7 @@ struct ComputerSettingsView: View {
     @State private var confirmingTakeOver = false
     @State private var confirmingDisconnect = false
     @State private var dropping = false
+    @State private var connectorsFileFailed = false
 
     private var computer: ComputerState { store.computer }
     private var actions: (any ComputerActions)? { store.computerActions }
@@ -24,9 +25,15 @@ struct ComputerSettingsView: View {
         store.phase != .signedIn && store.account.name.isEmpty && !connected && computer.phase != .unavailable
     }
 
+    /// The first look ended without the server. The state's row says so and offers the way on, so there
+    /// is no message above it that could be dismissed.
+    private var checkedOffline: Bool {
+        computer.phase == .checking && computer.problem == .offline && !needsSignIn
+    }
+
     var body: some View {
         Form {
-            if let problem = computer.problem { problemSection(problem) }
+            if let problem = computer.problem, !checkedOffline { problemSection(problem) }
             Section {
                 // One row, whatever the state.
                 VStack(alignment: .leading, spacing: 10) {
@@ -75,6 +82,9 @@ struct ComputerSettingsView: View {
         } message: {
             Text(takeOverWarning)
         }
+        .alert(L("The connectors file couldn't be opened."), isPresented: $connectorsFileFailed) {
+            Button(L("OK"), role: .cancel) {}
+        }
         .confirmationDialog(L("Disconnect this Mac?"), isPresented: $confirmingDisconnect) {
             Button(L("Disconnect"), role: .destructive) { actions?.disconnect() }
         } message: {
@@ -85,7 +95,9 @@ struct ComputerSettingsView: View {
     }
 
     private var takeOverWarning: String {
-        if case .notConnected(let existing?) = computer.phase, existing.codingAgents {
+        var codingAgents = computer.codingAgents
+        if case .notConnected(let existing?) = computer.phase { codingAgents = existing.codingAgents }
+        if codingAgents {
             return L("The other app stops connecting this Mac, and Cerea does it from here. Your coding agents keep working.")
         }
         return L("The other app stops connecting this Mac, and Cerea does it from here.")
@@ -96,11 +108,19 @@ struct ComputerSettingsView: View {
     @ViewBuilder private var header: some View {
         switch computer.phase {
         case .checking:
-            waiting(L("Checking this Mac…"))
+            if checkedOffline {
+                let words = ComputerWords.problem(.offline)
+                title(words.title, symbol: "exclamationmark.triangle")
+                explanation(words.detail)
+                Button(L("Try Again")) { actions?.dismissProblem(); actions?.refresh() }
+                    .buttonStyle(AppButtonStyle(kind: .primary))
+            } else {
+                waiting(L("Checking this Mac…"))
+            }
         case .unavailable:
             title(L("This Mac can't be connected with this copy of Cerea"), symbol: "exclamationmark.triangle")
             explanation(L("A part it needs is missing. Download the latest release of Cerea."))
-            Link(L("Source code and updates"), destination: store.about.project).textFont(13)
+            Link(L("Get Cerea"), destination: store.about.project).textFont(13)
         case .notAllowed:
             title(L("Connecting a computer isn't available to you"), symbol: "lock")
             explanation(L("Your server doesn't offer it. Ask whoever runs your server: it may need a newer version of Cerea."))
@@ -159,7 +179,7 @@ struct ComputerSettingsView: View {
         }
         switch run {
         case .heldByAnother:
-            explanation(L("Another app or a command in Terminal is connecting this Mac. Quit it, then press Start."))
+            explanation(L("Something else on this Mac holds this connection, such as the Cerea desktop app or a command in Terminal."))
         case .failed(let line):
             explanation(L("The connection kept stopping. Press Start to try again. Its last message:"))
             if !line.isEmpty {
@@ -176,8 +196,12 @@ struct ComputerSettingsView: View {
         if computer.codingAgents { explanation(L("This Mac also runs coding agents.")) }
         Flow(spacing: 8) {
             switch run {
-            case .off, .failed, .heldByAnother:
+            case .off, .failed:
                 Button(L("Start")) { actions?.start() }.buttonStyle(AppButtonStyle(kind: .primary))
+            case .heldByAnother:
+                Button(L("Stop It and Use It Here")) { confirmingTakeOver = true }
+                    .buttonStyle(AppButtonStyle(kind: .primary))
+                Button(L("Try Again")) { actions?.start() }.buttonStyle(AppButtonStyle())
             case .starting, .running:
                 Button(L("Stop")) { actions?.stop() }.buttonStyle(AppButtonStyle())
             }
@@ -269,7 +293,9 @@ struct ComputerSettingsView: View {
         } header: {
             Text(L("Shared folders"))
         } footer: {
-            Text(L("Chats can read these folders. Turn on Allow changes to let them edit the files too."))
+            Text(computer.foldersOn || computer.folders.isEmpty
+                 ? L("Chats can read these folders. Turn on Allow changes to let them edit the files too.")
+                 : L("Chats don't use these folders now. Turn on Use shared folders in chats to use them."))
         }
     }
 
@@ -364,6 +390,10 @@ struct ComputerSettingsView: View {
                     .accessibilityLabel(L("Sign in to \(connector.name)"))
                     .disabled(connector.changing)
             }
+            if connector.status == .signingIn {
+                Button(L("Cancel")) { actions?.cancelConnectorSignIn(connector.id) }.buttonStyle(AppButtonStyle())
+                    .accessibilityLabel(L("Cancel the sign-in to \(connector.name)"))
+            }
             ProgressView().controlSize(.small)
                 .opacity(connector.changing || connector.status == .signingIn ? 1 : 0)
                 .accessibilityHidden(true)
@@ -393,7 +423,11 @@ struct ComputerSettingsView: View {
 
     /// The user's editor for this kind of file, or TextEdit when none is set.
     private func editConnectors() {
-        guard let path = actions?.connectorsFile() else { return }
+        guard let actions else { return }
+        guard let path = actions.connectorsFile() else {
+            connectorsFileFailed = true
+            return
+        }
         let url = URL(fileURLWithPath: path)
         let workspace = NSWorkspace.shared
         if workspace.urlForApplication(toOpen: url) != nil {

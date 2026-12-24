@@ -42,8 +42,13 @@ extension Samples {
         agents.codingAgents = true
         var busy = computerState(.notConnected(existing: nil))
         busy.busy = true
+        var foldersOff = computerState(.connected(.running(online: true)))
+        foldersOff.foldersOn = false
+        var connectorSigningIn = computerState(.connected(.running(online: true)))
+        connectorSigningIn.connectors[1].status = .signingIn
         return [
             ("checking", computerState(.checking)),
+            ("checking-offline", computerState(.checking, problem: .offline)),
             ("unavailable", computerState(.unavailable)),
             ("not-allowed", computerState(.notAllowed)),
             ("not-connected", computerState(.notConnected(existing: nil))),
@@ -61,6 +66,10 @@ extension Samples {
             ("coding-agents", agents),
             ("offline", computerState(.connected(.running(online: false)), problem: .offline)),
             ("sign-in-again", computerState(.connected(.running(online: true)), problem: .signInAgain)),
+            ("removed", computerState(.notConnected(existing: nil), problem: .removed)),
+            ("other-account", computerState(.notConnected(existing: nil), problem: .otherAccount)),
+            ("folders-off", foldersOff),
+            ("connector-signing-in", connectorSigningIn),
             ("pairing-failed", computerState(.notConnected(existing: nil), problem: .pairingFailed("The sign-in was not completed."))),
         ]
     }
@@ -95,6 +104,10 @@ extension SampleDriver: ComputerActions {
 
     func signInConnector(_ id: String) {
         if let i = store.computer.connectors.firstIndex(where: { $0.id == id }) { store.computer.connectors[i].status = .ready }
+    }
+
+    func cancelConnectorSignIn(_ id: String) {
+        if let i = store.computer.connectors.firstIndex(where: { $0.id == id }) { store.computer.connectors[i].status = .signInNeeded }
     }
 
     func connectorsFile() -> String? { nil }

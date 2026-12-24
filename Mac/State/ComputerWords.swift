@@ -29,8 +29,33 @@ enum ComputerWords {
     }
 
     /// Words from elsewhere, without the name of the program inside. The log keeps them as they are.
+    /// Paths and addresses (words with a "/") stay as they are, or they would point nowhere.
     static func plain(_ text: String) -> String {
-        text.replacingOccurrences(of: "galopin", with: L("connection"), options: .caseInsensitive)
+        var out = ""
+        var done = text.startIndex
+        while let found = text.range(of: "galopin", options: .caseInsensitive, range: done..<text.endIndex) {
+            out += text[done..<found.lowerBound]
+            done = found.upperBound
+            let head = text[..<found.lowerBound]
+            let start = head.lastIndex(where: \.isWhitespace).map { text.index(after: $0) } ?? text.startIndex
+            let end = text[found.upperBound...].firstIndex(where: \.isWhitespace) ?? text.endIndex
+            if text[start..<end].contains("/") {
+                out += text[found]
+                continue
+            }
+            // What is said before it, without an opening quote or bracket.
+            var before = head
+            while let last = before.last, " \t\"'(“‘".contains(last) { before = before.dropLast() }
+            let previous = before.split(whereSeparator: \.isWhitespace).last?.lowercased() ?? ""
+            if ["a", "an", "the", "this", "that", "another", "no", "its", "your", "each", "any", "one"].contains(previous) {
+                out += L("connection")
+            } else if before.last.map({ ".!?\n".contains($0) }) ?? true {
+                out += L("The connection")
+            } else {
+                out += L("the connection")
+            }
+        }
+        return out + text[done...]
     }
 
     /// What went wrong, and what to do about it.
@@ -45,6 +70,12 @@ enum ComputerWords {
             (L("This Mac couldn't be connected."), words(why, or: L("Try again.")))
         case .takeOverFailed(let why):
             (L("The existing connection couldn't be used."), words(why, or: L("Quit the other app, then try again.")))
+        case .removed:
+            (L("This Mac was removed from your server."),
+             L("Connect it again to use its folders and connectors in chats."))
+        case .otherAccount:
+            (L("That connection belongs to another account."),
+             L("Connect this Mac to make one for your account."))
         case .folder(let why):
             (L("The folder couldn't be changed."), words(why, or: L("Try again.")))
         case .connector(let why):

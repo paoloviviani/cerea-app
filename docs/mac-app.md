@@ -30,14 +30,16 @@ separate target.
 Settings, "This Computer" connects the Mac so that chats can use its shared folders and connectors. The screen
 draws `ComputerState` (Core/Sources/CereaCore/Computer) and calls `ComputerActions`; the app adds `ComputerHost`
 (`Mac/Live/ComputerHost.swift`: shutdown, sleep, wake, network). The engine is made in `LiveDriver.startComputer`.
-- Closing the window keeps the app and the connection running. Quitting waits up to 5 seconds for them to stop.
+- Closing the window keeps the app and the connection running. Quitting waits up to 10 seconds for them to stop.
 - The menu bar item shows the state, starts and stops, and opens the screen.
 - "Start Cerea when you log in" (General, off by default) uses `SMAppService`. Started that way the app opens no
-  window. Only a real Mac can show that this works: the launch is told apart by its Apple event.
+  window: a main window that appears is closed until the user asks for it (Dock, menus, a notification) or 10
+  seconds have passed. Only a real Mac can show that this works: the launch is told apart by its Apple event.
 - The words on screen never name galopin; the log shows what it wrote.
 
 ## End to end
-The `e2e` job builds the app and Cerea the commit in `scripts/cerea-pin` on the Mac runner, starts it with its stand-ins
+On the Mac runner, the `e2e` job builds the app and the server: Cerea at the commit named in `scripts/cerea-pin`.
+It starts that server with its stand-ins
 (`scripts/real-server/run.mjs`) and runs the debug app with `--e2e` (see `Mac/Live/EndToEnd.swift`), which
 walks through it and pictures its window (artifact `e2e`): sign-in, streaming, failures, a question, an
 artifact, offline, edit, try again, versions, rename, projects, search, an attached file, delete, tool
