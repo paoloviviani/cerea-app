@@ -13,7 +13,7 @@ struct ConnectorFormView: View {
         @Bindable var form = open.form
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: adding ? L("All Connectors") : L("Back")) { close() }
+                ResourceBackButton(title: adding ? L("All Connectors") : L("Back"), asks: form.dirty) { close() }
                 Text(verbatim: adding ? L("Add Connector") : L("Edit Connector")).textFont(17, .semibold)
                 ResourceFormField(title: L("Name"),
                                   problem: form.refused("name") ? L("Choose another name.") : nil) {
@@ -33,7 +33,7 @@ struct ConnectorFormView: View {
                     Toggle(L("Allow apps from this connector"), isOn: $form.value.appsAllowed)
                 }
                 ResourceFormBar(save: adding ? L("Add") : L("Save"),
-                                canSave: form.value.complete(new: adding) && (adding || form.dirty),
+                                canSave: form.value.complete(new: adding, from: open.before) && (adding || form.dirty),
                                 canDiscard: true, saving: form.saving, problem: form.failure,
                                 onSave: { save() }, discard: form.dirty ? L("Discard") : L("Close"),
                                 onDiscard: { close() })
@@ -81,8 +81,12 @@ struct ConnectorFormView: View {
                 TextField(L("Client ID"), text: $form.value.clientID).textFieldStyle(.roundedBorder).labelsHidden()
                     .autocorrectionDisabled()
             }
-            ResourceFormField(title: L("Client secret (if it has one)"),
-                              help: adding ? nil : L("Leave blank to keep the stored one.")) {
+            let secretNeeded = !adding && form.value.secretNeeded(from: open.before)
+            ResourceFormField(title: secretNeeded ? L("Client secret") : L("Client secret (if it has one)"),
+                              help: adding || secretNeeded ? nil : L("Leave blank to keep the stored one."),
+                              problem: secretNeeded
+                                  ? L("Enter the client secret again: a new address or client ID drops the stored one.")
+                                  : nil) {
                 SecureField(L("Client secret"), text: $form.value.clientSecret).textFieldStyle(.roundedBorder).labelsHidden()
             }
         default: EmptyView()

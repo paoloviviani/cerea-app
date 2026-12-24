@@ -26,11 +26,17 @@ public final class AgentSettingsPageModel {
     public private(set) var log: [ReviewLogEntry] = []
     public private(set) var logPhase = ListPhase.loading
     public private(set) var logCursor: String?
+    public private(set) var logReadingMore = false
+    /// Why older entries did not come. What is listed stays.
+    public private(set) var logMoreProblem: LiveProblem?
     public private(set) var logComputers: [String: String] = [:]
     public var logComputer = ""
     public var logOutcome = ""
     public var logKind = ""
     @ObservationIgnored private var logRead = 0
+    /// Raised by each save, so that a read that was on its way then is not taken.
+    @ObservationIgnored private var approvalSaves = 0
+    @ObservationIgnored private var connectorSaves = 0
 
     @ObservationIgnored public let context: PageContext
     public var settings: SettingsStore { context.userSettings }
@@ -47,17 +53,22 @@ public final class AgentSettingsPageModel {
 
     private func read() async throws {
         let client = context.client
+        let saves = approvalSaves
         let found = try await guarded { try await client.autoApproval() }
         needsSignIn = false
+        if saves != approvalSaves { return }
         approval = found
-        if let form { form.reload(AutoApprovalDraft(found)) }
+        if let form { form.reload(AutoApprovalDraft(found)) { $0.follow($1, from: $2) } }
         else { form = ResourceForm(context, AutoApprovalDraft(found)) }
         phase = .loaded
     }
 
     private func readConnectors() async {
         let client = context.client
-        switch await context.attempt({ try await self.guarded { try await client.agentConnectors() } }) {
+        let saves = connectorSaves
+        let answer = await context.attempt { try await self.guarded { try await client.agentConnectors() } }
+        if saves != connectorSaves { return }
+        switch answer {
         case .success(let found): connectors = found; connectorProblem = nil
         case .failure(let problem): connectorProblem = problem
         case nil: break
@@ -80,20 +91,21 @@ public final class AgentSettingsPageModel {
 
     /// Opens the browser for a new sign-in, then reads again.
     public func signInAgain() async {
-        await context.attemptSignedIn({
+        let outcome = await context.attemptSignedIn {
             try await self.read()
             await self.readConnectors()
             if self.logPhase != .loaded { await self.readLog() }
-        }, failed: { problem in
-            if self.phase != .loaded { self.phase = .failed(problem) }
-        })
+        }
+        if case .failed(let problem) = outcome, phase != .loaded { phase = .failed(problem) }
     }
 
     public func save() async {
         guard let form, form.value.valid else { return }
         let client = context.client
+        let saved = form.saved
         await form.save { draft in
-            let now = try await self.guarded { try await client.setAutoApproval(draft) }
+            let now = try await self.guarded { try await client.setAutoApproval(draft, since: saved) }
+            self.approvalSaves += 1
             self.approval = now
             return AutoApprovalDraft(now)
         }
@@ -132,7 +144,9 @@ public final class AgentSettingsPageModel {
     private func sendConnectors(_ before: AgentConnectorChoices,
                                 _ send: @escaping @Sendable (CereaClient) async throws -> Void) async {
         savingConnectors = true
-        defer { savingConnectors = false }
+        // A read that returns while this is on its way, or began before it was taken, is old.
+        connectorSaves += 1
+        defer { connectorSaves += 1; savingConnectors = false }
         connectorProblem = nil
         let client = context.client
         if case .failure(let problem)? = await context.attempt({ try await self.guarded { try await send(client) } }) {
@@ -144,7 +158,7 @@ public final class AgentSettingsPageModel {
     // MARK: The reviewer's log
 
     public func readLog(more: Bool = false) async {
-        if more, logCursor == nil { return }
+        if more, logCursor == nil || logReadingMore { return }
         logRead += 1
         let read = logRead, client = context.client
         let computer = logComputer.isEmpty ? nil : logComputer
@@ -152,17 +166,20 @@ public final class AgentSettingsPageModel {
         let kind = logKind.isEmpty ? nil : logKind
         let cursor = more ? logCursor : nil
         if !more { logPhase = .loading; log = []; logCursor = nil }
+        logReadingMore = more
+        logMoreProblem = nil
         let answer = await context.attempt {
             try await self.guarded { try await client.reviewLog(computer: computer, outcome: outcome, kind: kind, cursor: cursor) }
         }
         guard read == logRead else { return }
+        logReadingMore = false
         switch answer {
         case .success(let page):
             log += page.items
             logCursor = page.nextCursor
             logPhase = .loaded
             for entry in page.items { logComputers[entry.computerId] = entry.computerName ?? entry.computerId }
-        case .failure(let problem): logPhase = .failed(problem)
+        case .failure(let problem): if more { logMoreProblem = problem } else { logPhase = .failed(problem) }
         case nil: break
         }
     }

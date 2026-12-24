@@ -20,21 +20,32 @@ public final class PageContext {
     public internal(set) var schedulesRevision = 0
     @ObservationIgnored public private(set) var closed = false
     @ObservationIgnored weak var engine: ChatEngine?
-    @ObservationIgnored private var kept: SettingsStore?
+    @ObservationIgnored private var keptSettings: SettingsStore?
+    /// See `KeptModels.swift`. Each holds the context: emptied when the account is left.
+    @ObservationIgnored private var models: [String: AnyObject] = [:]
     @ObservationIgnored private var downloads: [String: Task<Void, Never>] = [:]
 
     init(client: CereaClient, engine: ChatEngine?) {
         self.client = client; self.engine = engine
     }
 
-    func close() { closed = true; kept = nil }
+    func close() { closed = true; keptSettings = nil; models = [:] }
+
+    func kept(_ name: String) -> AnyObject? { models[name] }
+    func keep(_ model: AnyObject, as name: String) { if !closed { models[name] = model } }
+    func forget(_ name: String) { models[name] = nil }
 
     /// One for the account, so that every screen shows the same choices.
     public var userSettings: SettingsStore {
-        if let kept { return kept }
+        if let keptSettings { return keptSettings }
         let made = SettingsStore(self)
-        kept = made
+        keptSettings = made
         return made
+    }
+
+    /// The location choice while a change of it is on its way; nil otherwise.
+    var shownLocationMode: String? {
+        keptSettings?.saving("location") == true ? keptSettings?.settings?.locationMode : nil
     }
 
     /// Where the server is, for links to what only its web interface has.
@@ -65,8 +76,10 @@ public final class PageContext {
         engine?.forgetAllChats()
     }
 
-    /// Runs a request. Nil when the account is gone or the task was cancelled: then nothing is shown.
+    /// Runs a request. Nil when the account is gone or the task was cancelled: then nothing is shown,
+    /// and nothing is sent for an account that is gone.
     public func attempt<T: Sendable>(_ body: () async throws -> T) async -> Result<T, LiveProblem>? {
+        guard !closed else { return nil }
         do {
             let value = try await body()
             guard !closed else { return nil }
@@ -83,24 +96,32 @@ public final class PageContext {
         engine?.problem(error) ?? (error as? APIError).map { ChatEngine.problem(of: $0) } ?? .other
     }
 
+    /// How something that may need a recent sign-in ended. `cancelled`: the sign-in was given up or
+    /// the account is gone, and nothing more is to be said.
+    public enum Outcome: Equatable, Sendable { case done, failed(LiveProblem), cancelled }
+
     /// As `attempt`, for what asks for a sign-in of the last days: the browser is opened once and the
-    /// request sent again after it.
-    public func attemptSignedIn(_ body: @escaping @MainActor () async throws -> Void,
-                                failed: @escaping @MainActor (LiveProblem) -> Void) async {
+    /// request sent again after it. Returns once that is over.
+    public func attemptSignedIn(_ body: @escaping @MainActor () async throws -> Void) async -> Outcome {
+        guard !closed else { return .cancelled }
         do {
             try await body()
-            if !closed { engine?.succeeded() }
+            guard !closed else { return .cancelled }
+            engine?.succeeded()
+            return .done
         } catch {
-            guard !closed, !Task.isCancelled, !(error is CancellationError) else { return }
-            if case .reauthRequired(let renewal)? = error as? SignInError, let engine {
-                engine.renew(renewal) { [weak self] in
-                    Task {
-                        guard let self, case .failure(let problem)? = await self.attempt(body) else { return }
-                        failed(problem)
-                    }
-                }
-            } else {
-                failed(problem(error))
+            guard !closed, !Task.isCancelled, !(error is CancellationError) else { return .cancelled }
+            guard case .reauthRequired(let renewal)? = error as? SignInError, let engine else {
+                return .failed(problem(error))
+            }
+            let signedIn = await withCheckedContinuation { waiting in
+                engine.renew(renewal) { waiting.resume(returning: $0) }
+            }
+            guard signedIn else { return .cancelled }
+            switch await attempt(body) {
+            case .success: return .done
+            case .failure(let problem): return .failed(problem)
+            case nil: return .cancelled
             }
         }
     }

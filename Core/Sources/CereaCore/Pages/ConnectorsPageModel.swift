@@ -25,12 +25,21 @@ public final class ConnectorsPageModel {
     @ObservationIgnored private let pacing: Pacing
     @ObservationIgnored private var waits: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var wanted: [String: Bool] = [:]
+    /// The switches the server took, with the number of the latest read at that time.
+    @ObservationIgnored private var confirmed: [String: (on: Bool, during: Int)] = [:]
     @ObservationIgnored private var reads = 0
     /// How long the browser has to come back.
     static let signInLimit: TimeInterval = 300
 
     public init(_ context: PageContext, pacing: Pacing = .real) {
         self.context = context; self.pacing = pacing
+    }
+
+    /// The computers' own section, and whether another computer can be added to it.
+    public var computersOffered: Bool { context.revision >= 2 && (canAddComputer || !computers.isEmpty) }
+    public var canAddComputer: Bool { context.revision >= 2 && context.has("localConnectors") }
+    private var mayHaveComputers: Bool {
+        context.revision >= 2 && ["localConnectors", "browser", "agents"].contains(where: context.has)
     }
 
     public func load() async {
@@ -44,7 +53,9 @@ public final class ConnectorsPageModel {
             case .success(let found):
                 // A switch on its way stays as the user set it.
                 connectors = found.map { item in
-                    guard let on = wanted[item.id] else { return item }
+                    // Also one confirmed while this list was on its way.
+                    let late = confirmed[item.id].flatMap { $0.during >= read ? $0.on : nil }
+                    guard let on = wanted[item.id] ?? late else { return item }
                     var copy = item
                     copy.enabled = on
                     return copy
@@ -53,7 +64,8 @@ public final class ConnectorsPageModel {
             case .failure(let problem): if phase != .loaded { phase = .failed(problem) }
             }
         }
-        if let answer = await context.attempt({ try await context.all { try await client.computerListings(cursor: $0) } }),
+        if mayHaveComputers,
+           let answer = await context.attempt({ try await context.all { try await client.computerListings(cursor: $0) } }),
            read == reads {
             switch answer {
             case .success(let found): computers = found
@@ -87,29 +99,33 @@ public final class ConnectorsPageModel {
 
     private func send(_ id: String, before: Bool) async {
         var held = before
+        var undone = false
         while let on = wanted[id] {
-            var failed: LiveProblem?
-            var renewed = false
-            // Not finished when the sign-in has to be renewed first: the user's choice is sent after it.
-            await context.attemptSignedIn({ [self] in
+            // Returns once a sign-in it asks for is over: the choice is sent after that.
+            let outcome = await context.attemptSignedIn { [context] in
                 _ = try await context.client.setConnector(id, enabled: on)
-                renewed = true
-            }, failed: { failed = $0 })
-            if let failed {
+            }
+            switch outcome {
+            case .done:
+                held = on
+                confirmed[id] = (on, reads)
+                if wanted[id] == on { wanted[id] = nil }
+            case .failed(let problem):
+                // A newer choice is still to be tried: its answer counts.
                 if wanted[id] == on {
                     wanted[id] = nil
-                    if let i = connectors.firstIndex(where: { $0.id == id }) { connectors[i].enabled = held }
-                    problems[id] = failed
+                    problems[id] = problem
+                    undone = true
                 }
-                continue
-            }
-            guard renewed else {
+            case .cancelled:
                 wanted[id] = nil
-                if let i = connectors.firstIndex(where: { $0.id == id }) { connectors[i].enabled = held }
-                return
+                undone = true
             }
-            held = on
-            if wanted[id] == on { wanted[id] = nil }
+        }
+        if undone, let i = connectors.firstIndex(where: { $0.id == id }) {
+            connectors[i].enabled = held
+            // What the server has counts, whatever became of the request.
+            await load()
         }
         context.choicesChanged()
     }
@@ -244,17 +260,14 @@ public final class ConnectorsPageModel {
         busy.insert(id)
         defer { busy.remove(id) }
         dismiss(id)
-        var failed: LiveProblem?
         let client = context.client
-        await context.attemptSignedIn({ [weak self] in
+        let outcome = await context.attemptSignedIn { [weak self] in
             try await action(client)
             await self?.load()
             self?.context.choicesChanged()
-        }, failed: { [weak self] in
-            failed = $0
-            self?.problems[id] = $0
-        })
-        if failed != nil { await load() }
+        }
+        if case .failed(let problem) = outcome { problems[id] = problem }
+        if outcome != .done { await load() }
     }
 
     public func confirm(computer id: String) async { await onComputer(id) { try await $0.confirm(computer: id) } }

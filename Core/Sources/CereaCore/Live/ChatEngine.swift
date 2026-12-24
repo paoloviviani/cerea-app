@@ -38,6 +38,8 @@ public struct LiveEnvironment {
     public var pacing: Pacing = .real
     /// Where this device is, asked only while the user's setting says to share it.
     public var deviceLocation: (@MainActor () async -> DeviceLocation?)? = nil
+    /// The user no longer sends where this device is: what was read of it is dropped.
+    public var forgetLocation: @MainActor () -> Void = {}
 
     public init(directory: String, downloads: String, deviceName: String, preferences: any LivePreferences,
                 openBrowser: @escaping @MainActor (URL) -> Void) {
@@ -78,8 +80,8 @@ public final class ChatEngine {
     private var dismissedCertificate: String?
     var listener: LoopbackReturn?
     var browserURL: URL?
-    /// What to do again once a recent sign-in is done.
-    var afterRenewal: (() -> Void)?
+    /// Who waits for a recent sign-in: told true once it is done, false when it will not be.
+    var afterRenewal: ((Bool) -> Void)?
 
     /// This computer: told who is signed in, and of the feed's news about computers and connectors.
     public var computer: ComputerEngine? {
@@ -107,13 +109,13 @@ public final class ChatEngine {
     public func signInForAgents() {
         guard let wanted = agents?.reauthentication else { return }
         // What goes on afterwards is done for every recent sign-in.
-        renew(wanted) {}
+        renew(wanted) { _ in }
     }
 
     /// "Sign in again" on This computer: the server wants a recent sign-in there.
     public func signInForComputer() {
         guard let wanted = computer?.reauthentication else { return }
-        renew(wanted) { [weak self] in self?.computer?.signedInAgain() }
+        renew(wanted) { [weak self] done in if done { self?.computer?.signedInAgain() } }
     }
 
     public init(environment: LiveEnvironment) {
@@ -249,6 +251,8 @@ public final class ChatEngine {
 
     func signIn(_ typed: String, replacingAccount: Bool, renewing: Reauthentication?) {
         stopSignIn()
+        // Another sign-in than a renewal: what waited for one is not done.
+        if renewing == nil { endRenewal(false) }
         var setup = LiveSetup(address: typed, checking: true)
         if renewing == nil { phase = .setup(setup) }
         changed()
@@ -293,16 +297,14 @@ public final class ChatEngine {
                     // The feed says nothing more of agents until it is opened anew.
                     account?.restartFeed()
                 }
-                let again = afterRenewal
-                afterRenewal = nil
-                again?()
+                endRenewal(true)
             } catch {
                 if Task.isCancelled { return }
                 if let error = error as? SignInError, case .renewalNotPossible = error {
                     return signIn(typed, replacingAccount: false, renewing: nil)
                 }
                 if renewing != nil, account != nil {
-                    afterRenewal = nil
+                    endRenewal(false)
                     phase = .signedIn
                     if let error = error as? SignInError, case .cancelled = error {} else { show(.connector, problem(error)) }
                     return changed()
@@ -450,7 +452,7 @@ public final class ChatEngine {
 
     public func cancelSignIn() {
         stopSignIn()
-        afterRenewal = nil
+        endRenewal(false)
         if account != nil { phase = .signedIn }
         else if case .signingIn(let server) = phase { phase = .setup(LiveSetup(address: server)) }
         changed()
@@ -463,6 +465,7 @@ public final class ChatEngine {
     /// "Change Server": the sign-in here is kept until another one is made.
     public func changeServer() {
         stopSignIn()
+        endRenewal(false)
         changingServer = true
         phase = .setup(LiveSetup(address: accountInfo.server))
         changed()
@@ -471,6 +474,7 @@ public final class ChatEngine {
     /// Leaves the address screen, or gives up on an address being checked.
     public func cancelSetup() {
         stopSignIn()
+        endRenewal(false)
         changingServer = false
         if case .setup(let setup) = phase, let certificate = setup.certificate { dismissedCertificate = certificate.fingerprint }
         if account != nil {
@@ -538,6 +542,7 @@ public final class ChatEngine {
     }
 
     private func dropAccount() {
+        endRenewal(false)
         account?.close()
         account = nil
         tellComputer()
@@ -560,10 +565,17 @@ public final class ChatEngine {
         changed()
     }
 
-    func renew(_ reauthentication: Reauthentication, then again: @escaping () -> Void) {
-        guard let session = account?.session else { return }
-        afterRenewal = again
+    /// One sign-in serves all who wait for one.
+    func renew(_ reauthentication: Reauthentication, then again: @escaping (Bool) -> Void) {
+        guard let session = account?.session else { return again(false) }
+        if let before = afterRenewal { afterRenewal = { before($0); again($0) } } else { afterRenewal = again }
         signIn(session.server.absoluteString, replacingAccount: false, renewing: reauthentication)
+    }
+
+    private func endRenewal(_ done: Bool) {
+        let waiting = afterRenewal
+        afterRenewal = nil
+        waiting?(done)
     }
 
     // MARK: Problems

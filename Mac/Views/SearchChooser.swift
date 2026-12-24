@@ -27,16 +27,18 @@ struct SearchChooser: View {
     var typed: ((String) -> Void)? = nil
 
     @State private var query = ""
-    @State private var active = 0
+    /// The row chosen with the arrows or the pointer; the first while nil.
+    @State private var chosen: String? = nil
 
     var body: some View {
         let shown = rows(query)
+        let active = QuickSearch.current(chosen, in: shown.map(\.id))
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Color.inkFaint).accessibilityHidden(true)
                 ChooserField(text: $query, placeholder: placeholder,
                              move: { move($0, in: shown) },
-                             confirm: { if shown.indices.contains(active) { choose(shown[active]) } },
+                             confirm: { if let row = shown.first(where: { $0.id == active }) { choose(row) } },
                              cancel: cancel)
             }
             .padding(.horizontal, 14).frame(height: 46)
@@ -46,19 +48,17 @@ struct SearchChooser: View {
                     .multilineTextAlignment(.center).padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                list(shown)
+                list(shown, active: active)
             }
         }
         .frame(width: 520, height: 400)
         .onChange(of: query) { _, words in
-            active = 0
+            chosen = nil
             typed?(words)
         }
-        // More may arrive for the same words.
-        .onChange(of: shown.count) { _, count in active = QuickSearch.step(active, by: 0, count: count) }
     }
 
-    private func list(_ shown: [ChooserRow]) -> some View {
+    private func list(_ shown: [ChooserRow], active: String?) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
@@ -68,15 +68,15 @@ struct SearchChooser: View {
                                 .padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 2)
                                 .accessibilityAddTraits(.isHeader)
                         }
-                        line(row, selected: index == active)
+                        line(row, selected: row.id == active)
                             .id(row.id)
-                            .onHover { if $0 { active = index } }
+                            .onHover { if $0 { chosen = row.id } }
                     }
                 }
                 .padding(8)
             }
-            .onChange(of: active) { _, index in
-                if shown.indices.contains(index) { proxy.scrollTo(shown[index].id) }
+            .onChange(of: active) { _, id in
+                if let id { proxy.scrollTo(id) }
             }
         }
     }
@@ -109,10 +109,10 @@ struct SearchChooser: View {
     }
 
     private func move(_ by: Int, in shown: [ChooserRow]) {
-        active = QuickSearch.step(active, by: by, count: shown.count)
-        if shown.indices.contains(active) {
+        chosen = QuickSearch.step(chosen, by: by, in: shown.map(\.id))
+        if let row = shown.first(where: { $0.id == chosen }) {
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                                 userInfo: [.announcement: shown[active].title,
+                                 userInfo: [.announcement: row.title,
                                             .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
     }

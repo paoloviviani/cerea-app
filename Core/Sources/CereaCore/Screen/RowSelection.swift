@@ -6,6 +6,8 @@ public struct RowSelection: Equatable, Sendable {
     public private(set) var ids: Set<String> = []
     /// Where a ⇧-click starts from.
     private var anchor: String?
+    /// The other end of a run made with ⇧↑ and ⇧↓.
+    private var cursor: String?
 
     public init() {}
 
@@ -18,6 +20,21 @@ public struct RowSelection: Equatable, Sendable {
         if ids.isEmpty, let open, open != id { ids.insert(open) }
         if ids.remove(id) == nil { ids.insert(id) }
         anchor = id
+        cursor = nil
+    }
+
+    /// ⇧↑ and ⇧↓: the run from the anchor (or the open row) grows or shrinks by one. Returns the row
+    /// it now ends at.
+    @discardableResult
+    public mutating func step(_ by: Int, in order: [String], open: String? = nil) -> String? {
+        guard let from = anchor ?? open, let start = order.firstIndex(of: from) else { return nil }
+        let end = cursor.flatMap { order.firstIndex(of: $0) } ?? start
+        let next = min(max(end + by, 0), order.count - 1)
+        ids.subtract(order[min(start, end)...max(start, end)])
+        ids.formUnion(order[min(start, next)...max(start, next)])
+        anchor = from
+        cursor = order[next]
+        return cursor
     }
 
     /// ⇧-click: from the anchor (or the open row) to `id`, in the order shown.
@@ -31,27 +48,31 @@ public struct RowSelection: Equatable, Sendable {
         }
         ids.formUnion(order[min(start, end)...max(start, end)])
         if anchor == nil { anchor = from }
+        cursor = id
     }
 
     public mutating func select(_ all: [String]) {
         ids = Set(all)
         anchor = nil
+        cursor = nil
     }
 
     /// Rows that are no longer listed are no longer chosen: nothing is done to what is out of sight.
     public mutating func keep(only shown: [String]) {
         ids.formIntersection(shown)
-        if let anchor, !shown.contains(anchor) { self.anchor = nil }
+        if let anchor, !shown.contains(anchor) { self.anchor = nil; cursor = nil }
     }
 
-    /// What stays chosen after an action: those it failed for, so that trying again is one click.
-    public mutating func finished(failed: [String]) {
-        ids = Set(failed)
-        anchor = nil
+    /// After an action on `acted`: those it was done to are no longer chosen. Those it failed for
+    /// stay, so that trying again is one click, and so does what it was not asked for.
+    public mutating func finished(_ acted: [String], failed: [String]) {
+        ids.subtract(Set(acted).subtracting(failed))
+        if let anchor, !ids.contains(anchor) { self.anchor = nil; cursor = nil }
     }
 
     public mutating func clear() {
         ids = []
         anchor = nil
+        cursor = nil
     }
 }

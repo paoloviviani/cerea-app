@@ -31,6 +31,10 @@ public final class SettingsStore {
     @ObservationIgnored private var sending: [String: Change] = [:]
     @ObservationIgnored private var waiting: [String: Change] = [:]
     @ObservationIgnored private var reads = 0
+    /// What the server took, by field, each with its place in that order: a read that was on its way
+    /// then may not have it yet.
+    @ObservationIgnored private var taken: [String: (at: Int, apply: (inout Settings) -> Void)] = [:]
+    @ObservationIgnored private var takes = 0
 
     public init(_ context: PageContext) { self.context = context }
 
@@ -38,10 +42,12 @@ public final class SettingsStore {
         reads += 1
         let read = reads
         if case .failed = phase { phase = .loading }
+        let before = takes
         let answer = await context.attempt { try await context.client.settings() }
         guard read == reads, let answer else { return }
         switch answer {
-        case .success(let found):
+        case .success(var found):
+            for change in taken.values where change.at > before { change.apply(&found) }
             confirmed = found
             phase = .loaded
             publish()
@@ -61,7 +67,7 @@ public final class SettingsStore {
         var patch = SettingsPatch()
         patch.setInstructions(trimmed.isEmpty ? nil : trimmed)
         try await context.client.setSettings(patch)
-        confirmed?.instructions = trimmed.isEmpty ? nil : trimmed
+        take("instructions") { $0.instructions = trimmed.isEmpty ? nil : trimmed }
         publish()
         context.settingsChanged(confirmed)
         return trimmed
@@ -101,7 +107,7 @@ public final class SettingsStore {
             guard let answer = await context.attempt({ try await context.client.setSettings(patch) }) else { return }
             switch answer {
             case .success:
-                if confirmed != nil { change.apply(&confirmed!) }
+                take(change.field, change.apply)
             case .failure(let problem):
                 // A newer choice is still to be tried: its answer counts.
                 if waiting[change.field] == nil { failures[change.field] = problem }
@@ -114,6 +120,12 @@ public final class SettingsStore {
         sending[change.field] = nil
         publish()
         context.settingsChanged(confirmed)
+    }
+
+    private func take(_ field: String, _ apply: @escaping (inout Settings) -> Void) {
+        takes += 1
+        taken[field] = (takes, apply)
+        if confirmed != nil { apply(&confirmed!) }
     }
 
     private func publish() {

@@ -54,7 +54,7 @@ struct ScheduleEditorView: View {
 
     private var head: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ResourceBackButton(title: L("All Schedules")) { model.showList() }
+            ResourceBackButton(title: L("All Schedules"), asks: editor.unsaved) { model.showList() }
             Text(verbatim: editor.editing == nil ? L("New Schedule") : L("Edit Schedule")).textFont(17, .semibold)
                 .accessibilityAddTraits(.isHeader)
             Text(verbatim: draft.kind == .chat ? L("Sends a prompt to one of your chats, on a timetable.")

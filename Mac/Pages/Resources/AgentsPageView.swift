@@ -264,8 +264,7 @@ private struct AutoApprovalSection: View {
             }
             HStack(spacing: 6) {
                 Text(L("Allow at or above")).textFont(12)
-                TextField(L("Allow at or above"), value: draft.threshold, format: .number)
-                    .textFieldStyle(.roundedBorder).frame(width: 70).labelsHidden()
+                ThresholdField(value: draft.threshold)
             }
             note(L("Allows an action when the reviewer is at least this sure it is safe and routine (0.5 to 0.99, default 0.85)."))
             if draft.wrappedValue.badThreshold { warn(L("The threshold must be between 0.5 and 0.99.")) }
@@ -344,6 +343,34 @@ private struct AutoApprovalSection: View {
             Spacer(minLength: 8)
             Text(verbatim: decided).textFont(12).foregroundStyle(failed ? Color.danger : Color.inkMuted)
         }
+    }
+}
+
+/// A number that counts as it is typed, so that Save never takes an older one.
+private struct ThresholdField: View {
+    @Binding var value: Double
+    @State private var text = ""
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        TextField(L("Allow at or above"), text: $text)
+            .textFieldStyle(.roundedBorder).frame(width: 70).labelsHidden()
+            .focused($typing)
+            .onSubmit { commit() }
+            .onChange(of: text) { if typing { value = AutoApprovalDraft.threshold(typed: text) } }
+            .onChange(of: typing) { if !typing { commit() } }
+            // Discarded, or changed elsewhere: also while the field has the keyboard.
+            .onChange(of: value) { if AutoApprovalDraft.threshold(typed: text) != value { show() } }
+            .onAppear { show() }
+            .onDisappear { commit() }
+    }
+
+    private func show() { text = value.formatted(.number) }
+
+    private func commit() {
+        let typed = AutoApprovalDraft.threshold(typed: text)
+        if typed != value { value = typed }
+        show()
     }
 }
 

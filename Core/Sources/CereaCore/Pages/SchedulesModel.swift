@@ -76,9 +76,10 @@ public final class SchedulesModel {
 
     /// Opens the browser for a new sign-in, then reads again.
     public func signInAgain() async {
-        await context.attemptSignedIn({ [weak self] in
+        let outcome = await context.attemptSignedIn { [weak self] in
             _ = try await self?.context.client.schedules()
-        }, failed: { [weak self] in self?.problem = $0 })
+        }
+        if case .failed(let failure) = outcome { problem = failure }
         await load()
         await history?.load()
     }
@@ -89,7 +90,7 @@ public final class SchedulesModel {
         busy.insert(id)
         problem = nil
         let client = context.client
-        await context.attemptSignedIn({ try await body(client) }, failed: { [weak self] in self?.problem = $0 })
+        if case .failed(let failure) = await context.attemptSignedIn({ try await body(client) }) { problem = failure }
         busy.remove(id)
         await load()
     }
@@ -235,8 +236,15 @@ public final class ScheduleEditorModel {
     init(_ context: PageContext, draft: ScheduleDraft, editing: Schedule?, chooseKind: Bool) {
         self.context = context
         self.draft = draft
+        initial = draft
         self.editing = editing
         self.chooseKind = chooseKind && context.has("schedules") && context.has("agentSchedules")
+    }
+
+    @ObservationIgnored private let initial: ScheduleDraft
+    /// What the user wrote would be lost by leaving. What loading fills in does not count.
+    public var unsaved: Bool {
+        draft.name != initial.name || draft.prompt != initial.prompt || draft.recurrence != initial.recurrence
     }
 
     public var grantMissing: Bool { access.map { $0.required && !$0.granted } ?? false }
@@ -302,9 +310,10 @@ public final class ScheduleEditorModel {
     @ObservationIgnored private var wantedModel: String?
 
     public func signInAgain() async {
-        await context.attemptSignedIn({ [weak self] in
+        let outcome = await context.attemptSignedIn { [weak self] in
             _ = try await self?.context.client.agentMachines()
-        }, failed: { [weak self] in self?.computerProblem = $0 })
+        }
+        if case .failed(let failure) = outcome { computerProblem = failure }
         needsSignIn = false
         await loadComputers()
     }
@@ -413,8 +422,7 @@ public final class ScheduleEditorModel {
         saving = true
         defer { saving = false }
         let client = context.client
-        var done = false
-        await context.attemptSignedIn({ [weak self] in
+        let outcome = await context.attemptSignedIn { [weak self] in
             guard let self else { return }
             if draft.kind == .agent && draft.makesWorkspace {
                 let made = try await client.addWorkspace(computer: draft.computer,
@@ -432,9 +440,9 @@ public final class ScheduleEditorModel {
                 if body["maxOccurrences"] == .null { body["maxOccurrences"] = nil }
                 _ = try await client.createSchedule(body)
             }
-            done = true
-        }, failed: { [weak self] in self?.failure = $0 })
-        return done
+        }
+        if case .failed(let problem) = outcome { failure = problem }
+        return outcome == .done
     }
 
     #if DEBUG

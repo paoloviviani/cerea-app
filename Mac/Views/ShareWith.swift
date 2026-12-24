@@ -4,8 +4,8 @@ import SwiftUI
 /// Who something is shared with, and adding a user by address or a group by name.
 struct ShareWith: View {
     let members: [ProjectDetail.Member]
-    /// Group names offered; any other can be typed.
-    let groups: [String]
+    /// The groups offered; any other can be typed. A share names a group by its `id`.
+    let groups: [BillingAccount]
     let busy: Bool
     /// True when added: the field is emptied.
     let add: (_ kind: String, _ principal: String) async -> Bool
@@ -27,7 +27,7 @@ struct ShareWith: View {
                     .onSubmit(share)
                 if kind == "group" && !groups.isEmpty {
                     Menu(L("Choose")) {
-                        ForEach(groups, id: \.self) { name in Button(name) { principal = name } }
+                        ForEach(groups) { group in Button(group.name) { principal = group.id } }
                     }
                     .fixedSize()
                 }

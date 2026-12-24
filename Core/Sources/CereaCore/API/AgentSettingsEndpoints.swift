@@ -50,7 +50,7 @@ public struct AutoApproval: Decodable, Hashable, Sendable {
     public var catalogue: String?
 }
 
-/// The auto-approval form. Every field is sent, so what is on screen is what is stored.
+/// The auto-approval form. Only what was changed is sent, so that changes made elsewhere stay.
 public struct AutoApprovalDraft: Equatable, Sendable {
     public static let lowest = 0.5, highest = 0.99, longest = 4000
     /// What the fixed text around the policy is marked with; the server refuses them.
@@ -95,11 +95,35 @@ public struct AutoApprovalDraft: Equatable, Sendable {
     public var noModel: Bool { enabled && modelID.isEmpty }
     public var valid: Bool { marker == nil && !tooLong && !badThreshold && !noModel }
 
-    var body: [String: JSONValue] {
-        ["enabled": .bool(enabled), "decisionModelId": modelID.isEmpty ? .null : .string(modelID),
-         "threshold": .number(threshold), "instructions": .string(storedInstructions),
-         "perClass": .object(perClass.mapValues(JSONValue.string)), "sessionStartStep": .string(startStep),
-         "sessionStartModel": startModel.isEmpty ? .null : .string(startModel)]
+    /// What was typed in the threshold's field; 0, which is refused, when it is no number.
+    public static func threshold(typed: String) -> Double {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        return Double(text).flatMap { $0.isFinite ? $0 : nil } ?? 0
+    }
+
+    func body(since saved: AutoApprovalDraft) -> [String: JSONValue] {
+        var body: [String: JSONValue] = [:]
+        if enabled != saved.enabled { body["enabled"] = .bool(enabled) }
+        if modelID != saved.modelID { body["decisionModelId"] = modelID.isEmpty ? .null : .string(modelID) }
+        if threshold != saved.threshold { body["threshold"] = .number(threshold) }
+        if storedInstructions != saved.storedInstructions { body["instructions"] = .string(storedInstructions) }
+        let kinds = perClass.filter { saved.perClass[$0.key] != $0.value }
+        if !kinds.isEmpty { body["perClass"] = .object(kinds.mapValues(JSONValue.string)) }
+        if startStep != saved.startStep { body["sessionStartStep"] = .string(startStep) }
+        if startModel != saved.startModel { body["sessionStartModel"] = startModel.isEmpty ? .null : .string(startModel) }
+        return body
+    }
+
+    /// The server's settings changed from `old` to `new`: what was not edited here follows.
+    public mutating func follow(_ new: AutoApprovalDraft, from old: AutoApprovalDraft) {
+        if enabled == old.enabled { enabled = new.enabled }
+        if modelID == old.modelID { modelID = new.modelID }
+        if threshold == old.threshold { threshold = new.threshold }
+        if instructions == old.instructions { instructions = new.instructions }
+        defaultInstructions = new.defaultInstructions
+        for (kind, who) in new.perClass where perClass[kind] == old.perClass[kind] { perClass[kind] = who }
+        if startStep == old.startStep { startStep = new.startStep }
+        if startModel == old.startModel { startModel = new.startModel }
     }
 }
 
@@ -165,9 +189,9 @@ extension CereaClient {
         return status.degraded == true
     }
 
-    public func setAutoApproval(_ draft: AutoApprovalDraft) async throws -> AutoApproval {
+    public func setAutoApproval(_ draft: AutoApprovalDraft, since saved: AutoApprovalDraft) async throws -> AutoApproval {
         try await decode(Call(method: "PATCH", path: ["agents", "auto-approval"],
-                              body: try Self.json(draft.body), timeout: 60))
+                              body: try Self.json(draft.body(since: saved)), timeout: 60))
     }
 
     /// Tries what is in the form on sample actions. Nothing is saved.

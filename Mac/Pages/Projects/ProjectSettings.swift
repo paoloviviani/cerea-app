@@ -22,8 +22,8 @@ struct ProjectSettings: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    if model.hasKnowledge { ProjectFilesSection(model: files) { store.select($0) } }
-                    if model.hasNotes { ProjectNotesSection(model: notes) { store.select($0) } }
+                    if model.hasKnowledge { ProjectFilesSection(model: files, canAdd: model.canAddFiles) { store.select($0) } }
+                    if model.hasNotes { ProjectNotesSection(model: notes, canAdd: model.canAddNotes) { store.select($0) } }
                     if model.hasKnowledge {
                         if model.owner { knowledge }
                         PastChatsSection(model: past, enabled: model.saved.indexPastChats,

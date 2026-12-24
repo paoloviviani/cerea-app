@@ -16,10 +16,13 @@ struct ComputersSectionView: View {
                 Text(L("On Your Computers")).textFont(12, .semibold).foregroundStyle(Color.inkMuted)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                Button(L("Add a Computer…")) { adding.toggle() }.controlSize(.small)
-                    .popover(isPresented: $adding, arrowEdge: .bottom) {
-                        AddComputerView(store: store, server: page.context.serverAddress)
-                    }
+                if page.canAddComputer {
+                    Button(L("Add a Computer…")) { adding.toggle() }.controlSize(.small)
+                        .popover(isPresented: $adding, arrowEdge: .bottom) {
+                            AddComputerView(store: store, server: page.context.serverAddress,
+                                            browser: page.context.has("browser"))
+                        }
+                }
             }
             .padding(.top, 14)
             Text(L("Connectors that run on your own computers, used in your chats while the computer is connected."))
@@ -131,6 +134,8 @@ struct ComputersSectionView: View {
 struct AddComputerView: View {
     let store: MacStore
     let server: URL
+    /// The server offers browsing on a user's computer.
+    var browser = true
 
     private var address: String {
         var text = server.absoluteString
@@ -144,10 +149,12 @@ struct AddComputerView: View {
             command(L("Install galopin"), "curl -fsSL '\(address)/galopin/install.sh' | sh")
             command(L("Enroll it for connectors"), "~/.local/bin/galopin enroll --connectors-only --cerea '\(address)'")
             command(L("Keep it running"), "~/.local/bin/galopin run")
-            command(L("Optional: set up its browser"), "~/.local/bin/galopin browser setup && ~/.local/bin/galopin browser enable")
-            Link(L("To use the browser you already have instead, add the Cerea browser extension"),
-                 destination: ComputersSectionView.extensionHelp)
-                .textFont(11)
+            if browser {
+                command(L("Optional: set up its browser"), "~/.local/bin/galopin browser setup && ~/.local/bin/galopin browser enable")
+                Link(L("To use the browser you already have instead, add the Cerea browser extension"),
+                     destination: ComputersSectionView.extensionHelp)
+                    .textFont(11)
+            }
             Text(L("This Mac is connected from Settings, under This Computer.")).textFont(11).foregroundStyle(Color.inkFaint)
             if let guide = URL(string: "https://paoloviviani.github.io/Cerea/docs/local-connectors/") {
                 Button(L("Guide, with the Browser Extension")) { store.actions.openLink(guide) }.buttonStyle(.link).textFont(12)

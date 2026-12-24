@@ -21,14 +21,16 @@ public final class ProjectModel {
     public var problem: LiveProblem?
 
     public private(set) var knowledgeBases: [LinkableKnowledgeBase] = []
-    /// Group names offered when sharing.
-    public private(set) var groups: [String] = []
+    /// The groups offered when sharing. The `id` is the group's name, which is what a share names.
+    public private(set) var groups: [BillingAccount] = []
     /// It was deleted here.
     public private(set) var deleted = false
 
     @ObservationIgnored private let context: PageContext
     @ObservationIgnored private var loaded = false
     @ObservationIgnored private var fixed = false
+    /// Raised by each change the server took, so that a read that was on its way then is not taken.
+    @ObservationIgnored private var writes = 0
     /// Kept over a retry of "New Chat" so that one chat is made.
     @ObservationIgnored private var chatKey = UUID().uuidString
 
@@ -44,6 +46,8 @@ public final class ProjectModel {
     public var owner: Bool { detail?.permissions?.change == true }
     public var canShare: Bool { detail?.permissions?.share == true }
     public var canDelete: Bool { detail?.permissions?.delete == true }
+    public var canAddFiles: Bool { detail?.permissions?.addFiles == true }
+    public var canAddNotes: Bool { detail?.permissions?.addNotes == true }
     public var dirty: Bool { draft != saved }
     public var hasKnowledge: Bool { context.has("knowledge") }
     public var hasNotes: Bool { context.has("memory") }
@@ -63,10 +67,11 @@ public final class ProjectModel {
     }
 
     private func read() async {
+        let before = writes
         let answer = await context.attempt { [client = context.client, id] in try await client.project(id) }
         switch answer {
         case .success(let found):
-            apply(found)
+            if before == writes { apply(found) }
             phase = .loaded
             await readChoices()
         case .failure(let error):
@@ -100,8 +105,10 @@ public final class ProjectModel {
             }
             knowledgeBases = out
         }
-        if canShare, case .success(let page)? = await context.attempt({ [client = context.client] in try await client.billingAccounts() }) {
-            groups = page.items.map(\.name)
+        if canShare, case .success(let found)? = await context.attempt({ [context] in
+            try await context.all { try await context.client.billingAccounts(cursor: $0) }
+        }) {
+            groups = found
         }
     }
 
@@ -124,6 +131,7 @@ public final class ProjectModel {
         let answer = await context.attempt { [client = context.client, id] in try await client.change(project: id, patch) }
         switch answer {
         case .success(let found):
+            writes += 1
             sent?(self)
             apply(found)
             await context.projectsChanged()
@@ -181,6 +189,7 @@ public final class ProjectModel {
         let answer = await context.attempt { [client = context.client, id] in try await client.removeMember(member, project: id) }
         switch answer {
         case .success(let found):
+            writes += 1
             apply(found)
             await context.projectsChanged()
         case .failure(let error): problem = error
@@ -201,6 +210,7 @@ public final class ProjectModel {
         switch answer {
         case .success:
             deleted = true
+            context.forgetProject(id)
             await context.projectsChanged()
         case .failure(let error): problem = error
         case nil: break

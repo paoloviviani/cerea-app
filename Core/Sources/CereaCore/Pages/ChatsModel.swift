@@ -193,11 +193,10 @@ public final class ChatsModel {
     public func act(_ action: ChatAction, on ids: [String]) async {
         guard !ids.isEmpty, !acting else { return }
         acting = true
-        let chosen = !picked.isEmpty
         let failed = await context.act(action, on: ids)
         acting = false
         await reload()
-        if chosen { picked.finished(failed: failed.filter { id in rows.contains { $0.id == id } }) }
+        picked.finished(ids, failed: failed)
     }
 }
 #endif

@@ -74,7 +74,7 @@ private struct ConnectorListView: View {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         section(L("Your Connectors"), page.own)
                         section(L("Provided"), page.provided)
-                        ComputersSectionView(store: store, page: page)
+                        if page.computersOffered { ComputersSectionView(store: store, page: page) }
                     }
                     .padding(.bottom, 16)
                 }

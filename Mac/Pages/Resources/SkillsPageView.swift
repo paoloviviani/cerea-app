@@ -200,7 +200,7 @@ private struct SkillFormView: View {
         @Bindable var form = open.form
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: L("All Skills")) { close() }
+                ResourceBackButton(title: L("All Skills"), asks: form.dirty) { close() }
                 Text(verbatim: open.id == nil ? L("New Skill") : L("Edit Skill")).textFont(17, .semibold)
                 ResourceFormField(title: "SKILL.md",
                                   help: L("Start with a header holding the name and the description, then write the steps."),

@@ -87,7 +87,7 @@ private struct AssistantFormView: View {
         @Bindable var form = open.form
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: L("All Assistants")) { store.resourceView.assistantForm = nil }
+                ResourceBackButton(title: L("All Assistants"), asks: form.dirty) { store.resourceView.assistantForm = nil }
                 Text(verbatim: open.id == nil ? L("New Assistant") : L("Edit Assistant")).textFont(17, .semibold)
                 ResourceFormField(title: L("Name"), help: L("Shown when you choose a model. Each one needs its own name."),
                                   problem: form.refused("name") ? L("Give it a name of its own, at most 60 characters.") : nil) {

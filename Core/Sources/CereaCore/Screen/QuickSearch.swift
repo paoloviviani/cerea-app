@@ -74,7 +74,15 @@ public enum QuickSearch {
     }
 
     /// The row the arrows move to: it stops at the ends.
-    public static func step(_ index: Int, by: Int, count: Int) -> Int {
-        max(0, min(count - 1, index + by))
+    /// The row Return takes: the one chosen while it is listed, else the first. By its id, so that
+    /// rows arriving above it change nothing.
+    public static func current(_ chosen: String?, in ids: [String]) -> String? {
+        chosen.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first
+    }
+
+    /// The row `by` places from the current one, stopping at the ends.
+    public static func step(_ chosen: String?, by: Int, in ids: [String]) -> String? {
+        guard let now = current(chosen, in: ids), let index = ids.firstIndex(of: now) else { return nil }
+        return ids[max(0, min(ids.count - 1, index + by))]
     }
 }

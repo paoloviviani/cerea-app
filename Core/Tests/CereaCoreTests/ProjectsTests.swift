@@ -91,6 +91,28 @@ final class ProjectsTests: EngineTestCase {
         XCTAssertEqual(model.draft.name, "Grant 2027")
     }
 
+    func testOnlyWhatTheServerTakesIsOffered() async throws {
+        project.set("permissions", ["change": false, "addNotes": true])
+        let model = ProjectModel(await context(), id: "p1")
+        await model.load()
+        XCTAssertTrue(model.canAddNotes)
+        XCTAssertFalse(model.canAddFiles)
+    }
+
+    func testOnlyOwnedProjectsAreChosenAndCounted() async throws {
+        let model = ProjectsModel(await context())
+        await model.load()
+        let own = model.list.items[0]
+        var shared = own
+        shared.id = "p2"; shared.role = "member"
+        model.list.items = [own, shared]
+        model.pick(own, range: false)
+        model.pick(shared, range: false)
+        model.pick(shared, range: true)
+        XCTAssertEqual(model.chosen.map(\.id), ["p1"])
+        XCTAssertEqual(model.picked.count, 1)
+    }
+
     func testAnOldServerOffersTheNameAndTheChatsOnly() async throws {
         let model = ProjectModel(await context(revision: 1), id: "p1")
         await model.load()
@@ -117,6 +139,26 @@ final class ProjectsTests: EngineTestCase {
         XCTAssertTrue(files.preparing)
         await files.follow()
         XCTAssertEqual(files.items.first?.status.known, .ready)
+    }
+
+    func testAnUploadAndWhatIsTypedOutliveThePage() async throws {
+        let pages = await context()
+        let small = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("kept-\(UUID().uuidString).txt")
+        try Data("hello".utf8).write(to: small)
+        defer { try? FileManager.default.removeItem(at: small) }
+        // The page holds its models only while it is shown.
+        var shown: ProjectFilesModel? = pages.projectFiles("p1")
+        shown?.add([small])
+        pages.projectNotes("p1").draft = "half a note"
+        pages.project("p1").draft.name = "half a name"
+        weak var held = shown
+        shown = nil
+        await held?.adder.finished()
+        XCTAssertEqual(pages.projectFiles("p1").items.map(\.id), ["f1"])
+        XCTAssertEqual(pages.projectNotes("p1").draft, "half a note")
+        XCTAssertEqual(pages.project("p1").draft.name, "half a name")
+        engine.signOut()
+        XCTAssertNil(held)
     }
 
     func testMoreFilesThanThereIsRoomForAreRefused() async throws {

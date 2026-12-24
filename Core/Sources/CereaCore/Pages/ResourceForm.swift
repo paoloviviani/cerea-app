@@ -60,6 +60,14 @@ public final class ResourceForm<Value: Equatable & Sendable> {
         saved = new
     }
 
+    /// As `reload`, keeping only the fields the user changed: `follow` takes the others from `new`.
+    public func reload(_ new: Value, follow: (inout Value, _ new: Value, _ old: Value) -> Void) {
+        var merged = value
+        follow(&merged, new, saved)
+        saved = new
+        value = merged
+    }
+
     public func refused(_ field: String) -> Bool { failure?.fields.contains(field) == true }
 
     /// Sends what is typed. `action` answers what the server now holds. False when it was not saved.

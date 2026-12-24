@@ -41,7 +41,9 @@ struct ReviewLogView: View {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     ForEach(page.log) { row($0) }
                     if page.logCursor != nil {
+                        ResourceProblemLine(problem: page.logMoreProblem)
                         Button(L("Older Entries")) { Task { await page.readLog(more: true) } }.padding(.top, 6)
+                            .disabled(page.logReadingMore)
                     }
                 }
                 .padding(.bottom, 16)
