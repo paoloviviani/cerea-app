@@ -196,7 +196,9 @@ private struct ArtifactsPanel: View {
                         if model.saving.contains(item.id) || reading == item.id {
                             ProgressView().controlSize(.small)
                         } else {
-                            IconButton(symbol: "eye", label: L("Preview"), size: 12) { preview(model, item) }
+                            if SessionArtifactsModel.canPreview(item) {
+                                IconButton(symbol: "eye", label: L("Preview"), size: 12) { preview(model, item) }
+                            }
                             IconButton(symbol: "square.and.arrow.down", label: L("Save…"), size: 12) { save(model, item) }
                         }
                     }

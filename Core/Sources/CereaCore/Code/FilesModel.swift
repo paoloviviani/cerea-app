@@ -36,6 +36,12 @@ public struct CodeOpenFile: Identifiable, Equatable, Sendable {
 }
 
 public struct CodeUpload: Identifiable, Equatable, Sendable {
+    public enum Reason: Equatable, Sendable { case tooLarge, problem(CodeProblem) }
+    public struct Failed: Equatable, Sendable {
+        public var path: String
+        public var reason: Reason
+    }
+
     public var id: Int
     public var folder: String
     public var total: Int
@@ -44,7 +50,11 @@ public struct CodeUpload: Identifiable, Equatable, Sendable {
     public var fraction = 0.0
     public var current = ""
     public var finished = false
-    public var failed: [String] = []
+    /// Stopped by the user before the last file.
+    public var stopped = false
+    /// More files than one upload takes: none was sent.
+    public var tooMany = false
+    public var failed: [Failed] = []
 }
 
 /// The files of one folder: the tree, the open files with their unsaved text, search, upload and
@@ -55,6 +65,8 @@ public final class CodeFilesModel {
     public static let editLimit = 1 << 20
     public static let uploadLimit = 200 << 20
     public static let uploadFiles = 5000
+    /// The largest picture the server hands over to be shown.
+    public static let imageLimit = 8 << 20
     static let piece = 4 << 20
 
     public private(set) var entries: [String: [CodeFileEntry]] = [:]
@@ -64,7 +76,7 @@ public final class CodeFilesModel {
     public private(set) var truncated: Set<String> = []
     public private(set) var badges: [String: String] = [:]
     public var showHidden = false
-    public var showIgnored = false { didSet { if showIgnored != oldValue { Task { await refresh() } } } }
+    public var showIgnored = false
 
     public private(set) var files: [CodeOpenFile] = []
     public var current: String?
@@ -85,6 +97,9 @@ public final class CodeFilesModel {
     @ObservationIgnored private var searchNumber = 0
     @ObservationIgnored private var uploadNumber = 0
     @ObservationIgnored private var clashAnswer: CheckedContinuation<Bool?, Never>?
+    @ObservationIgnored private var clashBatch = 0
+    /// The upload that runs, or waits to: the next one goes after it.
+    @ObservationIgnored private var uploadTail: Task<Void, Never>?
     @ObservationIgnored private let pacing: Pacing
 
     public init(_ context: PageContext, computer: String, folder: String, pacing: Pacing = .real) {
@@ -101,8 +116,9 @@ public final class CodeFilesModel {
     public func load(_ dir: String) async {
         loading.insert(dir)
         defer { loading.remove(dir) }
-        let client = context.client, computer = computer, folder = folder, ignored = showIgnored
-        switch await context.code({ try await client.files(computer: computer, workspace: folder, path: dir, ignored: ignored) }) {
+        let client = context.client, computer = computer, folder = folder
+        // Always with what git ignores, marked as such: the list leaves those out itself.
+        switch await context.code({ try await client.files(computer: computer, workspace: folder, path: dir, ignored: true) }) {
         case .success(let list):
             entries[dir] = list.entries.sorted {
                 if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
@@ -161,6 +177,7 @@ public final class CodeFilesModel {
         func add(_ dir: String, _ depth: Int) {
             for entry in entries[dir] ?? [] {
                 if !showHidden, entry.hidden == true || entry.name.hasPrefix(".") { continue }
+                if !showIgnored, entry.ignored == true { continue }
                 out.append((entry, depth))
                 if entry.isDirectory, expanded.contains(entry.path), depth < 30 { add(entry.path, depth + 1) }
             }
@@ -201,11 +218,34 @@ public final class CodeFilesModel {
         return await context.code { try await client.fileContent(computer: computer, workspace: folder, path: path, offset: offset) }
     }
 
-    public func read(_ path: String) async {
+    /// Reads the file again. What is typed and not saved stays: where the file is another one now,
+    /// the user is told.
+    public func read(_ path: String) async { await read(path, dropDraft: false) }
+
+    private func read(_ path: String, dropDraft: Bool) async {
         let found = await content(path, offset: 0)
+        var picture: Data?
+        if case .success(let got) = found, got.kind == "image", (got.size ?? 0) <= Self.imageLimit {
+            if let inline = got.content {
+                picture = Data(base64Encoded: inline)
+            } else {
+                let client = context.client, computer = computer, folder = folder
+                if case .success(let data)? = await context.code({
+                    try await client.workspaceImage(computer: computer, workspace: folder, path: path)
+                }) { picture = data }
+            }
+        }
+        // Asked now, not before: it may have been typed while this was on its way.
+        let dirty = files.first { $0.path == path }?.dirty == true
         switch found {
         case .success(let got):
             edit(path) { file in
+                if dirty && !dropDraft {
+                    guard got.revision != file.revision else { return }
+                    file.conflictRevision = got.revision
+                    file.theirs = got.kind == "text" ? Self.decoded(got) : nil
+                    return
+                }
                 file.revision = got.revision
                 file.size = got.size ?? 0
                 file.read = got.length ?? file.size
@@ -218,14 +258,21 @@ public final class CodeFilesModel {
                 case "text":
                     file.kind = .text
                     file.text = Self.decoded(got)
-                case "image" where got.eof != false:
+                case "image" where file.size <= Self.imageLimit:
                     file.kind = .image
-                    file.image = got.content.flatMap { Data(base64Encoded: $0) }
+                    file.image = picture
+                    file.read = file.size
                 default: file.kind = .other
                 }
             }
         case .failure(let problem):
-            edit(path) { $0.kind = .failed(problem) }
+            edit(path) { file in
+                // Typed words are not put away behind a failure.
+                guard dirty else { file.kind = .failed(problem); return }
+                // Deleted there: saving again makes it anew.
+                if problem == .notFound { file.revision = nil; file.conflictRevision = nil }
+                file.problem = problem
+            }
         case nil: break
         }
     }
@@ -257,6 +304,20 @@ public final class CodeFilesModel {
     public func discard(_ path: String) {
         edit(path) { $0.draft = nil }
         if files.first(where: { $0.path == path })?.conflicted == true { Task { await read(path) } }
+    }
+
+    /// Saves every unsaved file, as before quitting. False when something is still unsaved: it
+    /// could not be written, or the file changed on the computer.
+    public func saveAll() async -> Bool {
+        while files.contains(where: \.saving), !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        for path in files.filter(\.dirty).map(\.path) { await save(path) }
+        return !unsaved
+    }
+
+    public func discardAll() {
+        for i in files.indices { files[i].draft = nil }
     }
 
     /// Writes the draft over the revision that was read, or with `overwrite` over the one that is
@@ -314,7 +375,7 @@ public final class CodeFilesModel {
     }
 
     /// Theirs replaces mine.
-    public func takeTheirs(_ path: String) async { await read(path) }
+    public func takeTheirs(_ path: String) async { await read(path, dropDraft: true) }
 
     // MARK: Changes on the computer
 
@@ -355,10 +416,20 @@ public final class CodeFilesModel {
             } onCancel: { reader.cancel() }
             reader.cancel()
             let end = await reader.value
-            if case .refused = end { return }
+            // Only what trying again cannot change ends it; a computer that is offline comes back.
+            if case .refused(let error) = end, Self.watchIsOver(error) { return }
             if Array(([""] + expanded.sorted()).prefix(64)) != watched { continue }
             do { try await pacing.sleep(wait) } catch { return }
             wait = min(wait * 2, 60)
+        }
+    }
+
+    static func watchIsOver(_ error: any Error) -> Bool {
+        if error is SignInError { return true }
+        if (error as? APIError)?.status == 401 { return true }
+        switch CodeProblem.of(error) {
+        case .signIn, .notSupported, .notFound: return true
+        default: return false
         }
     }
 
@@ -450,6 +521,7 @@ public final class CodeFilesModel {
         return out
     }
 
+    /// One upload after another, so that only one asks about a file that is there.
     public func upload(_ urls: [URL], into directory: String) async {
         let sources = await Task.detached { CodeFilesModel.sources(urls) }.value
         guard !sources.isEmpty else { return }
@@ -458,29 +530,54 @@ public final class CodeFilesModel {
         var batch = CodeUpload(id: id, folder: directory, total: sources.count)
         if sources.count > Self.uploadFiles {
             batch.finished = true
-            batch.failed = [String(sources.count)]
+            batch.tooMany = true
             uploads.append(batch)
             return
         }
         uploads.append(batch)
+        let previous = uploadTail
+        let mine = Task {
+            await previous?.value
+            await self.run(id, sources, into: directory)
+        }
+        uploadTail = mine
+        await mine.value
+    }
+
+    private func stopped(_ id: Int) -> Bool { uploads.first { $0.id == id }?.stopped != false }
+
+    /// Stops an upload that runs or waits. What was sent whole stays on the computer.
+    public func cancelUpload(_ id: Int) {
+        update(id) { if !$0.finished { $0.stopped = true } }
+        if !clash.isEmpty, clashBatch == id { answerClash(nil) }
+    }
+
+    private func run(_ id: Int, _ sources: [Source], into directory: String) async {
         /// Nil until asked: then whether to replace what is there.
         var replace: Bool?
         for source in sources {
-            if Task.isCancelled || context.closed { break }
+            if stopped(id) || context.closed { break }
             update(id) { $0.current = source.path; $0.fraction = 0 }
-            if source.size > Self.uploadLimit { update(id) { $0.failed.append(source.path); $0.done += 1 }; continue }
+            if source.size > Self.uploadLimit {
+                update(id) { $0.failed.append(.init(path: source.path, reason: .tooLarge)); $0.done += 1 }
+                continue
+            }
             var result = await send(source, into: directory, id: id, overwrite: replace == true)
-            if result == .fileChanged, replace == nil {
+            if result == .fileChanged, replace == nil, !stopped(id) {
                 clash = [source.path]
+                clashBatch = id
                 replace = await withCheckedContinuation { clashAnswer = $0 }
                 clash = []
-                // Stopped.
-                if replace == nil { break }
+                if replace == nil { update(id) { $0.stopped = true }; break }
                 if replace == true { result = await send(source, into: directory, id: id, overwrite: true) }
             }
+            // Stopped in the middle of this file: it is neither sent nor failed.
+            if result != nil, stopped(id) { break }
             update(id) {
                 $0.done += 1
-                if result != nil, !(result == .fileChanged && replace == false) { $0.failed.append(source.path) }
+                if let result, !(result == .fileChanged && replace == false) {
+                    $0.failed.append(.init(path: source.path, reason: .problem(result)))
+                }
             }
         }
         update(id) { $0.finished = true }
@@ -501,6 +598,8 @@ public final class CodeFilesModel {
         if let i = uploads.firstIndex(where: { $0.id == id }) { change(&uploads[i]) }
     }
 
+    private struct Stopped: Error {}
+
     /// Nil when it is there.
     private func send(_ source: Source, into directory: String, id: Int, overwrite: Bool) async -> CodeProblem? {
         let client = context.client, computer = computer, folder = folder
@@ -519,6 +618,7 @@ public final class CodeFilesModel {
             defer { try? handle.close() }
             var offset = 0
             while offset < source.size {
+                if await self.stopped(id) { throw Stopped() }
                 let bytes = try handle.read(upToCount: Self.piece) ?? Data()
                 // Shorter than it was: it changed on this Mac.
                 if bytes.isEmpty { throw CocoaError(.fileReadCorruptFile) }
@@ -546,10 +646,12 @@ public final class CodeFilesModel {
 
     /// Nil when it is there.
     public func download(_ entry: CodeFileEntry, to destination: URL) async -> CodeProblem? {
-        let client = context.client, computer = computer, folder = folder
+        let client = context.client, computer = computer, folder = folder, context = context
         switch await context.code({
             try await client.downloadWorkspaceFile(computer: computer, workspace: folder, path: entry.path,
                                                    zip: entry.isDirectory, to: destination)
+            // As every download: marked as from the internet, or not kept.
+            try await context.mark(destination)
         }) {
         case .success: return nil
         case .failure(let problem): return problem

@@ -102,6 +102,134 @@ final class CodeFilesTests: CodeModelCase {
         XCTAssertEqual(starts.first?.body["path"] as? String, "docs/a")
     }
 
+    /// Answers after a moment, so that the test can type while it is on its way.
+    private func slow(_ reply: FakeCerea.Reply) -> FakeCerea.Reply {
+        var slow = reply
+        slow.delay = 0.3
+        return slow
+    }
+
+    func testWhatIsTypedWhileAChangedFileIsReadAgainStays() async {
+        server.on("GET /workspaces/files/content", text("one", revision: "r1"), slow(text("new", revision: "r2")))
+        server.on("GET /workspaces/files/detail", json: ["entry": ["name": "a.txt", "path": "a.txt", "type": "file", "revision": "r2"]])
+        let files = model()
+        await files.open("a.txt")
+        let task = Task { await files.changed(.paths(["a.txt"])) }
+        await wait("the second read") { server.calls("GET /workspaces/files/content").count == 2 }
+        files.type("a.txt", "mine")
+        await task.value
+        XCTAssertEqual(files.currentFile?.draft, "mine")
+        XCTAssertEqual(files.currentFile?.theirs, "new")
+        XCTAssertEqual(files.currentFile?.conflictRevision, "r2")
+        await files.read("a.txt")
+        XCTAssertEqual(files.currentFile?.draft, "mine")
+        await files.takeTheirs("a.txt")
+        XCTAssertNil(files.currentFile?.draft)
+        XCTAssertEqual(files.currentFile?.text, "new")
+    }
+
+    func testSavingAllSaysWhatCouldNotBeSaved() async {
+        server.on("GET /workspaces/files/content", text("one", revision: "r1"))
+        server.on("PUT /workspaces/files/content", Scripted.problem(409, "computer_offline"), saved("r2"))
+        let files = model()
+        await files.open("a.txt")
+        files.type("a.txt", "two")
+        let first = await files.saveAll()
+        XCTAssertFalse(first)
+        XCTAssertEqual(files.currentFile?.draft, "two")
+        let second = await files.saveAll()
+        XCTAssertTrue(second)
+        XCTAssertFalse(files.unsaved)
+    }
+
+    func testAPictureIsFetchedToBeShown() async {
+        server.on("GET /workspaces/files/content", json: ["path": "p.png", "revision": "r1", "size": 4, "offset": 0,
+                                                          "length": 0, "eof": false, "kind": "image", "mime": "image/png",
+                                                          "encoding": "none"])
+        server.on("GET /workspaces/files/download", .init(headers: ["Content-Type: image/png"], body: Data("\u{89}PNG".utf8)))
+        let files = model()
+        await files.open("p.png")
+        XCTAssertEqual(files.currentFile?.kind, .image)
+        XCTAssertEqual(files.currentFile?.image, Data("\u{89}PNG".utf8))
+        XCTAssertEqual(server.calls("GET /workspaces/files/download").first?.query["as"], "image")
+    }
+
+    func testWhatGitIgnoresShowsOnlyWhenAskedFor() async {
+        server.on("GET /workspaces/files", json: ["entries": [
+            ["name": "a", "path": "a", "type": "file"], ["name": "out", "path": "out", "type": "file", "ignored": true]]])
+        let files = model()
+        await files.refresh()
+        XCTAssertEqual(files.rows.map(\.entry.name), ["a"])
+        XCTAssertEqual(server.calls("GET /workspaces/files").first?.query["ignored"], "true")
+        files.showIgnored = true
+        XCTAssertEqual(files.rows.map(\.entry.name), ["a", "out"])
+    }
+
+    func testTheWatchGoesOnWhileTheComputerIsOffline() {
+        XCTAssertFalse(CodeFilesModel.watchIsOver(APIError(status: 409, code: Open(.computer_offline))))
+        XCTAssertTrue(CodeFilesModel.watchIsOver(APIError(status: 404, code: Open(.not_found))))
+        XCTAssertTrue(CodeFilesModel.watchIsOver(APIError(status: 401, code: Open(.invalid_token))))
+    }
+
+    private func local(_ name: String) throws -> URL {
+        let url = URL(fileURLWithPath: dir + "/" + name)
+        try Data("abc".utf8).write(to: url)
+        return url
+    }
+
+    func testTwoUploadsThatBothClashAreAskedAboutInTurn() async throws {
+        let a = try local("a"), b = try local("b")
+        server.on("POST /workspaces/uploads", Scripted.problem(409, "file_changed"))
+        let files = model()
+        let first = Task { await files.upload([a], into: "") }
+        await wait("the first question") { files.clash == ["a"] }
+        let second = Task { await files.upload([b], into: "") }
+        await wait("both listed") { files.uploads.count == 2 }
+        files.answerClash(false)
+        await first.value
+        await wait("the second question") { files.clash == ["b"] }
+        files.answerClash(false)
+        await second.value
+        XCTAssertEqual(files.uploads.map(\.finished), [true, true])
+    }
+
+    func testAnUploadCanBeStoppedAndAFailureSaysWhy() async throws {
+        let a = try local("a"), b = try local("b")
+        server.on("POST /workspaces/uploads", Scripted.problem(409, "computer_offline"), slow(Scripted.json(["uploadId": "u1"])))
+        server.on("DELETE /workspaces/uploads", Scripted.done)
+        let files = model()
+        await files.upload([a], into: "")
+        XCTAssertEqual(files.uploads[0].failed.map(\.reason), [.problem(.computerOffline)])
+        let task = Task { await files.upload([b], into: "") }
+        await wait("the start") { server.calls("POST /workspaces/uploads").count == 2 }
+        files.cancelUpload(files.uploads[1].id)
+        await task.value
+        XCTAssertTrue(files.uploads[1].stopped)
+        XCTAssertEqual(files.uploads[1].done, 0)
+        XCTAssertEqual(files.uploads[1].failed, [])
+        XCTAssertEqual(server.calls("DELETE /workspaces/uploads").count, 1)
+        XCTAssertTrue(server.calls("PATCH /workspaces/uploads").isEmpty)
+    }
+
+    func testADownloadIsMarkedAndLeavesWhatIsBesideItAlone() async throws {
+        server.on("GET /workspaces/files/download", .init(headers: ["Content-Type: text/plain"], body: Data("new".utf8)))
+        let to = URL(fileURLWithPath: dir + "/out.txt"), beside = URL(fileURLWithPath: dir + "/out.txt.part")
+        try Data("old".utf8).write(to: to)
+        try Data("mine".utf8).write(to: beside)
+        var marked: [URL] = []
+        context.quarantine = { marked.append($0) }
+        let entry = CodeFileEntry(name: "out.txt", path: "out.txt", type: "file")
+        let problem = await model().download(entry, to: to)
+        XCTAssertNil(problem)
+        XCTAssertEqual(marked, [to])
+        XCTAssertEqual(try String(contentsOf: to, encoding: .utf8), "new")
+        XCTAssertEqual(try String(contentsOf: beside, encoding: .utf8), "mine")
+        context.quarantine = { _ in throw CocoaError(.fileWriteUnknown) }
+        let refused = await model().download(entry, to: to)
+        XCTAssertNotNil(refused)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: to.path))
+    }
+
     func testSearchSaysWhatItFound() async {
         server.on("GET /workspaces/files/search", json: ["matches": [["path": "a", "line": 3, "column": 1, "text": "x"]], "truncated": true])
         let files = model()
