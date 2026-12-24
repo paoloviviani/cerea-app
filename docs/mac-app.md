@@ -64,6 +64,10 @@ Last, `--this-computer` signs in afresh and connects the Mac with the galopin in
 This Computer): a folder shared read only, read from a chat through its approval card, a write to it refused,
 stop and start, disconnect, and a quit while connected, after which no galopin may be left. The stand-in model
 answers with what the tool returned (`run.mjs`, `echo`).
+A second run of the server, with `run.mjs --agent` (below), walks through the agent screens (`--agents`,
+pictures 80 to 89): Computers in the sidebar, a session started from the new-session sheet, an approval, the
+changes, a queued message that is withdrawn, Stop, a chat and back, rename and delete. Its galopin is the one
+built for the app, its opencode the release the server pins.
 The `package` job uploads `Cerea-arm64.zip` and `Cerea-x86_64.zip`, signed ad hoc: after unzipping,
 macOS asks to allow it in System Settings, Privacy & Security, the first time. Release builds have no
 test hooks: `--pictures`, `--e2e` and the sample data are in debug builds only.
@@ -97,6 +101,12 @@ stand-ins. It takes a few seconds more than a run without it. In a built Cerea c
   that off, so that `ComputerRealTests` still finds one `cerea-files`.
 - **Ended** with the run, its temporary folder too. opencode runs in a process group of its own, so what
   is left is found by that folder's name in `ps`.
+
+`AgentsRealTests` drives `ChatEngine` and `AgentsEngine` through the same steps as the app, on Linux too. It
+is skipped unless `CEREA_AGENT_COMPUTER` is set:
+
+    CEREA_RUN="swift test --package-path /path/to/cerea-app/Core --filter AgentsRealTests" \
+      node --experimental-strip-types --no-warnings run.mjs --agent /path/to/cerea-app
 
 `agent-check.mjs` signs in as an app and uses only `/api/v3`: computers, folders, a session, messages,
 the event stream, approvals, changes, a resume with `Last-Event-ID`, stop, a sub-agent and delete. With

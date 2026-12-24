@@ -10,7 +10,8 @@ import WebKit
 /// walks through the app, pictures its window and quits, still signed in; `--again` is the second
 /// run, which starts from what the first one left; `--keys on|off` is a relaunch that checks where the
 /// keyboard goes, with macOS keyboard navigation as said; `--certificate` walks through a self-signed server;
-/// `--this-computer` connects this Mac with the galopin in the app and uses a folder of it in a chat.
+/// `--this-computer` connects this Mac with the galopin in the app and uses a folder of it in a chat;
+/// `--agents` uses a coding agent on the computer that `run.mjs --agent` sets up.
 @MainActor
 enum EndToEnd {
     nonisolated static func value(_ name: String) -> String? {
@@ -42,6 +43,9 @@ enum EndToEnd {
                         // from inside this task, what the quit waits for could not run.
                         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0.1)
                         return
+                    } else if CommandLine.arguments.contains("--agents") {
+                        try await walk.agentSessions(server: server)
+                        print("e2e: agents done")
                     } else if CommandLine.arguments.contains("--certificate") {
                         try await walk.certificate(server: server)
                         print("e2e: certificate run done")
@@ -61,8 +65,10 @@ enum EndToEnd {
                 } catch {
                     print("e2e: \(error)")
                     let computer = CommandLine.arguments.contains("--this-computer")
+                    let agents = CommandLine.arguments.contains("--agents")
                     try? walk.picture(value("--keys").map { "99-keys-\($0)-stopped" }
-                        ?? (again ? "99-again-stopped" : computer ? "99-this-computer-stopped" : "99-where-it-stopped"))
+                        ?? (again ? "99-again-stopped" : computer ? "99-this-computer-stopped"
+                            : agents ? "99-agents-stopped" : "99-where-it-stopped"))
                     // No galopin is left behind.
                     if computer { await MacDelegate.shutdown?() }
                     exit(1)
@@ -1049,6 +1055,201 @@ extension Walk {
         }
         let last = await galopins(support)
         try check("a galopin runs as the app quits", !last.isEmpty)
+    }
+}
+
+// MARK: Agent sessions
+
+extension Walk {
+    private var session: SessionState? { store.agents.open }
+
+    private var sessionBlocks: [BlockState] { session?.transcript.messages.flatMap(\.blocks) ?? [] }
+
+    private func sessionTexts(_ role: MessageState.Role) -> [String] {
+        (session?.transcript.messages ?? []).filter { $0.role == role }.map(\.text)
+    }
+
+    private var sessionReply: String { sessionTexts(.assistant).joined(separator: "\n") }
+
+    private var openSessionApproval: ApprovalState? {
+        sessionBlocks.lazy.compactMap { if case .approval(let a) = $0, a.status == .open { a } else { nil } }.first
+    }
+
+    private var agentsNow: String {
+        let agents = store.agents
+        return [
+            "agents: \(agents.phase), notice \(agents.notice?.text ?? "none")",
+            "computers \(agents.computers)",
+            "sessions \(agents.sessions)",
+            "start \(String(describing: agents.start)) \(agents.startProblem ?? "")",
+            "turn \(String(describing: session?.turn)), link \(String(describing: session?.link))",
+            "queued \(session?.queued ?? [])",
+            "last \(String(describing: session?.transcript.messages.suffix(3)))",
+        ].joined(separator: ", ")
+    }
+
+    /// As `wait`, saying also what became of the agent screens.
+    private func agentsWait(_ what: String, _ seconds: Double = 60, _ check: () -> Bool) async throws {
+        do {
+            try await wait(what, seconds, check)
+        } catch {
+            throw Failure(description: "\(error); \(agentsNow)")
+        }
+    }
+
+    /// What the stand-in model answers the coding agent next.
+    private func agentAnswer(_ scenario: [String: Any]) async throws {
+        try await ask("agentScenario", ["scenario": scenario])
+    }
+
+    /// Types in the session's composer and sends.
+    private func sendInSession(_ text: String) throws {
+        guard let session else { throw Failure(description: "no session on screen") }
+        store.drafts[session.draftKey] = text
+        store.sendToSession(in: .window)
+        try check("the session took the message", store.drafts[session.draftKey].isEmpty)
+    }
+
+    /// Computers in the sidebar, a new session, an approval, its changes, a queued message and Stop,
+    /// a chat and back, rename and delete.
+    func agentSessions(server: String) async throws {
+        // Every step has its own limit; this is for one that hangs where no limit reaches.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 300) {
+            print("e2e: agents took more than 300 s")
+            exit(1)
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSApp.setActivationPolicy(.regular)
+        await pause(2)
+        NSApp.activate(ignoringOtherApps: true)
+        window?.setFrame(NSRect(x: 0, y: 40, width: 1180, height: 760), display: true)
+        window?.makeKeyAndOrderFront(nil)
+
+        let agent = try await ask("agent")
+        guard let computer = agent["computerId"] as? String, let workspace = agent["workspaceId"] as? String,
+              let project = agent["folder"] as? String else {
+            throw Failure(description: "no agent computer: run.mjs needs --agent")
+        }
+
+        store.actions.submitServer(server)
+        try await wait("signed in through the browser step", 90) {
+            store.phase == .signedIn && store.sidebar.phase == .loaded && !store.composer.models.isEmpty
+        }
+        try await agentsWait("the computer is online, with its folder", 90) {
+            store.agents.ready && store.agents.computer(computer)?.status == .online
+                && store.agents.computer(computer)?.folders.contains { $0.id == workspace } == true
+        }
+        store.computersOpen = true
+        await pause(1.5)
+        try picture("80-computers")
+
+        // As "New Session" on the folder does, then what the sheet does.
+        try await agentAnswer(["content": ["The folder holds ", "a README ", "and greet.py."]])
+        store.startSession(computer: computer, folder: workspace)
+        try await agentsWait("the new-session sheet has its choices", 90) {
+            window?.attachedSheet != nil && store.agents.start.map { !$0.loading && !$0.models.isEmpty && !$0.modes.isEmpty } == true
+        }
+        store.agentsActions?.updateStart { $0.mode = "build" }
+        store.startText = "What is in this folder?"
+        await pause(1)
+        try picture("81-new-session", sheet: true)
+        try check("the mode is chosen", store.agents.start?.mode == "build")
+        store.agentsActions?.start(store.startText)
+        try await agentsWait("the session is open, the sheet closed", 90) {
+            session?.transcript.phase == .ready && store.agents.start == nil && window?.attachedSheet == nil
+        }
+        guard let ref = session?.ref else { throw Failure(description: "no session") }
+        try await agentsWait("the first reply ran to the end", 90) {
+            session?.turn == .idle && sessionReply.contains("and greet.py.")
+        }
+        try check("approvals are asked for", session?.permissions == .ask)
+        await pause(1)
+        try picture("82-session-reply")
+
+        // A file edit that asks.
+        let greet = URL(fileURLWithPath: project).appendingPathComponent("greet.py")
+        let arguments: [String: Any] = ["path": greet.path, "oldString": "\"Hello, \"", "newString": "\"Good day, \""]
+        let encoded = String(decoding: try JSONSerialization.data(withJSONObject: arguments), as: UTF8.self)
+        try await agentAnswer(["toolCalls": [["id": "call_edit", "name": "edit", "arguments": encoded]],
+                               "finishReason": "tool_calls", "content": ["I changed ", "the greeting."]])
+        try sendInSession("Change the greeting to Good day")
+        try await agentsWait("an approval waits for the user") {
+            openSessionApproval != nil && session?.turn == .waiting && store.agents.row(ref)?.mark == .needsYou
+        }
+        try await looks("83-session-approval")
+        guard let card = openSessionApproval, let once = card.actions.first(where: { $0.label == "Allow once" }) else {
+            throw Failure(description: "no \"Allow once\" on the card: \(String(describing: openSessionApproval))")
+        }
+        try check("\"Allow once\" stands out", once.role == .primary)
+        store.agentsActions?.answer(card.id, action: once.id, values: [:], of: ref)
+        try await agentsWait("allowed, and the turn ended", 90) {
+            openSessionApproval == nil && session?.turn == .idle && sessionReply.contains("the greeting.")
+        }
+        try check("the file was edited", (try? String(contentsOf: greet, encoding: .utf8))?.contains("Good day, ") == true)
+
+        store.toggleChanges()
+        try await agentsWait("the changes list greet.py with its lines") {
+            store.changesShown && store.agents.changes?.phase == .ready
+                && store.agents.changes?.files.contains { $0.path == "greet.py" && $0.added == 1 && $0.removed == 1 } == true
+        }
+        await pause(1.5)
+        try picture("84-changes")
+        store.toggleChanges()
+        try await agentsWait("the panel is closed") { !store.changesShown }
+
+        // A second message while a turn runs, withdrawn; then Stop.
+        let words = (0..<100).map { "word-\($0) " }
+        try await agentAnswer(["content": words, "chunkDelayMs": 200])
+        try sendInSession("Tell me a long story")
+        try await agentsWait("the reply is streaming") {
+            session?.turn == .running && sessionReply.contains("word-5 ") && store.stoppable
+        }
+        try sendInSession("Never mind this")
+        try await agentsWait("the second message waits") { session?.queued.map(\.text) == ["Never mind this"] }
+        try picture("85-working-queued")
+        guard let queued = session?.queued.first?.id else { throw Failure(description: "nothing is queued") }
+        store.agentsActions?.withdraw(queued, of: ref)
+        try await agentsWait("withdrawn") { session?.queued.isEmpty == true }
+        store.stopWhatRuns()
+        try await agentsWait("stopped") { session?.turn == .idle }
+        try check("before its end", !sessionReply.contains("word-99 "))
+        try check("the withdrawn message is not there", !sessionTexts(.user).contains("Never mind this"))
+        await pause(1)
+        try picture("86-stopped")
+
+        // A chat and back.
+        let said = sessionTexts(.user)
+        store.newChat()
+        try await agentsWait("a chat is shown instead") { session == nil && store.selection == nil }
+        try await answer(["content": ["A chat reply."], "finishReason": "stop"])
+        send("Hello from a chat")
+        try await wait("the chat replies") { idle && replyText.contains("A chat reply.") }
+        await pause(1)
+        try picture("87-chat")
+        store.openSession(ref)
+        try await agentsWait("back in the session, as it was") {
+            session?.ref == ref && session?.transcript.phase == .ready && sessionTexts(.user) == said
+        }
+
+        store.startRename(session: ref)
+        try check("its row is being renamed", store.renamingSession?.ref == ref)
+        await pause(1)
+        try picture("88-renaming")
+        store.renameSession(ref, to: "Walked session")
+        try await agentsWait("renamed") {
+            store.agents.row(ref)?.title == "Walked session" && session?.title == "Walked session"
+        }
+
+        store.confirmingSessionDelete = ref
+        try await agentsWait("asked before deleting") { window?.attachedSheet != nil }
+        await pause(1)
+        try picture("89-delete-session", sheet: true)
+        store.confirmingSessionDelete = nil
+        try await agentsWait("the question is closed") { window?.attachedSheet == nil }
+        store.deleteSession(ref)
+        try await agentsWait("deleted") { session == nil && store.agents.row(ref) == nil }
+        try check("with nothing said to have failed", store.agents.notice == nil)
+        try check("the folder's files stay", FileManager.default.fileExists(atPath: greet.path))
     }
 }
 #endif

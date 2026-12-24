@@ -162,11 +162,11 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
-      # Go's modules and build cache, and the Node tarball (checked again on every use).
+      # Go's modules and build cache, the Node tarball (checked again on every use) and opencode.
       - uses: actions/cache@v4
         with:
           path: ~/cerea-deps
-          key: cerea-deps-e2e-${{ runner.os }}-${{ runner.arch }}-go${{ env.GO_VERSION }}-${{ hashFiles('app/scripts/cerea-pin', 'app/scripts/bundle-deps.sh') }}
+          key: cerea-deps-e2e-agents-${{ runner.os }}-${{ runner.arch }}-go${{ env.GO_VERSION }}-${{ hashFiles('app/scripts/cerea-pin', 'app/scripts/bundle-deps.sh') }}
       - name: Build the app
         working-directory: app
         run: |
@@ -250,6 +250,39 @@ jobs:
             echo "galopin outlived the app"
             exit 1
           fi
+      # The coding agent screens, in a run of their own: another database, and a computer of the test
+      # user with a coding agent (scripts/real-server/agent.mjs). Its galopin is the one built for the
+      # app; its opencode is the release the server pins, checked against the server's hashes.
+      - name: Walk through the agent screens
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        working-directory: server
+        run: |
+          out="$GITHUB_WORKSPACE/e2e"
+          mkdir -p "$out/pictures" "$out/logs"
+          clang -fobjc-arc -framework Foundation -framework CoreGraphics ../app/scripts/retina-display.m -o "$RUNNER_TEMP/retina" \
+            && { "$RUNNER_TEMP/retina" > "$out/logs/display-agents.log" 2>&1 & display=$!; sleep 6; }
+          sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
+          caffeinate -d -i -u -t 700 & awake=$!
+          printf '#!/bin/sh\ncd "%s" && CHROMIUM= CEREA_APP_NAME=Cerea exec "%s" drive.mjs "$1" allow >> "%s" 2>&1\n' \
+            "$PWD" "$(which node)" "$out/logs/browser-agents.log" > "$RUNNER_TEMP/browser-agents.sh"
+          chmod +x "$RUNNER_TEMP/browser-agents.sh"
+          : > "$out/logs/agents.log"
+          export CHROMIUM=
+          export CEREA_DEPS_CACHE="$HOME/cerea-deps"
+          export CEREA_GALOPIN_BIN="$RUNNER_TEMP/deps/Helpers/galopin"
+          export CEREA_RUN="open -n -W --stdout '$out/logs/agents.log' --stderr '$out/logs/agents.log' \
+            '$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app' --args \
+            --e2e '$out/pictures' --server http://127.0.0.1:5321 --control http://127.0.0.1:5323 \
+            --browser '$RUNNER_TEMP/browser-agents.sh' --data '$RUNNER_TEMP/data-agents' \
+            -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES --agents"
+          export CEREA_SERVER_LOG="$out/logs/server-agents.log"
+          node --experimental-strip-types --no-warnings run.mjs --agent "$GITHUB_WORKSPACE/app" || true
+          kill "${display:-}" "$awake" 2>/dev/null || true
+          cat "$out/logs/browser-agents.log" || true
+          echo "== agents"
+          grep -E '^e2e:' "$out/logs/agents.log" || tail -60 "$out/logs/agents.log"
+          grep -q '^e2e: agents done' "$out/logs/agents.log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
