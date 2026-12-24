@@ -14,6 +14,53 @@ struct ComputerCodingSections: View {
 
     var body: some View {
         agents
+        engines
+    }
+
+    // MARK: Engines
+
+    private var engines: some View {
+        Section {
+            ForEach(coding.engines) { engine in engineRow(engine) }
+        } header: {
+            Text(L("Coding engines"))
+        } footer: {
+            Text(L("Cerea installs goose and Vibe, at the versions this app works with. Vibe also needs the program uv."))
+        }
+    }
+
+    private func engineRow(_ engine: ComputerCoding.Engine) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: engine.name).textFont(13, .medium)
+                if let line = engine.working {
+                    Text(verbatim: line.isEmpty ? L("Installing…") : ComputerWords.plain(line))
+                        .textFont(11).foregroundStyle(Color.inkMuted).lineLimit(2).truncationMode(.middle)
+                } else if let note = engine.note {
+                    Text(verbatim: ComputerWords.plain(note)).textFont(11).foregroundStyle(Color.inkMuted).lineLimit(2)
+                } else {
+                    Text(engine.installed ? L("Installed") : L("Not installed"))
+                        .textFont(11).foregroundStyle(engine.installed ? Color.inkMuted : Color.inkFaint)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 4)
+            if engine.working != nil {
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+                // While coding agents are switched on, their Cancel stops it.
+                if coding.switching == nil {
+                    Button(L("Stop")) { actions?.stopEngineInstall() }.buttonStyle(AppButtonStyle())
+                        .accessibilityLabel(L("Stop installing \(engine.name)"))
+                }
+            } else if engine.installable {
+                Button(engine.installed ? L("Update") : L("Install")) { actions?.installEngine(engine.id) }
+                    .buttonStyle(AppButtonStyle())
+                    .accessibilityLabel(engine.installed ? L("Update \(engine.name)") : L("Install \(engine.name)"))
+                    .disabled(coding.switching != nil || coding.engines.contains { $0.working != nil })
+            } else if !engine.installed {
+                Link(L("How to Install It"), destination: ComputerLinks.opencode).textFont(12)
+            }
+        }
     }
 
     // MARK: Coding agents

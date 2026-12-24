@@ -76,6 +76,15 @@ extension Samples {
         ]
     }
 
+    /// An engine being installed, and one that could not be.
+    static var engineStates: [(String, ComputerState)] {
+        var installing = codingStates[0].1
+        installing.coding.engines[2].working = "Installing Mistral Vibe 2.3.0 (this can take a few minutes)…"
+        var failed = codingStates[0].1
+        failed.problem = .engine("Vibe could not be installed. Mistral Vibe needs the program uv. Install it from docs.astral.sh/uv, then try again.")
+        return [("installing", installing), ("failed", failed)]
+    }
+
     static var computerStates: [(String, ComputerState)] {
         var empty = computerState(.connected(.running(online: true)))
         empty.folders = []

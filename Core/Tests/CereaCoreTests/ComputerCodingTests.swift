@@ -215,5 +215,63 @@ extension ComputerEngineTests {
         XCTAssertEqual((object["permission"] as? [String: Any])?["deny"] as? [String], ["web"])
         XCTAssertEqual(object["terminal"] as? String, "denied")
     }
+
+    private func engineState(_ e: ComputerEngine, _ id: String) -> ComputerCoding.Engine? {
+        e.state.coding.engines.first { $0.id == id }
+    }
+
+    func testAnEngineIsInstalledWithItsProgressAndCanBeStopped() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        XCTAssertEqual(engineState(e, "goose")?.installed, false)
+        try write("", to: dir + "/slowengine")
+        e.installEngine("goose")
+        await until("its line") { engineState(e, "goose")?.working?.hasPrefix("Installing goose") == true }
+        XCTAssertEqual(e.state.phase, online, "the connection goes on")
+        e.stopEngineInstall()
+        await until("stopped") { engineState(e, "goose")?.working == nil && e.engineInstall == nil }
+        XCTAssertNil(e.state.problem, "stopping is not a failure")
+        XCTAssertEqual(engineState(e, "goose")?.installed, false)
+        try FileManager.default.removeItem(atPath: dir + "/slowengine")
+        e.installEngine("goose")
+        await until("installed") { engineState(e, "goose")?.installed == true && engineState(e, "goose")?.working == nil }
+        XCTAssertEqual(engineState(e, "goose")?.note, "Installed goose 1.0.")
+    }
+
+    func testAnInstallThatFailsSaysWhy() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        try write("", to: dir + "/nouv")
+        e.installEngine("vibe")
+        await until("failed") { e.state.problem != nil }
+        XCTAssertEqual(e.state.problem, .engine("Vibe could not be installed. Mistral Vibe needs the program uv. "
+            + "Install it from docs.astral.sh/uv, then try again."))
+        XCTAssertEqual(engineState(e, "vibe")?.installed, false)
+        // Only what galopin installs.
+        e.installEngine("opencode")
+        XCTAssertNil(e.engineInstall)
+    }
+
+    func testSwitchingOnInstallsTheEngineFirstAndCancelLeavesTheConnection() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        let before = read(credentialsFile)
+        let running = alive
+        try write("", to: dir + "/slowengine")
+        var chosen = options
+        chosen.engine = "goose"
+        e.enableAgents(chosen)
+        await until("installing") {
+            if case .installing(_, let line) = e.state.coding.switching { return line.hasPrefix("Installing goose") }
+            return false
+        }
+        e.cancelAgents()
+        await until("cancelled") { e.state.coding.switching == nil && !e.state.busy }
+        XCTAssertNil(e.state.problem)
+        XCTAssertEqual(read(credentialsFile), before)
+        XCTAssertEqual(alive, running, "galopin was not touched")
+        XCTAssertEqual(enrolls.count, 1)
+    }
+
 }
 #endif

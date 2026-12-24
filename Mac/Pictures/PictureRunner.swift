@@ -515,6 +515,13 @@ enum PictureRunner {
                 if let sheet = settings.attachedSheet { try capture(sheet, to: folder, name: "249-agents-choices-\(look)") }
                 store.computerAgentsForm = nil
                 await pause(0.8)
+                for (name, state) in Samples.engineStates {
+                    store.computer = state
+                    await pause(0.8)
+                    scroll(settings, to: name == "failed" ? 0 : 1)
+                    await pause(0.5)
+                    try capture(settings, to: folder, name: "250-engines-\(name)-\(look)")
+                }
                 store.computer = Samples.computer
                 store.computerLogOpen = true
                 await pause(1.0)
