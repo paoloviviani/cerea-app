@@ -22,6 +22,7 @@ separate target.
 - Sign-out and another account remove downloaded files, pasted pictures and delivered notifications.
 - A page from the assistant opens in the side panel (`SidePanel`), over whatever else is there, with its own
   width. Enlarged, it takes the whole pane; the same web view moves, so the page keeps its state.
+  Closing it frees the web view and with it the page's scripts. The app's shortcuts reach the menu before the page.
 - A page from the assistant is not opened when this macOS lacks a layer of the sealed view. It shows
   progress until it has loaded, and says so if it can't.
 - No App Sandbox: a later version starts galopin, whose agents and connectors work on the user's files,

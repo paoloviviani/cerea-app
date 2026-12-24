@@ -38,6 +38,7 @@ struct SidePanel<Pane: View, Panel: View>: View {
                 .overlay(alignment: .trailing) {
                     if shown {
                         panel
+                            .environment(\.sidePanelAlone, total < leastPane + leastPanel)
                             .frame(width: covers ? total : side, height: room.size.height)
                             .overlay(alignment: .leading) { if !covers { edge(side, most: most) } }
                     }
@@ -75,4 +76,9 @@ struct SidePanel<Pane: View, Panel: View>: View {
             .offset(x: direction == .rightToLeft ? 4 : -4)
             .accessibilityHidden(true)
     }
+}
+
+extension EnvironmentValues {
+    /// There is no room for the pane beside the panel.
+    @Entry var sidePanelAlone = false
 }

@@ -257,6 +257,7 @@ final class LiveDriver {
     }
 
     private func clearAgents() {
+        store.shownArtifact = nil
         store.agentSession = nil
         store.agentBeside = nil
         store.agentChanges = nil

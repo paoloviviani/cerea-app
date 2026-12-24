@@ -238,7 +238,15 @@ struct MacCommands: Commands {
             Divider()
         }
         CommandMenu(L("Chat")) {
-            Button(L("Write a Message")) { show { store.focusComposer += 1 } }.keyboardShortcut("l").disabled(!signedIn)
+            Button(L("Write a Message")) {
+                show {
+                    store.artifactFills = false
+                    store.focusComposer += 1
+                }
+            }
+            .keyboardShortcut("l").disabled(!signedIn)
+            Button(L("Close Page")) { show { store.closePage() } }
+                .keyboardShortcut("w", modifiers: [.command, .shift]).disabled(store.shownArtifact == nil)
             Button(store.openHead != nil ? L("Stop Session") : L("Stop Reply")) { store.stopWhatRuns() }
                 .keyboardShortcut(".").disabled(!store.stoppable)
             Button(L("Try Again")) { if let id = store.lastReply { store.actions.retry(id) } }

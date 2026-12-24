@@ -47,7 +47,6 @@ extension MacStore {
     func leaveSession() {
         // At once, so no frame shows the session under another row.
         if agentSession != nil {
-            shownArtifact = nil
             agentSession = nil
             agentChanges = nil
         }
@@ -168,6 +167,7 @@ extension MacStore {
 
     func openSessionChanged(_ old: SessionHead?) {
         guard old?.ref != openHead?.ref else { return }
+        shownArtifact = nil
         editing = nil
         hint = nil
         // The new session is there: ready to go on writing.

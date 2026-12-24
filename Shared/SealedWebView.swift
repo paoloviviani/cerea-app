@@ -104,7 +104,7 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
                 WKUserScript(source: forward, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         }
 
-        let webView = WKWebView(frame: frame, configuration: configuration)
+        let webView = PageView(frame: frame, configuration: configuration)
         webView.navigationDelegate = view
         webView.uiDelegate = view
         webView.allowsBackForwardNavigationGestures = false
@@ -114,6 +114,15 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         latest = view
         #endif
         return view
+    }
+
+    /// The app's own shortcuts come first: a page that has the keyboard could keep them from the menu.
+    private final class PageView: WKWebView {
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            if event.modifierFlags.contains(.command), (window?.firstResponder as? NSView)?.isDescendant(of: self) == true,
+               NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
+            return super.performKeyEquivalent(with: event)
+        }
     }
 
     static func ruleList(_ policy: SealedPolicy) async throws -> WKContentRuleList {
@@ -138,15 +147,18 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         first = webView.load(URLRequest(url: Self.pageURL))
     }
 
+    /// The web view goes too, and with it the page's scripts: its configuration holds this object.
     func close() {
         #if DEBUG
         if Self.latest === self { Self.latest = nil }
         #endif
+        guard let webView else { return }
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.removeFromSuperview()
+        self.webView = nil
     }
 
     // MARK: Content
@@ -250,7 +262,7 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     }
 
     private func send(_ reply: String) {
-        webView.evaluateJavaScript("window.postMessage(JSON.parse(\(SealedDocuments.scriptString(reply))), '*'); 0",
+        webView?.evaluateJavaScript("window.postMessage(JSON.parse(\(SealedDocuments.scriptString(reply))), '*'); 0",
                                    completionHandler: nil)
     }
 }

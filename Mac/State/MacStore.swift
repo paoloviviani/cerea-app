@@ -104,6 +104,12 @@ final class MacStore {
     }
     /// The page has the whole pane, not a side of it.
     var artifactFills = false
+
+    /// The keyboard may have been in the page: it goes back to the message.
+    func closePage() {
+        shownArtifact = nil
+        focusComposer += 1
+    }
     /// A new chat gets its id from the server after it starts: the views keep their state.
     var renamedChats: [String: String] = [:]
     /// This computer, as the engine sees it. What the user does there goes to `computerActions`.

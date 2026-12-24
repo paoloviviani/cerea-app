@@ -42,13 +42,6 @@ private struct MainWindow: View {
                     if store.openHead != nil { AgentSessionView(store: store, place: .window) }
                     else { ChatDetail(store: store) }
                 }
-                .overlay(alignment: .top) {
-                    if let hint = store.hint { NoticeBar(text: hint) { store.hint = nil } }
-                    else if let notice = store.notice { NoticeBar(text: notice.text) { store.actions.dismissNotice() } }
-                    else if let notice = store.agents.notice {
-                        NoticeBar(text: notice.text) { store.agentsActions?.dismissNotice() }
-                    }
-                }
             } panel: {
                 if let artifact = store.shownArtifact {
                     // By its content too: another version has the same id.
@@ -57,6 +50,14 @@ private struct MainWindow: View {
                     if let changes = store.agentChanges { ChangesView(store: store, changes: changes) }
                 } else {
                     AgentSessionView(store: store, place: .beside)
+                }
+            }
+            // Over the panel too, which can cover the rest.
+            .overlay(alignment: .top) {
+                if let hint = store.hint { NoticeBar(text: hint) { store.hint = nil } }
+                else if let notice = store.notice { NoticeBar(text: notice.text) { store.actions.dismissNotice() } }
+                else if let notice = store.agents.notice {
+                    NoticeBar(text: notice.text) { store.agentsActions?.dismissNotice() }
                 }
             }
             .frame(minWidth: 320)
@@ -125,6 +126,8 @@ extension EnvironmentValues {
 /// else it is what the window shows.
 @MainActor
 func pickFiles(_ store: MacStore, session: AgentRef? = nil) {
+    // They go to a message that has to be seen.
+    store.artifactFills = false
     let panel = NSOpenPanel()
     panel.allowsMultipleSelection = true
     panel.canChooseDirectories = false

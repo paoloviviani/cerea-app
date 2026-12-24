@@ -49,6 +49,7 @@ struct ArtifactCard: View {
 struct ArtifactPanel: View {
     let store: MacStore
     let artifact: ArtifactState
+    @Environment(\.sidePanelAlone) private var alone
     @State private var failed = false
     @State private var progress = SealedWebView.Progress.loading
 
@@ -70,7 +71,9 @@ struct ArtifactPanel: View {
                 Text(verbatim: artifact.title).textFont(13, .semibold).lineLimit(1).truncationMode(.tail)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
-                if store.artifactFills {
+                if alone {
+                    // It has all the room there is.
+                } else if store.artifactFills {
                     IconButton(symbol: "arrow.down.right.and.arrow.up.left", label: L("Show Beside the Chat"), size: 11) {
                         store.artifactFills = false
                     }
@@ -79,7 +82,7 @@ struct ArtifactPanel: View {
                         store.artifactFills = true
                     }
                 }
-                IconButton(symbol: "xmark", label: L("Close Panel"), size: 11) { store.shownArtifact = nil }
+                IconButton(symbol: "xmark", label: L("Close Panel"), size: 11) { store.closePage() }
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             Divider()

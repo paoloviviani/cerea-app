@@ -861,8 +861,11 @@ private struct Walk {
                 store.shownArtifact = made
                 blank += try await openedPage(round)
                 if round == 1 { try await enlargedPage() }
-                store.shownArtifact = nil
-                try await wait("the page is closed") { SealedWebView.latest?.webView.window == nil }
+                weak var page = SealedWebView.latest?.webView
+                store.closePage()
+                try await wait("the page is closed") { page?.window == nil }
+                for _ in 0..<50 where page != nil { await pause(0.1) }
+                print("e2e: page \(round): its web view is \(page == nil ? "gone" : "STILL THERE after 5 s")")
                 await pause(0.5)
             }
             try check("the page was drawn every time, not: \(blank)", blank.isEmpty)
