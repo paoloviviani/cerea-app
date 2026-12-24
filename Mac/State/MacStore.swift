@@ -166,7 +166,7 @@ final class MacStore {
     }
     /// What the pages work with; another one for each sign-in.
     var pages: PageContext? {
-        didSet { if pages !== oldValue { page = nil; resourceView.forget() } }
+        didSet { if pages !== oldValue { page = nil; resourceView.forget(); code.reset() } }
     }
     /// What is open and typed on the Resources pages.
     let resourceView = ResourceViewState()

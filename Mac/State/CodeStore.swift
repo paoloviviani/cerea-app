@@ -27,6 +27,32 @@ final class CodeUI {
         return made
     }
 
+    /// Nothing of one account stays for the next.
+    func reset() {
+        sheet = nil
+        tab = nil
+        folderTabs = [:]
+        models = [:]
+        context = nil
+    }
+
+    @MainActor private var fileModels: [CodeFilesModel] { models.values.compactMap { $0 as? CodeFilesModel } }
+
+    @MainActor var hasUnsavedFiles: Bool { fileModels.contains { $0.unsaved } }
+
+    /// False when a file could not be saved.
+    @MainActor func saveFiles() async -> Bool {
+        var all = true
+        for model in fileModels {
+            if !(await model.saveAll()) { all = false }
+        }
+        return all
+    }
+
+    @MainActor func discardFiles() {
+        for model in fileModels { model.discardAll() }
+    }
+
     func forget(_ prefix: String) {
         models = models.filter { !$0.key.hasPrefix(prefix) }
     }

@@ -119,10 +119,12 @@ extension MacStore {
         }
     }
 
-    @MainActor var hasUnsavedEdits: Bool { editor?.dirty == true || unsavedEdits.hasUnsaved }
+    /// Edits of documents, and of files on a computer.
+    @MainActor var hasUnsavedEdits: Bool { editor?.dirty == true || unsavedEdits.hasUnsaved || code.hasUnsavedFiles }
 
     @MainActor func discardAllEdits() {
         unsavedEdits.discardAll()
+        code.discardFiles()
         endEditing(saving: false)
     }
 
@@ -134,7 +136,8 @@ extension MacStore {
             var saved = true
             if let editor, editor.dirty { saved = await editor.save() }
             let others = await unsavedEdits.saveAll()
-            return saved && others
+            let files = await code.saveFiles()
+            return saved && others && files
         }
         // A server that does not answer does not hold this up for ever.
         let patience = Task {
