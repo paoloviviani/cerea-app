@@ -1,0 +1,30 @@
+name: probe
+# Temporary: the signing scripts on a real macOS, with a throwaway key.
+on: { push: { branches: [claude/app-signing-probe] } }
+permissions: { contents: read }
+jobs:
+  sign:
+    strategy: { fail-fast: false, matrix: { os: [macos-26-intel, macos-26] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - name: Sign twice with one throwaway key
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"
+          bash scripts/make-signing-key.sh
+          stat -f '%Lp' "$HOME/cerea-signing-key.txt"
+          CEREA_SIGNING=$(cat "$HOME/cerea-signing-key.txt") scripts/signing-keychain.sh add "$RUNNER_TEMP/signing" > env.txt
+          cat env.txt; . ./env.txt
+          for n in 1 2; do
+            a="t$n/T.app/Contents"; mkdir -p "$a/MacOS"
+            printf 'int main(){return %s;}' "$n" > m.c; cc m.c -o "$a/MacOS/T"
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string org.example.t' -c 'Add :CFBundleExecutable string T' "$a/Info.plist" >/dev/null
+            codesign --force --timestamp=none --options runtime --sign "$CEREA_SIGN_IDENTITY" --keychain "$CEREA_SIGN_KEYCHAIN" "t$n/T.app"
+            codesign --verify --strict "t$n/T.app"
+            codesign -d -r- "t$n/T.app" 2>/dev/null | grep designated | tee "r$n"
+          done
+          cmp r1 r2 && echo SAME REQUIREMENT
+          scripts/signing-keychain.sh remove "$RUNNER_TEMP/signing"; security list-keychains -d user; ls "$RUNNER_TEMP/signing"
