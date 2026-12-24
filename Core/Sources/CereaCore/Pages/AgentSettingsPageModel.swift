@@ -80,13 +80,12 @@ public final class AgentSettingsPageModel {
 
     /// Opens the browser for a new sign-in, then reads again.
     public func signInAgain() async {
-        await context.attemptSignedIn({
+        let outcome = await context.attemptSignedIn {
             try await self.read()
             await self.readConnectors()
             if self.logPhase != .loaded { await self.readLog() }
-        }, failed: { problem in
-            if self.phase != .loaded { self.phase = .failed(problem) }
-        })
+        }
+        if case .failed(let problem) = outcome, phase != .loaded { phase = .failed(problem) }
     }
 
     public func save() async {

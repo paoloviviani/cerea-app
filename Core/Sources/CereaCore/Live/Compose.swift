@@ -165,7 +165,7 @@ extension Account {
                 revert()
                 // A computer's connector asks for a recent sign-in first.
                 if case .reauthRequired(let renewal)? = error as? SignInError {
-                    engine.renew(renewal) { [weak self] in self?.engine.account?.setConnector(id, on) }
+                    engine.renew(renewal) { [weak self] done in if done { self?.engine.account?.setConnector(id, on) } }
                 } else {
                     engine.show(.connector, engine.problem(error))
                 }
