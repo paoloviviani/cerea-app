@@ -50,12 +50,13 @@ final class Dictation {
             AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
             AVEncoderBitRateKey: 32_000,
         ]
-        guard let made = try? AVAudioRecorder(url: file, settings: settings), made.record() else {
+        let prepared = try? AVAudioRecorder(url: file, settings: settings)
+        prepared?.isMeteringEnabled = true
+        guard let made = prepared, made.record() else {
             phase = .idle
             problem = L("The recording could not be started. Check that a microphone is connected.")
             return
         }
-        made.isMeteringEnabled = true
         recorder = made
         seconds = 0
         levels = []
