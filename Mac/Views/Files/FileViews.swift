@@ -72,13 +72,13 @@ private struct TextFileView: View {
             }
         }
         .task {
-            let url = url
+            let url = url, limit = Self.limit
             let read = await Task.detached { () -> (String?, Bool) in
                 guard let handle = try? FileHandle(forReadingFrom: url) else { return (nil, false) }
                 defer { try? handle.close() }
-                guard var data = try? handle.read(upToCount: Self.limit + 1) else { return ("", false) }
-                let cut = data.count > Self.limit
-                if cut { data = data.prefix(Self.limit) }
+                guard var data = try? handle.read(upToCount: limit + 1) else { return ("", false) }
+                let cut = data.count > limit
+                if cut { data = data.prefix(limit) }
                 // A file of bytes, not of words.
                 if data.prefix(8000).contains(0) { return (nil, false) }
                 return (String(decoding: data, as: UTF8.self), cut)

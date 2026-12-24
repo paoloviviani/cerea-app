@@ -37,7 +37,8 @@ struct ArtifactCard: View {
     let open: () -> Void
 
     private var kind: ArtifactKind { ArtifactKind.normalize(artifact.kind) }
-    private var linked: Bool { artifact.version != -1 }
+    // One still being written has no number yet.
+    private var linked: Bool { artifact.version != -1 || !artifact.complete }
 
     /// The version this card is of, when it is one of the open chat's.
     private var version: ArtifactVersion? {
