@@ -274,7 +274,7 @@ public struct AgentHunk: Equatable, Sendable {
 }
 
 public struct AgentChanges: Equatable, Sendable {
-    public enum Scope: Equatable, Sendable {
+    public enum Scope: Hashable, Sendable {
         case session, uncommitted
         /// The turn that holds this message.
         case turn(String)
