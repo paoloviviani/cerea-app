@@ -8,7 +8,7 @@ final class LiveDriver {
     let engine: ChatEngine
     private let store: MacStore
     private let system: LiveSystem
-    /// This computer's connection; nil until the engine is wired in `makeComputer`.
+    /// This computer's connection.
     private var computer: (any ComputerHost)?
     private var files: [String: LiveFile] = [:]
     private var restored = false
@@ -64,24 +64,31 @@ final class LiveDriver {
         engine.start()
     }
 
+    /// galopin and Node are put into the app when it is packaged (docs/packaging.md); without them
+    /// the screen says that this copy can't connect the Mac.
     private func startComputer() {
-        let store = store
-        let made = makeComputer { state in
-            if store.computer != state { store.computer = state }
-        }
-        guard let made else {
-            store.computer.phase = .unavailable
-            return
+        let store = store, system = system, engine = engine
+        let galopin = Bundle.main.bundlePath + "/Contents/Helpers/galopin"
+        let node = (Bundle.main.resourcePath ?? "") + "/node"
+        let files = FileManager.default
+        let made = ComputerEngine(environment: ComputerEnvironment(
+            bundledGalopin: files.isExecutableFile(atPath: galopin) ? galopin : nil,
+            bundledNode: files.fileExists(atPath: node) ? node : nil,
+            supportDirectory: system.directory + "/computer",
+            homeDirectory: NSHomeDirectory(),
+            processEnvironment: ProcessInfo.processInfo.environment,
+            isMac: true,
+            openBrowser: { system.openBrowser($0) }))
+        made.onChange = { [weak made] in
+            guard let state = made?.state, store.computer != state else { return }
+            store.computer = state
         }
         computer = made
+        store.computer = made.state
         store.computerActions = made
-        MacDelegate.shutdown = { await made.shutdown() }
-    }
-
-    /// THE PLACE TO WIRE `ComputerEngine`: make it here, hand every new state to `changed`, and
-    /// conform it to `ComputerHost`. Until then the screen says this copy can't connect the Mac.
-    private func makeComputer(changed: @escaping @MainActor (ComputerState) -> Void) -> (any ComputerHost)? {
-        nil
+        store.signInForComputer = { engine.signInForComputer() }
+        MacDelegate.shutdown = { await made.shutdownInBackground() }
+        engine.computer = made
     }
 
     /// A reply grows many times a second: the screens follow it at most every 80 ms.

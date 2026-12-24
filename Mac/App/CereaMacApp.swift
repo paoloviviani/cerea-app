@@ -67,7 +67,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     /// The app was opened at login, and its window has not been closed yet.
     @MainActor static var startingHidden = false
     /// The longest a quit waits for `shutdown`.
-    private static let patience: TimeInterval = 5
+    private static let patience: TimeInterval = 10
     private var quitting = false
     private var replied = false
     // Closing the window leaves the app in the menu bar.

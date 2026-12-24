@@ -248,7 +248,8 @@ jobs:
           name: e2e
           path: e2e/
 
-  # The app to try on a real Mac: one zip per processor, signed ad hoc (no developer account).
+  # The app to try on a real Mac: one zip per processor. Signed with our own certificate where the
+  # secret is there, ad hoc elsewhere (docs/packaging.md). There is no developer account.
   package:
     needs: [core, mac, e2e]
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
@@ -265,7 +266,7 @@ jobs:
         with:
           path: ~/cerea-deps
           key: cerea-deps-package-${{ runner.os }}-${{ runner.arch }}-go${{ env.GO_VERSION }}-${{ hashFiles('scripts/cerea-pin', 'scripts/bundle-deps.sh') }}
-      - name: Build and zip
+      - name: Build
         run: |
           which xcodegen || brew install xcodegen
           xcodegen generate
@@ -277,13 +278,27 @@ jobs:
               grep -E 'error:|BUILD FAILED' "$arch.log" | sed "s|$PWD/||" | awk '!seen[$0]++' | head -80
               exit 1
             fi
-            app="build/$arch/Build/Products/Release/Cerea.app"
-            # galopin and Node go in, then everything is signed from the inside out and checked.
             CEREA_DEPS_CACHE="$HOME/cerea-deps" scripts/bundle-deps.sh "$arch" "build/deps-$arch"
+          done
+      # Only this step sees the key: nothing is built in it.
+      - name: Signing certificate
+        env:
+          CEREA_SIGNING: ${{ secrets.CEREA_SIGNING }}
+        run: |
+          if [ -z "$CEREA_SIGNING" ]; then echo "No certificate here: signed ad hoc."; exit 0; fi
+          scripts/signing-keychain.sh add "$RUNNER_TEMP/signing" >> "$GITHUB_ENV"
+      # galopin and Node go in, then everything is signed from the inside out and checked.
+      - name: Sign and zip
+        run: |
+          for arch in arm64 x86_64; do
+            app="build/$arch/Build/Products/Release/Cerea.app"
             scripts/embed-deps.sh "$app" "build/deps-$arch" --hardened
             ditto -c -k --sequesterRsrc --keepParent "$app" "out/Cerea-$arch.zip"
           done
           ls -l out
+      - name: Remove the certificate
+        if: always()
+        run: scripts/signing-keychain.sh remove "$RUNNER_TEMP/signing"
       # The tests run a debug build without the hardened runtime: check that the shipped one starts.
       - name: The packaged app starts
         run: |

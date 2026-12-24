@@ -241,6 +241,9 @@ struct ComputerSettingsView: View {
                         Button(L("Try Again")) { actions?.dismissProblem(); actions?.refresh() }
                             .buttonStyle(AppButtonStyle())
                     }
+                    if problem == .signInAgain {
+                        Button(L("Sign In Again")) { store.signInForComputer() }.buttonStyle(AppButtonStyle())
+                    }
                 }
                 .textSelection(.enabled)
                 Spacer(minLength: 0)

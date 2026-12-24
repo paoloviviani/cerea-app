@@ -40,7 +40,7 @@ enum ComputerWords {
             (L("Your server can't be reached."), L("Check your internet connection, then try again."))
         case .signInAgain:
             (L("Sign in again to make this change."),
-             L("For your security, this needs a sign-in from the last 7 days. Sign out under General, sign in, then try again."))
+             L("For your security, this needs a sign-in from the last 7 days."))
         case .pairingFailed(let why):
             (L("This Mac couldn't be connected."), words(why, or: L("Try again.")))
         case .takeOverFailed(let why):

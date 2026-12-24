@@ -91,6 +91,8 @@ final class MacStore {
     /// This computer, as the engine sees it. What the user does there goes to `computerActions`.
     var computer = ComputerState()
     @ObservationIgnored weak var computerActions: (any ComputerActions)?
+    /// "Sign In Again" there: what the user asked for goes on after it.
+    @ObservationIgnored var signInForComputer: () -> Void = {}
     var computerLogOpen = false
     var loginItem = LoginItemState.off
     var about = AboutState(version: "0.1.0", project: URL(string: "https://github.com/marcoSanti/cerea-app")!)

@@ -6,13 +6,15 @@ import ServiceManagement
 @MainActor
 protocol ComputerHost: ComputerActions {
     /// The app quits: stops what runs for this computer, and returns when it has stopped.
-    func shutdown() async
+    func shutdownInBackground() async
     /// The Mac goes to sleep.
     func suspend()
     func resume()
     /// The network came back or is another one.
     func networkChanged()
 }
+
+extension ComputerEngine: ComputerHost {}
 
 /// "Start Cerea when you log in", kept by macOS and not by the app.
 @MainActor

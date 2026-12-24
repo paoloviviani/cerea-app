@@ -37,7 +37,7 @@ draws `ComputerState` (Core/Sources/CereaCore/Computer) and calls `ComputerActio
 - The words on screen never name galopin; the log shows what it wrote.
 
 ## End to end
-The `e2e` job builds the app and Cerea v0.97.0 on the Mac runner, starts it with its stand-ins
+The `e2e` job builds the app and Cerea the commit in `scripts/cerea-pin` on the Mac runner, starts it with its stand-ins
 (`scripts/real-server/run.mjs`) and runs the debug app with `--e2e` (see `Mac/Live/EndToEnd.swift`), which
 walks through it and pictures its window (artifact `e2e`): sign-in, streaming, failures, a question, an
 artifact, offline, edit, try again, versions, rename, projects, search, an attached file, delete, tool

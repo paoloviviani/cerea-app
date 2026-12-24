@@ -930,12 +930,22 @@ public final class ComputerEngine: ComputerActions {
 
     /// For quit: stops galopin and waits, at most about 25 seconds. Nothing starts afterwards.
     public func shutdown() {
+        close()
+        _ = stopping.wait(timeout: .now() + 25)
+    }
+
+    /// The same without holding up the main thread, so that the app can stop waiting.
+    public func shutdownInBackground() async {
+        close()
+        await stopped()
+    }
+
+    private func close() {
         closed = true
         epoch += 1
         poll?.cancel()
         connectorSignIns.values.forEach { $0.cancel() }
         retire()
-        _ = stopping.wait(timeout: .now() + 25)
     }
 }
 #endif

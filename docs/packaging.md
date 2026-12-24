@@ -31,9 +31,23 @@ Node is trimmed as Cerea's desktop app trims it (headers, manual pages, readme, 
 
 ## Signing
 
-`embed-deps.sh` signs ad hoc from the inside out, without `--deep`: a debug build's own libraries, then
+`embed-deps.sh` signs from the inside out, without `--deep`: a debug build's own libraries, then
 galopin, then the app (with the Hardened Runtime when shipped).
 
 Node is **not** signed again. The nodejs.org binary is signed by the Node.js Foundation with the Hardened
 Runtime and the JIT entitlements V8 needs; signing it again would drop them, unless they were passed
 again, and would change the hash recorded in `node/.node-sha256`. For the same reason nothing strips it.
+
+## The signing certificate
+
+Builds are signed with a certificate of our own when the repository has the secret `CEREA_SIGNING`,
+and ad hoc otherwise. macOS remembers what the user allowed an app (folders, notifications) by its
+signature: with the certificate an update is the same app, ad hoc it is a new one each time. It is
+not notarisation: the first time, the user still needs **Open Anyway**.
+
+- `scripts/make-signing-key.sh` makes the key, once, on the owner's Mac. The secret holds a password
+  and a PKCS#12 file.
+- `scripts/signing-keychain.sh` puts it in a keychain of its own for the signing step of the package
+  job, and removes it afterwards. The build steps don't see the secret.
+- Pull requests from forks get no secret, so their builds are signed ad hoc.
+- With a new key, users grant the permissions once more.

@@ -1,6 +1,7 @@
 #!/bin/bash
-# Puts what scripts/bundle-deps.sh made into a built Cerea.app, signs it ad hoc from the inside out
-# and checks the result. macOS only.
+# Puts what scripts/bundle-deps.sh made into a built Cerea.app, signs it from the inside out and
+# checks the result. macOS only. Signed ad hoc, or with the identity CEREA_SIGN_IDENTITY (the SHA-1
+# of a certificate in the keychain CEREA_SIGN_KEYCHAIN, see scripts/signing-keychain.sh).
 #
 #   scripts/embed-deps.sh APP DEPS [--hardened]
 #
@@ -12,6 +13,8 @@ die() { echo "embed-deps: $*" >&2; exit 1; }
 [ $# -ge 2 ] || die "usage: embed-deps.sh APP DEPS [--hardened]"
 app=$1 deps=$2
 runtime=()
+sign=(--force --timestamp=none --sign "${CEREA_SIGN_IDENTITY:--}")
+if [ -n "${CEREA_SIGN_IDENTITY:-}" ]; then sign+=(--keychain "${CEREA_SIGN_KEYCHAIN:?}"); fi
 case ${3:-} in
   --hardened) runtime=(--options runtime) ;;
   "") ;;
@@ -34,12 +37,14 @@ identifier=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Conten
 # Inside out, never --deep. Node is not signed again: it keeps the signature of the Node.js
 # Foundation, which already has the Hardened Runtime and the JIT entitlements it needs.
 # A debug build has libraries of its own beside the program.
-find "$app/Contents/MacOS" -type f -name '*.dylib' -exec codesign --force --timestamp=none --sign - {} \;
-codesign --force --timestamp=none --sign - --identifier "$identifier.galopin" "$galopin"
+find "$app/Contents/MacOS" -type f -name '*.dylib' -exec codesign "${sign[@]}" {} \;
+codesign "${sign[@]}" --identifier "$identifier.galopin" "$galopin"
 codesign --verify --strict "$node/bin/node" || die "Node's own signature no longer verifies"
-codesign --force --timestamp=none --sign - ${runtime[@]+"${runtime[@]}"} "$app"
+codesign "${sign[@]}" ${runtime[@]+"${runtime[@]}"} "$app"
 
 codesign --verify --strict "$galopin"
+# macOS remembers permissions by this requirement: with our certificate it stays the same in every build.
+codesign --display --requirements - "$app" 2>&1 | grep '^designated' || true
 codesign --verify --strict "$app" || die "the signature of the app does not verify"
 
 archs=$(lipo -archs "$app/Contents/MacOS/Cerea")
