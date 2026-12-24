@@ -1,0 +1,276 @@
+import Foundation
+
+// What the agent screens show, as plain values, like `LiveState` for chats. The engine
+// (`AgentsEngine`) makes it, the app draws it. Messages, blocks and asks are the chats' own types, so
+// that one renderer draws both.
+
+/// A session is named by its computer and its id: ids are unique only on one computer.
+public struct AgentRef: Hashable, Codable, Sendable {
+    public var computer: String
+    public var agent: String
+    public init(computer: String, agent: String) { self.computer = computer; self.agent = agent }
+}
+
+public struct AgentComputer: Identifiable, Equatable, Sendable {
+    public enum Status: Equatable, Sendable {
+        case online, offline
+        /// The user has to confirm it in the web interface first.
+        case unconfirmed
+        /// It has to be connected anew.
+        case expired
+    }
+    public var id: String
+    public var name: String
+    public var status: Status
+    /// A cloud environment. It is started and stopped in the web interface.
+    public var cloud = false
+    public var folders: [AgentFolder] = []
+    /// Its folders or sessions could not be read; what is shown is the last heard.
+    public var failed = false
+    public init(id: String, name: String, status: Status, cloud: Bool = false, folders: [AgentFolder] = []) {
+        self.id = id; self.name = name; self.status = status; self.cloud = cloud; self.folders = folders
+    }
+}
+
+/// A folder of a computer that agents may work in (a workspace).
+public struct AgentFolder: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var path: String
+    public init(id: String, name: String, path: String) { self.id = id; self.name = name; self.path = path }
+}
+
+/// A top session in the lists. Sub-agents are not listed; what they need shows on their root.
+public struct AgentRow: Identifiable, Equatable, Sendable {
+    public enum Mark: Equatable, Sendable { case none, working, needsYou, failed }
+    public var id: AgentRef
+    public var title: String
+    public var computer: String
+    public var folder: String
+    public var folderID: String
+    public var updated: Date?
+    public var mark: Mark = .none
+    /// The chat that started it: that chat's row carries the mark, and this has no row of its own.
+    public var chatID: String? = nil
+    public init(id: AgentRef, title: String, computer: String, folder: String, folderID: String,
+                updated: Date? = nil, mark: Mark = .none, chatID: String? = nil) {
+        self.id = id; self.title = title; self.computer = computer; self.folder = folder
+        self.folderID = folderID; self.updated = updated; self.mark = mark; self.chatID = chatID
+    }
+}
+
+/// How approvals work in a session.
+public enum AgentPermissions: String, CaseIterable, Sendable { case plan, ask, auto, allow }
+
+public struct AgentChoice: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var detail: String
+    /// Of a model: its thinking efforts.
+    public var efforts: [String]
+    public init(id: String, name: String, detail: String = "", efforts: [String] = []) {
+        self.id = id; self.name = name; self.detail = detail; self.efforts = efforts
+    }
+}
+
+public struct AgentQueued: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var text: String
+    public var files: Int
+    public init(id: String, text: String, files: Int = 0) { self.id = id; self.text = text; self.files = files }
+}
+
+public struct AgentPlanItem: Equatable, Sendable {
+    public enum State: Equatable, Sendable { case pending, running, done, cancelled }
+    public var text: String
+    public var state: State
+    public init(text: String, state: State) { self.text = text; self.state = state }
+}
+
+/// A session on screen: in the window, or beside a chat.
+public struct AgentSession: Equatable, Sendable {
+    public enum Turn: Equatable, Sendable {
+        case idle, running
+        /// It waits for an approval or an answer.
+        case waiting
+        case failed(String)
+        /// The model's provider refuses; the engine tries again by itself.
+        case retrying(attempt: Int, message: String)
+    }
+    public enum Link: Equatable, Sendable { case live, connecting, offline }
+
+    public var ref: AgentRef
+    public var title = ""
+    public var computer = ""
+    public var folder = ""
+    public var phase: LiveTranscriptPhase = .loading
+    public var link = Link.connecting
+    /// `branch` and "try again" are never set: a session is a list.
+    public var messages: [LiveMessage] = []
+    public var hasEarlier = false
+    public var loadingEarlier = false
+    public var earlierFailed = false
+    public var turn = Turn.idle
+    /// Waiting for the running turn; they can be withdrawn.
+    public var queued: [AgentQueued] = []
+    /// The newest plan the agent wrote.
+    public var plan: [AgentPlanItem] = []
+    /// Of the context window, 0 to 1; nil while not known.
+    public var contextUsed: Double? = nil
+    /// Nil on a computer without the setting.
+    public var permissions: AgentPermissions? = nil
+    public var models: [AgentChoice] = []
+    public var modelID: String? = nil
+    public var effort: String? = nil
+    public var attachments: [LiveAttachment] = []
+    /// Set on a sub-agent on screen: it is read, not written to.
+    public var parent: AgentRef? = nil
+    /// The chat that started it.
+    public var chatID: String? = nil
+    public init(ref: AgentRef) { self.ref = ref }
+}
+
+public struct AgentFileChange: Identifiable, Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case added, modified, deleted }
+    /// Why the texts are not shown.
+    public enum Hidden: Equatable, Sendable { case binary, large, protected }
+    public var path: String
+    public var kind: Kind
+    public var hidden: Hidden?
+    public var added: Int
+    public var removed: Int
+    public var hunks: [AgentHunk]
+    public var id: String { path }
+    public init(path: String, kind: Kind, hidden: Hidden? = nil, added: Int = 0, removed: Int = 0, hunks: [AgentHunk] = []) {
+        self.path = path; self.kind = kind; self.hidden = hidden; self.added = added; self.removed = removed
+        self.hunks = hunks
+    }
+}
+
+/// Changed lines with three around them, as `git diff` has them.
+public struct AgentHunk: Equatable, Sendable {
+    public struct Line: Equatable, Sendable {
+        public enum Kind: Equatable, Sendable { case same, added, removed }
+        public var kind: Kind
+        public var old: Int?
+        public var new: Int?
+        public var text: String
+        public init(kind: Kind, old: Int?, new: Int?, text: String) {
+            self.kind = kind; self.old = old; self.new = new; self.text = text
+        }
+    }
+    public var lines: [Line]
+    public init(lines: [Line]) { self.lines = lines }
+}
+
+public struct AgentChanges: Equatable, Sendable {
+    public enum Scope: Equatable, Sendable { case session, uncommitted }
+    public var scope = Scope.session
+    public var phase: LiveTranscriptPhase = .loading
+    /// The computer could not tell what the session changed: these are the folder's uncommitted changes.
+    public var wider = false
+    public var truncated = false
+    public var files: [AgentFileChange] = []
+    public init() {}
+}
+
+/// What a new session needs, in the sheet that asks for it.
+public struct AgentStart: Equatable, Sendable {
+    public var computer: String?
+    public var folder: String?
+    public var engines: [AgentChoice] = []
+    public var engine: String?
+    public var models: [AgentChoice] = []
+    public var model: String?
+    public var modes: [AgentChoice] = []
+    public var mode: String?
+    public var permissions = AgentPermissions.ask
+    public var loading = false
+    public var starting = false
+    public var problem: LiveProblem?
+    public init() {}
+}
+
+public enum AgentsProblem: Equatable, Sendable {
+    case offline
+    /// The computer did not answer: what was asked for may have happened.
+    case unsure
+    case computerOffline
+    /// This computer or engine can't do that.
+    case notSupported
+    /// What it asks changed since it was shown: look again.
+    case askChanged
+    case alreadyAnswered
+    case server(String)
+    case other
+}
+
+public struct AgentsNotice: Equatable, Sendable {
+    public enum What: Equatable, Sendable { case send, stop, rename, delete, answer, setting, withdraw, attach, open }
+    /// New with each notice.
+    public var id: Int
+    public var what: What
+    public var problem: AgentsProblem
+    public init(id: Int, what: What, problem: AgentsProblem) { self.id = id; self.what = what; self.problem = problem }
+}
+
+public struct AgentsState: Equatable, Sendable {
+    public enum Phase: Equatable, Sendable {
+        /// The server or this user has no coding agents, or no computer: nothing is shown of them.
+        case hidden
+        case loading
+        /// The server wants a sign-in from the last 7 days before it says anything about agents.
+        case signInAgain
+        case failed
+        case ready
+    }
+    public var phase = Phase.hidden
+    public var computers: [AgentComputer] = []
+    /// Newest first.
+    public var sessions: [AgentRow] = []
+    /// What each chat's own sessions are doing.
+    public var chatMarks: [String: AgentRow.Mark] = [:]
+    /// The session in the window; nil: a chat is there.
+    public var open: AgentSession? = nil
+    /// The session followed beside a chat.
+    public var beside: AgentSession? = nil
+    /// Of the session in the window, while its Changes panel is open.
+    public var changes: AgentChanges? = nil
+    /// While the new-session sheet is open.
+    public var start: AgentStart? = nil
+    public var notice: AgentsNotice? = nil
+    public init() {}
+}
+
+/// Where a session is shown.
+public enum AgentPlace: Equatable, Sendable { case window, beside }
+
+/// What the user can do there. Each returns at once; the state says what came of it.
+@MainActor
+public protocol AgentsActions: AnyObject {
+    func reload()
+    /// Nil closes the one in that place. A session is followed in one place at a time.
+    func open(_ ref: AgentRef?, in place: AgentPlace)
+    /// False when it was not taken: the draft stays. `/name …` runs a slash command of the engine.
+    func send(_ text: String, to ref: AgentRef) -> Bool
+    func withdraw(_ queued: String, of ref: AgentRef)
+    func stop(_ ref: AgentRef)
+    func loadEarlier(_ ref: AgentRef)
+    /// `ask` and `action` are the ids the block shows, `values` those of its fields.
+    func answer(_ ask: String, action: String, values: [String: [String]], of ref: AgentRef)
+    func setPermissions(_ permissions: AgentPermissions, of ref: AgentRef)
+    func setModel(_ id: String, of ref: AgentRef)
+    func setEffort(_ effort: String?, of ref: AgentRef)
+    func attach(_ files: [URL], temporary: Bool, to ref: AgentRef)
+    func removeAttachment(_ id: String, of ref: AgentRef)
+    func rename(_ ref: AgentRef, to title: String)
+    func delete(_ ref: AgentRef)
+    /// Nil closes the panel.
+    func showChanges(_ scope: AgentChanges.Scope?)
+    func beginStart(computer: String?, folder: String?)
+    func updateStart(_ change: (inout AgentStart) -> Void)
+    func cancelStart()
+    /// Makes the session, sends `text` when there is any, and opens it in the window.
+    func start(_ text: String)
+    func dismissNotice()
+}
