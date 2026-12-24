@@ -153,7 +153,8 @@ struct LiveMapping {
         case .notSent(let problem):
             return .failure(FailureState(reason: Self.words(problem), canRetry: true, title: L("Not sent")))
         case .stopped: return .stopped
-        case .compaction(let running): return .compaction(running: running)
+        case .compaction(let running, let summary): return .compaction(running: running, summary: summary)
+        case .waiting(let until, let reason): return .waiting(until: until, reason: reason)
         }
     }
 

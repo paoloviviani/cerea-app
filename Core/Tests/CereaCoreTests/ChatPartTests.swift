@@ -112,3 +112,13 @@ final class ChatPartTests: XCTestCase {
     }
 }
 #endif
+
+final class ReplyWaitTests: XCTestCase {
+    func testAWaitingReplySaysUntilWhen() throws {
+        let json = #"{"id":"a","role":"assistant","status":"running","eventNumber":2,"parts":[],"updates":[{"type":"turnState","id":"1","afterPart":0,"turnState":{"state":"waiting","until":1800000000000,"reason":"the build"}}]}"#
+        let message = try JSONDecoder().decode(Message.self, from: Data(json.utf8))
+        let builder = TranscriptBuilder()
+        let blocks = builder.messages(tree: MessageTree([message]), path: [message]).flatMap(\.blocks)
+        XCTAssertEqual(blocks.last, .waiting(until: Date(timeIntervalSince1970: 1_800_000_000), reason: "the build"))
+    }
+}

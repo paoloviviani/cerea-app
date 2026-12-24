@@ -35,6 +35,17 @@ extension ChatEngine {
         account?.retry(id)
     }
 
+    /// Stops a reply's wait, so it goes on now.
+    public func wake(_ message: String) async -> Bool {
+        guard let account, let id = account.openID else { return false }
+        do {
+            try await account.client.wakeReply(conversation: id, message: message)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// What an answer cost, when the server can say.
     public func cost(of message: String) async -> MessageCost? {
         guard let account, let chat = account.openChat, !chat.isNew else { return nil }

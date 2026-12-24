@@ -18,6 +18,7 @@ enum ChatWiring {
         actions.defaultEffort = { engine.defaultEffort() }
         actions.transcribe = { await engine.transcribe($0, type: $1) }
         actions.export = { await engine.export(includeToolCalls: $0) }
+        actions.wake = { await engine.wake($0) }
         return actions
     }
 }

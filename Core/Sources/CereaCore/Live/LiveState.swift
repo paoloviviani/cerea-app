@@ -139,7 +139,9 @@ public enum LiveBlock: Equatable, Sendable {
     case memory(MemoryUpdate)
     case artifact(LiveArtifact)
     /// Earlier messages are being, or were, summarised for the model.
-    case compaction(running: Bool)
+    case compaction(running: Bool, summary: String? = nil)
+    /// The reply waits until a time before it goes on.
+    case waiting(until: Date, reason: String?)
     case ask(LiveAsk)
     case failure(reason: String, canRetry: Bool)
     /// A message that was not sent; "try again" sends it with the same ids.

@@ -44,14 +44,8 @@ struct BlockView: View {
             ReplyFailure(failure: failure, messageID: messageID, blocked: retryBlocked, actions: actions, store: store)
         case .stopped:
             Label(L("Stopped"), systemImage: "stop.circle").textFont(12).foregroundStyle(Color.inkFaint)
-        case .compaction(let running):
-            HStack(spacing: 6) {
-                if running { LiveDot(color: .inkFaint) }
-                // The web's words.
-                Text(running ? L("Summarizing earlier messages…") : L("Earlier messages were summarized for the assistant"))
-                    .textFont(12).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
+        case .compaction(let running, let summary): CompactionNote(running: running, summary: summary)
+        case .waiting(let until, let reason): WaitingBanner(until: until, reason: reason, messageID: messageID)
         }
     }
 }

@@ -116,7 +116,9 @@ extension Samples {
         if let memory = decoded(MemoryUpdate.self, #"{"uuid":"m1","action":"remembered","text":"Prefers short summaries","memoryId":"x"}"#) {
             blocks.append(.memory(memory))
         }
+        blocks.append(.compaction(running: false, summary: "The user compares three contracts."))
         blocks.append(.markdown("I will write the summary when the helper is done."))
+        blocks.append(.waiting(until: Date().addingTimeInterval(245), reason: "the other helper"))
         return TranscriptState(messages: [said("h-u", "Compare our contracts."), answered("h-a", blocks)])
     }
 

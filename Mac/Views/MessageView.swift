@@ -129,6 +129,7 @@ struct MessageView: View {
                     }
                 }
             }
+            if message.streaming, !held { SilenceNotice(blocks: message.blocks) }
             if message.streaming, waitingForText {
                 HStack(spacing: 6) {
                     LiveDot(color: .inkFaint)
@@ -138,12 +139,21 @@ struct MessageView: View {
         }
     }
 
+    /// The reply waits for the user or for a time: silence is expected.
+    private var held: Bool {
+        message.blocks.contains { block in
+            if case .waiting = block { return true }
+            return block.openAsk != nil
+        }
+    }
+
     /// Nothing on screen says that more is coming.
     private var waitingForText: Bool {
         switch message.blocks.last {
         case .markdown, .reasoning: false
         case .tool(let tool): tool.state == .done || tool.state == .failed
         case .subAgent(let agent): agent.state == .done || agent.state == .failed
+        case .waiting: false
         case .approval(let ask): ask.status != .open && ask.status != .sending
         case .question(let ask): ask.status != .open && ask.status != .sending
         default: true

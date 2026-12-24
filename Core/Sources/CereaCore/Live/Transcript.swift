@@ -330,7 +330,9 @@ struct TranscriptBuilder {
         // Only the latest: it says how it stands now. A run that ended half way shows nothing.
         if let summary = updates.last(where: { $0.compaction != nil })?.compaction {
             if summary.status == "running", streaming { blocks.append(.compaction(running: true)) }
-            else if summary.status == "done" { blocks.append(.compaction(running: false)) }
+            else if summary.status == "done" {
+                blocks.append(.compaction(running: false, summary: summary.summary.flatMap { $0.isEmpty ? nil : $0 }))
+            }
         }
 
         let sorted = updates.enumerated().sorted { ($0.element.afterPart, $0.offset) < ($1.element.afterPart, $1.offset) }.map(\.element)
@@ -373,6 +375,12 @@ struct TranscriptBuilder {
         }
         for ask in asks { blocks.append(.ask(live(ask))) }
         hideAsking(&blocks)
+        // Only the newest state says whether it still waits.
+        if streaming, let turn = updates.last(where: { $0.turnState != nil })?.turnState, turn.state == "waiting",
+           let until = turn.until {
+            blocks.append(.waiting(until: Date(timeIntervalSince1970: until / 1000),
+                                   reason: turn.reason.map { ToolSteps.line($0, max: 120) }.flatMap { $0.isEmpty ? nil : $0 }))
+        }
         if message.status?.known == .failed { blocks.append(.failure(reason: failure ?? "", canRetry: true)) }
         if message.status?.known == .stopped { blocks.append(.stopped) }
     }

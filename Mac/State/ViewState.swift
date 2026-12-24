@@ -134,7 +134,8 @@ enum BlockState: Equatable {
     /// A quiet line such as "Stopped".
     case stopped
     /// A quiet line: earlier messages are being summarised for the assistant, or were.
-    case compaction(running: Bool)
+    case compaction(running: Bool, summary: String? = nil)
+    case waiting(until: Date, reason: String?)
 
     /// What keeps a block's view its own while blocks come and go around it.
     private func key(_ index: Int) -> String {

@@ -19,6 +19,9 @@ struct ChatActions {
     /// Nil: a chat cannot be saved here.
     var export: (@MainActor (_ includeToolCalls: Bool) async -> ChatExport?)? = nil
 
+    /// Ends the wait of a waiting reply; false when that did not work.
+    var wake: (@MainActor (_ message: String) async -> Bool)? = nil
+
     // The message box.
     var setAsks: @MainActor (Bool) -> Void = { _ in }
     var setNewChatsAsk: @MainActor (Bool) -> Void = { _ in }
