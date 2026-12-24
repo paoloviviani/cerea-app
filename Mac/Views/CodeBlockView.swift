@@ -87,26 +87,29 @@ struct CodeBlockView: View {
         .environment(\.layoutDirection, .leftToRight)
     }
 
-    private var highlighted: AttributedString {
-        var out = AttributedString(code)
-        let spans = SyntaxColors.spans(code, language: language)
-        guard !spans.isEmpty else { return out }
-        for span in spans {
-            guard let range = Range(NSRange(location: span.start, length: span.length), in: code),
-                  let lower = AttributedString.Index(range.lowerBound, within: out),
-                  let upper = AttributedString.Index(range.upperBound, within: out) else { continue }
-            let color: NSColor
-            switch span.kind {
-            case .comment: color = Palette.codeComment
-            case .string: color = Palette.codeString
-            case .number: color = Palette.codeNumber
-            case .keyword: color = Palette.codeKeyword
-            case .name: color = Palette.codeName
-            }
-            out[lower..<upper].foregroundColor = Color(nsColor: color)
+    private var highlighted: AttributedString { highlightedCode(code, language: language) }
+}
+
+/// Code with its comments, strings, numbers and keywords coloured.
+func highlightedCode(_ code: String, language: String) -> AttributedString {
+    var out = AttributedString(code)
+    let spans = SyntaxColors.spans(code, language: language)
+    guard !spans.isEmpty else { return out }
+    for span in spans {
+        guard let range = Range(NSRange(location: span.start, length: span.length), in: code),
+              let lower = AttributedString.Index(range.lowerBound, within: out),
+              let upper = AttributedString.Index(range.upperBound, within: out) else { continue }
+        let color: NSColor
+        switch span.kind {
+        case .comment: color = Palette.codeComment
+        case .string: color = Palette.codeString
+        case .number: color = Palette.codeNumber
+        case .keyword: color = Palette.codeKeyword
+        case .name: color = Palette.codeName
         }
-        return out
+        out[lower..<upper].foregroundColor = Color(nsColor: color)
     }
+    return out
 }
 
 struct TableView: View {

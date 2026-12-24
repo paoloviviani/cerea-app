@@ -1,9 +1,12 @@
+import CereaCore
 import SwiftUI
 
 /// The whole transcript, behind this one view: it takes the window's state and closures only, so
 /// another renderer (one NSTextView, say) can stand in for it.
 struct TranscriptView: View {
     @Bindable var store: MacStore
+    /// Nil: the chat. Else the session shown there.
+    var place: AgentPlace? = nil
 
     @State private var offersJump = false
     @State private var jumps = 0
@@ -14,7 +17,20 @@ struct TranscriptView: View {
 
     private static let end = "end"
 
-    private var state: TranscriptState { store.transcript }
+    private var session: SessionState? { place.flatMap { store.session(in: $0) } }
+    private var state: TranscriptState {
+        place == nil ? store.transcript : session?.transcript ?? TranscriptState(phase: .loading)
+    }
+    /// A reply is being written.
+    private var live: Bool { place == nil ? store.composer.streaming : session?.turn == .running }
+    private var sent: Int {
+        switch place {
+        case nil: store.toBottom
+        case .window?: store.sessionToBottom
+        case .beside?: store.besideToBottom
+        }
+    }
+    private var gutter: CGFloat { place == .beside ? 14 : Metrics.gutter }
 
     /// What has arrived; a fold the user opens is not in it.
     private var stamp: String {
@@ -39,9 +55,9 @@ struct TranscriptView: View {
                     }
                 }
                 .frame(maxWidth: Metrics.column)
-                .padding(.horizontal, Metrics.gutter).padding(.top, 20).padding(.bottom, 12)
+                .padding(.horizontal, gutter).padding(.top, 20).padding(.bottom, 12)
                 .frame(maxWidth: .infinity)
-                .background(ScrollFollower(jump: jumps + store.toBottom, live: store.composer.streaming, stamp: stamp,
+                .background(ScrollFollower(jump: jumps + sent, live: live, stamp: stamp,
                                            hold: holds, onResized: { proxy.scrollTo(Self.end, anchor: .bottom) }) { offersJump = $0 })
             }
             .onChange(of: state.messages.first?.id) { _, first in
@@ -89,7 +105,8 @@ struct TranscriptView: View {
                 Button(state.earlierFailed ? L("Try Again") : L("Show Earlier Messages")) {
                     anchor = state.messages.first?.id
                     holds += 1
-                    store.actions.loadEarlier()
+                    if place == nil { store.actions.loadEarlier() }
+                    else if let ref = session?.ref { store.agentsActions?.loadEarlier(ref) }
                 }
                 .buttonStyle(AppButtonStyle())
             }

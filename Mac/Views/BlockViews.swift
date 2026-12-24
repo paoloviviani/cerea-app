@@ -10,8 +10,17 @@ struct BlockView: View {
     var retryBlocked = false
     @Bindable var store: MacStore
     @Environment(\.showArtifact) private var show
+    @Environment(\.agentContext) private var agent
 
-    private var actions: MacActions { store.actions }
+    /// In a session an answer goes to that session.
+    private var actions: MacActions {
+        var actions = store.actions
+        if let ref = agent?.ref {
+            let store = store
+            actions.answer = { store.agentsActions?.answer($0, action: $1, values: $2, of: ref) }
+        }
+        return actions
+    }
 
     var body: some View {
         switch block {
@@ -384,12 +393,15 @@ private func stateWord(_ state: RunState) -> String {
 struct SubAgentView: View {
     let agent: SubAgentState
     private var fold = Fold("agent")
+    @Environment(MacStore.self) private var store: MacStore?
+    @Environment(\.agentContext) private var session
     private var open: Bool { fold.isOpen(agent.startsOpen) }
 
     init(agent: SubAgentState) { self.agent = agent }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
             Button { fold.set(!open) } label: {
                 HStack(spacing: 8) {
                     RunIcon(state: agent.state, idle: "person.2").textFont(12).frame(width: 16)
@@ -404,6 +416,14 @@ struct SubAgentView: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
+            // In a session a sub-agent has a transcript of its own.
+            if let session, let store {
+                IconButton(symbol: "arrow.up.right.square", label: L("Open the sub-agent's transcript"), size: 12) {
+                    store.agentsActions?.open(AgentRef(computer: session.ref.computer, agent: agent.id), in: session.place)
+                }
+                .padding(.trailing, 6)
+            }
+            }
             if open {
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
@@ -425,22 +445,53 @@ struct SubAgentView: View {
 
 struct TaskView: View {
     let task: TaskCardState
+    @Environment(MacStore.self) private var store: MacStore?
+    @Environment(\.agentContext) private var agent
+
+    /// The session this card speaks of, when it is one and is known.
+    private var session: AgentRef? {
+        guard let store, !store.agents.hidden else { return nil }
+        guard let agent else { return store.agents.session(ofCard: task.id, chat: store.selection) }
+        let ref = AgentRef(computer: agent.ref.computer, agent: task.id)
+        return store.agents.row(ref) == nil ? nil : ref
+    }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            RunIcon(state: task.state, idle: "checkmark.circle").textFont(13).frame(width: 16, height: 17)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: task.title).textFont(13, .medium).fixedSize(horizontal: false, vertical: true)
-                if let detail = task.detail {
-                    Text(verbatim: detail).textFont(11).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                RunIcon(state: task.state, idle: "checkmark.circle").textFont(13).frame(width: 16, height: 17)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: task.title).textFont(13, .medium).fixedSize(horizontal: false, vertical: true)
+                    if let detail = task.detail {
+                        Text(verbatim: detail).textFont(11).foregroundStyle(Color.inkFaint)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                Spacer(minLength: 8)
+                Text(stateWord(task.state)).textFont(11).foregroundStyle(Color.inkFaint).fixedSize()
             }
-            Spacer(minLength: 8)
-            Text(stateWord(task.state)).textFont(11).foregroundStyle(Color.inkFaint).fixedSize()
+            .accessibilityElement(children: .combine)
+            if let session, let store { buttons(session, store).padding(.leading, 26) }
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(radius: Radius.md)
-        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func buttons(_ session: AgentRef, _ store: MacStore) -> some View {
+        Flow(spacing: 8) {
+            if let agent {
+                Button(L("Open Session")) { store.agentsActions?.open(session, in: agent.place) }
+                    .buttonStyle(AppButtonStyle())
+            } else {
+                if store.agents.beside?.ref == session {
+                    Button(L("Close Panel")) { store.closeBeside() }.buttonStyle(AppButtonStyle())
+                } else {
+                    Button(L("Follow Here")) { store.follow(session) }.buttonStyle(AppButtonStyle())
+                }
+                Button(L("Open in Agents")) { store.openSession(session) }.buttonStyle(AppButtonStyle())
+            }
+        }
     }
 }
 

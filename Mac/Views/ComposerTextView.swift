@@ -13,6 +13,9 @@ struct ComposerTextView: NSViewRepresentable {
     var focus: Int
     var served: Int
     var store: MacStore
+    /// Takes the keyboard by itself when it appears. Only the window's main field does: a second
+    /// one, beside a chat or in a sheet, waits to be asked.
+    var claims = true
     var onFocus: (Int) -> Void
     var onSend: () -> Void
     var onFiles: ([URL]) -> Void
@@ -26,6 +29,7 @@ struct ComposerTextView: NSViewRepresentable {
         scroll.scrollerStyle = .overlay
         let view = TextView(frame: .zero)
         view.store = store
+        view.claims = claims
         view.delegate = context.coordinator
         view.isRichText = false
         view.allowsUndo = true
@@ -123,6 +127,7 @@ struct ComposerTextView: NSViewRepresentable {
         var onPicture: (Data, String) -> Void = { _, _ in }
         var onResize: () -> Void = {}
         weak var store: MacStore?
+        var claims = true
         private var moves: NSKeyValueObservation?
 
         func takeKeyboard() {
@@ -133,6 +138,7 @@ struct ComposerTextView: NSViewRepresentable {
         /// into the window, and when the keyboard moves (the window picks a button at times).
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            guard claims else { return }
             moves = window?.observe(\.firstResponder) { [weak self] _, _ in
                 DispatchQueue.main.async { self?.claim(appearing: false) }
             }
@@ -149,7 +155,7 @@ struct ComposerTextView: NSViewRepresentable {
         }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
-            if newWindow == nil, let window { store?.keyboard.fieldLeft(focused: window.firstResponder === self) }
+            if claims, newWindow == nil, let window { store?.keyboard.fieldLeft(focused: window.firstResponder === self) }
             super.viewWillMove(toWindow: newWindow)
         }
 

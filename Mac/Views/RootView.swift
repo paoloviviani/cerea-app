@@ -1,3 +1,4 @@
+import CereaCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -34,11 +35,33 @@ private struct MainWindow: View {
             SidebarView(store: store)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 264, max: 380)
         } detail: {
-            ChatDetail(store: store)
-                .overlay(alignment: .top) {
-                    if let hint = store.hint { NoticeBar(text: hint) { store.hint = nil } }
-                    else if let notice = store.notice { NoticeBar(text: notice.text) { store.actions.dismissNotice() } }
+            Group {
+                if store.agents.open != nil { AgentSessionView(store: store, place: .window) }
+                else { ChatDetail(store: store) }
+            }
+            .overlay(alignment: .top) {
+                if let hint = store.hint { NoticeBar(text: hint) { store.hint = nil } }
+                else if let notice = store.notice { NoticeBar(text: notice.text) { store.actions.dismissNotice() } }
+                else if let notice = store.agents.notice {
+                    NoticeBar(text: notice.text) { store.agentsActions?.dismissNotice() }
                 }
+            }
+            // The Changes of the session, or the session followed beside the chat.
+            .inspector(isPresented: inspecting) {
+                Group {
+                    if store.agents.open != nil {
+                        if let changes = store.agents.changes { ChangesView(store: store, changes: changes) }
+                    } else if store.agents.beside != nil {
+                        AgentSessionView(store: store, place: .beside)
+                    }
+                }
+                .inspectorColumnWidth(min: 300, ideal: 420, max: 760)
+                .environment(store)
+            }
+        }
+        .sheet(isPresented: Binding(get: { store.agents.start != nil },
+                                    set: { if !$0, store.agents.start != nil { store.agentsActions?.cancelStart() } })) {
+            NewSessionSheet(store: store).environment(store)
         }
         .environment(\.showArtifact) { store.shownArtifact = $0 }
         .sheet(item: $store.shownArtifact) { artifact in
@@ -49,6 +72,12 @@ private struct MainWindow: View {
                 Button { store.newChat() } label: { Label(L("New Chat"), systemImage: "square.and.pencil") }
                     .help(L("New Chat (⌘N)"))
             }
+            if store.agents.ready {
+                ToolbarItem(placement: .navigation) {
+                    Button { store.startSession() } label: { Label(L("New Session"), systemImage: "plus.square.on.square") }
+                        .help(L("New Session (⇧⌘N)"))
+                }
+            }
         }
         .confirmationDialog(L("Delete this chat?"),
                             isPresented: Binding(get: { store.confirmingDelete != nil },
@@ -58,6 +87,23 @@ private struct MainWindow: View {
         } message: { id in
             Text(L("“\(store.sidebar.chats.first { $0.id == id }?.title ?? "")” will be deleted on all your devices."))
         }
+        .confirmationDialog(L("Delete this session?"),
+                            isPresented: Binding(get: { store.confirmingSessionDelete != nil },
+                                                 set: { if !$0 { store.confirmingSessionDelete = nil } }),
+                            presenting: store.confirmingSessionDelete) { ref in
+            Button(L("Delete"), role: .destructive) { store.deleteSession(ref) }
+        } message: { ref in
+            Text(L("“\(store.sessionTitle(ref))” and its transcript will be deleted. Files on the computer stay."))
+        }
+    }
+
+    private var inspecting: Binding<Bool> {
+        Binding(get: { store.agents.open != nil ? store.agents.changes != nil : store.agents.beside != nil },
+                set: { shown in
+                    guard !shown else { return }
+                    if store.agents.open == nil { store.closeBeside() }
+                    else if store.agents.changes != nil { store.agentsActions?.showChanges(nil) }
+                })
     }
 }
 
@@ -81,19 +127,25 @@ extension EnvironmentValues {
     @Entry var showArtifact: (ArtifactState) -> Void = { _ in }
 }
 
-/// The open panel for attachments, used by the composer and the menu.
+/// The open panel for attachments, used by the composer and the menu. `session` is one beside a chat;
+/// else it is what the window shows.
 @MainActor
-func pickFiles(_ store: MacStore) {
+func pickFiles(_ store: MacStore, session: AgentRef? = nil) {
     let panel = NSOpenPanel()
     panel.allowsMultipleSelection = true
     panel.canChooseDirectories = false
     panel.prompt = L("Attach")
-    // The chat it was asked for, on the chat window even from Settings.
+    // The chat or session it was asked for, on the chat window even from Settings.
     let chat = store.selection
+    let target = session ?? store.agents.open?.ref
     let done: (NSApplication.ModalResponse) -> Void = { response in
         guard response == .OK else { return }
-        if store.selection != chat { store.select(chat) }
-        store.attach(panel.urls)
+        if let target {
+            store.attach(panel.urls, to: target)
+        } else {
+            if store.selection != chat || store.agents.open != nil { store.select(chat) }
+            store.attach(panel.urls)
+        }
     }
     let window = NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(MacDelegate.mainWindow) == true && $0.isVisible }
     if let window { panel.beginSheetModal(for: window, completionHandler: done) }
