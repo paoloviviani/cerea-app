@@ -52,7 +52,7 @@ struct TableGrid: View {
                     Text(L("The table has no rows.")).textFont(12).foregroundStyle(Color.inkFaint).padding(8)
                 }
             }
-        } else if model.reading {
+        } else if model.reading || model.revision == 0 {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             // What can't be read as a table is shown as it is.
