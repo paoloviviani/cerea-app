@@ -36,7 +36,7 @@ struct SidebarView: View {
         case .failed:
             SidebarMessage(title: L("Chats couldn't be loaded"), button: L("Try Again")) { store.actions.reload() }
         case .loaded:
-            if store.sidebar.chats.isEmpty && store.sidebar.projects.isEmpty && store.agents.hidden && store.pages == nil {
+            if store.sidebar.chats.isEmpty && store.sidebar.projects.isEmpty && store.agents.hidden && !store.can(.chats) {
                 SidebarMessage(title: L("No chats yet"), button: L("New Chat")) { store.newChat() }
             } else {
                 list

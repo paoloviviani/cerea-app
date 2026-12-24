@@ -33,7 +33,8 @@ extension MacStore {
         editing = nil
         hint = nil
         panel = nil
-        if openHead != nil { leaveSession() }
+        // Also one asked for that is not on screen yet.
+        leaveSession()
         keyboard.wentElsewhere()
     }
 
@@ -45,10 +46,10 @@ extension ResourcePage {
     @MainActor func available(_ context: PageContext) -> Bool {
         switch self {
         case .models, .connectors: true
-        case .knowledge: context.has("knowledge") && context.revision >= 1
-        case .memory: context.has("memory") && context.revision >= 1
-        case .skills: context.revision >= 1
-        case .agents: context.has("agents") && context.revision >= 1
+        case .knowledge: context.has("knowledge") && context.revision >= 2
+        case .memory: context.has("memory") && context.revision >= 2
+        case .skills: context.revision >= 2
+        case .agents: context.has("agents") && context.revision >= 2
         }
     }
 }

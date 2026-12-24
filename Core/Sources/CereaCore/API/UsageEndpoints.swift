@@ -1,7 +1,7 @@
 import Foundation
 
 /// The user's quotas and spending (`GET /usage`, newer than 0.97.0).
-public struct UsageReport: Decodable, Sendable {
+public struct UsageReport: Decodable, Hashable, Sendable {
     public struct Entry: Decodable, Hashable, Sendable {
         public var label: String
         /// Absent for a shared budget, and when it could not be read.
@@ -17,11 +17,23 @@ public struct UsageReport: Decodable, Sendable {
         public var unknown: Bool?
 
         public var money: Bool { unit.utf8.count == 3 && unit.utf8.allSatisfy { (65...90).contains($0) } }
+        /// How much of the limit is used, 0 to 1.
+        public var fraction: Double? {
+            guard let used, let limit, limit > 0 else { return nil }
+            return min(1, max(0, used / limit))
+        }
     }
 
-    public struct Section: Decodable, Sendable {
+    public struct Link: Decodable, Hashable, Sendable {
+        public var label: String
+        public var href: String
+    }
+
+    public struct Section: Decodable, Hashable, Sendable {
         public var title: String
         @Lossy public var entries: [Entry]
+        public var link: Link?
+        /// Why it has no entries, for the user to read.
         public var error: String?
     }
 
@@ -52,7 +64,7 @@ extension UsageReport.Entry {
 
 extension CereaClient {
     public func usage() async throws -> UsageReport {
-        try await decode(Call(path: ["usage"]))
+        try await decode(Call(path: ["usage"], timeout: 60))
     }
 
     /// The web interface, at `path` below it: what the app leaves to the browser.

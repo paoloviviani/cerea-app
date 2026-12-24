@@ -16,7 +16,7 @@ struct MacSettingsView: View {
                 .tabItem { Label(L("Chats"), systemImage: "bubble.left") }.tag(SettingsTab.chats)
             look.tabItem { Label(L("Appearance"), systemImage: "circle.lefthalf.filled") }.tag(SettingsTab.appearance)
             notifications.tabItem { Label(L("Notifications"), systemImage: "bell") }.tag(SettingsTab.notifications)
-            if let context = store.pages, context.revision >= 1 {
+            if let context = store.pages, context.revision >= 2 {
                 if context.has("usage") {
                     UsageSettingsView(store: store, context: context)
                         .tabItem { Label(L("Usage"), systemImage: "gauge") }.tag(SettingsTab.usage)

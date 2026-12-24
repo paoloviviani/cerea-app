@@ -395,7 +395,7 @@ struct MadeFileCard: View {
             Spacer(minLength: 8)
             if file.available {
                 IconButton(symbol: "arrow.down.circle", label: L("Save \(file.name)"), size: 14, action: save)
-                Button(L("Open"), action: open)
+                Button(L("Open"), action: open).accessibilityLabel(L("Open \(file.name)"))
             }
         }
         .padding(12)

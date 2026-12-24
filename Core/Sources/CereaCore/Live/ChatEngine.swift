@@ -350,11 +350,19 @@ public final class ChatEngine {
 
     /// The same server's Cerea under another path: only one that names that very address as its own.
     private func elsewhere(_ server: URL) async throws -> SignInSession? {
+        var reason: (any Error)?
         for address in Self.otherAddresses(server) {
             guard let session = try? env.session(address, tokens) else { continue }
-            if (try? await session.discovery()) != nil { return session }
-            try Task.checkCancellation()
+            do {
+                _ = try await session.discovery()
+                return session
+            } catch {
+                try Task.checkCancellation()
+                // Cerea may be there and not answer, or need an update: that says more than "not Cerea".
+                if reason == nil, (error as? SignInError).map(Self.answersElsewhere) != true { reason = error }
+            }
         }
+        if let reason { throw reason }
         return nil
     }
 

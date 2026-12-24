@@ -14,6 +14,8 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     /// that draws it ended.
     enum Progress: Equatable { case loading, loaded, failed, stopped }
     private(set) var progress = Progress.loading { didSet { progressChanged?(progress) } }
+    /// The page itself has arrived; what it loads may still be missing.
+    private(set) var committed = false
     var progressChanged: (@MainActor (Progress) -> Void)?
     private var first: WKNavigation?
     #if DEBUG
@@ -208,7 +210,10 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { note("didStartProvisionalNavigation") }
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { note("didCommit") }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        note("didCommit")
+        if navigation === first { committed = true }
+    }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         note("didFinish")

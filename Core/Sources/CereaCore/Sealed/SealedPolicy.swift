@@ -26,7 +26,7 @@ public struct SealedPolicy: Equatable, Sendable {
     public private(set) var dropped: [String]
 
     /// The sites a page of the assistant's may load script from, as in the web interface (PREVIEW_CSP):
-    /// models write pages that expect these libraries. Script only: no request, picture or font.
+    /// models write pages that expect these libraries. No request, picture, font or frame.
     public static let scriptHosts = ["https://cdn.tailwindcss.com", "https://unpkg.com", "https://cdn.jsdelivr.net"]
     public static let styleHosts = ["https://cdn.tailwindcss.com"]
 

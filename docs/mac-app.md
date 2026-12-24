@@ -31,8 +31,8 @@ separate target.
 - Documents and tables can be edited where the server offers it: saving makes a new version, and the editor gives way
   while the assistant writes.
 - A page from the assistant may load script libraries from the same three public sites as in the web interface
-  (`SealedPolicy.scriptHosts`), because models write pages that expect them. Nothing else is loaded, and pages make no
-  requests of their own.
+  (`SealedPolicy.scriptHosts`), because models write pages that expect them. Pictures, fonts, frames, forms and
+  requests stay closed.
 - A page from the assistant is not opened when this macOS lacks a layer of the sealed view. It shows
   progress until it has loaded, and says so if it can't.
 - No App Sandbox: a later version starts galopin, whose agents and connectors work on the user's files,

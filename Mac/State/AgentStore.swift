@@ -154,6 +154,7 @@ extension MacStore {
 
     /// "Stop": the session on screen, the reply of the chat, or the session beside it.
     var stoppable: Bool {
+        if page != nil { return false }
         if let open = openHead { return open.busy && !open.readOnly }
         return composer.streaming || besideHead?.busy == true
     }

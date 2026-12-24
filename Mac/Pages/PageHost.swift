@@ -48,6 +48,7 @@ struct PageRows: View {
             Label(title, systemImage: symbol).textFont(13).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(RowButtonStyle(selected: store.page.map(selected) ?? false))
+        .accessibilityAddTraits(store.page.map(selected) == true ? .isSelected : [])
     }
 }
 

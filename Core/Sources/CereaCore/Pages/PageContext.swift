@@ -19,6 +19,7 @@ public final class PageContext {
     @ObservationIgnored public private(set) var closed = false
     @ObservationIgnored weak var engine: ChatEngine?
     @ObservationIgnored private var kept: SettingsStore?
+    @ObservationIgnored private var downloads: [String: Task<Void, Never>] = [:]
 
     init(client: CereaClient, engine: ChatEngine?) {
         self.client = client; self.engine = engine
@@ -111,6 +112,14 @@ public final class PageContext {
         let place = URL(fileURLWithPath: engine.env.downloads).appendingPathComponent(ChatEngine.fileName(folder))
         let destination = place.appendingPathComponent(ChatEngine.fileName(name))
         let quarantine = engine.env.quarantine
+        // Two quick clicks would write one file twice.
+        while let busy = downloads[destination.path] { await busy.value }
+        let (turn, done) = AsyncStream<Void>.makeStream()
+        downloads[destination.path] = Task { for await _ in turn {} }
+        defer {
+            downloads[destination.path] = nil
+            done.finish()
+        }
         let result = await attempt {
             try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
@@ -129,44 +138,65 @@ public final class PageContext {
 /// How a list stands. A list that is read again keeps what it shows.
 public enum ListPhase: Equatable, Sendable { case loading, loaded, failed(LiveProblem) }
 
-/// A paged list of the server, for a page. Reads ask one after another: the last one asked for wins.
+/// A paged list of the server, for a page. `CursorPager` reads it: calls take turns, an item shows
+/// once, and a list read again is read as far as it was.
 @MainActor
 @Observable
-public final class ListModel<Item: Decodable & Sendable> {
+public final class ListModel<Item: Decodable & Sendable & Identifiable> where Item.ID: Sendable {
     public var items: [Item] = []
     public private(set) var phase = ListPhase.loading
     public private(set) var hasMore = false
     public private(set) var readingMore = false
+    /// Why the next page did not come. `more` asks for it again.
+    public private(set) var moreFailed: LiveProblem?
     @ObservationIgnored private let context: PageContext
-    @ObservationIgnored private let fetch: @Sendable (String?) async throws -> Page<Item>
-    @ObservationIgnored private var cursor: String?
+    @ObservationIgnored private let pager: CursorPager<Item>
     @ObservationIgnored private var reads = 0
     /// Filled by hand, for pictures: nothing is read.
     @ObservationIgnored private var fixed = false
 
     public init(_ context: PageContext, fetch: @escaping @Sendable (String?) async throws -> Page<Item>) {
-        self.context = context; self.fetch = fetch
+        self.context = context
+        pager = CursorPager(fetch: fetch)
     }
 
-    /// The first page, anew. What is shown stays until it is there.
+    /// The list, anew. What is shown stays until it is there.
     public func load() async {
         guard !fixed else { return }
-        reads += 1
-        let read = reads
         if case .failed = phase { phase = .loading }
-        let answer = await context.attempt { try await fetch(nil) }
-        guard read == reads, let answer else { return }
-        switch answer {
-        case .success(let page):
-            items = page.items
-            cursor = page.nextCursor
-            hasMore = cursor != nil
-            phase = .loaded
-        case .failure(let problem):
-            // A list that is there is not taken away by a failed refresh.
-            if phase != .loaded { phase = .failed(problem) }
+        switch await read({ try await $0.refresh() }) {
+        case .success: phase = .loaded
+        // A list that is there is not taken away by a failed refresh.
+        case .failure(let problem): if phase != .loaded { phase = .failed(problem) }
+        case nil: break
         }
     }
+
+    public func more() async {
+        guard hasMore, !readingMore, !fixed else { return }
+        readingMore = true
+        moreFailed = nil
+        defer { readingMore = false }
+        if case .failure(let problem)? = await read({ try await $0.loadMore() }) { moreFailed = problem }
+    }
+
+    /// Nil when a later read has answered already, or nothing is to be shown.
+    private func read(_ body: @escaping @Sendable (CursorPager<Item>) async throws -> [Item]) async -> Result<Void, LiveProblem>? {
+        reads += 1
+        let read = reads, pager = pager
+        switch await context.attempt({ (try await body(pager), await pager.hasMore) }) {
+        case .success(let (list, more)):
+            guard read > shown else { return nil }
+            shown = read
+            items = list
+            hasMore = more
+            moreFailed = nil
+            return .success(())
+        case .failure(let problem): return .failure(problem)
+        case nil: return nil
+        }
+    }
+    @ObservationIgnored private var shown = 0
 
     #if DEBUG
     /// Filled by hand, for pictures.
@@ -177,22 +207,6 @@ public final class ListModel<Item: Decodable & Sendable> {
         self.hasMore = hasMore
     }
     #endif
-
-    public func more() async {
-        guard hasMore, !readingMore, let from = cursor else { return }
-        let read = reads
-        readingMore = true
-        defer { readingMore = false }
-        guard let answer = await context.attempt({ try await fetch(from) }), read == reads else { return }
-        if case .success(let page) = answer {
-            items += page.items
-            // A server that repeats its cursor would be asked for ever.
-            cursor = page.nextCursor == from ? nil : page.nextCursor
-            hasMore = cursor != nil
-        } else {
-            hasMore = false
-        }
-    }
 }
 
 extension LiveProblem: Error {}

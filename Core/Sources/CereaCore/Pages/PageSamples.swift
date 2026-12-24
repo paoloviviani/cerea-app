@@ -15,7 +15,7 @@ extension PageContext {
 
     /// A page context without a server, for the app's pictures: `answer` gets the method, the path
     /// below the API's base and the query, and returns the status and the JSON.
-    public static func sample(features: [String: Bool], limits: Me.Limits? = nil, revision: Int = 1,
+    public static func sample(features: [String: Bool], limits: Me.Limits? = nil, revision: Int = 2,
                               answer: @escaping @Sendable (String, String, [String: String]) -> (status: Int, body: String))
         -> PageContext? {
         guard let address = URL(string: "https://chat.example.org"),

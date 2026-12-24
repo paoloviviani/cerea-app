@@ -89,7 +89,8 @@ private struct SealedPage: NSViewRepresentable {
             try? await Task.sleep(for: Self.limit)
             guard !holder.closed, holder.sealed?.progress ?? .loading == .loading else { return }
             holder.expired = holder.sealed == nil
-            progress(.failed)
+            // Its own content is there; a library that never came must not hide it.
+            progress(holder.sealed?.committed == true ? .loaded : .failed)
         }
         Task { @MainActor in
             guard let view = try? await SealedWebView.make(html: html, policy: SealedPolicy(kind: .artifact)) else { return failed() }

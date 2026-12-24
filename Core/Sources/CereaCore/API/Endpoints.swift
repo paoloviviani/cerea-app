@@ -126,7 +126,7 @@ extension CereaClient {
     }
 
     public func deleteAllConversations() async throws {
-        try await perform(Call(method: "DELETE", path: ["conversations"], query: [("confirm", "delete-all")]))
+        try await perform(Call(method: "DELETE", path: ["conversations"], query: [("confirm", "delete-all")], timeout: 300))
     }
 
     public func delete(conversation id: String) async throws {
