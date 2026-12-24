@@ -57,8 +57,10 @@ struct MarkdownText: View {
                     .padding(.top, first ? 0 : 8)
                     .accessibilityAddTraits(.isHeader)
                     .directed(by: s)
-            case .code(let language, let code): CodeBlockView(language: language, code: code, plain: open)
-            case .math(let source): CodeBlockView(language: "", title: L("Maths (source)"), code: source)
+            case .code(let language, let code):
+                if !open, ["mermaid", "svg"].contains(language.lowercased()) { DiagramBlock(language: language, code: code) }
+                else { CodeBlockView(language: language, code: code, plain: open) }
+            case .math(let source): MathBlockView(source: source, size: size)
             case .table(let rows): TableView(rows: rows, size: size)
             case .rule: Divider().padding(.vertical, 4)
             case .bullet, .quote: EmptyView()   // grouped above
@@ -143,7 +145,9 @@ enum InlineMarkdown {
     private static func parse(_ s: String, codeSize: CGFloat) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                               failurePolicy: .returnPartiallyParsedIfPossible)
-        guard var out = try? AttributedString(markdown: s, options: options) else { return AttributedString(s) }
+        // Formulas are kept from the Markdown reader, which would take their marks for its own.
+        let math = MathSpans.extract(s)
+        guard var out = try? AttributedString(markdown: math.text, options: options) else { return AttributedString(s) }
         var code: [Range<AttributedString.Index>] = [], links: [Range<AttributedString.Index>] = []
         for run in out.runs {
             if run.inlinePresentationIntent?.contains(.code) == true { code.append(run.range) }
@@ -156,6 +160,10 @@ enum InlineMarkdown {
         for range in links {
             out[range].foregroundColor = Color.brand
             out[range].underlineStyle = Text.LineStyle.single
+        }
+        for (number, formula) in math.found.enumerated() {
+            guard let range = out.range(of: MathSpans.mark(number)) else { continue }
+            out.replaceSubrange(range, with: MathInline.attributed(formula, size: codeSize + 1))
         }
         return out
     }

@@ -1,7 +1,7 @@
 import Foundation
 
-/// The blocks of a chat answer, with `$$` maths shown as its source for now. Inline styling is left in
-/// the text for the view.
+/// The blocks of a chat answer: `$$` and `\[` maths on lines of their own are blocks. Inline styling
+/// and maths are left in the text for the view.
 public enum MarkdownBlock: Equatable, Sendable {
     case paragraph(String)
     case heading(Int, String)
@@ -14,13 +14,29 @@ public enum MarkdownBlock: Equatable, Sendable {
 
     /// Whether the text ends inside a code block that is not closed yet.
     public static func endsInCode(_ text: String) -> Bool {
-        var open = false, math = false
+        var open = false
+        var math: String?
         for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if math { if line == "$$" { math = false }; continue }
-            if line.hasPrefix("```") { open.toggle() } else if !open && line == "$$" { math = true }
+            if let close = math { if line.hasSuffix(close) { math = nil }; continue }
+            if line.hasPrefix("```") { open.toggle() } else if !open, let opened = mathOpens(line), opened.whole == nil {
+                math = opened.close
+            }
         }
         return open
+    }
+
+    /// A line that starts a formula of its own: the whole of it when it closes there, else what
+    /// comes after the opening mark and what closes it.
+    private static func mathOpens(_ line: String) -> (first: String, close: String, whole: String?)? {
+        for (open, close) in [("$$", "$$"), ("\\[", "\\]")] where line.hasPrefix(open) {
+            let rest = String(line.dropFirst(2))
+            guard let found = rest.range(of: close) else { return (rest, close, nil) }
+            // Words after it: the line is text with a formula in it.
+            guard found.upperBound == rest.endIndex else { return nil }
+            return (rest, close, String(rest[..<found.lowerBound]))
+        }
+        return nil
     }
 
     public static func parse(_ text: String) -> [MarkdownBlock] {
@@ -28,6 +44,7 @@ public enum MarkdownBlock: Equatable, Sendable {
         var para: [String] = []
         var code: [String]? = nil
         var math: [String]? = nil
+        var close = "$$"
         var lang = ""
         var table: [String] = []
         func flush() { if !para.isEmpty { out.append(.paragraph(para.joined(separator: "\n"))); para = [] } }
@@ -35,7 +52,15 @@ public enum MarkdownBlock: Equatable, Sendable {
             guard !table.isEmpty else { return }
             let rows = table.filter { $0.range(of: #"^\|?[\s:|-]+\|?$"#, options: .regularExpression) == nil }
                 .map { r -> [String] in
-                    var cells = r.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+                    // A bar inside a formula does not end a cell.
+                    let spans = MathSpans.extract(r)
+                    var cells = spans.text.split(separator: "|", omittingEmptySubsequences: false).map { part in
+                        var cell = part.trimmingCharacters(in: .whitespaces)
+                        for (n, formula) in spans.found.enumerated() {
+                            cell = cell.replacingOccurrences(of: MathSpans.mark(n), with: formula.raw)
+                        }
+                        return cell
+                    }
                     if cells.first == "" { cells.removeFirst() }
                     if cells.last == "" { cells.removeLast() }
                     return cells
@@ -45,7 +70,11 @@ public enum MarkdownBlock: Equatable, Sendable {
         for raw in text.components(separatedBy: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if math != nil {
-                if line == "$$" { out.append(.math(math!.joined(separator: "\n"))); math = nil } else { math!.append(raw) }
+                if line.hasSuffix(close) {
+                    let last = String(line.dropLast(close.count))
+                    if !last.isEmpty { math!.append(last) }
+                    out.append(.math(math!.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines))); math = nil
+                } else { math!.append(raw) }
                 continue
             }
             if line.hasPrefix("```") {
@@ -54,7 +83,12 @@ public enum MarkdownBlock: Equatable, Sendable {
                 continue
             }
             if code != nil { code!.append(raw); continue }
-            if line == "$$" { flush(); flushTable(); math = []; continue }
+            if let opened = mathOpens(line) {
+                flush(); flushTable()
+                if let whole = opened.whole { out.append(.math(whole.trimmingCharacters(in: .whitespaces))) }
+                else { math = opened.first.isEmpty ? [] : [opened.first]; close = opened.close }
+                continue
+            }
             if line.hasPrefix("|") && line.dropFirst().contains("|") { flush(); table.append(line); continue }
             flushTable()
             if line.isEmpty { flush(); continue }
