@@ -14,6 +14,7 @@ private final class FakeComputers: @unchecked Sendable {
     var reauth = false
     var noComputers = false
     var computersStatus = 200
+    var connectorsStatus = 200
     var patchStatus = 200
     var patchDelay = 0.0
     private var delayed = false
@@ -65,6 +66,7 @@ private final class FakeComputers: @unchecked Sendable {
                 computers.removeAll { $0.id == r.query["id"] }
                 return FakeCerea.Reply(status: 204)
             case ("GET", "/connectors"):
+                if connectorsStatus != 200 { return json(["code": "nope", "status": connectorsStatus], status: connectorsStatus) }
                 return json(["items": connectors.map(connector), "nextCursor": NSNull()])
             case ("PATCH", "/connectors"):
                 let body = (try? JSONSerialization.jsonObject(with: r.data)) as? [String: Any]
@@ -180,6 +182,7 @@ final class ComputerEngineTests: APITestCase {
           echo $$ > "$creds.running"
           echo $$ >> $D/runs
           echo "paired as \(Self.machine) token=abc123"
+          [ -f $D/nolink ] || echo "link: connected (device c1, status active)"
           trap 'exit 0' TERM
           while :; do
             [ -f $D/revoke ] && { rm $D/revoke; echo \(Self.machine) > "$at/revoked"; exit 78; }
@@ -402,7 +405,8 @@ final class ComputerEngineTests: APITestCase {
         XCTAssertTrue(e.state.codingAgents)
         XCTAssertEqual(enrolls, [])
         XCTAssertFalse(exists(own + "/credentials.json"))
-        XCTAssertEqual(alive.count, 1)
+        // The process counts as running a moment before its script notes its number.
+        await until { alive.count == 1 }
 
         // The choice is kept, and disconnect sets the pairing aside where it is.
         e.shutdown()
@@ -437,7 +441,7 @@ final class ComputerEngineTests: APITestCase {
         await until { e.state.phase == .connected(.heldByAnother(pid: running.processIdentifier)) && !e.state.busy }
         XCTAssertGreaterThan(looks.value, 1)
         XCTAssertTrue(running.isRunning)
-        XCTAssertEqual(e.state.problem, .takeOverFailed(""))
+        XCTAssertEqual(e.state.problem, .takeOverFailed("The other app could not be stopped. Quit it, then try again."))
     }
 
     func testAnotherServersPairingIsLeftAlone() async throws {
@@ -884,6 +888,31 @@ final class ComputerEngineTests: APITestCase {
         XCTAssertEqual(e.state.phase, .notConnected(existing: nil))
         XCTAssertFalse(exists(own + "/credentials.json"))
         await until { alive.isEmpty }
+    }
+
+    func testAPairingThatHasNotReachedTheServerIsKept() async throws {
+        server.set { $0.computers = [] }
+        try write("", to: dir + "/nolink")
+        let e = engine()
+        await until { e.state.phase == .notConnected(existing: nil) }
+        e.connect()
+        await until { alive.count == 1 && e.state.confirming }
+        for _ in 0..<3 {
+            try await look(e)
+            uptime.advance(61)
+        }
+        try await look(e)
+        XCTAssertNil(e.state.problem)
+        XCTAssertTrue(exists(own + "/credentials.json"))
+        XCTAssertTrue(e.state.confirming)
+    }
+
+    func testAListedPairingCountsThoughItsConnectorsCannotBeRead() async throws {
+        server.set { $0.connectorsStatus = 500 }
+        let e = engine()
+        await until { e.state.phase == .notConnected(existing: nil) }
+        e.connect()
+        await until { e.state.phase == online && !e.state.confirming && !e.state.busy }
     }
 
     func testAPairingListedLaterIsKeptAndTakesFolders() async throws {

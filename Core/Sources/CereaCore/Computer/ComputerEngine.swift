@@ -80,6 +80,7 @@ public final class ComputerEngine: ComputerActions {
     private let stopping = DispatchGroup()
     private var changeScheduled = false
     private var log: ComputerLog!
+    private let link = ComputerLink()
 
     public init(environment: ComputerEnvironment) {
         env = environment
@@ -265,7 +266,7 @@ public final class ComputerEngine: ComputerActions {
         let log = log!
         let made = GalopinClient(executable: binaries.galopin, home: home,
                                  environment: home.environment(base: env.processEnvironment, nodeBinDirectory: binaries.node),
-                                 onLine: { log.add($0) })
+                                 onLine: { [link] in log.add($0); link.received($0) })
         client = made
         return made
     }
@@ -579,6 +580,8 @@ public final class ComputerEngine: ComputerActions {
             let id = machineID
             computer = id.flatMap { id in all.first { $0.machineId == id } }
             if let computer {
+                // Being listed is enough, whatever becomes of the next request.
+                await verify()
                 let connectors = try await pages { try await client.connectorDetails(cursor: $0) }
                 guard mine == epoch else { return }
                 let here = connectors.filter { $0.computer?.id == computer.id }
@@ -621,8 +624,9 @@ public final class ComputerEngine: ComputerActions {
             update { $0.unverified = false }
             return
         }
-        // Counted only while galopin runs, or the server could not list it anyway.
-        guard case .running = run else {
+        // The server knows a new computer once galopin has reached it: before that, not being
+        // listed says nothing about the account.
+        guard case .running = run, link.isUp else {
             unlistedSince = nil
             return
         }
@@ -969,17 +973,19 @@ public final class ComputerEngine: ComputerActions {
         retire()
         await stopped()
         guard mine == epoch else { return }
+        var stoppedOther = false
         if stopOther, since == stops, InstanceLock.holder(credentialsFile: file) != nil {
             let processes = env.processes
             let ended = await offMain { InstanceLock.stopHolder(credentialsFile: file, processes: processes) }
             guard mine == epoch else { return }
+            stoppedOther = ended
             // Its app may start it again.
             if ended { try? await env.pacing.sleep(env.settle) }
             guard mine == epoch else { return }
         }
         await readFolders()
         if let holder = InstanceLock.holder(credentialsFile: file) {
-            if stopOther, since == stops { problem = .takeOverFailed("") }
+            if stopOther, since == stops { problem = .takeOverFailed(stoppedOther ? "" : "The other app could not be stopped. Quit it, then try again.") }
             run = .heldByAnother(pid: holder.pid)
         } else {
             run = .off
