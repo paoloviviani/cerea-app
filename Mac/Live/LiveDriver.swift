@@ -169,6 +169,14 @@ final class LiveDriver {
         }
         actions.reload = { engine.reload() }
         actions.loadMoreChats = { engine.loadMoreChats() }
+        actions.regenerateTitle = { engine.regenerateTitle($0) }
+        actions.act = { [weak self] action, ids, done in
+            Task { @MainActor in
+                let failed = await engine.act(action, on: ids)
+                if action == .delete { for id in ids where !failed.contains(id) { self?.store.drafts.remove(id) } }
+                done(failed)
+            }
+        }
         actions.search = { engine.search($0) }
         actions.dismissNotice = { engine.dismissNotice() }
         actions.send = { [weak self] text in

@@ -1,0 +1,41 @@
+import CereaCore
+import Foundation
+
+/// What the lists of chats do, in the sidebar and on the "All Chats" page.
+extension MacStore {
+    /// The ids of the sidebar's chat rows, top to bottom: what a ⇧-click runs through.
+    var shownChats: [String] {
+        sidebarOrder.compactMap { key in
+            if case .chat(let id) = key { return id }
+            return nil
+        }
+    }
+
+    /// The chosen chats that are listed, in the order shown.
+    var pickedChats: [ChatRowState] {
+        let listed = search.isEmpty ? sidebar.chats : found
+        return listed.filter { picked.contains($0.id) }
+    }
+
+    /// Asks first where a chat would leave its project.
+    func archive(_ chats: [ChatRowState]) {
+        if chats.contains(where: { $0.projectID != nil }) { archivingChats = chats }
+        else { perform(.archive, on: chats.map(\.id)) }
+    }
+
+    func perform(_ action: ChatAction, on ids: [String]) {
+        guard !ids.isEmpty else { return }
+        let several = picked.count > 1
+        actions.act(action, ids) { [weak self] failed in
+            guard let self else { return }
+            if several { picked.finished(failed: failed) }
+        }
+    }
+
+    /// Chats dropped on a project, or back on the list.
+    func drop(_ ids: [String], on project: String?) {
+        perform(.move(project), on: ids.filter { id in
+            sidebar.chats.first { $0.id == id }.map { $0.projectID != project } ?? true
+        })
+    }
+}

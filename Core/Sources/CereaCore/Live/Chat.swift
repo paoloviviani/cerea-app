@@ -170,6 +170,7 @@ extension Account {
             guard chat.epoch == epoch else { return .stale }
             if chat.changing == nil { chat.conversation = conversation }
             apply(page, to: chat)
+            markedRead(chat.id)
             chat.failed = false
             chat.stale = false
             if openID == chat.id { follow(chat) }

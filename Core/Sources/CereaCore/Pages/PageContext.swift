@@ -14,8 +14,10 @@ public final class PageContext {
     public internal(set) var limits: Me.Limits?
     /// The step after 0.97.0: projects, knowledge, tools and the rest have calls of their own from it on.
     public internal(set) var revision = 0
+    /// Raised when chats were changed, here or elsewhere: a page that lists them reads again.
+    public internal(set) var chatsRevision = 0
     @ObservationIgnored public private(set) var closed = false
-    @ObservationIgnored private weak var engine: ChatEngine?
+    @ObservationIgnored weak var engine: ChatEngine?
 
     init(client: CereaClient, engine: ChatEngine?) {
         self.client = client; self.engine = engine

@@ -18,7 +18,7 @@ enum PictureRunner {
         return URL(fileURLWithPath: arguments[i + 1], isDirectory: true)
     }
 
-    private struct Shot {
+    struct Shot {
         let name: String
         var both = true          // also at the minimum size
         var settle = 0.9
@@ -121,7 +121,7 @@ enum PictureRunner {
         }),
     ]
 
-    private static let shots: [Shot] = chatShots + agentShots
+    private static let shots: [Shot] = chatShots + agentShots + navShots
 
     private static let chatShots: [Shot] = [
         Shot(name: "01-new-chat") { $0.select(nil) },

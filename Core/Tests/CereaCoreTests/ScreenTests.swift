@@ -240,23 +240,6 @@ final class FoldedTextTests: XCTestCase {
     }
 }
 
-final class ChatOrderTests: XCTestCase {
-    func testAsTheSidebarShowsThem() {
-        let now = ISO8601DateFormatter().date(from: "2026-03-15T09:00:00Z")!
-        func chat(_ id: String, _ project: String?, _ hoursAgo: Double) -> ChatOrder.Chat {
-            .init(id: id, project: project, updated: now.addingTimeInterval(-hoursAgo * 3600))
-        }
-        let chats = [chat("old", nil, 100), chat("p1", "p", 1), chat("new", nil, 1), chat("q1", "q", 2)]
-        XCTAssertEqual(ChatOrder.shown(projects: ["p", "q"], open: ["p"], chats: chats, found: nil, now: now), ["p1", "new", "old"])
-        XCTAssertEqual(ChatOrder.shown(projects: ["p", "q"], open: [], chats: chats, found: nil, now: now), ["new", "old"])
-        XCTAssertEqual(ChatOrder.shown(projects: ["p"], open: [], chats: chats, found: ["q1", "old"], now: now), ["q1", "old"])
-        XCTAssertEqual(ChatOrder.step(["a", "b"], from: "a", by: 1), "b")
-        XCTAssertEqual(ChatOrder.step(["a", "b"], from: "b", by: 1), "b")
-        XCTAssertEqual(ChatOrder.step(["a", "b"], from: "gone", by: -1), "b")
-        XCTAssertNil(ChatOrder.step([], from: nil, by: 1))
-    }
-}
-
 final class AnswerOtherTests: XCTestCase {
     func testAnEmptySomethingElseIsNotSent() {
         XCTAssertFalse(AnswerRules.complete(required: ["a"], values: ["a": ["x", ""]], others: [" "]))

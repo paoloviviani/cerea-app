@@ -62,6 +62,7 @@ struct LiveMapping {
         out.projects = sidebar.projects.map { ProjectState(id: $0.id, name: $0.name) }
         out.chats = sidebar.chats.map(row)
         out.hasMore = sidebar.hasMore
+        out.moreFailed = sidebar.moreFailed
         out.results = sidebar.results.map { $0.map(row) }
         return out
     }
@@ -73,7 +74,8 @@ struct LiveMapping {
         case .waiting: .waiting
         }
         return ChatRowState(id: row.id, title: row.title.isEmpty ? L("New Chat") : row.title,
-                            projectID: row.projectID, updated: row.updated, mark: mark)
+                            projectID: row.projectID, updated: row.updated, mark: mark,
+                            unread: row.unread, titleByUser: row.titleByUser)
     }
 
     // MARK: Transcript
@@ -278,6 +280,8 @@ struct LiveMapping {
         case .connector: L("Couldn't change the connector.")
         case .search: L("Couldn't search.")
         case .chatDeleted: L("This chat was deleted.")
+        case .archive: L("Couldn't archive the chat.")
+        case .retitle: L("Couldn't write a new title.")
         }
         if notice.what == .chatDeleted { return what }
         return what + " " + words(notice.problem)

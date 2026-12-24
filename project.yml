@@ -68,6 +68,11 @@ targets:
         CFBundleDisplayName: Cerea
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Chats dragged inside the app.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: org.cerea.app.chats
+            UTTypeDescription: Chats
+            UTTypeConformsTo: [public.data]
         NSLocalNetworkUsageDescription: "Cerea connects to your own server when it is on your local network."
         # As on iOS, above.
         NSAppTransportSecurity:

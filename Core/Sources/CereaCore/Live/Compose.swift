@@ -655,7 +655,7 @@ extension Account {
             switch await attempt(call) {
             case .success(let conversation):
                 chats[id]?.conversation = conversation
-                refreshList()
+                chatsChanged()
             case .failure(let error):
                 if let before, let i = rows.firstIndex(where: { $0.id == id }) { rows[i] = before }
                 engine.show(what, engine.problem(error))
@@ -685,7 +685,7 @@ extension Account {
             switch await attempt({ try await self.client.delete(conversation: id) }) {
             case .success:
                 chats.removeValue(forKey: id)?.cancel()
-                refreshList()
+                chatsChanged()
             case .failure(let error):
                 let problem = engine.problem(error)
                 if problem != .gone {

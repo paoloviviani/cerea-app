@@ -21,11 +21,13 @@ extension Account {
         if let chat = openChat, streaming { live.insert(chat.id) }
         func row(_ summary: ConversationSummary) -> LiveChatRow {
             LiveChatRow(id: summary.id, title: summary.title, projectID: summary.projectId, updated: summary.lastActivity,
-                        mark: waiting.contains(summary.id) ? .waiting : live.contains(summary.id) ? .live : .none)
+                        mark: waiting.contains(summary.id) ? .waiting : live.contains(summary.id) ? .live : .none,
+                        unread: summary.unread == true && summary.id != openID, titleByUser: summary.titleByUser == true)
         }
         var out = LiveSidebar()
         out.phase = listPhase
         out.hasMore = hasMore
+        out.moreFailed = moreFailed
         out.projects = projects.map { LiveProject(id: $0.id, name: $0.name) }
         let listed = Set(rows.map(\.id))
         // A chat being made, or made and not listed yet, is at the top.

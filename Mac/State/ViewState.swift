@@ -61,6 +61,9 @@ struct ChatRowState: Identifiable, Equatable {
     var projectID: String? = nil
     var updated: Date? = nil
     var mark: Mark = .none
+    var unread = false
+    var titleByUser = false
+    var archived = false
 }
 
 struct SidebarState: Equatable {
@@ -69,6 +72,7 @@ struct SidebarState: Equatable {
     var chats: [ChatRowState] = []
     /// Older chats not listed yet.
     var hasMore = false
+    var moreFailed = false
     /// The server's answer to a search; nil while there is none.
     var results: [ChatRowState]? = nil
 }
