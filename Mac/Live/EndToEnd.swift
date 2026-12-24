@@ -165,25 +165,46 @@ private struct Walk {
         try PictureRunner.capture(sheet ? window.attachedSheet ?? window : window, to: folder, name: name)
     }
 
+    /// The page takes the whole pane and gives it back, and is the same page all along.
+    private func enlargedPage() async throws {
+        guard let page = SealedWebView.latest, let view = page.webView else { throw Failure(description: "no page") }
+        let beside = view.bounds.width
+        try check("the page leaves room for the chat", beside < (window?.frame.width ?? 0) * 0.75)
+        store.artifactFills = true
+        try await wait("the page is enlarged") { view.bounds.width > beside + 200 }
+        await pause(1)
+        try picture("11-artifact-enlarged")
+        store.artifactFills = false
+        try await wait("the page is beside the chat again") { abs(view.bounds.width - beside) < 2 }
+        try check("it is the same page", SealedWebView.latest === page && page.progress == .loaded)
+        guard let window else { return }
+        let frame = window.frame
+        window.setFrame(NSRect(x: frame.minX, y: frame.minY, width: 760, height: 552), display: true)
+        await pause(1)
+        try picture("11-artifact-small-window")
+        window.setFrame(frame, display: true)
+        await pause(0.5)
+    }
+
     /// Asks the open page what it shows, and pictures it twice: as the window server has it, and as
     /// WebKit draws it on request. Returns the pictures that came out blank.
     private func openedPage(_ round: Int) async throws -> [String] {
         let name = round == 1 ? "11-artifact-open" : "11-artifact-open-\(round)"
         // First, three seconds in and with nothing asked of the page. The first web view of a run can take
         // longer than that to start (didStartProvisionalNavigation after 4.6 s), which is what made these
-        // captures blank: the sheet shows progress meanwhile.
+        // captures blank: the panel shows progress meanwhile.
         await pause(3)
         let sinceOpen = SealedWebView.latest
-        try picture("\(name)-early", sheet: true)
+        try picture("\(name)-early")
         print("e2e: page \(round): after 3 s, loaded \(sinceOpen?.progress == .loaded), "
             + "window visible \(sinceOpen?.webView.window?.occlusionState.contains(.visible) == true), "
-            + "window picture \(String(format: "%.4f", inkOfPicture("\(name)-early"))) dark")
+            + "window picture \(String(format: "%.4f", sinceOpen.map { inkOfPicture("\(name)-early", of: $0.webView) } ?? 0)) dark")
         var sealed: SealedWebView?
         func log() { for event in sealed?.events ?? [] { print("e2e: page \(round): \(event)") } }
         do {
             try await wait("the sealed page has loaded", 30) {
                 sealed = SealedWebView.latest
-                return sealed?.progress == .loaded && sealed?.webView.window === window?.attachedSheet
+                return sealed?.progress == .loaded && sealed?.webView.window === window
             }
         } catch {
             log()
@@ -233,26 +254,31 @@ private struct Walk {
 
         // A second for the window server to have what WebKit drew.
         await pause(1)
-        try picture(name, sheet: true)
+        try picture(name)
         var blank: [String] = []
-        for (which, ink) in [("webkit", Self.ink(drawn, below: 0)), ("window", inkOfPicture(name))] {
+        for (which, ink) in [("webkit", Self.ink(drawn)), ("window", inkOfPicture(name, of: view))] {
             print("e2e: page \(round): \(which) picture, \(String(format: "%.4f", ink)) of its points are dark")
             if ink < 0.002 { blank.append("\(which) \(round)") }
         }
         return blank
     }
 
-    /// The dark points of a picture of the sheet, under its title.
-    private func inkOfPicture(_ name: String) -> Double {
-        NSImage(contentsOf: folder.appendingPathComponent("\(name).png"))?
-            .cgImage(forProposedRect: nil, context: nil, hints: nil).map { Self.ink($0, below: 0.1) } ?? 0
+    /// The dark points of the page in a picture of the window.
+    private func inkOfPicture(_ name: String, of page: NSView) -> Double {
+        guard let window = page.window, let image = NSImage(contentsOf: folder.appendingPathComponent("\(name).png"))?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil) else { return 0 }
+        let place = page.convert(page.bounds, to: nil), size = window.frame.size
+        let scale = Double(image.width) / size.width
+        let part = CGRect(x: place.minX * scale, y: (size.height - place.maxY) * scale,
+                          width: place.width * scale, height: place.height * scale)
+        return image.cropping(to: part).map { Self.ink($0) } ?? 0
     }
 
-    /// The share of dark points in a picture, leaving out its top `below` (the sheet's title).
-    private static func ink(_ image: CGImage, below: Double) -> Double {
+    /// The share of dark points in a picture.
+    private static func ink(_ image: CGImage) -> Double {
         let picture = NSBitmapImageRep(cgImage: image)
         var dark = 0, all = 0
-        for y in stride(from: Int(Double(picture.pixelsHigh) * below), to: picture.pixelsHigh, by: 3) {
+        for y in stride(from: 0, to: picture.pixelsHigh, by: 3) {
             for x in stride(from: 0, to: picture.pixelsWide, by: 3) {
                 guard let color = picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
                 all += 1
@@ -666,12 +692,12 @@ private struct Walk {
 
         // A new request for the message field while a sheet is open.
         try await shown(main)
-        store.shownArtifact = ArtifactState(id: "keys", title: "Notes", kind: "code", content: "one\ntwo\n")
+        store.agents.start = AgentStart()
         var sheetHasKeyboard: Bool { window?.attachedSheet != nil && NSApp.keyWindow === window?.attachedSheet }
         try await wait("a sheet has the keyboard") { sheetHasKeyboard }
         store.focusComposer += 1
         try await stays("the sheet keeps the keyboard when the message field is asked for") { sheetHasKeyboard }
-        store.shownArtifact = nil
+        store.agents.start = nil
         try await wait("the sheet is closed") { window?.attachedSheet == nil }
         try await composerHasKeyboard("after the sheet")
     }
@@ -834,8 +860,9 @@ private struct Walk {
             for round in 1...4 {
                 store.shownArtifact = made
                 blank += try await openedPage(round)
+                if round == 1 { try await enlargedPage() }
                 store.shownArtifact = nil
-                try await wait("the sheet is closed") { window?.attachedSheet == nil }
+                try await wait("the page is closed") { SealedWebView.latest?.webView.window == nil }
                 await pause(0.5)
             }
             try check("the page was drawn every time, not: \(blank)", blank.isEmpty)

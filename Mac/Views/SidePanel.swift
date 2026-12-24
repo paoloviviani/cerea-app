@@ -7,20 +7,27 @@ import SwiftUI
 /// also while closed, so that small windows cut their content off at both sides.
 struct SidePanel<Pane: View, Panel: View>: View {
     let shown: Bool
+    /// The user chose to give the panel all the room.
+    var fills = false
+    /// For a page, which needs more room than a list; each keeps the width the user gave it.
+    var wide = false
     @ViewBuilder let pane: Pane
     @ViewBuilder let panel: Panel
-    @AppStorage("sidePanelWidth", store: AppDefaults.current) private var width = 420.0
+    @AppStorage("sidePanelWidth", store: AppDefaults.current) private var narrowWidth = 420.0
+    @AppStorage("sidePanelWideWidth", store: AppDefaults.current) private var wideWidth = 520.0
     @State private var before: Double?
     @State private var pointing = false
     @Environment(\.layoutDirection) private var direction
 
-    private let leastPanel = 300.0, mostPanel = 760.0, leastPane = 320.0
+    private let leastPanel = 300.0, leastPane = 320.0
+    private var width: Double { wide ? wideWidth : narrowWidth }
 
     var body: some View {
         GeometryReader { room in
             let total = room.size.width
-            let covers = shown && total < leastPane + leastPanel
-            let side = min(max(width, leastPanel), mostPanel, max(leastPanel, total - leastPane))
+            let covers = shown && (fills || total < leastPane + leastPanel)
+            let most = max(leastPanel, total - leastPane)
+            let side = min(max(width, leastPanel), most)
             pane
                 .frame(width: shown && !covers ? total - side : total)
                 .frame(width: total, height: room.size.height, alignment: .leading)
@@ -32,7 +39,7 @@ struct SidePanel<Pane: View, Panel: View>: View {
                     if shown {
                         panel
                             .frame(width: covers ? total : side, height: room.size.height)
-                            .overlay(alignment: .leading) { if !covers { edge(side) } }
+                            .overlay(alignment: .leading) { if !covers { edge(side, most: most) } }
                     }
                 }
         }
@@ -45,7 +52,7 @@ struct SidePanel<Pane: View, Panel: View>: View {
         if over { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
     }
 
-    private func edge(_ side: Double) -> some View {
+    private func edge(_ side: Double, most: Double) -> some View {
         Rectangle().fill(Color(nsColor: .separatorColor))
             .frame(width: 1)
             .frame(width: 9)
@@ -61,7 +68,8 @@ struct SidePanel<Pane: View, Panel: View>: View {
                     let start = before ?? side
                     before = start
                     let wider = direction == .rightToLeft ? drag.translation.width : -drag.translation.width
-                    width = min(max(start + wider, leastPanel), mostPanel)
+                    let next = min(max(start + wider, leastPanel), most)
+                    if wide { wideWidth = next } else { narrowWidth = next }
                 }
                 .onEnded { _ in before = nil })
             .offset(x: direction == .rightToLeft ? 4 : -4)

@@ -45,9 +45,10 @@ struct ArtifactCard: View {
 }
 
 /// An HTML artifact in a web view with no network, nothing of Cerea's and no way out.
-struct ArtifactSheet: View {
+/// It stands beside the chat; what it covers comes back when it is closed.
+struct ArtifactPanel: View {
+    let store: MacStore
     let artifact: ArtifactState
-    let close: () -> Void
     @State private var failed = false
     @State private var progress = SealedWebView.Progress.loading
 
@@ -65,12 +66,22 @@ struct ArtifactSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(verbatim: artifact.title).textFont(13, .semibold).lineLimit(1)
-                Spacer()
-                Button(L("Done"), action: close).keyboardShortcut(.cancelAction)
+            HStack(spacing: 4) {
+                Text(verbatim: artifact.title).textFont(13, .semibold).lineLimit(1).truncationMode(.tail)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                if store.artifactFills {
+                    IconButton(symbol: "arrow.down.right.and.arrow.up.left", label: L("Show Beside the Chat"), size: 11) {
+                        store.artifactFills = false
+                    }
+                } else {
+                    IconButton(symbol: "arrow.up.left.and.arrow.down.right", label: L("Enlarge"), size: 11) {
+                        store.artifactFills = true
+                    }
+                }
+                IconButton(symbol: "xmark", label: L("Close Panel"), size: 11) { store.shownArtifact = nil }
             }
-            .padding(12)
+            .padding(.horizontal, 12).padding(.vertical, 8)
             Divider()
             if refused {
                 // Never an unsealed view in its place.
@@ -90,7 +101,8 @@ struct ArtifactSheet: View {
                 }
             }
         }
-        .frame(minWidth: 640, idealWidth: 860, minHeight: 440, idealHeight: 620)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.page)
     }
 }
 

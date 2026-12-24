@@ -98,7 +98,12 @@ final class MacStore {
     var notice: NoticeState? = nil
     /// A message of the window's own, such as why a dropped folder was not attached.
     var hint: String? = nil
-    var shownArtifact: ArtifactState? = nil
+    /// The page in the side panel, before anything else there.
+    var shownArtifact: ArtifactState? = nil {
+        didSet { if shownArtifact == nil { artifactFills = false } }
+    }
+    /// The page has the whole pane, not a side of it.
+    var artifactFills = false
     /// A new chat gets its id from the server after it starts: the views keep their state.
     var renamedChats: [String: String] = [:]
     /// This computer, as the engine sees it. What the user does there goes to `computerActions`.

@@ -35,8 +35,9 @@ private struct MainWindow: View {
             SidebarView(store: store)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 264, max: 380)
         } detail: {
-            // The Changes of the session, or the session followed beside the chat.
-            SidePanel(shown: panelShown) {
+            // A page the assistant made, the Changes of the session, or the session followed beside the chat.
+            SidePanel(shown: panelShown, fills: store.shownArtifact != nil && store.artifactFills,
+                      wide: store.shownArtifact != nil) {
                 Group {
                     if store.openHead != nil { AgentSessionView(store: store, place: .window) }
                     else { ChatDetail(store: store) }
@@ -49,7 +50,10 @@ private struct MainWindow: View {
                     }
                 }
             } panel: {
-                if store.openHead != nil {
+                if let artifact = store.shownArtifact {
+                    // By its content too: another version has the same id.
+                    ArtifactPanel(store: store, artifact: artifact).id("\(artifact.id)/\(artifact.content.hashValue)")
+                } else if store.openHead != nil {
                     if let changes = store.agentChanges { ChangesView(store: store, changes: changes) }
                 } else {
                     AgentSessionView(store: store, place: .beside)
@@ -62,9 +66,6 @@ private struct MainWindow: View {
             NewSessionSheet(store: store).environment(store)
         }
         .environment(\.showArtifact) { store.shownArtifact = $0 }
-        .sheet(item: $store.shownArtifact) { artifact in
-            ArtifactSheet(artifact: artifact) { store.shownArtifact = nil }.environment(store)
-        }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { store.newChat() } label: { Label(L("New Chat"), systemImage: "square.and.pencil") }
@@ -95,7 +96,9 @@ private struct MainWindow: View {
         }
     }
 
-    private var panelShown: Bool { store.openHead != nil ? store.agentChanges != nil : store.besideHead != nil }
+    private var panelShown: Bool {
+        store.shownArtifact != nil || (store.openHead != nil ? store.agentChanges != nil : store.besideHead != nil)
+    }
 }
 
 private struct NoticeBar: View {

@@ -484,7 +484,7 @@ struct TaskView: View {
                 Button(L("Open Session")) { store.agentsActions?.open(session, in: agent.place) }
                     .buttonStyle(AppButtonStyle())
             } else {
-                if store.besideHead?.ref == session {
+                if store.besideHead?.ref == session, store.shownArtifact == nil {
                     Button(L("Close Panel")) { store.closeBeside() }.buttonStyle(AppButtonStyle())
                 } else {
                     Button(L("Follow Here")) { store.follow(session) }.buttonStyle(AppButtonStyle())

@@ -47,6 +47,7 @@ extension MacStore {
     func leaveSession() {
         // At once, so no frame shows the session under another row.
         if agentSession != nil {
+            shownArtifact = nil
             agentSession = nil
             agentChanges = nil
         }
@@ -54,7 +55,10 @@ extension MacStore {
         agentsDo { $0.open(nil, in: .window) }
     }
 
-    func follow(_ ref: AgentRef) { agentsDo { $0.open(ref, in: .beside) } }
+    func follow(_ ref: AgentRef) {
+        shownArtifact = nil
+        agentsDo { $0.open(ref, in: .beside) }
+    }
 
     func closeBeside() {
         guard agentBeside != nil else { return }
@@ -135,10 +139,14 @@ extension MacStore {
         agents.row(ref)?.title ?? (openHead?.ref == ref ? openHead?.title : nil) ?? ""
     }
 
-    var changesShown: Bool { openHead != nil && agentChanges != nil }
+    var changesShown: Bool { openHead != nil && agentChanges != nil && shownArtifact == nil }
 
     func toggleChanges() {
         guard let open = openHead, !open.readOnly else { return }
+        // Under a page they are there and not seen: closing it shows them.
+        let covered = shownArtifact != nil
+        shownArtifact = nil
+        if covered, agentChanges != nil { return }
         agentsDo { $0.showChanges(agentChanges == nil ? .session : nil) }
     }
 
