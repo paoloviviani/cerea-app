@@ -269,6 +269,8 @@ final class ComputerEngineTests: APITestCase {
         await until("not connected") { e.state.phase == .notConnected(existing: nil) }
         e.connect()
         await until("online") { e.state.phase == online && !e.state.busy }
+        // It counts as running a moment before its script notes its number.
+        await until("noted") { !runs.isEmpty }
         return e
     }
 
@@ -761,7 +763,8 @@ final class ComputerEngineTests: APITestCase {
         let again = engine()
         await until { again.state.phase == online && !again.state.busy }
         await until { ended(left) }
-        await until("ours") { alive.count == 1 && alive != [left] }
+        // A container without an init keeps `left` as a zombie, which still answers to signal 0.
+        await until("ours") { alive.filter { $0 != left }.count == 1 }
     }
 
     func testTheGalopinOfALiveSecondCopyIsLeftRunning() async throws {
