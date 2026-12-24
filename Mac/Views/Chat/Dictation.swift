@@ -25,6 +25,8 @@ final class Dictation {
     /// Longer than this is written down as it is.
     private static let limit = 15 * 60
 
+    nonisolated init() {}
+
     func start(then finish: @escaping @MainActor (URL, String) async -> Void) {
         guard phase == .idle else { return }
         problem = nil
