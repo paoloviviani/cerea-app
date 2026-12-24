@@ -67,6 +67,10 @@ struct FolderPage: View {
         } else {
             switch tab {
             case .sessions: sessions(machine, folder)
+            case .changes:
+                if let context = store.pages {
+                    GitView(store: store, context: context, computer: machine, folderID: folder.id)
+                }
             case .files:
                 if let context = store.pages {
                     FilesPanel(store: store, context: context, computer: machine, folderID: folder.id)
@@ -111,10 +115,11 @@ struct FolderPage: View {
 }
 
 enum FolderTab: Hashable {
-    case sessions, files
+    case sessions, changes, files
 
     var title: String {
         switch self {
+        case .changes: L("Changes")
         case .files: L("Files")
         case .sessions: L("Sessions")
         }
@@ -122,6 +127,7 @@ enum FolderTab: Hashable {
 
     static func offered(_ machine: AgentComputer, _ folder: AgentFolder) -> [FolderTab] {
         var tabs: [FolderTab] = [.sessions]
+        if machine.abilities.git && folder.isGitRepo { tabs.append(.changes) }
         if machine.abilities.files { tabs.append(.files) }
         return tabs
     }

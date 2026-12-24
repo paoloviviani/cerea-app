@@ -61,6 +61,17 @@ struct ChangesView: View {
             PlaceholderView(symbol: "exclamationmark.triangle", title: L("The changes couldn't be loaded"),
                             button: L("Try Again")) { store.agentsActions?.showChanges(changes.scope) }
         case .ready:
+            if let git { git }
+            else if let context = store.pages, let session = store.session(in: .window), changes.scope != .uncommitted,
+                    !changes.files.isEmpty {
+                VStack(spacing: 0) {
+                    if changes.wider {
+                        note(L("The computer couldn't tell what this session changed: these are the folder's uncommitted changes."))
+                    }
+                    ReviewView(store: store, context: context, session: session, changes: changes)
+                        .id(session.ref.draftKey)
+                }
+            } else {
             VStack(spacing: 0) {
                 if changes.wider {
                     note(L("The computer couldn't tell what this session changed: these are the folder's uncommitted changes."))
@@ -71,7 +82,16 @@ struct ChangesView: View {
                     list
                 }
             }
+            }
         }
+    }
+
+    /// The uncommitted changes with staging and commit, where the computer and the folder have git.
+    private var git: GitView? {
+        guard changes.scope == .uncommitted, let context = store.pages, let session = store.session(in: .window),
+              !session.readOnly, let computer = store.agents.computer(session.ref.computer), computer.abilities.git,
+              computer.folders.first(where: { $0.id == session.workspaceID })?.isGitRepo == true else { return nil }
+        return GitView(store: store, context: context, computer: computer, folderID: session.workspaceID, ref: session.ref)
     }
 
     private var list: some View {
