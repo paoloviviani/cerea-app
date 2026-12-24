@@ -86,7 +86,7 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     /// `vendor`: script files of `vendorDirectory` the page may load under `vendor/`.
     /// `recordingProxy`: the port of a proxy on this computer to use in place of the dead one, also
     /// for the control.
-    static func make(html: String, policy: SealedPolicy, layers: SealedLayers?, bridge: MCPAppBridge? = nil,
+    static func make(html: String, policy: SealedPolicy, layers: SealedLayers? = .sealed, bridge: MCPAppBridge? = nil,
                      vendor: [String] = [], vendorDirectory: String = "", recordingProxy: Int? = nil, frame: NSRect = NSRect(x: 0, y: 0, width: 420, height: 320)) async throws -> SealedWebView {
         var files: [String: (data: Data, type: String)] = ["/index.html": (Data(html.utf8), "text/html")]
         for name in vendor {
@@ -125,9 +125,14 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
                 configuration.userContentController.addUserScript(
                     WKUserScript(source: SealedPolicy.linkGuardScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
             }
-            if layers.contains(.hostList), hasHostList, let hosts = policy.networkHostAllowList {
-                // Private API, reached by key-value coding (which finds `_setAllowedNetworkHosts:`).
-                configuration.setValue(NSSet(array: hosts), forKey: "allowedNetworkHosts")
+            if layers.contains(.hostList) {
+                guard let hosts = policy.networkHostAllowList else {
+                    throw SetupFailure(description: "the policy's hosts cannot be listed")
+                }
+                if hasHostList {
+                    // Private API, reached by key-value coding (which finds `_setAllowedNetworkHosts:`).
+                    configuration.setValue(NSSet(array: hosts), forKey: "allowedNetworkHosts")
+                }
             }
             if layers.contains(.guardScript) {
                 configuration.userContentController.addUserScript(
