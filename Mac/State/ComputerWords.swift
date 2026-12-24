@@ -69,13 +69,14 @@ enum ComputerWords {
         case .pairingFailed(let why):
             (L("This Mac couldn't be connected."), words(why, or: L("Try again.")))
         case .takeOverFailed(let why):
-            (L("The existing connection couldn't be used."), words(why, or: L("Quit the other app, then try again.")))
+            (L("The existing connection couldn't be used."),
+             words(why, or: L("Something started it again. Quit the other app, then try again.")))
         case .removed:
             (L("This Mac was removed from your server."),
              L("Connect it again to use its folders and connectors in chats."))
         case .otherAccount:
-            (L("That connection belongs to another account."),
-             L("Connect this Mac to make one for your account."))
+            (L("Your server doesn't list this Mac for your account."),
+             L("Connect this Mac to add it."))
         case .folder(let why):
             (L("The folder couldn't be changed."), words(why, or: L("Try again.")))
         case .connector(let why):

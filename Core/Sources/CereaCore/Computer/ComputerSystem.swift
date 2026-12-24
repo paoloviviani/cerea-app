@@ -25,6 +25,8 @@ public struct ComputerEnvironment: Sendable {
     public var processes: @Sendable () -> [ProcessScan.Row] = { ComputerEnvironment.ps() }
     /// How long a sign-in to a connector is waited for.
     public var connectorSignInLimit: TimeInterval = 300
+    /// What this app runs from: a galopin whose parent runs it is not an orphan.
+    public var appExecutable = Bundle.main.executablePath ?? CommandLine.arguments.first ?? ""
     /// After another galopin was stopped, how long it is given to come back.
     public var settle: TimeInterval = 3
 
@@ -84,6 +86,10 @@ struct ComputerChoices: Codable, Equatable {
         /// Shared folders were turned on once, or the user used the switch.
         var foldersDecided = false
         var foldersPending = false
+        /// The switch waits for a recent sign-in: asked again after one, or when the user acts.
+        var foldersWaiting = false
+        /// A new pairing the server has not yet listed for this account: no folders are added.
+        var unverified = false
         var server: Server
 
         init(directory: String, takenOver: Bool = false, server: Server) {
@@ -99,18 +105,32 @@ struct ComputerChoices: Codable, Equatable {
             off = try c.decodeIfPresent(Bool.self, forKey: .off) ?? false
             foldersDecided = try c.decodeIfPresent(Bool.self, forKey: .foldersDecided) ?? false
             foldersPending = try c.decodeIfPresent(Bool.self, forKey: .foldersPending) ?? false
+            foldersWaiting = try c.decodeIfPresent(Bool.self, forKey: .foldersWaiting) ?? false
+            unverified = try c.decodeIfPresent(Bool.self, forKey: .unverified) ?? false
             server = try c.decodeIfPresent(Server.self, forKey: .server)
                 ?? Server(Pairing.Server(address: "", origin: "", identityProvider: ""))
         }
     }
 
     var accounts: [String: Record] = [:]
+    /// Records of the file that could not be read.
+    private(set) var unreadable = 0
+
+    enum CodingKeys: String, CodingKey { case accounts }
 
     init() {}
 
+    /// One record at a time: a bad one does not take the others with it.
+    private struct Attempt: Decodable {
+        var record: Record?
+        init(from decoder: any Decoder) throws { record = try? Record(from: decoder) }
+    }
+
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        accounts = try c.decodeIfPresent([String: Record].self, forKey: .accounts) ?? [:]
+        let found = try c.decodeIfPresent([String: Attempt].self, forKey: .accounts) ?? [:]
+        accounts = found.compactMapValues(\.record)
+        unreadable = found.count - accounts.count
     }
 
     static func file(_ support: String) -> String { support + "/this-computer.json" }
@@ -119,9 +139,14 @@ struct ComputerChoices: Codable, Equatable {
     static func read(_ support: String) -> ComputerChoices {
         let path = file(support)
         guard FileManager.default.fileExists(atPath: path) else { return ComputerChoices() }
+        let aside = "\(path).unreadable-\(Int(Date().timeIntervalSince1970 * 1000))"
         if let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-           let found = try? JSONDecoder().decode(ComputerChoices.self, from: data) { return found }
-        try? FileManager.default.moveItem(atPath: path, toPath: "\(path).unreadable-\(Int(Date().timeIntervalSince1970 * 1000))")
+           let found = try? JSONDecoder().decode(ComputerChoices.self, from: data) {
+            // A copy keeps the bad record: the next save leaves it out.
+            if found.unreadable > 0 { try? FileManager.default.copyItem(atPath: path, toPath: aside) }
+            return found
+        }
+        try? FileManager.default.moveItem(atPath: path, toPath: aside)
         return ComputerChoices()
     }
 

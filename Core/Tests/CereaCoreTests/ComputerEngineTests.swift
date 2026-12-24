@@ -15,6 +15,8 @@ private final class FakeComputers: @unchecked Sendable {
     var noComputers = false
     var computersStatus = 200
     var patchStatus = 200
+    var patchDelay = 0.0
+    private var delayed = false
     var signInAddress = "https://id.example/authorize?x=1"
     private var patched: [String] = []
     private var deleted: [String] = []
@@ -36,7 +38,22 @@ private final class FakeComputers: @unchecked Sendable {
     }
 
     func handle(_ r: FakeCerea.Request) -> FakeCerea.Reply? {
-        locked {
+        // The first switch is refused, late.
+        let late = locked { () -> TimeInterval in
+            guard r.method == "PATCH", patchDelay > 0, !delayed else { return 0 }
+            delayed = true
+            return patchDelay
+        }
+        if late > 0 {
+            Thread.sleep(forTimeInterval: late)
+            var reply = json(["code": "reauth_required", "status": 401], status: 401)
+            reply.headers.append("WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", max_age=\"600\"")
+            return reply
+        }
+        return locked { answer(r) }
+    }
+
+    private func answer(_ r: FakeCerea.Request) -> FakeCerea.Reply? {
             switch (r.method, r.route) {
             case ("GET", "/computers"):
                 if computersStatus != 200 { return json(["code": "nope", "status": computersStatus], status: computersStatus) }
@@ -69,8 +86,15 @@ private final class FakeComputers: @unchecked Sendable {
             default:
                 return nil
             }
-        }
     }
+}
+
+/// The engine's measuring clock, moved by hand.
+private final class Uptime: @unchecked Sendable {
+    private let lock = NSLock()
+    private var seconds: TimeInterval = 1000
+    var now: TimeInterval { lock.lock(); defer { lock.unlock() }; return seconds }
+    func advance(_ by: TimeInterval) { lock.lock(); seconds += by; lock.unlock() }
 }
 
 @MainActor
@@ -80,6 +104,8 @@ final class ComputerEngineTests: APITestCase {
     private var opened: [URL] = []
     private var engines: [ComputerEngine] = []
     private var others: [Process] = []
+    private var orphaned: [Int32] = []
+    private var uptime = Uptime()
 
     private var home: String { dir + "/home" }
     private var support: String { dir + "/support" }
@@ -91,7 +117,8 @@ final class ComputerEngineTests: APITestCase {
     override func setUp() async throws {
         try await super.setUp()
         server = FakeComputers()
-        opened = []; engines = []; others = []
+        opened = []; engines = []; others = []; orphaned = []
+        uptime = Uptime()
         let server = server
         server.set {
             $0.computers = [("c1", "Laptop", Self.machine)]
@@ -124,7 +151,7 @@ final class ComputerEngineTests: APITestCase {
     override func tearDown() async throws {
         engines.forEach { $0.shutdown() }
         others.forEach { kill($0.processIdentifier, SIGKILL) }
-        for pid in runs { kill(pid, SIGKILL) }
+        for pid in runs + orphaned { kill(pid, SIGKILL) }
         try await super.tearDown()
     }
 
@@ -206,8 +233,10 @@ final class ComputerEngineTests: APITestCase {
             })
         let (address, origin) = (fake.address.absoluteString, origin)
         env.findServer = { _ in Pairing.Server(address: address, origin: origin, identityProvider: "https://id.example") }
+        let uptime = uptime
         env.pacing = Pacing(now: { Date() }, sleep: { try await Task.sleep(nanoseconds: UInt64(min($0, 0.02) * 1e9)) },
-                            random: { 0 })
+                            random: { 0 }, uptime: { uptime.now })
+        env.appExecutable = ComputerEnvironment.ps().first { $0.pid == getpid() }?.command ?? ""
         env.supervision = .init(quickExit: 1, retryBase: 0.05, stopGrace: 2)
         env.settle = 0.2
         return env
@@ -252,6 +281,39 @@ final class ComputerEngineTests: APITestCase {
         await until("the other galopin") { InstanceLock.holder(credentialsFile: directory + "/credentials.json") != nil }
         await until { runs.contains(p.processIdentifier) }
         return p
+    }
+
+    /// A galopin whose starter has ended, as one an app left behind. Returns its process id.
+    private func orphan(_ binary: String, _ directory: String) async throws -> Int32 {
+        let file = directory + "/credentials.json"
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = ["-c", #""$0" run --creds "$1" >/dev/null 2>&1 &"#, binary, file]
+        shell.environment = ["HOME": home, "PATH": "/usr/bin:/bin"]
+        // Not waited for: what it leaves behind holds the descriptor Foundation watches.
+        try shell.run()
+        let starter = shell.processIdentifier
+        var found: Int32?
+        await until("the orphan") {
+            guard let pid = InstanceLock.holder(credentialsFile: file)?.pid,
+                  let row = ComputerEnvironment.ps().first(where: { $0.pid == pid }), row.ppid != starter else { return false }
+            found = pid
+            return true
+        }
+        let pid = try XCTUnwrap(found)
+        orphaned.append(pid)
+        return pid
+    }
+
+    /// Gone, or ended and not yet collected by whoever got it.
+    private func ended(_ pid: Int32) -> Bool {
+        !ComputerEnvironment.ps().contains { $0.pid == pid && !$0.command.contains("<defunct>") }
+    }
+
+    /// The feed says something changed: the engine reads the server again.
+    private func look(_ e: ComputerEngine) async throws {
+        e.computerFeed()
+        try await Task.sleep(nanoseconds: 100_000_000)
     }
 
     // MARK: Pairing
@@ -663,11 +725,23 @@ final class ComputerEngineTests: APITestCase {
         await until { e.state.phase == offered && !e.state.busy }
         e.takeOver(stopOther: false)
         await until { e.state.phase == online && !e.state.busy }
+        let listed = server.computers
         server.set { $0.computers = [] }
-        for _ in 0..<3 {
-            e.computerFeed()
-            try await Task.sleep(nanoseconds: 100_000_000)
+        // Quick answers count once.
+        for _ in 0..<4 { try await look(e) }
+        XCTAssertNil(e.state.problem)
+        uptime.advance(61)
+        try await look(e)
+        // One that lists it starts the count again.
+        server.set { $0.computers = listed }
+        try await look(e)
+        server.set { $0.computers = [] }
+        for _ in 0..<2 {
+            try await look(e)
+            uptime.advance(61)
         }
+        XCTAssertNil(e.state.problem)
+        try await look(e)
         await until { e.state.problem == .otherAccount }
         XCTAssertEqual(e.state.phase, .notConnected(existing: nil))
         await until { alive.isEmpty }
@@ -679,11 +753,47 @@ final class ComputerEngineTests: APITestCase {
     func testTheAppsOwnGalopinLeftRunningIsEnded() async throws {
         let e = await connected()
         e.shutdown()
-        let orphan = try await other(own, binary: support + "/bin/galopin")
+        let left = try await orphan(support + "/bin/galopin", own)
         let again = engine()
         await until { again.state.phase == online && !again.state.busy }
-        await until { !orphan.isRunning }
-        await until("ours") { alive.count == 1 && alive != [orphan.processIdentifier] }
+        await until { ended(left) }
+        await until("ours") { alive.count == 1 && alive != [left] }
+    }
+
+    func testTheGalopinOfALiveSecondCopyIsLeftRunning() async throws {
+        let e = await connected()
+        e.shutdown()
+        // Its parent runs: this process, taken as the app.
+        let second = try await other(own, binary: support + "/bin/galopin")
+        let again = engine()
+        await until { again.state.phase == .connected(.heldByAnother(pid: second.processIdentifier)) && !again.state.busy }
+        XCTAssertTrue(second.isRunning)
+    }
+
+    func testOnlyAnOrphanIsOne() {
+        func row(_ pid: Int32, _ parent: Int32, _ command: String) -> ProcessScan.Row {
+            ProcessScan.Row(pid: pid, ppid: parent, uid: 1, started: nil, command: command)
+        }
+        let child = row(10, 5, "galopin run")
+        for (parent, linux) in [("/x/Cerea", false), ("/x/Cerea -flag", false), ("/usr/lib/systemd/systemd --user", true)] {
+            let rows = [row(5, 1, parent), child]
+            XCTAssertEqual(ComputerEngine.isOrphan(child, among: rows, app: "/x/Cerea", isMac: false), linux, parent)
+            // A Mac gives orphans to 1 only: another copy elsewhere is a parent that lives.
+            XCTAssertFalse(ComputerEngine.isOrphan(child, among: rows, app: "/y/Cerea", isMac: true))
+        }
+        XCTAssertTrue(ComputerEngine.isOrphan(row(10, 1, "galopin run"), among: [], app: "/x/Cerea", isMac: true))
+    }
+
+    func testOrphansAreEndedAtLaunchWhoeverIsSignedIn() async throws {
+        let e = await connected()
+        e.shutdown()
+        let left = try await orphan(support + "/bin/galopin", own)
+        engines.append(ComputerEngine(environment: environment()))
+        await until("signed out") { ended(left) }
+
+        let next = try await orphan(support + "/bin/galopin", own)
+        _ = engine(key: "s\nu2")
+        await until("another account") { ended(next) }
     }
 
     func testAnotherHolderOfTheAppsPairingIsStoppedOnlyWhenAsked() async throws {
@@ -714,8 +824,10 @@ final class ComputerEngineTests: APITestCase {
         try write("", to: dir + "/" + marker)
         await until("removed") { e.state.problem == .removed }
         XCTAssertEqual(e.state.phase, .notConnected(existing: nil))
-        XCTAssertFalse(exists(own))
-        XCTAssertEqual(setAsideDirectories().count, 1)
+        XCTAssertFalse(exists(own + "/credentials.json"))
+        XCTAssertFalse(exists(own + "/revoked"))
+        XCTAssertEqual(read(own + "/mcp.json"), "{\"mine\":1}")
+        XCTAssertEqual(setAsideDirectories(), [])
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(runs.count, 1, "not restarted")
         e.connect()
@@ -743,6 +855,156 @@ final class ComputerEngineTests: APITestCase {
         try write(Self.machine, to: defaultDirectory + "/revoked")
         let e = engine()
         await until { e.state.phase == .notConnected(existing: nil) && !e.state.busy }
+    }
+
+    // MARK: A new pairing and the account signed in
+
+    func testAPairingTheServerDoesNotListForTheAccountIsSetAside() async throws {
+        server.set { $0.computers = [] }
+        let e = engine()
+        await until { e.state.phase == .notConnected(existing: nil) }
+        e.connect()
+        await until("up") { alive.count == 1 && e.state.confirming }
+        XCTAssertTrue(e.state.busy)
+        e.addFolder("/data", write: true)
+        await until { e.state.problem != nil }
+        XCTAssertEqual(e.state.folders, [])
+        e.dismissProblem()
+        for _ in 0..<3 { try await look(e) }
+        // An unreachable server does not count, however long.
+        server.set { $0.computersStatus = 503 }
+        uptime.advance(120)
+        try await look(e)
+        XCTAssertEqual(e.state.problem, .offline)
+        server.set { $0.computersStatus = 200 }
+        try await look(e)
+        XCTAssertTrue(exists(own + "/credentials.json"))
+        uptime.advance(61)
+        await until { e.state.problem == .otherAccount && !e.state.busy }
+        XCTAssertEqual(e.state.phase, .notConnected(existing: nil))
+        XCTAssertFalse(exists(own + "/credentials.json"))
+        await until { alive.isEmpty }
+    }
+
+    func testAPairingListedLaterIsKeptAndTakesFolders() async throws {
+        server.set { $0.computers = [] }
+        let e = engine()
+        await until { e.state.phase == .notConnected(existing: nil) }
+        e.connect()
+        await until { e.state.confirming }
+        server.set { $0.computers = [("c1", "Laptop", Self.machine)] }
+        await until { e.state.phase == online && !e.state.busy }
+        e.addFolder("/data", write: false)
+        await until { e.state.folders.count == 1 && e.state.foldersOn }
+    }
+
+    func testARemovedComputerKeepsItsFoldersWithTheirSwitchOff() async throws {
+        let e = await connected()
+        e.addFolder("/data", write: true)
+        await until { e.state.foldersOn && !e.state.busy }
+        server.set { $0.connectors[0].enabled = false }
+        try write("", to: dir + "/revoke")
+        await until { e.state.problem == .removed }
+        XCTAssertEqual(read(own + "/account").count, 64)
+        e.connect()
+        await until { e.state.phase == online && !e.state.busy }
+        XCTAssertEqual(e.state.folders, [.init(path: "/data", write: true, missing: false)])
+        XCTAssertTrue(enrolls[1].contains("--creds \(own)/credentials.json"), enrolls[1])
+        e.addFolder("/more", write: false)
+        await until { e.state.folders.count == 2 && !e.state.busy }
+        try await look(e)
+        XCTAssertFalse(e.state.foldersOn)
+        XCTAssertEqual(server.patches, ["cerea-files=true"])
+    }
+
+    func testAPairingForAnOlderSignInProviderIsSetAside() async throws {
+        let e = await connected()
+        e.shutdown()
+        var env = environment()
+        let (address, origin) = (fake.address.absoluteString, origin)
+        env.findServer = { _ in Pairing.Server(address: address, origin: origin, identityProvider: "https://new.example") }
+        try write(credentials(origin).replacingOccurrences(of: "id.example", with: "new.example"), to: dir + "/creds.json")
+        authorize("https://new.example/a?redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcallback")
+        let again = engine(env)
+        await until { again.state.phase == .notConnected(existing: nil) && !again.state.busy }
+        again.connect()
+        await until { again.state.phase == online && !again.state.busy }
+        XCTAssertNil(again.state.problem)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: own)
+        XCTAssertEqual(kept.filter { $0.hasPrefix("credentials.json.unpaired-") }.count, 1, "\(kept)")
+    }
+
+    func testAPairingWithoutARecordIsUsedAgain() async throws {
+        let e = await connected()
+        e.shutdown()
+        try FileManager.default.removeItem(atPath: support + "/this-computer.json")
+        let again = engine()
+        await until { again.state.phase == online && !again.state.busy }
+        XCTAssertEqual(enrolls.count, 1)
+    }
+
+    func testABadRecordDoesNotDiscardTheOthers() throws {
+        let text = #"{"accounts":{"a":{"directory":"/d"},"b":{"off":true}}}"#
+        try write(text, to: support + "/this-computer.json")
+        XCTAssertEqual(ComputerChoices.read(support).accounts.keys.sorted(), ["a"])
+        let names = try FileManager.default.contentsOfDirectory(atPath: support)
+        let kept = try XCTUnwrap(names.first { $0.hasPrefix("this-computer.json.unreadable-") })
+        XCTAssertEqual(read(support + "/" + kept), text)
+    }
+
+    // MARK: The recent sign-in
+
+    func testADismissedSignInAgainDoesNotComeBack() async throws {
+        server.set { $0.reauth = true }
+        let e = await connected()
+        e.addFolder("/data", write: false)
+        await until { e.state.problem == .signInAgain && !e.state.busy }
+        e.dismissProblem()
+        e.refresh()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNil(e.state.problem)
+        // Nor at the next launch.
+        e.shutdown()
+        let again = engine()
+        await until { again.state.phase == online && !again.state.busy }
+        try await look(again)
+        XCTAssertNil(again.state.problem)
+        // The user acts: it is asked again.
+        again.addFolder("/more", write: false)
+        await until { again.state.problem == .signInAgain }
+    }
+
+    func testALateRefusalFromBeforeTheSignInIsNotAsked() async throws {
+        server.set { $0.patchDelay = 0.5 }
+        let e = await connected()
+        e.setFoldersOn(true)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        // The sign-in is made while the first request is still on its way.
+        e.signedInAgain()
+        await until { e.state.foldersOn }
+        XCTAssertNil(e.state.problem)
+    }
+
+    func testSomethingStartingTheOtherGalopinAgainIsSaid() async throws {
+        try otherPairing()
+        let file = defaultDirectory + "/credentials.json"
+        try write(script, to: dir + "/other/galopin", mode: 0o700)
+        // Its app: it starts galopin again each time it ends.
+        let app = Process()
+        app.executableURL = URL(fileURLWithPath: "/bin/sh")
+        app.arguments = ["-c", #"while :; do "$0" run --creds "$1" >/dev/null 2>&1; sleep 0.05; done"#,
+                         dir + "/other/galopin", file]
+        try app.run()
+        others.append(app)
+        await until { InstanceLock.holder(credentialsFile: file) != nil }
+        var env = environment()
+        env.settle = 1
+        env.pacing.sleep = { try await Task.sleep(nanoseconds: UInt64($0 == 1 ? 1e9 : min($0, 0.02) * 1e9)) }
+        let e = engine(env)
+        await until { e.state.phase == .notConnected(existing: .init(codingAgents: false, inUse: true)) && !e.state.busy }
+        e.takeOver(stopOther: true)
+        await until { e.state.problem == .takeOverFailed("") && !e.state.busy }
+        guard case .connected(.heldByAnother) = e.state.phase else { return XCTFail("\(e.state.phase)") }
     }
 
     // MARK: Enrolment
@@ -877,17 +1139,9 @@ final class ComputerEngineTests: APITestCase {
         try write(Self.machine, to: own + "/machine-id")
         try write(#"{"accounts":{"s\nu1":{"directory":"\#(own)"}}}"#, to: support + "/this-computer.json")
         let copy = try StableCopy.ensureGalopin(bundled: binary, supportDirectory: support)
-        let orphan = Process()
-        orphan.executableURL = URL(fileURLWithPath: copy)
-        orphan.arguments = ["run", "--creds", own + "/credentials.json"]
-        orphan.environment = ["HOME": home, "PATH": "/usr/bin:/bin"]
-        orphan.standardOutput = FileHandle.nullDevice
-        orphan.standardError = FileHandle.nullDevice
-        try orphan.run()
-        others.append(orphan)
-        await until("the orphan") { InstanceLock.holder(credentialsFile: own + "/credentials.json") != nil }
+        let left = try await orphan(copy, own)
         let e = engine(env)
-        await until("ours") { if case .connected(.running) = e.state.phase { return !orphan.isRunning }; return false }
+        await until("ours") { if case .connected(.running) = e.state.phase { return ended(left) }; return false }
     }
 
     /// `galopin files` as it is. Skipped unless CEREA_GALOPIN_BIN names one.
