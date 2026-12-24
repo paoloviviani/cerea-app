@@ -74,7 +74,6 @@ struct MainView: View {
                     .navigationTitle("Sign in").inlineTitle()
                     .toolbar { ToolbarItem(placement: .sheetCancel) { Button("Cancel") { reauth = nil } } }
                 }
-                .sheetSize(width: 640, height: 720)
             }
         }
         .onAppear {
@@ -104,7 +103,6 @@ struct MainView: View {
                         .navigationTitle("Cerea").inlineTitle()
                         .toolbar { ToolbarItem(placement: .sheetDone) { Button("Done") { app.webPage = nil } } }
                 }
-                .sheetSize(width: 900, height: 720)
             }
         }
         .alert("Rename chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -318,14 +316,9 @@ struct Sidebar: View {
         }
     }
 
-    /// The Mac has a Settings window; elsewhere Settings is a sheet.
     @ViewBuilder private func settingsButton<Content: View>(@ViewBuilder label: () -> Content) -> some View {
         let content = label()
-        #if os(macOS)
-        SettingsLink { content }
-        #else
         Button { showSettings = true } label: { content }
-        #endif
     }
 }
 
@@ -394,9 +387,7 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .navigationTitle("Settings").inlineTitle()
-            #if !os(macOS)
             .toolbar { ToolbarItem(placement: .sheetDone) { Button("Done") { dismiss() } } }
-            #endif
         }
     }
 }

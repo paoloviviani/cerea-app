@@ -1,9 +1,5 @@
 import SwiftUI
-#if canImport(UIKit)
 import UIKit
-#else
-import AppKit
-#endif
 
 /// Cerea's look, taken from the web app's `tokens.css`: neutral greys, one blue accent, light and dark.
 extension Color {
@@ -11,19 +7,11 @@ extension Color {
         func rgb(_ h: UInt32) -> (CGFloat, CGFloat, CGFloat) {
             (CGFloat((h >> 16) & 0xff) / 255, CGFloat((h >> 8) & 0xff) / 255, CGFloat(h & 0xff) / 255)
         }
-        #if os(macOS)
-        self.init(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            let (r, g, b) = rgb(isDark ? dark : light)
-            return NSColor(srgbRed: r, green: g, blue: b, alpha: isDark ? darkAlpha : lightAlpha)
-        })
-        #else
         self.init(UIColor { t in
             let isDark = t.userInterfaceStyle == .dark
             let (r, g, b) = rgb(isDark ? dark : light)
             return UIColor(red: r, green: g, blue: b, alpha: isDark ? darkAlpha : lightAlpha)
         })
-        #endif
     }
 
     static let pageBg      = Color(light: 0xfafafa, dark: 0x0a0a0a)
