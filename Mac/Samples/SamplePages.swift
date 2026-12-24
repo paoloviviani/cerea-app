@@ -16,13 +16,36 @@ enum SamplePages {
 
     static func answer(_ path: String, query: [String: String], empty: Bool) -> (status: Int, body: String) {
         if empty, let none = emptied[path] { return (200, none) }
-        if let body = models[path] ?? connectors[path] { return (200, body) }
+        if let body = models[path] ?? connectors[path] ?? knowledge[path] { return (200, body) }
         if path == "connectors/detail" { return (200, connectorDetail) }
         return (404, #"{"code":"not_found","detail":""}"#)
     }
 
     private static let emptied = ["custom-models": #"{"items":[]}"#, "connectors": #"{"items":[]}"#,
-                                  "computers": #"{"items":[]}"#]
+                                  "computers": #"{"items":[]}"#, "knowledge-bases": #"{"items":[]}"#]
+
+    private static let knowledge: [String: String] = [
+        "knowledge-bases": #"""
+        {"items":[
+        {"id":"kb1","name":"Lab handbook","description":"Protocols, safety sheets and the rules of the rooms","documentCounts":{"completed":3,"inProgress":1,"failed":1,"total":5},"owned":true,"role":"owner","stale":false,"project":null},
+        {"id":"kb2","name":"A shared reading list with a name that is long enough to be cut where the window ends","documentCounts":{"completed":12,"total":12},"owned":false,"role":"viewer","project":null},
+        {"id":"kb3","name":"New notes","documentCounts":{"total":0},"owned":true,"project":null},
+        {"id":"kb4","name":"past chats","documentCounts":{"completed":4,"total":4},"owned":true,"project":{"id":"p1","name":"Grant application"}}
+        ]}
+        """#,
+        "knowledge-bases/status": #"{"ready":true,"detail":null,"embeddingModelId":"example/embed","embeddingModelIds":["example/embed","example/embed-large"],"maxDocumentBytes":26214400}"#,
+        "knowledge-bases/kb1": #"{"id":"kb1","name":"Lab handbook","description":"Protocols, safety sheets and the rules of the rooms","documentCounts":{"completed":3,"inProgress":1,"failed":1,"total":5},"owned":true,"role":"owner","stale":false,"project":null}"#,
+        "knowledge-bases/kb1/documents": #"""
+        {"items":[
+        {"id":"d1","createdAt":"2026-03-01T10:00:00Z","status":"ready","title":"Buffer recipes","filename":"buffers.docx","hasFile":true,"chunkCount":42,"documentReaderId":"example/ocr"},
+        {"id":"d2","createdAt":"2026-03-01T10:00:00Z","status":"embedding","title":"Safety data sheet, ethanol","filename":"sds-ethanol.pdf","hasFile":true},
+        {"id":"d3","createdAt":"2026-03-01T10:00:00Z","status":"failed","title":"scan-0007","filename":"scan-0007.pdf","hasFile":true,"error":"No text was found in this file."},
+        {"id":"d4","createdAt":"2026-03-01T10:00:00Z","status":"ready","title":"Room booking: who to ask and when","hasFile":false,"chunkCount":1}
+        ]}
+        """#,
+        "knowledge-bases/kb1/shares": #"{"items":[{"kind":"user","principal":"grace@example.org","role":"viewer"},{"kind":"group","principal":"research","role":"viewer"}]}"#,
+        "billing-accounts": #"{"items":[{"id":"b1","name":"research"},{"id":"b2","name":"teaching"}]}"#,
+    ]
 
     private static let connectorDetail = #"""
     {"id":"connector:tracker","name":"Issue tracker","kind":"personal","enabled":true,"locked":false,"status":"ready","tools":[{"name":"search_issues","description":"Find issues by text, label or assignee."},{"name":"create_issue","description":"Open a new issue in a project."}],"url":"https://tracker.example.org/mcp","description":"The team's issues and boards","manageable":true,"appsAllowed":true,"auth":{"type":"oauth","scopes":["read","write"]},"connected":true,"credentialStored":true,"canSignIn":true,"keyRefused":false}

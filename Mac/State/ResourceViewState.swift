@@ -16,6 +16,7 @@ final class ResourceViewState {
     var instructionsForm: ResourceForm<String>?
     var openConnector: String?
     var connectorForm: ConnectorForm?
+    var knowledgeForm: KnowledgeForm?
 
     /// The page model of the account that is signed in, made once. Another account starts anew.
     @MainActor
@@ -37,6 +38,7 @@ final class ResourceViewState {
         instructionsForm = nil
         openConnector = nil
         connectorForm = nil
+        knowledgeForm = nil
     }
 }
 
@@ -53,4 +55,11 @@ struct ConnectorForm {
     var id: String?
     var before: ConnectorDraft
     var form: ResourceForm<ConnectorDraft>
+}
+
+/// The knowledge base being made, with what goes into it once it is there.
+struct KnowledgeForm {
+    var form: ResourceForm<KnowledgeBaseDraft>
+    var files: [URL] = []
+    var note = ""
 }

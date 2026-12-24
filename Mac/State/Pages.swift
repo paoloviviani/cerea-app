@@ -43,7 +43,8 @@ extension ResourcePage {
     @MainActor func available(_ context: PageContext) -> Bool {
         switch self {
         case .models, .connectors: true
-        case .knowledge, .memory, .skills, .agents: false
+        case .knowledge: context.has("knowledge") && context.revision >= 1
+        case .memory, .skills, .agents: false
         }
     }
 }

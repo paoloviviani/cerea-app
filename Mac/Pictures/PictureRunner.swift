@@ -166,6 +166,18 @@ enum PictureRunner {
                                                              form: ResourceForm(context, draft))
         }),
         Shot(name: "169-computers", both: false, prepare: resources(.connectors), after: { scroll($0, to: 1) }),
+        Shot(name: "170-knowledge", prepare: resources(.knowledge)),
+        Shot(name: "171-knowledge-empty", both: false, prepare: resources(.knowledge, empty: true)),
+        Shot(name: "172-knowledge-base", settle: 1.2, prepare: resources(.knowledge) { store, context in
+            store.resourceView.model(context, "knowledge") { KnowledgePageModel($0) }.show("kb1")
+        }),
+        Shot(name: "173-knowledge-sharing", both: false, settle: 1.2, prepare: resources(.knowledge) { store, context in
+            store.resourceView.model(context, "knowledge") { KnowledgePageModel($0) }.show("kb1")
+        }, after: { scroll($0, to: 1) }),
+        Shot(name: "174-knowledge-new", prepare: resources(.knowledge) { store, context in
+            store.resourceView.knowledgeForm = KnowledgeForm(form: ResourceForm(context, KnowledgeBaseDraft()),
+                                                             files: [URL(fileURLWithPath: "/tmp/protocol.pdf")])
+        }),
     ]
 
     private static let chatShots: [Shot] = [
