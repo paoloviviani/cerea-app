@@ -39,6 +39,9 @@ private struct MainWindow: View {
                 if store.openHead != nil { AgentSessionView(store: store, place: .window) }
                 else { ChatDetail(store: store) }
             }
+            // With an inspector, a pane whose content can't shrink pushes the window's content past its
+            // edges: each pane takes the size it is given, whatever is in it.
+            .frame(minWidth: 320, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .overlay(alignment: .top) {
                 if let hint = store.hint { NoticeBar(text: hint) { store.hint = nil } }
                 else if let notice = store.notice { NoticeBar(text: notice.text) { store.actions.dismissNotice() } }
@@ -55,6 +58,7 @@ private struct MainWindow: View {
                         AgentSessionView(store: store, place: .beside)
                     }
                 }
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .inspectorColumnWidth(min: 300, ideal: 420, max: 760)
                 .environment(store)
             }
