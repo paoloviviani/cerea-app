@@ -51,6 +51,7 @@ final class Account {
     /// Downloads under way, by file version.
     var downloading: [String: Task<Bool, Never>] = [:]
     var feed = FeedState()
+    var notices = ScheduleNotices()
 
     var chats: [String: Chat] = [:]
     var openID: String?
@@ -384,7 +385,12 @@ final class Account {
             if let error = failure.signIn { _ = engine.problem(error) }
             engine.feedLost = true
             feedTask = nil
-        case .task, .scheduleRun, .agent, .agentAsk, .agentsLapsed:
+        case .scheduleRun(let run):
+            pages.schedulesRevision += 1
+            ran(run)
+        case .task(let task):
+            taskChanged(task)
+        case .agent, .agentAsk, .agentsLapsed:
             break
         }
         changed()
@@ -403,17 +409,18 @@ final class Account {
         }
         if !unfinished {
             refreshList()
-            if reply.state.known == .done || reply.state.known == .failed {
-                tell(reply.state.known == .done ? .reply : .failed, chat: reply.conversationId, title: nil)
-            }
+            let schedule = scheduleBehind(reply)
+            if let state = reply.state.known { tellReply(state, chat: reply.conversationId, schedule: schedule) }
         }
     }
 
     /// A notification, unless the user is looking at that chat.
-    private func tell(_ kind: LiveNotification.Kind, chat: String, title: String?) {
+    func tell(_ kind: LiveNotification.Kind, chat: String, title: String?, schedule: String? = nil,
+              agent: AgentRef? = nil, task: String? = nil) {
         guard !(engine.appActive && openID == chat) else { return }
-        let name = title ?? rows.first { $0.id == chat }?.title ?? chats[chat]?.conversation?.title ?? ""
-        engine.env.notify(LiveNotification(chatID: chat, title: name, kind: kind, account: key))
+        let name = title ?? rows.first { $0.id == chat }?.title ?? chats[chat]?.conversation?.title ?? schedule ?? ""
+        engine.env.notify(LiveNotification(chatID: chat, title: name, kind: kind, account: key, agent: agent,
+                                           schedule: schedule, task: task))
     }
 
     // MARK: Approvals

@@ -559,6 +559,9 @@ private struct SessionListRow: View {
 
     @ViewBuilder private var menu: some View {
         Button(L("Rename")) { store.startRename(session: row.id, inComputers: inComputers) }
+        if store.canScheduleSessions {
+            Button(L("Schedule this…")) { store.scheduleSession(row) }
+        }
         Divider()
         Button(L("Delete…"), role: .destructive) { store.confirmingSessionDelete = row.id }
     }

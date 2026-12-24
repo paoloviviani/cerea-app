@@ -52,7 +52,10 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
         func on(_ key: String, _ standard: Bool) -> Bool { kept.string(key).map { $0 == "1" } ?? standard }
         // Off until the user turns them on: that is when macOS is asked.
         notificationSettings = NotificationSettings(replies: on("notifyReplies", false), approvals: on("notifyApprovals", false),
-                                                    sessions: on("notifySessions", false), sound: on("notifySound", true),
+                                                    sessions: on("notifySessions", false),
+                                                    scheduledRuns: on("notifyScheduledRuns", false),
+                                                    backgroundTasks: on("notifyBackgroundTasks", false),
+                                                    sound: on("notifySound", true),
                                                     hasSessions: false)
     }
 
@@ -63,7 +66,7 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
             // Turned off in System Settings since it was asked.
-            if notificationSettings.replies || notificationSettings.approvals || notificationSettings.sessions {
+            if notificationSettings.asked {
                 UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
                     let blocked = settings.authorizationStatus == .denied
                     Task { @MainActor in self?.store?.notifications.blocked = blocked }
@@ -212,9 +215,12 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
         preferences.set(settings.replies ? "1" : "0", forKey: "notifyReplies")
         preferences.set(settings.approvals ? "1" : "0", forKey: "notifyApprovals")
         preferences.set(settings.sessions ? "1" : "0", forKey: "notifySessions")
+        preferences.set(settings.scheduledRuns ? "1" : "0", forKey: "notifyScheduledRuns")
+        preferences.set(settings.backgroundTasks ? "1" : "0", forKey: "notifyBackgroundTasks")
         preferences.set(settings.sound ? "1" : "0", forKey: "notifySound")
         guard (settings.replies && !before.replies) || (settings.approvals && !before.approvals)
-                || (settings.sessions && !before.sessions) else { return }
+                || (settings.sessions && !before.sessions) || (settings.scheduledRuns && !before.scheduledRuns)
+                || (settings.backgroundTasks && !before.backgroundTasks) else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
             Task { @MainActor in blocked(!granted) }
         }
@@ -222,15 +228,34 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
 
     func post(_ notification: LiveNotification) {
         let session = notification.agent != nil
-        let wanted = notification.kind == .approval ? notificationSettings.approvals
-            : session ? notificationSettings.sessions : notificationSettings.replies
+        let asBefore = session ? notificationSettings.sessions : notificationSettings.replies
+        let wanted: Bool
+        if notification.kind == .approval {
+            wanted = notificationSettings.approvals
+        } else if notification.task != nil {
+            wanted = notificationSettings.backgroundTasks
+        } else if notification.schedule != nil {
+            // A run that answered is also a reply, or a session that finished.
+            let happened = notification.kind == .reply || notification.kind == .failed
+            wanted = notificationSettings.scheduledRuns || (happened && asBefore)
+        } else {
+            wanted = asBefore
+        }
         guard wanted else { return }
         let content = UNMutableNotificationContent()
         content.title = notification.title.isEmpty ? (session ? L("New Session") : L("New Chat")) : notification.title
+        let scheduled = notification.schedule != nil, task = notification.task != nil
         content.body = switch notification.kind {
-        case .reply: session ? L("The agent has finished.") : L("A reply is ready.")
-        case .failed: session ? L("The agent stopped with an error.") : L("The reply failed.")
+        case .reply:
+            task ? L("A background task finished.") : scheduled
+                ? (session ? L("The scheduled run finished.") : L("The scheduled chat has answered."))
+                : session ? L("The agent has finished.") : L("A reply is ready.")
+        case .failed:
+            task ? L("A background task failed.") : scheduled ? L("The scheduled run failed.")
+                : session ? L("The agent stopped with an error.") : L("The reply failed.")
         case .approval: L("Waiting for your answer.")
+        case .missed: L("A scheduled run was missed: the computer was offline.")
+        case .noAccess: L("A scheduled run was skipped: sign in again.")
         }
         if notificationSettings.sound { content.sound = .default }
         var info = ["chat": notification.chatID, "account": notification.account]
@@ -240,6 +265,9 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
             info["agent"] = agent.agent
             identifier = agent.computer + "/" + agent.agent
         }
+        // A task's news doesn't replace its chat's reply.
+        if let id = notification.task { identifier = "task/" + id }
+        if let name = notification.schedule, identifier.isEmpty { identifier = "schedule/" + name }
         content.userInfo = info
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
@@ -266,7 +294,10 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
             guard account == engine?.accountKey else { return }
             MacDelegate.showMain()
             NSApp.activate()
-            if let target { store?.openSession(target) } else { store?.select(chat) }
+            if let target { store?.openSession(target) }
+            // Only a run that did not happen has nowhere else to go.
+            else if chat.isEmpty { store?.openSchedules { $0.showList() } }
+            else { store?.select(chat) }
         }
     }
 

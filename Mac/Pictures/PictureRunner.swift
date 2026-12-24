@@ -121,7 +121,7 @@ enum PictureRunner {
         }),
     ]
 
-    private static let shots: [Shot] = chatShots + agentShots + fileShots + navShots + resourceShots + partShots
+    private static let shots: [Shot] = chatShots + agentShots + fileShots + navShots + resourceShots + partShots + toolShots
 
     /// The panel of the chat that made one of each.
     private static func panel(_ content: PanelContent?) -> (MacStore) -> Void {

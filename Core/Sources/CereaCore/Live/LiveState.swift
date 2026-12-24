@@ -440,7 +440,8 @@ public struct LiveNotice: Equatable, Sendable {
 
 /// Something that happened while the user was not looking.
 public struct LiveNotification: Equatable, Sendable {
-    public enum Kind: Equatable, Sendable { case reply, failed, approval }
+    /// `missed` and `noAccess`: a scheduled run that did not happen.
+    public enum Kind: Equatable, Sendable { case reply, failed, approval, missed, noAccess }
     public var chatID: String
     public var title: String
     public var kind: Kind
@@ -448,6 +449,10 @@ public struct LiveNotification: Equatable, Sendable {
     public var account = ""
     /// Of an agent session: a click goes to it. `chatID` is then the chat that started it, or empty.
     public var agent: AgentRef? = nil
+    /// The name of the schedule it came from. Without a chat or a session, a click goes to the schedules.
+    public var schedule: String? = nil
+    /// The background task that ended.
+    public var task: String? = nil
 }
 
 /// Words that did not reach the server, to be put back where they were typed.

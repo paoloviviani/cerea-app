@@ -6,7 +6,7 @@ public enum QuickSearch {
     public struct Item: Equatable, Sendable {
         /// In the order the groups are listed.
         public enum Kind: Int, CaseIterable, Sendable {
-            case page, command, chat, project, session
+            case page, command, chat, project, session, schedule
 
             /// How many of each are shown before anything is typed.
             var shownAtFirst: Int {
@@ -14,6 +14,8 @@ public enum QuickSearch {
                 case .page, .chat: 6
                 case .command: 3
                 case .project, .session: 4
+                // Found by name only.
+                case .schedule: 0
                 }
             }
         }

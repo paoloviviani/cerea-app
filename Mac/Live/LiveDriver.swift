@@ -101,7 +101,7 @@ final class LiveDriver {
     /// The coding agents on the user's computers, followed with the same sign-in.
     private func startAgents() {
         let system = system, engine = engine
-        var environment = AgentsEnvironment(notify: { system.post($0) })
+        var environment = AgentsEnvironment(notify: { system.post(engine.marked($0)) })
         environment.preferences = system.preferences
         let made = AgentsEngine(environment: environment)
         made.onChange = { [weak self] in self?.agentsChanged() }

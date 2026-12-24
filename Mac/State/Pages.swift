@@ -11,7 +11,7 @@ enum AppPage: Hashable {
 }
 
 /// The web's Tools.
-enum ToolPage: String, CaseIterable, Hashable { case extraction, transcription, speech, schedules }
+enum ToolPage: String, CaseIterable, Hashable { case schedules, extraction, transcription, speech }
 
 /// The web's Resources.
 enum ResourcePage: String, CaseIterable, Hashable { case knowledge, memory, skills, models, connectors, agents }
@@ -23,7 +23,7 @@ extension AppPage {
         switch self {
         case .chats, .projects, .project: true
         case .resources(let kind): kind.available(context)
-        case .tools: false
+        case .tools(let tool): tool.available(context)
         }
     }
 }

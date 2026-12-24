@@ -37,7 +37,7 @@ separate target.
   progress until it has loaded, and says so if it can't.
 - No App Sandbox: a later version starts galopin, whose agents and connectors work on the user's files,
   and a program started from a sandboxed app is sandboxed too. The Hardened Runtime is on.
-- Not done: dictation, schedules, terminals, maths. Agent sessions have their screens; they show nothing
+- Not done: terminals, maths. Agent sessions have their screens; they show nothing
   until an engine is connected to them.
 
 ## Agent sessions
@@ -152,6 +152,12 @@ UI text: short, user-side, says "users" not "people", no marketing.
   `Core/Sources/CereaCore/Pages`. ⌘K is `Mac/Views/CommandPalette.swift`. Shared pieces: `SearchChooser` (a
   searchable choice), `AddFiles` with `FileAdder` (files with progress), `ShareWith` (users and groups),
   `SaveBar` (Save and Discard).
+- Tools (`Mac/Pages/Tools`): document extraction, transcription and speech, each shown as the server has it set
+  up. Extraction takes files only, not addresses, and a transcript is plain text: the API has no more.
+- Schedules (`Mac/Pages/Schedules`): for chats and agent sessions, also reached from a chat's and a session's
+  menu, ⌘K and a chat's background work. Scheduled chats need access that is given and stopped on the web.
+- The Mac's notifications of scheduled runs and background tasks come from the event stream, so they arrive
+  only while the app runs. Which to show is chosen in Settings and is off at first.
 
 ## Pictures
 `Cerea --pictures <folder>` writes every screen and state as PNG (light, dark, 1280x800 and minimum size, more

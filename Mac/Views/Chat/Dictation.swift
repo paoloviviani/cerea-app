@@ -121,6 +121,10 @@ struct DictationRow: View {
     let levels: [Double]
     let seconds: Int
     var writing = false
+    /// The same row records for the Tools, in other words.
+    var listening = L("Listening")
+    var finish = L("Stop Dictation")
+    var working = L("Writing down what you said…")
     let cancel: () -> Void
     let done: () -> Void
 
@@ -130,11 +134,11 @@ struct DictationRow: View {
         HStack(spacing: 8) {
             if writing {
                 ProgressView().controlSize(.small)
-                Text(L("Writing down what you said…")).textFont(12).foregroundStyle(Color.inkMuted)
+                Text(verbatim: working).textFont(12).foregroundStyle(Color.inkMuted)
                 Spacer(minLength: 8)
             } else {
                 Circle().fill(Color.danger).frame(width: 8, height: 8).accessibilityHidden(true)
-                Text(L("Listening")).textFont(12).foregroundStyle(Color.inkMuted)
+                Text(verbatim: listening).textFont(12).foregroundStyle(Color.inkMuted)
                 Text(verbatim: time).textFont(12).monospacedDigit().foregroundStyle(Color.inkFaint)
                 HStack(alignment: .center, spacing: 2) {
                     ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
@@ -147,7 +151,7 @@ struct DictationRow: View {
             }
             Button(L("Cancel"), action: cancel).buttonStyle(AppButtonStyle()).keyboardShortcut(.cancelAction)
             if !writing {
-                Button(L("Stop Dictation"), action: done).buttonStyle(AppButtonStyle(kind: .primary))
+                Button(finish, action: done).buttonStyle(AppButtonStyle(kind: .primary))
             }
         }
         .frame(minHeight: 30)
