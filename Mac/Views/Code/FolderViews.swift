@@ -72,6 +72,9 @@ struct ComputerMenu: View {
                 Button(L("Stop Using or Remove…"), role: .destructive) { store.code.sheet = .removeComputer(computer.id) }
             }
         }
+        if computer.cloud && store.pages != nil {
+            Button(L("Cloud Environments…")) { store.code.sheet = .cloud }
+        }
         Button(L("Open on the Web")) { store.actions.openAgentsOnTheWeb() }
     }
 }

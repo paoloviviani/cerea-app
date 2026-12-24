@@ -592,6 +592,9 @@ private struct ComputersSection: View {
             case .ready:
                 if store.computersOpen {
                     action(L("New Session…"), symbol: "plus") { store.startSession() }
+                    if let context = store.pages, context.revision >= 2 {
+                        CloudEntry(store: store, context: context)
+                    }
                     ForEach(agents.computers) { computer($0) }
                 }
             }
@@ -772,5 +775,26 @@ private struct AccountRow: View {
         let used = figure(entry.used ?? 0)
         let text = if let limit = entry.limit { L("\(used) of \(figure(limit))") } else { L("\(used) spent") }
         return entry.period.map { text + " " + $0 } ?? text
+    }
+}
+
+/// The way to the cloud environments, shown when the server offers them to this user.
+private struct CloudEntry: View {
+    let store: MacStore
+    let context: PageContext
+
+    var body: some View {
+        let model = store.code.model(context, "cloud") { CloudModel($0) }
+        // A row that is always there, so that it is asked once whether to show it.
+        VStack(spacing: 0) {
+            if model.enabled {
+                Button { store.code.sheet = .cloud } label: {
+                    Label(L("Cloud Environments…"), systemImage: "cloud").textFont(12).foregroundStyle(Color.inkMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 4)
+                }
+                .buttonStyle(RowButtonStyle(selected: false))
+            }
+        }
+        .task { await model.load() }
     }
 }

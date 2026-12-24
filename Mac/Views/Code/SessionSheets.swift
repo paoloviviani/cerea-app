@@ -24,6 +24,8 @@ private struct CodeSheets: ViewModifier {
                 case .removeFolder(let computer, let folder):
                     RemoveFolderSheet(store: store, computer: computer, folderID: folder)
                 case .removeComputer(let computer): RemoveComputerSheet(store: store, computer: computer)
+                case .cloud:
+                    if let context = store.pages { CloudSheet(store: store, context: context) }
                 }
             }
             .environment(store)

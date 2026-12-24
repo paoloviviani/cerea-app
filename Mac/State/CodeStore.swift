@@ -42,6 +42,7 @@ enum CodeSheet: Identifiable, Equatable {
     case renameFolder(computer: String, folder: String)
     case removeFolder(computer: String, folder: String)
     case removeComputer(String)
+    case cloud
 
     var id: String {
         switch self {
@@ -54,6 +55,7 @@ enum CodeSheet: Identifiable, Equatable {
         case .renameFolder(let computer, let folder): "rename/" + computer + "/" + folder
         case .removeFolder(let computer, let folder): "remove/" + computer + "/" + folder
         case .removeComputer(let computer): "forget/" + computer
+        case .cloud: "cloud"
         }
     }
 }
