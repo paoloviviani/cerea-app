@@ -5,6 +5,10 @@ import Foundation
 /// three times in a row. Stop sends SIGTERM, then SIGKILL. Port of the supervisor in Cerea's
 /// desktop/src/main/galopin.ts.
 public final class GalopinSupervisor: @unchecked Sendable {
+    /// galopin's exit status (EX_CONFIG) for a computer removed or revoked on the server: no
+    /// restart can help.
+    public static let revokedExit: Int32 = 78
+
     public struct Timing: Sendable {
         /// A run shorter than this counts as a strike.
         public var quickExit: TimeInterval
@@ -39,6 +43,8 @@ public final class GalopinSupervisor: @unchecked Sendable {
     private var retry: DispatchWorkItem?
     private var current: State = .stopped
     private var holder: Int32?
+    private var refused = false
+    private var revoked = false
     private var generation = 0
     private var spawnCount = 0
 
@@ -52,6 +58,10 @@ public final class GalopinSupervisor: @unchecked Sendable {
     public var pid: Int32? { queue.sync { child?.isRunning == true ? child?.pid : nil } }
     /// The PID named by galopin's lock refusal, when another copy holds this pairing.
     public var lockHolder: Int32? { queue.sync { holder } }
+    /// galopin refused to run because another copy holds this pairing, whether or not it named it.
+    public var lockRefused: Bool { queue.sync { refused } }
+    /// It exited because this computer was removed or revoked.
+    public var exitedRevoked: Bool { queue.sync { revoked } }
     /// How many times a process has been started since `init` (restarts included).
     public var starts: Int { queue.sync { spawnCount } }
 
@@ -92,6 +102,8 @@ public final class GalopinSupervisor: @unchecked Sendable {
         guard wantRunning, child == nil else { return }
         startedAt = Date()
         holder = nil
+        refused = false
+        revoked = false
         generation += 1
         let mine = generation
         onLine("$ galopin run")
@@ -102,7 +114,7 @@ public final class GalopinSupervisor: @unchecked Sendable {
         do {
             try next.start()
         } catch {
-            onLine("galopin could not start: \(error.localizedDescription)")
+            onLine("The connection could not start: \(error.localizedDescription)")
             wantRunning = false
             set(.gaveUp)
             return
@@ -114,7 +126,13 @@ public final class GalopinSupervisor: @unchecked Sendable {
 
     private func received(_ line: String) {
         // Queued in line order, so the holder is known before the exit is handled.
-        if let pid = LockHolder.pid(fromLine: line) { queue.async { self.holder = pid } }
+        if LockHolder.refused(line: line) {
+            let pid = LockHolder.pid(fromLine: line)
+            queue.async {
+                self.refused = true
+                self.holder = pid
+            }
+        }
         onLine(line)
     }
 
@@ -126,10 +144,16 @@ public final class GalopinSupervisor: @unchecked Sendable {
         guard mine == generation else { return }
         child = nil
         guard wantRunning else { set(.stopped); return }
+        if !exit.signalled, exit.code == Self.revokedExit {
+            revoked = true
+            wantRunning = false
+            set(.gaveUp)
+            return
+        }
         strikes = Date().timeIntervalSince(startedAt) < timing.quickExit ? strikes + 1 : 0
         if strikes >= timing.maxStrikes {
             wantRunning = false
-            onLine("galopin run stopped at once \(strikes) times (\(exit.signalled ? "signal" : "exit") \(exit.code)); not restarting.")
+            onLine("The connection stopped at once \(strikes) times (\(exit.signalled ? "signal" : "exit") \(exit.code)); not restarting.")
             set(.gaveUp)
             return
         }

@@ -81,6 +81,14 @@ public enum Pairing: Equatable, Sendable {
         return text?.isEmpty == false ? text : nil
     }
 
+    /// galopin was refused for good: the `revoked` marker beside the credentials names this
+    /// computer's machine id.
+    public static func revoked(credentialsFile: String) -> Bool {
+        let file = (credentialsFile as NSString).deletingLastPathComponent + "/revoked"
+        let text = (try? String(contentsOfFile: file, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text != nil && text == machineID(credentialsFile: credentialsFile)
+    }
+
     static func trimSlashes(_ s: String) -> String {
         var s = s
         while s.hasSuffix("/") { s.removeLast() }
