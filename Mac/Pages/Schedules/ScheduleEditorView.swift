@@ -410,7 +410,7 @@ struct ScheduleEditorView: View {
             ProblemLine(problem: editor.failure)
             HStack(spacing: 8) {
                 Button(editor.editing == nil ? L("Create Schedule") : L("Save Changes")) {
-                    Task { if await editor.save() { await model.saved() } }
+                    Task { await editor.save() }
                 }
                 .buttonStyle(AppButtonStyle(kind: .primary)).keyboardShortcut("s", modifiers: .command)
                 .disabled(editor.saving)
