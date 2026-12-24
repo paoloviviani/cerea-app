@@ -216,7 +216,10 @@ class AgentsEngineCase: APITestCase {
             if done() { return }
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
-        XCTFail("never came: \(what)", file: file, line: line)
+        // What the computer was sent and what the screen holds: a wait that fails only on one
+        // machine is read from this.
+        XCTFail("never came: \(what): messages \(agents.calls("POST /agents/messages").map(\.body)), "
+            + "settings \(agents.calls("PATCH /agents").map(\.body)), \(engine.state)", file: file, line: line)
     }
 
     /// The stream's first words: what the session holds now.

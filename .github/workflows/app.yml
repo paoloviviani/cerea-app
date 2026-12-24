@@ -61,7 +61,7 @@ jobs:
     if: ${{ inputs.only != 'compile' }}
     # GitHub often has no Apple silicon runner to give; the Intel ones build the same code.
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v5
         with:
@@ -98,7 +98,7 @@ jobs:
           exit $status
       # Every screen and state of the Mac app, drawn by the app itself with sample data.
       - name: Pictures
-        timeout-minutes: 18
+        timeout-minutes: 30
         run: |
           mkdir -p pictures logs
           app="$PWD/build/mac/Build/Products/Debug/Cerea.app"

@@ -54,15 +54,7 @@ extension Account {
 
 extension ChatEngine {
     /// A name from the server, as one safe file name.
-    public nonisolated static func fileName(_ name: String) -> String {
-        var out = String(name.map { "/\\:".contains($0) || $0.isNewline ? "_" : $0 })
-            .filter { $0.unicodeScalars.allSatisfy { $0.value >= 32 && $0.properties.generalCategory != .format } }
-        while out.hasPrefix(".") { out.removeFirst() }
-        // A name may be 255 bytes; a partial download adds its own ending. The end, with the type, stays.
-        while out.utf8.count > 200 { out.removeFirst() }
-        while out.hasPrefix(".") { out.removeFirst() }
-        return out.isEmpty ? "file" : out
-    }
+    public nonisolated static func fileName(_ name: String) -> String { safeFileName(name) }
 
     /// The file, downloaded into the app's own private folder, marked as from the internet and ready
     /// to be opened. Nil when it could not be marked.

@@ -47,5 +47,17 @@ public func artifactFileName(identifier: String, kind: ArtifactKind, language: S
     case .react: "jsx"
     case .code: languageEndings[language?.lowercased() ?? ""] ?? "txt"
     }
-    return ChatEngine.fileName(identifier + "." + ending)
+    return safeFileName(identifier + "." + ending)
+}
+
+/// A name from the server, as one safe file name. Here, not on the engine: the iPad and iPhone
+/// builds have no engine.
+func safeFileName(_ name: String) -> String {
+    var out = String(name.map { "/\\:".contains($0) || $0.isNewline ? "_" : $0 })
+        .filter { $0.unicodeScalars.allSatisfy { $0.value >= 32 && $0.properties.generalCategory != .format } }
+    while out.hasPrefix(".") { out.removeFirst() }
+    // A name may be 255 bytes; a partial download adds its own ending. The end, with the type, stays.
+    while out.utf8.count > 200 { out.removeFirst() }
+    while out.hasPrefix(".") { out.removeFirst() }
+    return out.isEmpty ? "file" : out
 }
