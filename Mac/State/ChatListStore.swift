@@ -49,10 +49,8 @@ extension MacStore {
 
     func perform(_ action: ChatAction, on ids: [String]) {
         guard !ids.isEmpty else { return }
-        let several = picked.count > 1
         actions.act(action, ids) { [weak self] failed in
-            guard let self else { return }
-            if several { picked.finished(failed: failed) }
+            self?.picked.finished(ids, failed: failed)
         }
     }
 

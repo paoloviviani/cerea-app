@@ -44,10 +44,11 @@ public struct RowSelection: Equatable, Sendable {
         if let anchor, !shown.contains(anchor) { self.anchor = nil }
     }
 
-    /// What stays chosen after an action: those it failed for, so that trying again is one click.
-    public mutating func finished(failed: [String]) {
-        ids = Set(failed)
-        anchor = nil
+    /// After an action on `acted`: those it was done to are no longer chosen. Those it failed for
+    /// stay, so that trying again is one click, and so does what it was not asked for.
+    public mutating func finished(_ acted: [String], failed: [String]) {
+        ids.subtract(Set(acted).subtracting(failed))
+        if let anchor, !ids.contains(anchor) { self.anchor = nil }
     }
 
     public mutating func clear() {

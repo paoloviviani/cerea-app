@@ -80,7 +80,7 @@ public final class ProjectsModel {
             }
         }
         for id in mine where !failed.contains(id) { context.forgetProject(id) }
-        picked.finished(failed: failed)
+        picked.finished(mine, failed: failed)
         await context.projectsChanged()
         await list.load()
     }

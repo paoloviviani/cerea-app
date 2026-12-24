@@ -29,8 +29,17 @@ final class RowSelectionTests: XCTestCase {
         picked.select(order)
         picked.keep(only: ["a", "b"])
         XCTAssertEqual(picked.ids, ["a", "b"])
-        picked.finished(failed: ["b"])
+        picked.finished(["a", "b"], failed: ["b"])
         XCTAssertEqual(picked.ids, ["b"])
+    }
+
+    func testActingOnAnotherRowLeavesTheChosenOnes() {
+        var picked = RowSelection()
+        picked.select(["a", "b"])
+        picked.finished(["c"], failed: [])
+        XCTAssertEqual(picked.ids, ["a", "b"])
+        picked.finished(["d"], failed: ["d"])
+        XCTAssertEqual(picked.ids, ["a", "b"])
     }
 }
 
