@@ -56,6 +56,7 @@ struct LocationSection: View {
     private func choose(_ next: String) {
         let typed = place.trimmingCharacters(in: .whitespacesAndNewlines)
         store.change(.location(mode: next, place: typed.isEmpty ? nil : String(typed.prefix(Self.longest))))
+        if next != "device" { LocationReader.shared.forget() }
         // macOS asks for the permission now, not at the next message.
         if next == "device" { Task { _ = await LocationReader.shared.read() } }
     }

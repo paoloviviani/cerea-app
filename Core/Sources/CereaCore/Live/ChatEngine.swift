@@ -38,6 +38,8 @@ public struct LiveEnvironment {
     public var pacing: Pacing = .real
     /// Where this device is, asked only while the user's setting says to share it.
     public var deviceLocation: (@MainActor () async -> DeviceLocation?)? = nil
+    /// The user no longer sends where this device is: what was read of it is dropped.
+    public var forgetLocation: @MainActor () -> Void = {}
 
     public init(directory: String, downloads: String, deviceName: String, preferences: any LivePreferences,
                 openBrowser: @escaping @MainActor (URL) -> Void) {

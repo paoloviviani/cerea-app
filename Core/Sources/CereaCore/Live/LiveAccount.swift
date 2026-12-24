@@ -92,11 +92,20 @@ final class Account {
         if let locate = engine.env.deviceLocation {
             var located = plain
             located.location = { [weak self] in
-                guard await self?.settings?.locationMode == "device" else { return nil }
-                return await locate()
+                guard await self?.sendsDeviceLocation == true else { return nil }
+                let place = await locate()
+                // Turned off while it was being read.
+                return await self?.sendsDeviceLocation == true ? place : nil
             }
             sender = located
         }
+    }
+
+    /// By the choice the user sees: one still on its way to the server counts.
+    private var sendsDeviceLocation: Bool {
+        let on = (pages.shownLocationMode ?? settings?.locationMode) == "device"
+        if !on { engine.env.forgetLocation() }
+        return on
     }
 
     func close() {

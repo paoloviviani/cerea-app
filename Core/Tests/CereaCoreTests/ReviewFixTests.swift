@@ -127,6 +127,51 @@ final class RenewalFixTests: LiveFixCase {
     }
 }
 
+/// Where this device is, sent only while the user says so.
+@MainActor
+final class LocationFixTests: LiveFixCase {
+    func testAKeptPositionGoesWithThePermission() async {
+        var recent = RecentPlace()
+        let place = DeviceLocation(latitude: 1, longitude: 2, accuracy: 3), then = Date()
+        recent.keep(place, at: then)
+        XCTAssertEqual(recent.place(allowed: true, now: then + 60), place)
+        XCTAssertNil(recent.place(allowed: true, now: then + 301))
+        XCTAssertNil(recent.place(allowed: false, now: then + 60))
+        XCTAssertNil(recent.place(allowed: true, now: then + 60), "dropped, not only withheld")
+    }
+
+    func testAChoiceStillOnItsWayDecides() async {
+        var forgotten = 0
+        configure = { env in
+            env.deviceLocation = { DeviceLocation(latitude: 45, longitude: 7, accuracy: 100) }
+            env.forgetLocation = { forgotten += 1 }
+        }
+        make()
+        let gate = DispatchSemaphore(value: 0)
+        fake.set { [chats] f in
+            f.routes = { r in
+                if r.route == "/settings" {
+                    if r.method == "GET" { return .json(#"{"locationMode":"device"}"#) }
+                    gate.wait()
+                    return .init(status: 204)
+                }
+                return chats.handle(r)
+            }
+        }
+        await signIn()
+        await openA()
+        let store = engine.pages!.userSettings
+        await store.load()
+        store.change(.location(mode: "off", place: nil))
+        engine.send("hello")
+        await eventually { self.chats.posts.count == 1 }
+        XCTAssertFalse("\(chats.posts[0])".contains("location"))
+        XCTAssertGreaterThan(forgotten, 0)
+        gate.signal()
+        await eventually { !store.saving }
+    }
+}
+
 /// A computer's connector, turned on where the server wants a recent sign-in first.
 @MainActor
 final class ConnectorSwitchFixTests: LiveFixCase {

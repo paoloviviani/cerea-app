@@ -2,7 +2,7 @@ import CereaCore
 import CoreLocation
 import Observation
 
-/// Where this Mac is, for the user who chose to send it with messages. Nothing is kept.
+/// Where this Mac is, for the user who chose to send it with messages.
 @MainActor
 @Observable
 final class LocationReader: NSObject, CLLocationManagerDelegate {
@@ -13,24 +13,27 @@ final class LocationReader: NSObject, CLLocationManagerDelegate {
 
     @ObservationIgnored private var manager: CLLocationManager?
     @ObservationIgnored private var waiting: [CheckedContinuation<DeviceLocation?, Never>] = []
-    @ObservationIgnored private var last: (at: Date, place: DeviceLocation)?
+    @ObservationIgnored private var recent = RecentPlace()
     /// Which question is open, so that the time limit of an earlier one doesn't end it.
     @ObservationIgnored private var asked = 0
 
     /// Asks macOS for the permission when it was never asked. Nil when there is none or no fix.
     func read() async -> DeviceLocation? {
-        // A message must not wait long for a fix that was just had.
-        if let last, Date().timeIntervalSince(last.at) < 300 { return last.place }
         let manager = self.manager ?? CLLocationManager()
         if self.manager == nil {
             manager.delegate = self
             manager.desiredAccuracy = kCLLocationAccuracyKilometer
             self.manager = manager
         }
-        if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {
+        let status = manager.authorizationStatus
+        let refused = status == .denied || status == .restricted
+        // A message must not wait long for a fix that was just had, while the permission stands.
+        let kept = recent.place(allowed: !refused && status != .notDetermined)
+        if refused {
             state = .denied
             return nil
         }
+        if let kept { return kept }
         state = .checking
         return await withCheckedContinuation { continuation in
             waiting.append(continuation)
@@ -48,10 +51,12 @@ final class LocationReader: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    func forget() { recent.forget() }
+
     private func finish(_ place: DeviceLocation?, state: State) {
         guard !waiting.isEmpty else { return }
         self.state = state
-        if let place { last = (Date(), place) }
+        if let place { recent.keep(place) }
         let all = waiting
         waiting = []
         for continuation in all { continuation.resume(returning: place) }
@@ -62,7 +67,10 @@ final class LocationReader: NSObject, CLLocationManagerDelegate {
         Task { @MainActor in
             switch status {
             case .notDetermined: break
-            case .denied, .restricted: self.finish(nil, state: .denied)
+            case .denied, .restricted:
+                self.recent.forget()
+                self.state = .denied
+                self.finish(nil, state: .denied)
             default: if !self.waiting.isEmpty { self.manager?.requestLocation() }
             }
         }

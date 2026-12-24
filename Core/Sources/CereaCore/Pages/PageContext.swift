@@ -43,6 +43,11 @@ public final class PageContext {
         return made
     }
 
+    /// The location choice while a change of it is on its way; nil otherwise.
+    var shownLocationMode: String? {
+        keptSettings?.saving("location") == true ? keptSettings?.settings?.locationMode : nil
+    }
+
     /// Where the server is, for links to what only its web interface has.
     public var serverAddress: URL { client.session.server }
 
