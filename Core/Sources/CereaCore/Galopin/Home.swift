@@ -35,7 +35,7 @@ public struct GalopinHome: Equatable, Sendable {
     }
 
     public struct UsesDefaultDirectory: Error, CustomStringConvertible {
-        public var description: String { "Refusing to use galopin's default directory." }
+        public var description: String { "Refusing to use the directory another installation keeps its pairing in." }
     }
 
     /// Makes the directories, after checking that none of them is, or is inside, the default one

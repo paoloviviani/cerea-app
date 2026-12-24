@@ -1,9 +1,14 @@
 import Foundation
 
-/// galopin allows one `run` per pairing; the second one names the first in its refusal.
+/// galopin allows one `run` per pairing; the second one names the first in its refusal, when it
+/// can read its PID.
 public enum LockHolder {
+    private static let refusal = "another galopin is already running with this pairing"
+
+    public static func refused(line: String) -> Bool { line.lowercased().contains(refusal) }
+
     public static func pid(fromLine line: String) -> Int32? {
-        let marker = "another galopin is already running with this pairing (pid "
+        let marker = refusal + " (pid "
         let lower = line.lowercased()
         guard let range = lower.range(of: marker) else { return nil }
         let digits = lower[range.upperBound...].prefix(while: { $0.isASCII && $0.isNumber })

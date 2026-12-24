@@ -10,6 +10,23 @@ final class GalopinLogicTests: XCTestCase {
         XCTAssertEqual(Digest256.hex(of: Data("abc".utf8)), Digest256.portable(Data("abc".utf8)))
     }
 
+    func testEnrolmentPassesTheSignInSettings() {
+        let args = GalopinArguments.enroll(address: "https://c.example", options: .init(agent: false), home: "/h",
+                                           issuer: "https://id.other/realm", clientID: "c", gateway: "https://g.example")
+        XCTAssertEqual(args, ["enroll", "--cerea", "https://c.example", "--issuer", "https://id.other/realm",
+                              "--client-id", "c", "--connectors-only"])
+        let agent = GalopinArguments.enroll(address: "https://c.example", options: .init(agent: true), home: "/h",
+                                            issuer: "i", clientID: "c", gateway: "https://g.example")
+        XCTAssertEqual(Array(agent.suffix(2)), ["--gateway", "https://g.example"])
+    }
+
+    func testALockRefusalIsKnownWithOrWithoutAPID() {
+        let line = "error: another galopin is already running with this pairing. Stop it first"
+        XCTAssertTrue(LockHolder.refused(line: line))
+        XCTAssertNil(LockHolder.pid(fromLine: line))
+        XCTAssertFalse(LockHolder.refused(line: "galopin: link stopped"))
+    }
+
     func testEnrollArguments() {
         XCTAssertEqual(GalopinArguments.enroll(address: "https://c.example/chat", options: .init(agent: false, flow: .loopback), home: "/h"),
                        ["enroll", "--cerea", "https://c.example/chat", "--connectors-only", "--loopback"])

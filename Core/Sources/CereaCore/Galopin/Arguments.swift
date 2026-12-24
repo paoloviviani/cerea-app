@@ -30,8 +30,16 @@ public enum GalopinArguments {
     /// `replace` is a fresh enrolment over a pairing that exists (adding coding agents to a
     /// connectors-only computer): galopin then asks before overwriting, and nobody is there to
     /// answer, so `--yes` says it.
-    public static func enroll(address: String, options o: PairOptions, replace: Bool = false, home: String) -> [String] {
+    ///
+    /// `issuer` and `clientID` are what the app read from the server's enroll.json. With them
+    /// galopin does not read it itself, and so never asks (on a closed stdin) whether to sign in on
+    /// another domain. A connectors-only computer has no gateway.
+    public static func enroll(address: String, options o: PairOptions, replace: Bool = false, home: String,
+                              issuer: String? = nil, clientID: String? = nil, gateway: String? = nil) -> [String] {
         var a = ["enroll", "--cerea", address]
+        if let issuer, !issuer.isEmpty { a += ["--issuer", issuer] }
+        if let clientID, !clientID.isEmpty { a += ["--client-id", clientID] }
+        if o.agent, let gateway, !gateway.isEmpty { a += ["--gateway", gateway] }
         if replace { a.append("--yes") }
         if !o.agent { a.append("--connectors-only") }
         if o.flow == .device { a.append("--device") }
