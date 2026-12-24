@@ -82,3 +82,17 @@ targets:
         ENABLE_HARDENED_RUNTIME: NO
         CODE_SIGN_IDENTITY: "-"
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+  # The sealed web view's own tests: Shared/ is compiled into them.
+  CereaMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [MacTests, Shared, Core/Tests/CereaCoreTests/HostilePages.swift]
+    dependencies:
+      - package: CereaCore
+    scheme:
+      testTargets: [CereaMacTests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(CEREA_BUNDLE_PREFIX).native.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_IDENTITY: "-"

@@ -76,7 +76,10 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
             configuration.userContentController.addUserScript(
                 WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
-        if hasHostList, let hosts = policy.networkHostAllowList {
+        guard let hosts = policy.networkHostAllowList else {
+            throw SetupFailure(description: "the policy's hosts cannot be listed")
+        }
+        if hasHostList {
             // Private API, reached by key-value coding (which finds `_setAllowedNetworkHosts:`).
             configuration.setValue(NSSet(array: hosts), forKey: "allowedNetworkHosts")
         }
