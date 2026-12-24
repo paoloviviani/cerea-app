@@ -78,6 +78,8 @@ public struct ConnectorDraft: Equatable, Sendable, Redacted {
     public var clientSecret = ""
     public var scopes = ""
     public var appsAllowed = true
+    /// A client secret is stored on the server. It is never read back.
+    public private(set) var secretStored = false
     public init() {}
 
     /// As it stands, to change it. Secrets are never read back.
@@ -94,18 +96,29 @@ public struct ConnectorDraft: Equatable, Sendable, Redacted {
         }
         header = auth?.header ?? ""
         clientID = auth?.clientId ?? ""
+        secretStored = auth?.clientSecretStored == true
         scopes = (auth?.scopes ?? []).joined(separator: " ")
         appsAllowed = connector.detail?.appsAllowed != false
     }
 
     public var scopeList: [String] { scopes.split(whereSeparator: \.isWhitespace).map(String.init) }
 
-    /// Enough to be sent: a new one needs its secret, a changed one may keep it.
-    public func complete(new: Bool) -> Bool {
+    /// The server replaces the whole client when the address or the client ID changes: a secret it
+    /// has stored would be lost unless it is typed again.
+    public func secretNeeded(from before: ConnectorDraft) -> Bool {
+        kind == .ownApp && before.kind == .ownApp && before.secretStored && clientSecret.isEmpty
+            && (clientID.trimmingCharacters(in: .whitespacesAndNewlines) != before.clientID || address != before.url)
+    }
+
+    /// Enough to be sent: a new one needs its secret, a changed one may keep it unless its client or
+    /// address changed.
+    public func complete(new: Bool, from before: ConnectorDraft? = nil) -> Bool {
         guard !name.allSatisfy(\.isWhitespace), !url.allSatisfy(\.isWhitespace) else { return false }
         switch kind {
         case .key: return !new || !key.isEmpty
-        case .ownApp: return !clientID.allSatisfy(\.isWhitespace)
+        case .ownApp:
+            if !new, let before, secretNeeded(from: before) { return false }
+            return !clientID.allSatisfy(\.isWhitespace)
         default: return true
         }
     }

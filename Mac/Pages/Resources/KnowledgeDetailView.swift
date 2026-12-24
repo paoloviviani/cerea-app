@@ -234,7 +234,7 @@ struct KnowledgeDetailView: View {
                 if shareKind == "group", !page.groups.isEmpty {
                     Picker(L("Group name"), selection: $shareWith) {
                         Text(L("Choose…")).tag("")
-                        ForEach(page.groups) { Text(verbatim: $0.name).tag($0.name) }
+                        ForEach(page.groups) { Text(verbatim: $0.name).tag($0.id) }
                     }
                     .labelsHidden().fixedSize()
                 } else {

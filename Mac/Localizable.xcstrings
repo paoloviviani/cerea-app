@@ -665,6 +665,7 @@
     "Enter an address that begins with https.": {},
     "Enter the address of your Cerea server.": {},
     "Enter the client ID.": {},
+    "Enter the client secret again: a new address or client ID drops the stored one.": {},
     "Enter the key as the service gave it.": {},
     "Enter the new workspace's directory.": {},
     "Error": {},

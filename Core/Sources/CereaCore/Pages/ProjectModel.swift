@@ -21,8 +21,8 @@ public final class ProjectModel {
     public var problem: LiveProblem?
 
     public private(set) var knowledgeBases: [LinkableKnowledgeBase] = []
-    /// Group names offered when sharing.
-    public private(set) var groups: [String] = []
+    /// The groups offered when sharing. The `id` is the group's name, which is what a share names.
+    public private(set) var groups: [BillingAccount] = []
     /// It was deleted here.
     public private(set) var deleted = false
 
@@ -100,8 +100,10 @@ public final class ProjectModel {
             }
             knowledgeBases = out
         }
-        if canShare, case .success(let page)? = await context.attempt({ [client = context.client] in try await client.billingAccounts() }) {
-            groups = page.items.map(\.name)
+        if canShare, case .success(let found)? = await context.attempt({ [context] in
+            try await context.all { try await context.client.billingAccounts(cursor: $0) }
+        }) {
+            groups = found
         }
     }
 
