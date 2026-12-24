@@ -54,6 +54,49 @@ The `package` job uploads `Cerea-arm64.zip` and `Cerea-x86_64.zip`, signed ad ho
 macOS asks to allow it in System Settings, Privacy & Security, the first time. Release builds have no
 test hooks: `--pictures`, `--e2e` and the sample data are in debug builds only.
 
+## A computer with a coding agent
+`run.mjs --agent` also gives the signed-in test user a paired, confirmed computer running coding agents:
+a real galopin and a real opencode (the version the Cerea checkout pins). Only sign-in and the model are
+stand-ins. It takes a few seconds more than a run without it. In a built Cerea checkout:
+
+    cp /path/to/cerea-app/scripts/real-server/*.mjs .
+    CEREA_RUN="node agent-check.mjs" node --experimental-strip-types --no-warnings run.mjs --agent /path/to/cerea-app
+
+- **What is there.** `agent.mjs` enrols galopin through `/galopin/enroll.json` and the stand-in browser,
+  confirms it with `POST /api/v3/computers/confirm` as the web session, and opens a folder: a git
+  repository holding `README.md` and `greet.py`. The program under test gets `CEREA_AGENT_COMPUTER`,
+  `CEREA_AGENT_WORKSPACE`, `CEREA_AGENT_FOLDER` and `CEREA_AGENT_ENGINE` besides the usual variables.
+- **Programs.** opencode is downloaded from its GitHub release, checked against the checkout's
+  `src/lib/opencodeVersion.ts` and kept in `$CEREA_DEPS_CACHE` (by default `$TMPDIR/cerea-deps`);
+  `CEREA_OPENCODE_BIN` names another. galopin is built from the checkout's `agent/` (needs Go; `GO`
+  names it), unless `CEREA_GALOPIN_BIN` names one.
+- **The model.** galopin is told to send its agent's calls to `/agent` on the stand-in
+  (`CODE_GATEWAY_ORIGIN`), so they are apart from chats'. On the control address, `agentScenario
+  {scenario}` sets what the agent is answered (a script of Cerea's `tests/mock-openai.ts`; tool calls are
+  made once), `agentRequests` lists the agent's calls with the tools offered, and `agent` says what was
+  set up. Chats keep `scenario`.
+- **Scripts that work** with opencode 2.5.1: `edit` `{path, oldString, newString}` and `shell`
+  `{command}` ask first in a session in mode `build` (a new session's mode is `plan` unless one is given);
+  `subagent` `{agent: "general", description, prompt}` runs a sub-agent, scripted with `routes`; a long
+  reply is `content` with `chunkDelayMs`. In the stream the tools are called `edit`, `bash` and `task`.
+- **The connector.** An agent computer also offers chats its folders (`cerea-files`). The harness switches
+  that off, so that `ComputerRealTests` still finds one `cerea-files`.
+- **Ended** with the run, its temporary folder too. opencode runs in a process group of its own, so what
+  is left is found by that folder's name in `ps`.
+
+`agent-check.mjs` signs in as an app and uses only `/api/v3`: computers, folders, a session, messages,
+the event stream, approvals, changes, a resume with `Last-Event-ID`, stop, a sub-agent and delete. With
+`RECORD=$PWD/../cerea-app/Core/Tests/CereaCoreTests/Fixtures/agents` it writes each step's stream and the
+approval cards and changes there, with the temporary folder as `/work`; `AgentStreamFixtureTests` checks
+them. What the recordings show that a reader of the stream must take into account:
+- `state: done` can come before the last `partEnd`.
+- A resume in the middle of a turn continues it; after a turn nobody followed, it starts with `reset`.
+- An approval can arrive `closed` without having been `open`, and without a `messageId`.
+- A stopped turn ends with `state: done`, like a finished one.
+- A sub-agent runs in the background: the session replies again when it ends.
+
+Run on Linux only; macOS is not yet tried.
+
 ## Look
 Cerea's own design language on native controls: tokens in Cerea's src/styles/tokens.css and docs/dev/design-tokens.md
 (light and dark). Blue is for actions, never for "selected". Native where macOS has an answer: NavigationSplitView with

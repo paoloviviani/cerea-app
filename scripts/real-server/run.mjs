@@ -2,7 +2,9 @@
 // opt-in tests against it, or the program named in CEREA_RUN (the app itself). Copy this folder's files into the root of a Cerea checkout that was built
 // (`npm run build`), then there:
 //
-//     node --experimental-strip-types --no-warnings run.mjs /path/to/cerea-app [swift test filter]
+//     node --experimental-strip-types --no-warnings run.mjs [--agent] /path/to/cerea-app [swift test filter]
+//
+// With --agent the test user also has a confirmed computer that runs coding agents (agent.mjs).
 //
 // The app under test sits behind a small TCP proxy, so that a test can cut every open connection.
 // A second server runs behind a TLS proxy with a self-signed certificate, which `swap` replaces.
@@ -22,7 +24,11 @@ import config from "./playwright.config.ts";
 import { E2E_MONGO_URL, MOCK_OPENAI_ORIGIN } from "./tests/fixtures.ts";
 import { startMockOidc } from "./tests/mock-oidc.ts";
 
-const [, , appRepo, filter = "APIReal"] = process.argv;
+import { AGENT_MODEL, startAgentComputer } from "./agent.mjs";
+
+const args = process.argv.slice(2);
+const withAgent = args.includes("--agent");
+const [appRepo, filter = "APIReal"] = args.filter((arg) => arg !== "--agent");
 if (!appRepo) throw new Error("say where the cerea-app checkout is");
 
 const APP_PORT = 5322;
@@ -102,11 +108,47 @@ const toolResult = (messages) => {
 	if (content === undefined) return undefined;
 	return Array.isArray(content) ? content.map((part) => part.text ?? "").join("") : String(content);
 };
+// A coding agent's calls come under /agent (the address galopin is told to use), so they are told
+// apart from chats' calls: they have their own script (`agentScenario`) and are listed.
+const agentCalls = [];
+/** What the gateway says to galopin before any chat call. */
+const agentFacts = {
+	"/v1/billing/groups": { data: [{ id: "harness", name: "harness", is_default: true }] },
+	"/v1/models": {
+		object: "list",
+		data: [{ id: AGENT_MODEL, object: "model", display_name: "Agent model", kind: "chat", context_window: 128000, max_output_tokens: 8192, supported_features: ["tools"], input_modalities: ["text"] }],
+	},
+};
+const noteAgentCall = (path, body) => {
+	const asked = JSON.parse(body.toString() || "{}");
+	const last = asked.messages?.at(-1);
+	agentCalls.push({
+		path,
+		model: asked.model,
+		stream: asked.stream === true,
+		tools: (asked.tools ?? []).map((tool) => ({ name: tool.function?.name, parameters: tool.function?.parameters })),
+		lastRole: last?.role,
+		lastContent: JSON.stringify(last?.content ?? null).slice(0, 4000),
+	});
+};
 const model = httpServer(async (req, res) => {
 	const chunks = [];
 	for await (const chunk of req) chunks.push(chunk);
 	const body = Buffer.concat(chunks);
-	if (echoing && req.method === "POST" && req.url.endsWith("/chat/completions")) {
+	const agent = req.url.startsWith("/agent/");
+	if (agent) {
+		req.url = req.url.slice("/agent".length);
+		const facts = req.method === "GET" && agentFacts[req.url.split("?")[0]];
+		if (facts) {
+			res.writeHead(200, { "content-type": "application/json" });
+			res.end(JSON.stringify(facts));
+			return;
+		}
+		if (req.method === "POST") noteAgentCall(req.url, body);
+		// The mock keeps one script per conversation id: the agent's is its own.
+		req.headers["chatui-conversation-id"] = "agent";
+	}
+	if (!agent && echoing && req.method === "POST" && req.url.endsWith("/chat/completions")) {
 		const asked = JSON.parse(body.toString());
 		const result = asked.stream ? toolResult(asked.messages ?? []) : undefined;
 		if (result !== undefined) {
@@ -126,7 +168,7 @@ const model = httpServer(async (req, res) => {
 	upstream.end(body);
 });
 
-let oidc, browser, control, web, app, serve;
+let oidc, browser, control, web, app, serve, computer, stopAgent;
 let mongoClient, db;
 let code = 1;
 
@@ -139,6 +181,10 @@ const post = async (path, options) => {
 	});
 	if (!res.ok()) throw new Error(`${path}: ${res.status()} ${(await res.text()).slice(0, 300)}`);
 	return res;
+};
+const patch = async (path, options) => {
+	const res = await web.request.patch(`http://127.0.0.1:${APP_PORT}${path}`, { ...options, headers: { origin, ...options.headers }, timeout: 30_000 });
+	if (!res.ok()) throw new Error(`${path}: ${res.status()} ${(await res.text()).slice(0, 300)}`);
 };
 const get = async (path) => {
 	const res = await web.request.get(`http://127.0.0.1:${APP_PORT}${path}`, { timeout: 30_000 });
@@ -277,6 +323,20 @@ const actions = {
 		await scenario(key, value);
 		return {};
 	},
+	/** The computer that runs coding agents (--agent). */
+	agent() {
+		if (!computer) throw new Error("run without --agent");
+		const { computerId, workspaceId, folder, engineId, engineVersion } = computer;
+		return { computerId, workspaceId, folder, engineId, engineVersion, model: AGENT_MODEL };
+	},
+	/** What the model answers the coding agent next (the mock's script, tool calls included, which
+	 * are made once per script), whatever chats are told. */
+	async agentScenario({ scenario: value }) {
+		await scenario("agent", { nonStreamContent: "Agent session", finishReason: "stop", toolCallsOnce: true, ...value });
+		return {};
+	},
+	/** The agent's model calls so far, oldest first. */
+	agentRequests: () => ({ items: agentCalls }),
 	/** The TLS proxy comes back with another certificate. */
 	async swap() {
 		await closeSecure();
@@ -315,6 +375,20 @@ const actions = {
 	},
 };
 
+// Interrupted: the agent's computer runs in its own process group, which a signal to this one's does
+// not reach. Ending the program under test leads to the usual end below; before there is one, only
+// what was started is ended here.
+let test;
+for (const [signal, status] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) {
+	process.on(signal, async () => {
+		if (test) return void test.kill(signal);
+		await stopAgent?.();
+		for (const child of children) child.kill("SIGTERM");
+		rmSync(certificates, { recursive: true, force: true });
+		process.exit(status);
+	});
+}
+
 try {
 	const env = [config.webServer].flat().find((s) => s?.env?.MONGODB_DB_NAME).env;
 	const node = ["--experimental-strip-types", "--no-warnings"];
@@ -342,6 +416,8 @@ try {
 			OPENAI_BASE_URL: `http://127.0.0.1:${MODEL_PORT}${new URL(env.OPENAI_BASE_URL).pathname}`,
 			// A computer pairs with the same stand-in provider, whose tokens are for the client that asked.
 			CODE_MACHINE_ISSUER: oidc.issuer, CODE_MACHINE_AUDIENCE: "opencode-enrollment",
+			// Where galopin is told to send its agent's model calls.
+			...(withAgent ? { CODE_GATEWAY_ORIGIN: `http://127.0.0.1:${MODEL_PORT}/agent` } : {}),
 			OPENID_PROVIDER_URL: oidc.issuer, OPENID_SCOPES: "openid profile email", OPENID_NAME_CLAIM: "name",
 			CHAT_SECRET_KEY: "app-sign-in-e2e-secret-key",
 		});
@@ -381,24 +457,40 @@ try {
 	});
 	await new Promise((r) => control.listen(5323, "127.0.0.1", r));
 
-	const [program, args] = process.env.CEREA_RUN
+	if (withAgent) {
+		await actions.agentScenario({ scenario: { content: ["Hello from ", "the agent."] } });
+		computer = await startAgentComputer({ origin, get, post, patch, output, onStop: (stop) => (stopAgent = stop) });
+		console.log(`run: a computer with opencode ${computer.engineVersion} is paired and confirmed, folder ${computer.folder}`);
+	}
+
+	const [program, programArgs] = process.env.CEREA_RUN
 		? ["/bin/sh", ["-c", process.env.CEREA_RUN]]
 		: [process.env.SWIFT ?? "/opt/swift/usr/bin/swift", ["test", "--package-path", `${appRepo}/Core`, "--filter", filter]];
-	const test = spawn(program, args,
+	test = spawn(program, programArgs,
 		{
 			env: {
 				...process.env,
 				CEREA_API_SERVER: origin,
 				CEREA_API_CONTROL: "http://127.0.0.1:5323",
 				CEREA_SIGNIN_BROWSER: new URL("./drive.mjs", import.meta.url).pathname,
+				...(computer
+					? {
+							CEREA_AGENT_COMPUTER: computer.computerId,
+							CEREA_AGENT_WORKSPACE: computer.workspaceId,
+							CEREA_AGENT_FOLDER: computer.folder,
+							CEREA_AGENT_ENGINE: computer.engineId,
+						}
+					: {}),
 			},
 			stdio: "inherit",
 		});
 	children.push(test);
-	code = await new Promise((r) => test.on("exit", r));
+	code = await new Promise((r) => test.on("exit", (status) => r(status ?? 1)));
 } catch (error) {
 	console.error(String(error), output.join("").slice(-3000));
 } finally {
+	// The computer first, while the server it talks to is still up.
+	await stopAgent?.();
 	// What the server and its helpers said, for a failed walk.
 	if (process.env.CEREA_SERVER_LOG) writeFileSync(process.env.CEREA_SERVER_LOG, output.join(""));
 	await Promise.race([Promise.all(replies), new Promise((r) => setTimeout(r, 20_000))]);
