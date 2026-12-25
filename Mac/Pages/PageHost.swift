@@ -13,6 +13,7 @@ struct PageHost: View {
             switch page {
             case .chats: ChatsPage(store: store, context: context)
             case .projects: ProjectsPage(store: store, context: context)
+            case .agentsStart: AgentSessionsStartPage(store: store, context: context)
             case .project(let id): ProjectPage(store: store, context: context, id: id)
             case .folder(let computer, let folder):
                 FolderPage(store: store, context: context, computer: computer, folderID: folder)
@@ -36,6 +37,9 @@ struct PageRows: View {
         if store.can(.chats) { row(L("All Chats"), "tray.full", .chats) { $0 == .chats } }
         if store.can(.projects) {
             row(L("Projects"), "folder", .projects) { if case .projects = $0 { true } else { false } }
+        }
+        if store.can(.agentsStart) {
+            row(L("Agents"), "chevron.left.forwardslash.chevron.right", .agentsStart) { $0 == .agentsStart }
         }
         if let first = ToolPage.allCases.first(where: { store.can(.tools($0)) }) {
             row(L("Tools"), "wrench.and.screwdriver", .tools(first)) { if case .tools = $0 { true } else { false } }

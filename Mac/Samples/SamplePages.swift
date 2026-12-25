@@ -10,7 +10,7 @@ enum SamplePages {
     @MainActor static func context(empty: Bool = false) -> PageContext? {
         let web = Me.WebPages(administration: URL(string: "https://chat.example.org/admin"),
                               console: URL(string: "https://gateway.example.org/console"))
-        return PageContext.sample(features: features, webPages: web) { method, path, query in
+        return PageContext.sample(features: features, revision: 3, webPages: web) { method, path, query in
             guard method == "GET" else { return (204, "") }
             return answer(path, query: query, empty: empty)
         }

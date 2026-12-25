@@ -4,7 +4,6 @@ import SwiftUI
 
 /// The user's computers, as connectors.
 struct ComputersSectionView: View {
-    static let extensionHelp = URL(string: "https://paoloviviani.github.io/Cerea/docs/browser-extension/")!
     let store: MacStore
     let page: ConnectorsPageModel
     @State private var removing: ComputerListing?
@@ -19,8 +18,7 @@ struct ComputersSectionView: View {
                 if page.canAddComputer {
                     Button(L("Add a Computer…")) { adding.toggle() }.controlSize(.small)
                         .popover(isPresented: $adding, arrowEdge: .bottom) {
-                            AddComputerView(store: store, server: page.context.serverAddress,
-                                            browser: page.context.has("browser"))
+                            AddComputerView(store: store, server: page.context.serverAddress)
                         }
                 }
             }
@@ -30,6 +28,7 @@ struct ComputersSectionView: View {
             if page.computers.isEmpty {
                 Text(L("No computer is connected yet.")).textFont(12).foregroundStyle(Color.inkMuted).padding(.vertical, 6)
             }
+            if page.browserExtensionOffered { BrowserExtensionCard(store: store, context: page.context) }
             ForEach(page.computers) { card($0) }
         }
         .confirmationDialog(removing?.pending == true ? L("Reject “\(removing?.name ?? "")”?")
@@ -120,7 +119,8 @@ struct ComputersSectionView: View {
     }
 
     private func browserWords(_ state: String, _ reason: String?) -> String {
-        if reason == "outdated" { return L("Browser: an old version. Run “galopin browser setup” there.") }
+        // Only older servers say this.
+        if reason == "outdated" { return L("Browser: an old version. Update galopin on that computer.") }
         return switch state {
         case "ready": L("Browser: ready")
         case "busy": L("Browser: in use by a task")
@@ -134,8 +134,6 @@ struct ComputersSectionView: View {
 struct AddComputerView: View {
     let store: MacStore
     let server: URL
-    /// The server offers browsing on a user's computer.
-    var browser = true
 
     private var address: String {
         var text = server.absoluteString
@@ -149,15 +147,9 @@ struct AddComputerView: View {
             command(L("Install galopin"), "curl -fsSL '\(address)/galopin/install.sh' | sh")
             command(L("Enroll it for connectors"), "~/.local/bin/galopin enroll --connectors-only --cerea '\(address)'")
             command(L("Keep it running"), "~/.local/bin/galopin run")
-            if browser {
-                command(L("Optional: set up its browser"), "~/.local/bin/galopin browser setup && ~/.local/bin/galopin browser enable")
-                Link(L("To use the browser you already have instead, add the Cerea browser extension"),
-                     destination: ComputersSectionView.extensionHelp)
-                    .textFont(11)
-            }
             Text(L("This Mac is connected from Settings, under This Computer.")).textFont(11).foregroundStyle(Color.inkFaint)
             if let guide = URL(string: "https://paoloviviani.github.io/Cerea/docs/local-connectors/") {
-                Button(L("Guide, with the Browser Extension")) { store.actions.openLink(guide) }.buttonStyle(.link).textFont(12)
+                Button(L("Guide")) { store.actions.openLink(guide) }.buttonStyle(.link).textFont(12)
             }
         }
         .padding(14)
@@ -165,20 +157,61 @@ struct AddComputerView: View {
     }
 
     private func command(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: title).textFont(11).foregroundStyle(Color.inkMuted)
-            HStack(alignment: .top, spacing: 6) {
-                Text(verbatim: text).textFont(11, design: .monospaced).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(text, forType: .string)
-                } label: { Image(systemName: "doc.on.doc") }
-                    .buttonStyle(.borderless).accessibilityLabel(L("Copy the command: \(title)"))
+        CommandBox(title: title, text: text, what: title)
+    }
+}
+
+/// The browser extension: what it is for, its download, and how to load it into Chrome or Edge.
+struct BrowserExtensionCard: View {
+    let store: MacStore
+    let context: PageContext
+    @State private var stepsShown = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L("Let the assistant use your browser")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
+            Text(L("Add the Cerea extension to Chrome or Edge. The assistant can then do tasks in one group of tabs, signed in to sites as you are, and asks you before anything that commits."))
+                .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
+            Text(L("Needs Chrome or Edge 125 or newer on a computer.")).textFont(11).foregroundStyle(Color.inkFaint)
+            HStack(spacing: 8) {
+                Button(L("Download the Extension")) {
+                    store.actions.openLink(context.client.webPage("api/v2/browser-extension/download"))
+                }
+                .buttonStyle(AppButtonStyle(kind: .primary))
+                Button(stepsShown ? L("Hide the Steps") : L("How to Install")) { stepsShown.toggle() }
+                    .buttonStyle(AppButtonStyle())
             }
-            .padding(8)
-            .background(Color.sunken, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+            if stepsShown { steps }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).strokeBorder(Color.line))
+    }
+
+    private var steps: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            step(1, L("Unzip the file into a folder of its own and keep it: the browser reads the extension from there."))
+            step(2, L("Open the extensions page of Chrome or Edge and turn on Developer mode."))
+            CommandBox(text: "chrome://extensions", what: "chrome://extensions")
+            CommandBox(text: "edge://extensions", what: "edge://extensions")
+            step(3, L("Choose Load unpacked and pick the unzipped folder."))
+            step(4, L("Click the Cerea button in the toolbar, enter this address and sign in."))
+            CommandBox(text: context.serverAddress.absoluteString, what: L("The server's address"))
+            Text(L("The browser then appears on this page.")).textFont(11).foregroundStyle(Color.inkMuted)
+            Text(L("To update, download it again, replace the files in the folder and choose Reload on the extensions page."))
+                .textFont(11).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
+            if let guide = URL(string: "https://paoloviviani.github.io/Cerea/docs/browser-extension/") {
+                Button(L("Browser Extension Guide")) { store.actions.openLink(guide) }.buttonStyle(.link).textFont(12)
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private func step(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(verbatim: "\(number).").textFont(12, .semibold)
+            Text(verbatim: text).textFont(12).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

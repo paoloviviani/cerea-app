@@ -71,7 +71,9 @@ struct CommandPalette: View {
     }
 
     private var pages: [Destination] {
-        var all: [Destination] = [Destination(id: "page:chats", title: L("All Chats"), symbol: "tray.full", page: .chats)]
+        var all: [Destination] = [Destination(id: "page:chats", title: L("All Chats"), symbol: "tray.full", page: .chats),
+                                  Destination(id: "page:agentsStart", title: L("Agents"),
+                                              symbol: "chevron.left.forwardslash.chevron.right", page: .agentsStart)]
         for tool in ToolPage.allCases {
             all.append(Destination(id: "page:" + tool.rawValue, title: tool.title,
                                    symbol: "wrench.and.screwdriver", page: .tools(tool)))

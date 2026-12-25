@@ -1,0 +1,54 @@
+import XCTest
+@testable import CereaCore
+
+final class EnrollmentTests: XCTestCase {
+    func testTheCommandWithNothingChanged() {
+        XCTAssertEqual(AgentEnrollment().command(server: "https://chat.example.org/chat/"), """
+        curl -fsSL 'https://chat.example.org/chat/galopin/install.sh' | sh &&
+        ~/.local/bin/galopin enroll \\
+          --cerea 'https://chat.example.org/chat' \\
+          --default-group &&
+        ~/.local/bin/galopin run
+        """)
+        XCTAssertEqual(AgentEnrollment().advancedChanged, 0)
+    }
+
+    func testEveryChoiceHasItsFlagAndTypedValuesStayOneArgument() {
+        var choices = AgentEnrollment()
+        choices.engine = .goose
+        choices.billToDefault = false
+        choices.maxTerminals = 2
+        choices.allowProjectConfig = true
+        choices.allowCommandShell = false
+        choices.allowBackgroundSubagents = false
+        choices.noAgentTools = true
+        choices.allowFreeModels = true
+        choices.allowOpencodeProvider = true
+        choices.workspaceRoots = " /home/me/my projects \n\n/srv/o'brien"
+        choices.allowFileWrite = false
+        choices.fileDeny = "*.secret"
+        choices.noDefaultFileDeny = true
+        XCTAssertEqual(choices.flags, [
+            "--engine goose", "--max-terminals 2", "--allow-project-config", "--no-command-shell",
+            "--no-background-subagents", "--no-agent-tools", "--allow-free-models", "--allow-opencode-provider",
+            "--workspace-root '/home/me/my projects'", "--workspace-root '/srv/o'\"'\"'brien'", "--no-file-write",
+            "--file-deny '*.secret'", "--no-default-file-deny",
+        ])
+        XCTAssertTrue(choices.command(server: "https://c.example").hasPrefix(
+            "curl -fsSL 'https://c.example/galopin/install.sh' | sh -s -- --engine goose &&\n"))
+        XCTAssertEqual(choices.advancedChanged, 12)
+    }
+
+    func testOffSwitchesTheirDependents() {
+        var choices = AgentEnrollment()
+        choices.allowTerminal = false
+        choices.maxTerminals = 3
+        choices.noFiles = true
+        choices.allowFileWrite = false
+        choices.installOpencode = true
+        XCTAssertEqual(choices.flags, ["--default-group", "--no-terminal", "--no-files"])
+        XCTAssertTrue(choices.command(server: "https://c.example").contains("| sh -s -- --with-opencode &&"))
+        XCTAssertEqual(AgentEnrollment.download("SHA256SUMS", server: "https://c.example/"),
+                       "https://c.example/galopin/SHA256SUMS")
+    }
+}

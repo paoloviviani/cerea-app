@@ -218,6 +218,7 @@ final class MacStore {
             guard newValue != shownPage else { return }
             if newValue != nil, !mayLeaveFile({ [weak self] in self?.page = newValue }) { return }
             shownPage = newValue
+            pairingShown = false
             if newValue != nil { pageOpened() }
         }
     }
@@ -382,6 +383,8 @@ final class MacStore {
     /// Only for pictures: files are being dragged over the chat.
     var dropTargeted = false
     var settingsTab = SettingsTab.general
+    /// The commands that pair a computer for agents are on screen.
+    var pairingShown = false
 
     @ObservationIgnored var actions = MacActions()
     @ObservationIgnored var persists = false

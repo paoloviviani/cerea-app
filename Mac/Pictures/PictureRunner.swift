@@ -341,7 +341,22 @@ enum PictureRunner {
         }
     }
 
+    /// The start page of agents, with sample sessions or none.
+    private static func agentsStart(paired: Bool, _ then: @escaping (MacStore) -> Void = { _ in }) -> (MacStore) -> Void {
+        { store in
+            guard let context = SamplePages.context() else { return }
+            store.pages = context
+            if paired { agents(store) } else { store.agents = AgentsViewState() }
+            store.page = .agentsStart
+            then(store)
+        }
+    }
+
     private static let resourceShots: [Shot] = [
+        Shot(name: "343-agents-start", prepare: agentsStart(paired: true)),
+        Shot(name: "344-agents-first-run", prepare: agentsStart(paired: false)),
+        Shot(name: "345-pair-computer", both: false, settle: 1.4, sheet: true,
+             prepare: agentsStart(paired: true) { $0.pairingShown = true }),
         Shot(name: "160-models", prepare: resources(.models)),
         Shot(name: "161-model-settings", prepare: resources(.models) { store, _ in
             store.resourceView.openModel = "example/careful"

@@ -73,6 +73,14 @@ final class ConnectorsPageTests: APITestCase {
         XCTAssertTrue(page.computersOffered)
     }
 
+    func testTheBrowserExtensionNeedsBothSwitchesAndANewEnoughServer() {
+        let both = ["localConnectors": true, "browser": true]
+        XCTAssertTrue(ConnectorsPageModel(context(revision: 3, features: both)).browserExtensionOffered)
+        XCTAssertFalse(ConnectorsPageModel(context(revision: 2, features: both)).browserExtensionOffered)
+        XCTAssertFalse(ConnectorsPageModel(context(revision: 3, features: ["browser": true])).browserExtensionOffered)
+        XCTAssertFalse(ConnectorsPageModel(context(revision: 3, features: ["localConnectors": true])).browserExtensionOffered)
+    }
+
     private func until(_ done: () -> Bool) async {
         for _ in 0..<2000 where !done() { try? await Task.sleep(nanoseconds: 2_000_000) }
         XCTAssertTrue(done())
