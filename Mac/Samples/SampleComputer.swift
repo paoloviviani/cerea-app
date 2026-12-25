@@ -196,6 +196,7 @@ extension SampleDriver: ComputerActions {
     }
 
     func disableAgents() { store.computer.codingAgents = false }
+    func confirmBrowserSignIn() { store.computer.coding.signInFirst = nil }
     func cancelAgents() { store.computer.coding.switching = nil }
     func installEngine(_ id: String) {
         if let i = store.computer.coding.engines.firstIndex(where: { $0.id == id }) { store.computer.coding.engines[i].installed = true }
