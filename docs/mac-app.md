@@ -99,6 +99,10 @@ A computer whose galopin is older than the server asks for says so under its nam
 (the computers are read every few seconds while one runs); else it shows what to do on that computer. The galopin
 inside this app is told apart by the computer's `machineId` and only says that it comes with the app.
 
+A computer's menu has "Delegate Profiles…" (API revision 2 or newer): a name and a model each and a default, read
+from the computer and saved as a whole (`Code/DelegateProfiles.swift`). Where the computer is offline, its galopin
+too old or it was enrolled without agent tools, the sheet says so.
+
 ## This computer
 Settings, "This Computer" connects the Mac so that chats can use its shared folders and connectors, and can
 switch coding agents on for it (docs/this-computer.md). The screen

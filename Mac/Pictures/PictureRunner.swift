@@ -235,6 +235,13 @@ enum PictureRunner {
         Shot(name: "224-undo", both: false, settle: 1.4, sheet: true, prepare: code { store, _ in
             store.code.sheet = .undo(SampleAgents.working, message: "u1", text: "Add a discount code field to the checkout.")
         }),
+        Shot(name: "357-delegate-profiles", settle: 1.6, sheet: true, prepare: code { store, _ in
+            store.agents.computers[0].abilities.delegateProfiles = true
+            store.code.sheet = .profiles(computer: SampleAgents.laptop)
+        }),
+        Shot(name: "358-delegate-profiles-too-old", both: false, settle: 1.4, sheet: true, prepare: code { store, _ in
+            store.code.sheet = .profiles(computer: SampleAgents.laptop)
+        }),
         Shot(name: "225-slash-commands", both: false, settle: 1.4, prepare: code { store, _ in
             store.drafts[SampleAgents.working.draftKey] = "/"
         }),

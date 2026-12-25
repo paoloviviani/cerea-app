@@ -73,6 +73,10 @@ public struct ComputerAbilities: Equatable, Sendable {
     public var delete = true
     public var git = true
     public var terminal = true
+    /// Its galopin keeps profiles for delegated work.
+    public var delegateProfiles = false
+    /// False where it was enrolled without agent tools.
+    public var agentTools = true
     /// The folders under which folders may be opened; empty while not told.
     public var roots: [String] = []
     /// The reviewer never answers for this computer.

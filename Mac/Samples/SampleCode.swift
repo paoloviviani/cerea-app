@@ -63,6 +63,12 @@ enum SampleCode {
             ["path": "/Users/ada/code/shop-app", "name": "shop-app", "isGitRepo": true],
             ["path": "/Users/ada/code/website", "name": "website", "isGitRepo": true],
         ]]),
+        "agents/profiles": json(["defaultProfile": "careful", "profiles": [
+            ["name": "fast", "modelId": "example/swift-mini"], ["name": "careful", "modelId": "example/careful"],
+        ]]),
+        "agents/engines": json(["items": [["id": "opencode"]]]),
+        "agents/engines/models": json(["items": [["id": "example/swift-mini", "label": "Swift Mini", "efforts": []],
+                                                 ["id": "example/careful", "label": "Careful", "efforts": []]]]),
         "agents/review-marks": json(["items": [], "nextCursor": NSNull()]),
         "agents/artifacts": json(["items": [["id": "a1", "path": "reports/discount-codes.md", "versions": [
             ["id": "v1", "size": 2300, "createdAt": "2026-01-02T10:00:00Z"],
