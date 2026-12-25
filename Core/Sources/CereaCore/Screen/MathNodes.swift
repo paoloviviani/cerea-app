@@ -7,6 +7,8 @@ public enum MathStyle: Equatable, Sendable {
     case spaced
     /// ∑, ∫ and their like, larger than the text.
     case large
+    /// A named operator that takes its limits below, as `\operatorname*{…}` does.
+    case limitName
 }
 
 public enum MathAlign: Equatable, Sendable { case center, left, pairs }
@@ -21,10 +23,19 @@ public indirect enum MathNode: Equatable, Sendable {
     case scripts(base: MathNode, sub: MathNode?, sup: MathNode?, limits: Bool)
     case fenced(String, MathNode, String)
     case grid([[MathNode]], open: String, close: String, align: MathAlign)
-    /// A mark over (or with `under`, below) its body: the combining character, and whether it is a line.
+    /// A mark over (or with `under`, below) its body: the combining character, or one of `MathMark`.
     case accent(String, MathNode, under: Bool)
+    /// A colour by the name or `#` value written.
+    case color(String, MathNode)
+    /// A line across a table (`\hline`): alone in its row.
+    case rule
     /// In ems.
     case space(Double)
+}
+
+/// The marks that are not a single accent.
+public enum MathMark {
+    public static let underbrace = "⏟", overbrace = "⏞", box = "□", cancel = "╱", phantom = "phantom"
 }
 
 /// Reads the LaTeX that answers commonly hold. Anything it does not know makes the whole formula nil,
@@ -57,6 +68,13 @@ public enum MathParser {
         "ldots": "…", "dots": "…", "cdots": "⋯", "vdots": "⋮", "ddots": "⋱", "%": "%", "$": "$", "#": "#", "&": "&", "_": "_",
         "{": "{", "}": "}", "|": "‖", "Vert": "‖", "vert": "|", "lbrace": "{", "rbrace": "}",
         "langle": "⟨", "rangle": "⟩", "lfloor": "⌊", "rfloor": "⌋", "lceil": "⌈", "rceil": "⌉", "backslash": "\\",
+        "lvert": "|", "rvert": "|", "lVert": "‖", "rVert": "‖", "lbrack": "[", "rbrack": "]",
+        "dotsb": "⋯", "dotsm": "⋯", "dotsi": "⋯", "dotsc": "…", "dotso": "…", "ldotp": ".", "cdotp": "·", "colon": ":",
+        "dagger": "†", "ddagger": "‡", "imath": "ı", "jmath": "ȷ", "wp": "℘", "mho": "℧", "beth": "ℶ", "gimel": "ℷ",
+        "top": "⊤", "bot": "⊥", "Box": "□", "blacksquare": "■", "diamond": "⋄", "Diamond": "◇", "lozenge": "◊",
+        "checkmark": "✓", "S": "§", "P": "¶", "pounds": "£", "yen": "¥", "copyright": "©", "flat": "♭", "sharp": "♯",
+        "natural": "♮", "therefore": "∴", "because": "∵", "digamma": "ϝ", "varkappa": "ϰ", "complement": "∁",
+        "surd": "√", "clubsuit": "♣", "heartsuit": "♡", "diamondsuit": "♢", "spadesuit": "♠",
     ]
 
     static let operators: [String: String] = [
@@ -68,26 +86,47 @@ public enum MathParser {
         "to": "→", "rightarrow": "→", "leftarrow": "←", "gets": "←", "leftrightarrow": "↔", "Rightarrow": "⇒",
         "Leftarrow": "⇐", "Leftrightarrow": "⇔", "implies": "⟹", "iff": "⟺", "mapsto": "↦", "longrightarrow": "⟶",
         "uparrow": "↑", "downarrow": "↓", "rightleftharpoons": "⇌", "coloneqq": "≔", "models": "⊨", "vdash": "⊢",
+        "longleftarrow": "⟵", "longleftrightarrow": "⟷", "Longrightarrow": "⟹", "Longleftarrow": "⟸",
+        "Longleftrightarrow": "⟺", "longmapsto": "⟼", "hookrightarrow": "↪", "hookleftarrow": "↩",
+        "rightsquigarrow": "⇝", "leadsto": "⇝", "nearrow": "↗", "searrow": "↘", "swarrow": "↙", "nwarrow": "↖",
+        "Uparrow": "⇑", "Downarrow": "⇓", "updownarrow": "↕", "rightharpoonup": "⇀", "leftharpoonup": "↼",
+        "nrightarrow": "↛", "nRightarrow": "⇏", "rightrightarrows": "⇉", "leftrightarrows": "⇆",
+        "leqslant": "⩽", "geqslant": "⩾", "lesssim": "≲", "gtrsim": "≳", "lessapprox": "⪅", "gtrapprox": "⪆",
+        "approxeq": "≊", "doteq": "≐", "triangleq": "≜", "prec": "≺", "succ": "≻", "preceq": "⪯", "succeq": "⪰",
+        "asymp": "≍", "bowtie": "⋈", "nless": "≮", "ngtr": "≯", "nleq": "≰", "ngeq": "≱", "nsubseteq": "⊈",
+        "subsetneq": "⊊", "supsetneq": "⊋", "sqsubseteq": "⊑", "sqsupseteq": "⊒", "sqcup": "⊔", "sqcap": "⊓",
+        "uplus": "⊎", "odot": "⊙", "ominus": "⊖", "oslash": "⊘", "diamondplus": "⟐", "wr": "≀", "amalg": "⨿",
+        "lhd": "⊲", "rhd": "⊳", "unlhd": "⊴", "unrhd": "⊵", "vDash": "⊨", "Vdash": "⊩", "dashv": "⊣",
+        "nmid": "∤", "nparallel": "∦", "bigtriangleup": "△", "triangleleft": "◃", "triangleright": "▹",
     ]
 
     static let large: [String: String] = [
         "sum": "∑", "prod": "∏", "coprod": "∐", "int": "∫", "iint": "∬", "iiint": "∭", "oint": "∮",
         "bigcup": "⋃", "bigcap": "⋂", "bigoplus": "⨁", "bigotimes": "⨂", "bigvee": "⋁", "bigwedge": "⋀",
+        "bigsqcup": "⨆", "biguplus": "⨄", "bigodot": "⨀", "oiint": "∯",
     ]
 
     /// Set upright; the second group takes its limits below, as a sum does.
     static let functions: Set<String> = ["sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh",
                                          "cosh", "tanh", "coth", "log", "ln", "lg", "exp", "deg", "det", "dim", "ker",
-                                         "gcd", "hom", "arg", "Pr", "mod"]
-    static let limitFunctions: Set<String> = ["lim", "max", "min", "sup", "inf", "limsup", "liminf", "argmax", "argmin"]
+                                         "gcd", "hom", "arg", "Pr", "mod", "coth", "sech", "csch", "erf"]
+    static let limitFunctions: Set<String> = ["lim", "max", "min", "sup", "inf", "limsup", "liminf", "argmax", "argmin",
+                                              "injlim", "projlim", "varlimsup", "varliminf"]
 
-    static let spaces: [String: Double] = [",": 0.17, ":": 0.22, ";": 0.28, " ": 0.3, "quad": 1, "qquad": 2, "!": 0]
+    static let spaces: [String: Double] = [",": 0.17, ":": 0.22, ";": 0.28, " ": 0.3, "quad": 1, "qquad": 2, "!": 0,
+                                          ">": 0.22, "thinspace": 0.17, "medspace": 0.22, "thickspace": 0.28,
+                                          "enspace": 0.5, "negthinspace": 0, "negmedspace": 0, "negthickspace": 0]
 
     static let accents: [String: (String, Bool)] = [
         "hat": ("\u{0302}", false), "widehat": ("\u{0302}", false), "bar": ("\u{0304}", false),
         "overline": ("\u{0305}", false), "vec": ("\u{20D7}", false), "overrightarrow": ("\u{20D7}", false),
         "dot": ("\u{0307}", false), "ddot": ("\u{0308}", false), "tilde": ("\u{0303}", false),
-        "widetilde": ("\u{0303}", false), "underline": ("\u{0332}", true),
+        "widetilde": ("\u{0303}", false), "underline": ("\u{0332}", true), "acute": ("\u{0301}", false),
+        "grave": ("\u{0300}", false), "breve": ("\u{0306}", false), "check": ("\u{030C}", false),
+        "mathring": ("\u{030A}", false), "overleftarrow": ("\u{20D6}", false), "overleftrightarrow": ("\u{20E1}", false),
+        "underbrace": (MathMark.underbrace, true), "overbrace": (MathMark.overbrace, false),
+        "boxed": (MathMark.box, false), "cancel": (MathMark.cancel, false), "bcancel": (MathMark.cancel, false),
+        "phantom": (MathMark.phantom, false), "hphantom": (MathMark.phantom, false), "vphantom": (MathMark.phantom, false),
     ]
 
     struct Parser {
@@ -127,7 +166,16 @@ public enum MathParser {
         /// Cells and rows up to `\end{name}`, a closing brace, `\right` or the end.
         mutating func rows(until end: String?, depth: Int) -> [[MathNode]]? {
             var rows: [[MathNode]] = [], cells: [MathNode] = [], items: [MathNode] = []
-            func closeCell() { cells.append(items.count == 1 ? items[0] : .row(items)); items = [] }
+            // `\color` colours what follows it in its cell, and in the cells after it in the group.
+            var colored: (name: String, from: Int)?
+            func closeCell() {
+                if let color = colored, color.from < items.count {
+                    items = Array(items[..<color.from]) + [.color(color.name, .row(Array(items[color.from...])))]
+                }
+                if colored != nil { colored?.from = 0 }
+                cells.append(items.count == 1 ? items[0] : .row(items))
+                items = []
+            }
             while true {
                 skipSpaces()
                 guard let c = next else {
@@ -163,13 +211,27 @@ public enum MathParser {
                         guard end == "right" else { return nil }
                         break
                     }
+                    if name == "color" {
+                        guard let color = rawGroup(), color.count < 30 else { return nil }
+                        // One switch at a time: an earlier one ends here.
+                        if let old = colored, old.from < items.count {
+                            items = Array(items[..<old.from]) + [.color(old.name, .row(Array(items[old.from...])))]
+                        }
+                        colored = (color, items.count)
+                        continue
+                    }
+                    if name == "hline" || name == "hdashline" {
+                        guard items.isEmpty, cells.isEmpty, rows.count < MathParser.mostRows else { return nil }
+                        rows.append([.rule])
+                        continue
+                    }
                     at = start
                 }
                 guard let node = scripted(previous: items.last, depth: depth) else { return nil }
                 items.append(node)
                 if items.count > 600 { return nil }
             }
-            if !items.isEmpty || !cells.isEmpty || rows.isEmpty { closeCell(); rows.append(cells) }
+            if !items.isEmpty || !cells.isEmpty || rows.allSatisfy({ $0 == [.rule] }) { closeCell(); rows.append(cells) }
             if rows.last == [.row([])], rows.count > 1 { rows.removeLast() }
             return rows.count <= MathParser.mostRows && rows.allSatisfy({ $0.count <= MathParser.mostCells }) ? rows : nil
         }
@@ -315,35 +377,91 @@ public enum MathParser {
                 }
                 guard let body = argument(depth: depth + 1) else { return nil }
                 return .root(index: index, body: body)
-            case "text", "textrm", "mbox", "textit", "textbf", "mathrm", "mathsf", "mathtt", "operatorname":
-                if name == "operatorname", next == "*" { at += 1 }
+            case "text", "textrm", "mbox", "textit", "textbf", "textsf", "texttt", "emph", "textnormal":
                 guard let text = rawGroup() else { return nil }
-                return .atom(text, name == "textbf" ? .bold : name == "textit" ? .variable : .upright)
-            case "mathbf", "boldsymbol", "bm":
+                let style: MathStyle = name == "textbf" ? .bold : name == "textit" || name == "emph" ? .variable : .upright
+                return words(text, style, depth: depth)
+            case "operatorname":
+                let limits = next == "*"
+                if limits { at += 1 }
+                guard let text = rawGroup() else { return nil }
+                return .atom(text.replacingOccurrences(of: ",", with: "\u{2009}"), limits ? .limitName : .upright)
+            case "mathrm", "mathsf", "mathtt", "mathit", "mathnormal":
+                guard let body = argument(depth: depth + 1) else { return nil }
+                let italic = name == "mathit" || name == "mathnormal"
+                return MathParser.restyled(body) { $0 == .variable || $0 == .upright ? (italic ? .variable : .upright) : $0 }
+            case "mathbf", "boldsymbol", "bm", "pmb":
                 guard let body = argument(depth: depth + 1) else { return nil }
                 return MathParser.restyled(body) { _ in .bold }
             case "mathbb", "mathcal", "mathscr", "mathfrak":
-                guard let text = rawGroup() else { return nil }
-                let letters = text.map { MathParser.alphabet(name, $0) }
-                return .atom(letters.joined(), .upright)
+                skipSpaces()
+                let text: String
+                if next == "{" {
+                    guard let group = rawGroup() else { return nil }
+                    text = group
+                } else if let c = next, c.isLetter || c.isNumber {
+                    at += 1
+                    text = String(c)
+                } else {
+                    return nil
+                }
+                // Only letters and digits have these shapes.
+                guard text.allSatisfy({ $0.isLetter || $0.isNumber || $0 == " " }) else { return nil }
+                return .atom(text.filter { $0 != " " }.map { MathParser.alphabet(name, $0) }.joined(), .upright)
+            case "mathop", "mathrel", "mathbin", "mathord", "mathopen", "mathclose", "mathinner", "smash", "mathllap":
+                return argument(depth: depth + 1)
             case "left":
                 guard let open = delimiter(), let rows = rows(until: "right", depth: depth + 1),
                       let close = delimiter() else { return nil }
                 let body = rows.count == 1 && rows[0].count == 1 ? rows[0][0] : .grid(rows, open: "", close: "", align: .center)
                 return .fenced(open, body, close)
-            case "big", "Big", "bigg", "Bigg", "bigl", "bigr", "Bigl", "Bigr":
-                return delimiter().map { .atom($0, .upright) }
-            case "displaystyle", "textstyle", "scriptstyle", "nonumber", "notag":
+            case "middle", "big", "Big", "bigg", "Bigg", "bigl", "bigr", "Bigl", "Bigr", "biggl", "biggr", "Biggl",
+                 "Biggr", "bigm", "Bigm":
+                return delimiter().map { .atom($0, name == "middle" ? .spaced : .upright) }
+            case "displaystyle", "textstyle", "scriptstyle", "scriptscriptstyle", "nonumber", "notag", "protect",
+                 "allowbreak", "nobreak", "relax":
                 return .row([])
+            case "label":
+                return rawGroup() == nil ? nil : .row([])
+            case "tag":
+                if next == "*" { at += 1 }
+                guard let text = rawGroup() else { return nil }
+                return .row([.space(2), .atom("(" + text + ")", .upright)])
+            case "hspace", "kern", "mkern", "mskip", "hskip":
+                return spacing()
+            case "textcolor", "colorbox":
+                guard let color = rawGroup(), color.count < 30, let body = argument(depth: depth + 1) else { return nil }
+                return name == "colorbox" ? body : .color(color, body)
+            case "overset", "stackrel", "underset":
+                guard let mark = argument(depth: depth + 1), let base = argument(depth: depth + 1) else { return nil }
+                let under = name == "underset"
+                return .scripts(base: base, sub: under ? mark : nil, sup: under ? nil : mark, limits: true)
+            case "xrightarrow", "xleftarrow", "xRightarrow", "xLeftarrow", "xleftrightarrow", "xmapsto":
+                skipSpaces()
+                var below: MathNode?
+                if next == "[" {
+                    guard let node = bracketed(depth: depth + 1) else { return nil }
+                    below = node
+                }
+                guard let above = argument(depth: depth + 1) else { return nil }
+                let arrow = ["xrightarrow": "⟶", "xleftarrow": "⟵", "xRightarrow": "⟹", "xLeftarrow": "⟸",
+                             "xleftrightarrow": "⟷", "xmapsto": "⟼"][name] ?? "⟶"
+                return .scripts(base: .atom(arrow, .spaced), sub: below, sup: above, limits: true)
+            case "substack":
+                skipSpaces()
+                guard next == "{" else { return nil }
+                at += 1
+                guard let rows = rows(until: "}", depth: depth + 1) else { return nil }
+                return .grid(rows, open: "", close: "", align: .center)
             case "not":
                 guard case .atom(let symbol, let style)? = argument(depth: depth + 1) else { return nil }
                 return .atom(symbol + "\u{0338}", style)
-            case "pmod":
+            case "pmod", "pod":
                 guard let body = argument(depth: depth + 1) else { return nil }
-                return .row([.space(0.6), .atom("(", .upright), .atom("mod", .upright), .space(0.3), body, .atom(")", .upright)])
-            case "boxed":
-                guard let body = argument(depth: depth + 1) else { return nil }
-                return .fenced("[", body, "]")
+                let word: [MathNode] = name == "pod" ? [] : [.atom("mod", .upright), .space(0.3)]
+                return .row([.space(0.6), .atom("(", .upright)] + word + [body, .atom(")", .upright)])
+            case "bmod":
+                return .atom("mod", .spaced)
             case "ce":
                 guard let text = rawGroup() else { return nil }
                 return Chemistry.node(text)
@@ -354,22 +472,91 @@ public enum MathParser {
             }
         }
 
+        /// The text of `\text`: maths between `$` in it is read as maths.
+        private func words(_ text: String, _ style: MathStyle, depth: Int) -> MathNode? {
+            let parts = text.split(separator: "$", omittingEmptySubsequences: false)
+            guard parts.count > 1 else { return .atom(text, style) }
+            // An odd number of pieces: each formula has its end.
+            guard parts.count % 2 == 1, depth < MathParser.deepest else { return nil }
+            var out: [MathNode] = []
+            for (index, part) in parts.enumerated() where !part.isEmpty {
+                if index % 2 == 0 {
+                    out.append(.atom(String(part), style))
+                } else {
+                    var parser = Parser(chars: Array(part))
+                    guard let rows = parser.rows(until: nil, depth: depth + 1), rows.count == 1, rows[0].count == 1,
+                          parser.at >= parser.chars.count else { return nil }
+                    out.append(rows[0][0])
+                }
+            }
+            return .row(out)
+        }
+
+        /// The argument in `[…]`.
+        private mutating func bracketed(depth: Int) -> MathNode? {
+            at += 1
+            var inner = ""
+            while let c = next, c != "]" { inner.append(c); at += 1 }
+            guard next == "]", inner.count < 80, depth < MathParser.deepest else { return nil }
+            at += 1
+            var parser = Parser(chars: Array(inner))
+            guard let rows = parser.rows(until: nil, depth: depth + 1), rows.count == 1, rows[0].count == 1,
+                  parser.at >= parser.chars.count else { return nil }
+            return rows[0][0]
+        }
+
+        /// The length after `\hspace` or `\kern`, as a space of that many ems.
+        private mutating func spacing() -> MathNode? {
+            skipSpaces()
+            var text = ""
+            if next == "{" {
+                guard let group = rawGroup() else { return nil }
+                text = group
+            } else {
+                while let c = next, c.isNumber || c == "." || c == "-" || c.isLetter, text.count < 10 {
+                    text.append(c)
+                    at += 1
+                }
+            }
+            let number = Double(text.prefix { $0.isNumber || $0 == "." || $0 == "-" }) ?? 0
+            let unit = String(text.drop { $0.isNumber || $0 == "." || $0 == "-" }).trimmingCharacters(in: .whitespaces)
+            let ems: Double? = switch unit {
+            case "em": number
+            case "ex": number * 0.43
+            case "pt": number / 10
+            case "mu": number / 18
+            default: nil
+            }
+            return ems.map { .space(min(max($0, 0), 10)) }
+        }
+
         private mutating func environment(depth: Int) -> MathNode? {
             guard depth < MathParser.deepest, let env = rawGroup() else { return nil }
             let fences: (String, String, MathAlign)
             switch env {
-            case "matrix", "smallmatrix", "gathered", "gather", "gather*", "equation", "equation*": fences = ("", "", .center)
-            case "pmatrix": fences = ("(", ")", .center)
-            case "bmatrix": fences = ("[", "]", .center)
-            case "Bmatrix": fences = ("{", "}", .center)
-            case "vmatrix": fences = ("|", "|", .center)
-            case "Vmatrix": fences = ("‖", "‖", .center)
-            case "cases": fences = ("{", "", .left)
-            case "aligned", "align", "align*", "split": fences = ("", "", .pairs)
-            case "array":
+            case "matrix", "smallmatrix", "gathered", "gather", "gather*", "equation", "equation*", "multline",
+                 "multline*", "displaymath": fences = ("", "", .center)
+            case "pmatrix", "pmatrix*", "psmallmatrix": fences = ("(", ")", .center)
+            case "bmatrix", "bmatrix*", "bsmallmatrix": fences = ("[", "]", .center)
+            case "Bmatrix", "Bmatrix*": fences = ("{", "}", .center)
+            case "vmatrix", "vmatrix*": fences = ("|", "|", .center)
+            case "Vmatrix", "Vmatrix*": fences = ("‖", "‖", .center)
+            case "cases", "dcases": fences = ("{", "", .left)
+            case "rcases", "drcases": fences = ("", "}", .left)
+            case "aligned", "align", "align*", "split", "flalign", "flalign*", "eqnarray", "eqnarray*":
+                fences = ("", "", .pairs)
+            case "alignedat", "alignat", "alignat*":
+                guard rawGroup() != nil else { return nil }
+                fences = ("", "", .pairs)
+            case "array", "subarray", "darray":
                 guard rawGroup() != nil else { return nil }
                 fences = ("", "", .center)
             default: return nil
+            }
+            // `matrix*` may say how its columns are set.
+            if env.hasSuffix("*"), env.contains("matrix") {
+                skipSpaces()
+                if next == "[" { while let n = next, n != "]" { at += 1 }; at += 1 }
             }
             guard let rows = rows(until: "env:" + env, depth: depth) else { return nil }
             return .grid(rows, open: fences.0, close: fences.1, align: fences.2)
@@ -380,14 +567,17 @@ public enum MathParser {
     static func isOperand(_ node: MathNode?) -> Bool {
         switch node {
         case nil: false
-        case .atom(let text, let style): style != .spaced && style != .large && !["(", "[", ",", ";"].contains(text)
+        case .atom(let text, let style): style != .spaced && style != .large && style != .limitName && !["(", "[", ",", ";"].contains(text)
         case .space: false
         default: true
         }
     }
 
     static func takesLimits(_ base: MathNode) -> Bool {
+        // What is said about a brace stands under or over it.
+        if case .accent(let mark, _, _) = base { return mark == MathMark.underbrace || mark == MathMark.overbrace }
         guard case .atom(let text, let style) = base else { return false }
+        if style == .limitName { return true }
         if style == .large { return !"∫∬∭∮".contains(text) }
         return style == .upright && limitFunctions.contains(text)
     }
@@ -396,26 +586,39 @@ public enum MathParser {
         switch node {
         case .atom(let text, let style): .atom(text, change(style))
         case .row(let items): .row(items.map { restyled($0, change) })
+        case .scripts(let base, let sub, let sup, let limits):
+            .scripts(base: restyled(base, change), sub: sub.map { restyled($0, change) },
+                     sup: sup.map { restyled($0, change) }, limits: limits)
+        case .color(let name, let body): .color(name, restyled(body, change))
         default: node
         }
     }
 
     static func alphabet(_ name: String, _ c: Character) -> String {
         if name == "mathbb" {
-            let double: [Character: String] = ["C": "ℂ", "H": "ℍ", "N": "ℕ", "P": "ℙ", "Q": "ℚ", "R": "ℝ", "Z": "ℤ", "E": "𝔼", "1": "𝟙"]
+            let double: [Character: String] = ["C": "ℂ", "H": "ℍ", "N": "ℕ", "P": "ℙ", "Q": "ℚ", "R": "ℝ", "Z": "ℤ"]
             if let found = double[c] { return found }
         }
-        guard c.isASCII, c.isUppercase, let value = c.asciiValue else { return String(c) }
+        guard c.isASCII, let value = c.asciiValue else { return String(c) }
         // The letters that Unicode placed elsewhere.
         let script: [Character: String] = ["B": "ℬ", "E": "ℰ", "F": "ℱ", "H": "ℋ", "I": "ℐ", "L": "ℒ", "M": "ℳ", "R": "ℛ"]
-        let base: UInt32
+        let fraktur: [Character: String] = ["C": "ℭ", "H": "ℌ", "I": "ℑ", "R": "ℜ", "Z": "ℨ"]
+        // Where the capitals, the small letters and the digits of each shape begin.
+        let starts: (upper: UInt32, lower: UInt32?, digit: UInt32?)
         switch name {
-        case "mathbb": base = 0x1D538
+        case "mathbb": starts = (0x1D538, 0x1D552, 0x1D7D8)
+        case "mathfrak":
+            if let found = fraktur[c] { return found }
+            starts = (0x1D504, 0x1D51E, nil)
         case "mathcal", "mathscr":
             if let found = script[c] { return found }
-            base = 0x1D49C
+            starts = (0x1D49C, nil, nil)
         default: return String(c)
         }
-        return Unicode.Scalar(base + UInt32(value - 65)).map { String(Character($0)) } ?? String(c)
+        let code: UInt32? = if c.isUppercase { starts.upper + UInt32(value - 65) }
+            else if c.isLowercase { starts.lower.map { $0 + UInt32(value - 97) } }
+            else if c.isNumber { starts.digit.map { $0 + UInt32(value - 48) } }
+            else { nil }
+        return code.flatMap(Unicode.Scalar.init).map { String(Character($0)) } ?? String(c)
     }
 }

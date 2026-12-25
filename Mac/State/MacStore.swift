@@ -88,6 +88,9 @@ struct SessionRename: Equatable {
 struct AnswerDraft: Equatable {
     var chosen: [String: Set<String>] = [:]
     var typed: [String: String] = [:]
+    /// Which question is in view when they are asked one at a time, and whether it is minimized.
+    var step = 0
+    var folded = false
 }
 
 /// The state of the window, observed by the views.
@@ -112,6 +115,9 @@ final class MacStore {
     /// A helper's transcript read over the chat, and the chat whose background work is listed.
     var shownWork: ShownWork?
     var shownBackground: String?
+    /// The list of everything that waits for the user; the samples fill it themselves.
+    var waitingShown = false
+    var sampleWaiting: [WaitingItem]?
     /// Where the caret of the chat's message field is (UTF-16), for spoken words.
     @ObservationIgnored var composerCaret = Int.max
     /// For the pictures: what the transcript sheet shows without a server.
@@ -235,7 +241,10 @@ final class MacStore {
     var selection: String? {
         didSet {
             if oldValue != selection {
+                // A new chat that got its id is the same chat.
+                if oldValue == nil || renamedChats[selection ?? ""] != oldValue { find.close() }
                 editing = nil
+                instructionsShown = false
                 panel = nil
                 autoOpen = AutoOpen()
                 hint = nil
@@ -269,6 +278,10 @@ final class MacStore {
     var chatsTab: ChatsModel.Tab? = nil
     /// A message the transcript is to scroll to, once it is there.
     var scrollTarget: String? = nil
+    /// ⌘F in the chat.
+    let find = TranscriptFind()
+    /// The chat's instructions are being read.
+    var instructionsShown = false
     /// The user message being edited in place, and its new words. Here, not in the row, which may
     /// be thrown away while scrolled out of sight.
     var editing: String? = nil

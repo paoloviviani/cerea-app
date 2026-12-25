@@ -18,6 +18,7 @@ struct SidebarView: View {
                 Divider()
                 PickedBar(store: store)
             }
+            WaitingRow(store: store)
             Divider()
             AccountRow(store: store)
         }

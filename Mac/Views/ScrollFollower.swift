@@ -11,6 +11,10 @@ struct ScrollFollower: NSViewRepresentable {
     var stamp: String
     /// Raised to keep the view where it is, as when earlier messages are added above.
     var hold: Int
+    /// Set while older messages may be asked for: the first one listed.
+    var earlier: String? = nil
+    var onNearTop: () -> Void = {}
+    var scroller: TranscriptScroller? = nil
     /// The window has a new size and the view is following: the list is asked to show its end.
     var onResized: () -> Void
     var onJumpOffer: (Bool) -> Void
@@ -23,12 +27,22 @@ struct ScrollFollower: NSViewRepresentable {
         view.live = live
         view.onResized = onResized
         view.onJumpOffer = onJumpOffer
+        view.earlier = earlier
+        view.onNearTop = onNearTop
+        scroller?.view = view
         return view
     }
 
     func updateNSView(_ view: FollowerView, context: Context) {
         view.onResized = onResized
         view.onJumpOffer = onJumpOffer
+        view.onNearTop = onNearTop
+        scroller?.view = view
+        if view.earlier != earlier {
+            view.earlier = earlier
+            view.askedEarlier = false
+            view.checkTop(after: 0.25)
+        }
         if view.holds != hold {
             view.holds = hold
             view.hold()
@@ -62,6 +76,35 @@ struct ScrollFollower: NSViewRepresentable {
         private var growsUntil = Date.distantPast
         private var size = CGSize.zero
         private var revealed: Set<String> = []
+        var earlier: String?
+        var onNearTop: () -> Void = {}
+        var askedEarlier = false
+        /// A chat that was just opened has not gone to its end yet: its top is not where the user is.
+        private var settled = Date.distantFuture
+
+        /// The user's hand is on the view.
+        var userMoves: Bool { liveScrolling || Date() < userUntil }
+        var following: Bool { stick.following }
+        var offset: Double? { measure()?.offset }
+
+        func checkTop(after delay: Double) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.checkTop() }
+        }
+
+        private func checkTop() {
+            guard !askedEarlier, earlier != nil, Date() >= settled, let now = measure(),
+                  EarlierMessages.wanted(offset: now.offset, viewport: now.viewport, more: true,
+                                         loading: false, failed: false) else { return }
+            askedEarlier = true
+            let load = onNearTop
+            DispatchQueue.main.async { load() }
+        }
+
+        /// Puts the view at `target`, leaving following as it is.
+        func keep(at target: Double) {
+            scroll(to: target)
+            offer()
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -90,6 +133,8 @@ struct ScrollFollower: NSViewRepresentable {
             guard window != nil, observers.isEmpty, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
             // A long chat is still being laid out when it opens.
             expectGrowth(2)
+            settled = Date().addingTimeInterval(0.6)
+            checkTop(after: 0.65)
             let clip = scroll.contentView
             clip.postsBoundsChangedNotifications = true
             clip.postsFrameChangedNotifications = true
@@ -181,6 +226,7 @@ struct ScrollFollower: NSViewRepresentable {
                 if !again { DispatchQueue.main.async { [weak self] in self?.moved(again: true) } }
             }
             offer()
+            checkTop()
         }
 
         /// Something that waits for the user and is taller than the view shows its top, once.
@@ -211,6 +257,12 @@ struct ScrollFollower: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.onJumpOffer(value) }
         }
     }
+}
+
+/// Lets the transcript put the view somewhere, when content was added above.
+@MainActor
+final class TranscriptScroller {
+    weak var view: ScrollFollower.FollowerView?
 }
 
 extension Notification.Name {

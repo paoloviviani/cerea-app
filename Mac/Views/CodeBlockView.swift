@@ -64,19 +64,48 @@ struct CodeBlockView: View {
     let code: String
     /// Still being written: not coloured yet.
     var plain = false
+    @Environment(MacStore.self) private var store: MacStore?
+    @Environment(\.showArtifact) private var show
+
+    private var fence: CodeFence { CodeFence(language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(verbatim: title ?? (language.isEmpty ? "text" : language))
-                    .textFont(11, .medium).foregroundStyle(Color.inkFaint)
-                Spacer()
+            HStack(spacing: 8) {
+                // A block that is a file says its name once it is whole.
+                if let name = fence.fileName, !plain {
+                    Image(systemName: "doc.text").textFont(11).foregroundStyle(Color.inkFaint).accessibilityHidden(true)
+                    Text(verbatim: name).textFont(11, .medium, design: .monospaced).lineLimit(1).truncationMode(.middle)
+                        .help(name)
+                    Text(verbatim: [fence.language, CodeFence.size(code)].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .textFont(11).foregroundStyle(Color.inkFaint).fixedSize()
+                } else {
+                    Text(verbatim: title ?? (fence.language.isEmpty ? "text" : fence.language))
+                        .textFont(11, .medium).foregroundStyle(Color.inkFaint).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if !plain, let preview = fence.preview(of: code), preview != .mermaid {
+                    Button { open(preview) } label: {
+                        Label(L("Preview"), systemImage: "play").textFont(11, .medium)
+                            .padding(.horizontal, 6).frame(minHeight: 22)
+                    }
+                    .buttonStyle(QuietButtonStyle())
+                    .help(L("Show the page beside the chat"))
+                }
+                if let name = fence.downloadName, !plain, let store {
+                    Button { store.actions.saveData(name, Data(code.utf8)) } label: {
+                        Label(L("Download"), systemImage: "arrow.down.to.line").textFont(11, .medium)
+                            .padding(.horizontal, 6).frame(minHeight: 22)
+                    }
+                    .buttonStyle(QuietButtonStyle())
+                    .accessibilityLabel(L("Download \(name)"))
+                }
                 CopyButton(text: code, label: L("Copy code"), showsTitle: true)
             }
             .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
             Divider()
             SidewaysScroll(behind: .sunken) {
-                Text(plain ? AttributedString(code) : highlighted).textFont(12, design: .monospaced).lineSpacing(3)
+                FindableText(text: plain ? AttributedString(code) : highlighted).textFont(12, design: .monospaced).lineSpacing(3)
                     .textSelection(.enabled)
                     .fixedSize()
                     .padding(12)
@@ -87,7 +116,14 @@ struct CodeBlockView: View {
         .environment(\.layoutDirection, .leftToRight)
     }
 
-    private var highlighted: AttributedString { highlightedCode(code, language: language) }
+    private var highlighted: AttributedString { highlightedCode(code, language: fence.language) }
+
+    /// The page or drawing in the side panel's sealed view, as an artifact is shown.
+    private func open(_ preview: CodeFence.Preview) {
+        let kind = preview == .svg ? "svg" : "html"
+        show(ArtifactState(id: "code/\(kind)/\(code.hashValue)", title: fence.fileName ?? L("Preview"),
+                           kind: kind, language: kind, content: code))
+    }
 }
 
 /// Code with its comments, strings, numbers and keywords coloured.
@@ -126,7 +162,7 @@ struct TableView: View {
                     if index > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
                     GridRow {
                         ForEach(0..<columns, id: \.self) { column in
-                            cell(column < row.count ? row[column] : "", head: index == 0)
+                            cell(column < row.count ? row[column] : "", head: index == 0, at: "\(index).\(column)")
                         }
                     }
                 }
@@ -137,9 +173,9 @@ struct TableView: View {
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
     }
 
-    private func cell(_ text: String, head: Bool) -> some View {
+    private func cell(_ text: String, head: Bool, at place: String) -> some View {
         Capped(cap: 280 * scale) {
-            Text(InlineMarkdown.attributed(text, codeSize: ((size - 2) * scale).rounded()))
+            FindableText(text: InlineMarkdown.attributed(text, codeSize: ((size - 2) * scale).rounded()), place: place)
                 .textFont(size - 1, head ? .semibold : .regular)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

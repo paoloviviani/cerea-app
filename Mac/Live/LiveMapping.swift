@@ -90,6 +90,8 @@ struct LiveMapping {
         out.hasEarlier = transcript.hasEarlier
         out.loadingEarlier = transcript.loadingEarlier
         out.earlierFailed = transcript.earlierFailed
+        out.instructions = transcript.instructions
+        out.projectName = transcript.projectName
         out.chat = transcript.chatID
         out.items = transcript.items
         out.messages = transcript.messages.map { message($0) }
@@ -107,6 +109,7 @@ struct LiveMapping {
         out.stats = message.stats
         out.route = message.route
         out.dictated = message.dictated
+        out.origin = message.origin
         return out
     }
 
@@ -118,7 +121,8 @@ struct LiveMapping {
         case .images(let images):
             return .images(images.map { file in
                 files[file.id] = file
-                return ImageState(id: file.id, name: file.name, data: file.thumbnail, available: file.ref != nil)
+                return ImageState(id: file.id, name: file.name, data: file.thumbnail, available: file.ref != nil,
+                                  prompt: file.prompt, revisedPrompt: file.revisedPrompt)
             })
         case .files(let list):
             return .files(list.map { file in
@@ -155,6 +159,7 @@ struct LiveMapping {
         case .notSent(let problem):
             return .failure(FailureState(reason: Self.words(problem), canRetry: true, title: L("Not sent")))
         case .stopped: return .stopped
+        case .note(let note): return .note(note)
         case .compaction(let running, let summary): return .compaction(running: running, summary: summary)
         case .waiting(let until, let reason): return .waiting(until: until, reason: reason)
         }
@@ -190,8 +195,14 @@ struct LiveMapping {
 
     private func detail(_ file: LiveFile) -> String {
         if file.withheld { return L("Withheld") }
-        if file.ref == nil { return L("Not available") }
-        return file.size.map { Self.bytes($0) } ?? file.mime
+        var parts = [file.ref == nil ? L("Not available") : file.size.map { Self.bytes($0) } ?? file.mime]
+        if let pages = file.pages, pages > 0 { parts.append(pages == 1 ? L("1 page read") : L("\(String(pages)) pages read")) }
+        if let reader = file.reader {
+            parts.append(file.readerFallback ? L("Read with \(reader): the chosen document reader was not available to you.")
+                         : L("Read with \(reader)"))
+        }
+        if let reason = file.unread { parts.append(reason.isEmpty ? L("Its text could not be read") : L("Not read: \(reason)")) }
+        return parts.joined(separator: " · ")
     }
 
     static func bytes(_ count: Int) -> String {
@@ -199,6 +210,9 @@ struct LiveMapping {
     }
 
     // MARK: Asks
+
+    /// The card of an ask that is shown outside its chat.
+    mutating func card(_ ask: LiveAsk) -> BlockState { self.ask(ask) }
 
     private func ask(_ ask: LiveAsk) -> BlockState {
         let status: AskStatus = switch ask.status {
@@ -215,6 +229,9 @@ struct LiveMapping {
                         role: $0.role == .deny ? .deny : $0.role == .primary ? .primary : .allow)
         }
         let facts = ask.facts.compactMap { $0.count == 2 ? FactState(label: $0[0], value: $0[1]) : nil }
+            + ask.replies.map { reply in
+                FactState(label: reply.label, value: reply.flag.map { $0 ? L("Yes") : L("No") } ?? Self.shown(reply.text))
+            }
         let by = ask.source
         let risks = ask.risks.map { RiskState($0.label, warns: $0.warns) }
         if ask.fields.isEmpty {
@@ -237,7 +254,15 @@ struct LiveMapping {
         question.arguments = ask.arguments
         question.expires = ask.expires
         question.picture = ask.picture
+        question.stepped = ask.stepped
         return .question(question)
+    }
+
+    /// A moment as the form sent it, in the Mac's own words; other text as it is.
+    private static func shown(_ text: String) -> String {
+        guard text.count > 10, text.dropFirst(10).first == "T",
+              let date = AnswerRules.date(text, time: true) else { return text }
+        return date.formatted(date: .abbreviated, time: .shortened)
     }
 
     private func field(_ field: LiveField) -> FieldState {
@@ -249,15 +274,18 @@ struct LiveMapping {
             .choice(options: options.map { OptionState(value: $0.value, label: $0.label, help: $0.description) },
                     multiple: multiple, other: other)
         }
-        return FieldState(id: field.id, label: field.label, kind: kind, required: field.required,
-                          help: field.description, initial: field.initial)
+        var out = FieldState(id: field.id, label: field.label, kind: kind, required: field.required,
+                             help: field.description, initial: field.initial)
+        out.limits = field.limits
+        return out
     }
 
     // MARK: Composer
 
     func composer(_ composer: LiveComposer) -> ComposerState {
         var out = ComposerState()
-        out.models = composer.models.map { ModelState(id: $0.id, name: $0.name, detail: $0.detail, efforts: $0.efforts) }
+        out.models = composer.models.map { ModelState(id: $0.id, name: $0.name, detail: $0.detail, efforts: $0.efforts, base: $0.base,
+                                              ownKey: $0.ownKey, images: $0.images, tools: $0.tools) }
         out.modelID = composer.modelID
         out.effort = composer.effort
         out.connectors = composer.connectors.map {
@@ -265,6 +293,8 @@ struct LiveMapping {
         }
         out.attachments = composer.attachments.map(attachment)
         out.streaming = composer.streaming
+        out.modelGone = composer.modelGone
+        out.noModels = composer.noModels
         return out
     }
 

@@ -72,6 +72,8 @@ extension Account {
         out.hasEarlier = chat.cursor != nil && !(chat.leaf.map { chat.tree.path(to: $0).complete } ?? true)
         out.items.whole = !out.hasEarlier
         out.items.elsewhere = ChatItems.identifiers(in: chat.tree.all, outside: Set(path.map(\.id)))
+        out.instructions = chat.conversation?.systemPrompt.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
+        out.projectName = chat.conversation?.projectName
         out.loadingEarlier = chat.loadingEarlier
         out.earlierFailed = chat.earlierFailed
         fetchThumbnails(out.messages)
@@ -80,10 +82,16 @@ extension Account {
 
     private func composer() -> LiveComposer {
         var out = LiveComposer()
+        let catalogue = Dictionary(models.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         out.models = models.filter { $0.unlisted != true || $0.id == modelID }.map {
-            LiveModel(id: $0.id, name: $0.name, detail: $0.description ?? "", efforts: $0.abilities?.reasoningEfforts ?? [])
+            LiveModel(id: $0.id, name: $0.name, detail: $0.description ?? "", efforts: $0.abilities?.reasoningEfforts ?? [],
+                      // Only own-key models have ids of this form.
+                      ownKey: $0.id.hasPrefix("my/"), images: $0.abilities?.images == true, tools: $0.abilities?.tools == true)
         } + customModels.map {
-            LiveModel(id: $0.id, name: $0.name, detail: $0.description ?? "", efforts: efforts(of: $0.id))
+            let base = catalogue[$0.baseModelId]
+            return LiveModel(id: $0.id, name: $0.name, detail: $0.description ?? "", efforts: efforts(of: $0.id),
+                             base: base?.name ?? $0.baseModelId, images: base?.abilities?.images == true,
+                             tools: base?.abilities?.tools == true)
         }
         out.modelID = modelID
         out.effort = effort
@@ -98,6 +106,10 @@ extension Account {
             return live
         }
         out.streaming = streaming
+        out.noModels = modelsRead && out.models.isEmpty
+        if modelsRead, !out.models.isEmpty, let modelID, openChat?.isNew == false {
+            out.modelGone = !out.models.contains { $0.id == modelID }
+        }
         out.choices = choices()
         return out
     }

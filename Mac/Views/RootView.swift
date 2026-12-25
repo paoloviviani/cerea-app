@@ -69,6 +69,7 @@ private struct MainWindow: View {
             .frame(minWidth: 320)
         }
         .codeSheets(store)
+        .sheet(isPresented: $store.waitingShown) { WaitingSheet(store: store).environment(store) }
         .sheet(isPresented: Binding(get: { store.agents.start != nil },
                                     set: { if !$0, store.agents.start != nil { store.agentsActions?.cancelStart() } })) {
             NewSessionSheet(store: store).environment(store)

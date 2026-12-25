@@ -60,6 +60,9 @@ public struct MessageFile: Decodable, Hashable, Sendable {
     @Whole public var pages: Int?
     public var durationSeconds: Double?
     public var extractionError: String?
+    public var extractionReason: String? = nil
+    public var readerModel: String? = nil
+    public var readerFallback: Bool? = nil
 }
 
 public struct TurnStats: Decodable, Hashable, Sendable {

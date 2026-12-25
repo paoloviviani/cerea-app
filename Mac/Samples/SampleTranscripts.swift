@@ -282,6 +282,36 @@ extension Samples {
         ])
     }
 
+    /// The model's own questions, one at a time, and a connector's form with a date, a mail address and limits.
+    static var forms: TranscriptState {
+        var stepped = QuestionState(
+            id: "q-2", title: "Before I book the room", fields: [
+                FieldState(id: "when", label: "Which half of the day?",
+                           kind: .choice(options: ["Morning", "Afternoon"], multiple: false, other: "Something else")),
+                FieldState(id: "kit", label: "What do you need in the room?",
+                           kind: .choice(options: ["Screen", "Whiteboard", "Coffee"], multiple: true, other: nil)),
+            ], actions: [ActionState(id: "skip", label: "Skip", role: .deny), ActionState(id: "send", label: "Send", role: .primary)])
+        stepped.stepped = true
+        var date = FieldState(id: "day", label: "Day", kind: .text(placeholder: ""), initial: ["2026-03-09"])
+        date.limits = AnswerLimits(format: "date")
+        var mail = FieldState(id: "mail", label: "Send the confirmation to", kind: .text(placeholder: ""), initial: ["anna@"])
+        mail.limits = AnswerLimits(format: "email")
+        var seats = FieldState(id: "seats", label: "Seats", kind: .text(placeholder: "Whole number"), initial: ["40"])
+        seats.limits = AnswerLimits(number: true, integer: true, minimum: 1, maximum: 30)
+        var extras = FieldState(id: "extras", label: "Extras",
+                                kind: .choice(options: ["Projector", "Phone", "Flip chart"], multiple: true, other: nil),
+                                required: false, initial: ["Projector", "Phone"])
+        extras.limits = AnswerLimits(maxItems: 2)
+        var form = QuestionState(
+            id: "q-3", title: "Book a meeting room", askedBy: "rooms", fields: [date, mail, seats, extras],
+            actions: [ActionState(id: "decline", label: "Decline", role: .deny), ActionState(id: "send", label: "Send", role: .primary)])
+        form.message = "The booking system needs a few details."
+        return TranscriptState(messages: [
+            user("f-u", "Book us a room for the offsite."),
+            reply("f-a", [.question(stepped), .question(form)]),
+        ])
+    }
+
     static var agents: TranscriptState {
         TranscriptState(messages: [
             user("g-u", "Should a team of ten use SQLite or Postgres? Look into it properly."),

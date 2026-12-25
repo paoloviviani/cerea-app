@@ -360,7 +360,8 @@ final class LiveDriver {
 
         var mapping = LiveMapping()
         let phase = mapping.phase(state.phase)
-        let account = AccountState(name: state.account.name, server: state.account.server, email: state.account.email)
+        var account = AccountState(name: state.account.name, server: state.account.server, email: state.account.email)
+        account.caveat = state.account.caveat
         let connection = mapping.connection(state.connection)
         let sidebar = mapping.sidebar(state.sidebar)
         let transcript = mapping.transcript(state.transcript)
