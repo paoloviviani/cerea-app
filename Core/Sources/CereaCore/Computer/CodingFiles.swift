@@ -110,6 +110,8 @@ enum PairingBackup {
 
     static func save(_ directory: String) throws {
         let target = folder(directory)
+        // Folders still held from before are not thrown away with the old copy.
+        if !FileManager.default.fileExists(atPath: directory + "/" + shares) { try returnShares(directory) }
         try? FileManager.default.removeItem(atPath: target)
         try StableCopy.ensurePrivateDirectory(target)
         for name in names where FileManager.default.fileExists(atPath: directory + "/" + name) {

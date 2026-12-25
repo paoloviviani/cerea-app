@@ -901,6 +901,14 @@ public final class ComputerEngine: ComputerActions {
         await stopped()
         guard mine == epoch, asked.cancels == cancels else { return }
         setAsideUnrecorded()
+        // Folders held for a change that was never confirmed come back: the record that says so is
+        // about to be replaced. Kept as it is when they can't be.
+        if let old = record, old.proving != nil || old.switching != nil {
+            do { try PairingBackup.returnShares(old.directory) } catch {
+                problem = .other
+                return
+            }
+        }
         let directory = ownDirectory
         // A pairing made for another sign-in provider would refuse every enrolment.
         let old = directory + "/credentials.json"

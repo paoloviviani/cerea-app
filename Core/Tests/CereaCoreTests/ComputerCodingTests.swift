@@ -395,6 +395,28 @@ extension ComputerEngineTests {
         XCTAssertFalse(exists(own + "/before-switch"))
     }
 
+    func testConnectingAgainWhileASwitchIsUnprovenKeepsTheSharedFolders() async throws {
+        let e = try await unprovenOff()
+        XCTAssertFalse(exists(shares))
+        // The pairing is gone (set aside or damaged) before the server has confirmed it.
+        e.shutdown()
+        try FileManager.default.removeItem(atPath: credentialsFile)
+        let again = engine(codingEnvironment())
+        await until("not connected") { again.state.phase == .notConnected(existing: nil) && !again.state.busy }
+        again.connect()
+        await until("connected") { again.state.phase == online && !again.state.busy }
+        XCTAssertEqual(read(shares), shared)
+    }
+
+    func testACopyForAnotherSwitchKeepsFoldersStillHeld() throws {
+        try write(credentials(origin), to: credentialsFile)
+        try write(shared, to: shares)
+        try PairingBackup.save(own)
+        try PairingBackup.holdShares(own)
+        try PairingBackup.save(own)
+        XCTAssertEqual(read(shares), shared)
+    }
+
     func testAChangeTheServerNeverShowsPutsTheFoldersAndCommandsBack() async throws {
         let e = try await unprovenOff()
         try await look(e)
