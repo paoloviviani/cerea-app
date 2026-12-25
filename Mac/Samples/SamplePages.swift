@@ -70,10 +70,13 @@ enum SamplePages {
     private static let accountPages: [String: String] = [
         "usage": #"""
         {"sections":[
-        {"title":"Your allowance","entries":[
-        {"label":"Spending this month","used":8.4,"limit":10,"unit":"EUR","period":"per month","scope":"user"},
-        {"label":"Requests","used":120,"limit":1000,"unit":"requests","period":"per day"},
-        {"label":"Shared budget of the research group","unit":"EUR","noFigures":true,"scope":"group"}],
+        {"title":"Quotas","entries":[
+        {"label":"Everyone","used":14.03,"limit":20,"unit":"EUR","period":"per month","scope":"global"},
+        {"label":"Everyone · mistral-5-nano","used":19,"limit":20,"unit":"EUR","period":"per month","scope":"global"},
+        {"label":"Set by you","used":1200000,"limit":5000000,"unit":"tokens","period":"per 7 days","scope":"user"},
+        {"label":"Set by you","used":120,"limit":1000,"unit":"requests","period":"per day","scope":"user"},
+        {"label":"Monthly budget of the river sediments research group · per member","used":214.5,"limit":1000,"unit":"EUR","period":"per month","scope":"group"},
+        {"label":"Your group together","unit":"requests","period":"per day","noFigures":true,"scope":"group"}],
         "link":{"label":"Details","href":"/usage"}},
         {"title":"Code runs","entries":[],"error":"Usage could not be read just now."}
         ]}
