@@ -163,7 +163,7 @@ struct ComposerView: View {
     /// "Stop and send", beside Send while a reply runs.
     private var sendMenu: some View {
         Menu {
-            Button(L("Stop and send")) { store.stopAndSend() }.disabled(!store.canSend)
+            Button(L("Stop and send")) { store.stopAndSend() }.disabled(!store.canSend || dictation.busy)
         } label: {
             Image(systemName: "chevron.down").textFont(9, .semibold).frame(width: 18, height: 26)
         }
