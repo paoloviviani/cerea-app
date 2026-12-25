@@ -69,8 +69,9 @@ extension ComputerEngine {
     private func switchAgents(_ options: ComputerCoding.Options?) {
         guard let record = connected, !record.takenOver, !signingIn, coding.switching == nil, record.unverified == false,
               options != nil || codingAgents else { return }
-        // The pairing from before the last change is the only good copy until that one is proven.
-        if record.proving != nil {
+        // The pairing from before the last change is the only good copy until that one is proven,
+        // or put back.
+        if record.proving != nil || record.switching != nil {
             problem = .agents("Your server hasn't confirmed the last change yet. Try again when this Mac is connected.")
             return changed()
         }
@@ -151,8 +152,7 @@ extension ComputerEngine {
             // server has shown whose it is.
             try PairingBackup.holdShares(directory)
         } catch {
-            restorePairing(account)
-            problem = .agents("The connection's files could not be written.")
+            if restorePairing(account) { problem = .agents("The connection's files could not be written.") }
             return await startIfWanted()
         }
         guard let client = client(for: record) else {
@@ -181,9 +181,9 @@ extension ComputerEngine {
         var failure: String?
         if case .failed(let why) = result { failure = log.redact(why) } else if !saved { failure = "The connection was not saved." }
         guard kept, failure == nil else {
-            restorePairing(account)
+            let back = restorePairing(account)
             guard mine == epoch else { return }
-            if let failure, kept { problem = .agents(failure) }
+            if back, let failure, kept { problem = .agents(failure) }
             readPairing()
             readCoding()
             return await startIfWanted()
@@ -222,18 +222,23 @@ extension ComputerEngine {
         return out
     }
 
+    static let notPutBack = ComputerState.Problem.agents("The earlier connection could not be put back.")
+
     /// Back to the pairing from before a switch that was not finished. Only files: safe at quit.
-    func restorePairing(_ account: String) {
-        guard let record = choices.accounts[account], record.switching != nil else { return }
+    /// False when it could not: the pairing on disk must not be run then.
+    @discardableResult
+    func restorePairing(_ account: String) -> Bool {
+        guard let record = choices.accounts[account], record.switching != nil else { return true }
         do {
             try PairingBackup.restore(record.directory)
         } catch {
-            // Left as it is, to be tried at the next launch.
-            problem = .agents("The earlier connection could not be put back.")
-            return
+            // Left as it is, to be tried again.
+            problem = Self.notPutBack
+            return false
         }
         choices.accounts[account]?.switching = nil
         save()
+        return true
     }
 
     // MARK: The server's word
@@ -309,8 +314,9 @@ extension ComputerEngine {
         guard mine == epoch, connected?.directory == record.directory else { return }
         browserChecked = false
         update { $0.proving = nil; $0.switching = proving; $0.askBrowser = true }
-        restorePairing(owner)
-        problem = .agents("Your server doesn't list this change for your account. The connection is as it was before.")
+        if restorePairing(owner) {
+            problem = .agents("Your server doesn't list this change for your account. The connection is as it was before.")
+        }
         readPairing()
         readCoding()
         await startIfWanted()

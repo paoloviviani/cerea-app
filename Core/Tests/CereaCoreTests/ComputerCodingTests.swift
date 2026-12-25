@@ -152,6 +152,39 @@ extension ComputerEngineTests {
         XCTAssertNil(ComputerChoices.read(support).accounts["s\nu1"]?.switching)
     }
 
+    func testAPairingThatCannotBePutBackIsNotRun() async throws {
+        try codingWorld()
+        let first = await connected(codingEnvironment())
+        let before = read(credentialsFile)
+        first.shutdown()
+        try PairingBackup.save(own)
+        var choices = ComputerChoices.read(support)
+        choices.accounts["s\nu1"]?.switching = "on"
+        try choices.write(support)
+        try write(read(dir + "/agentcreds.json"), to: credentialsFile)
+        // The copy can't be read.
+        let copy = own + "/before-switch/credentials.json"
+        try FileManager.default.removeItem(atPath: copy)
+        try FileManager.default.createDirectory(atPath: copy, withIntermediateDirectories: false)
+        let e = engine(codingEnvironment())
+        let notPutBack = ComputerState.Problem.agents("The earlier connection could not be put back.")
+        await until("said") { e.state.problem == notPutBack && !e.state.busy }
+        e.start()
+        e.addFolder(home + "/code", write: false)
+        e.enableAgents(options)
+        XCTAssertNil(e.state.coding.switching)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(alive, [])
+        XCTAssertEqual(e.state.phase, .connected(.off))
+        // Readable again: put back at the next try, and run.
+        try FileManager.default.removeItem(atPath: copy)
+        try write(before, to: copy)
+        e.start()
+        await until("online") { e.state.phase == online && !e.state.busy }
+        XCTAssertEqual(read(credentialsFile), before)
+        XCTAssertNil(e.state.problem)
+    }
+
     func testSwitchingOffKeepsTheSameComputer() async throws {
         try codingWorld()
         let e = try await switchedOn()

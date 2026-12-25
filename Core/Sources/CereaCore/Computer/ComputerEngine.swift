@@ -387,7 +387,7 @@ public final class ComputerEngine: ComputerActions {
         run = .off
         var failed = false
         // Held during a switch that was not proven: they stay for the same account.
-        if record.proving != nil {
+        if record.proving != nil || record.switching != nil {
             do { try PairingBackup.returnShares(record.directory) } catch { failed = true }
         }
         do { try setAsideCredentials(record) } catch { failed = true }
@@ -493,10 +493,13 @@ public final class ComputerEngine: ComputerActions {
         }
         // A switch the app did not finish (a crash): the pairing from before is put back.
         if record?.switching != nil {
+            poll?.cancel()
+            retire()
+            run = .off
             await orphans?.value
             await stopped()
             guard mine == epoch else { return }
-            restorePairing(owner)
+            if restorePairing(owner), problem == Self.notPutBack { problem = nil }
         }
         await endRemoved()
         guard mine == epoch else { return }
@@ -776,6 +779,12 @@ public final class ComputerEngine: ComputerActions {
             if connected != nil { run = .off }
             return
         }
+        // Half a change that could not be undone may be anybody's pairing.
+        if record.switching != nil {
+            run = .off
+            problem = Self.notPutBack
+            return changed()
+        }
         // One that gave up stays so until the user, the network or a wake asks again.
         if case .failed = run { return }
         let mine = epoch, since = stops
@@ -859,6 +868,8 @@ public final class ComputerEngine: ComputerActions {
         problem = nil
         enqueue { [weak self] in
             guard let self else { return }
+            // A pairing still to be put back is tried first.
+            if record?.switching != nil { return await check() }
             // One that gave up, or one held: tried anew.
             if case .running = run { return }
             retire()
@@ -1199,8 +1210,8 @@ public final class ComputerEngine: ComputerActions {
     /// No folder is shared before the server has listed this computer for this account, nor while
     /// it has not shown whose a pairing made again is.
     func waitsForServer() -> Bool {
-        guard connected?.unverified == true || record?.proving != nil else { return false }
-        problem = .folder(record?.proving != nil
+        guard connected?.unverified == true || record?.proving != nil || record?.switching != nil else { return false }
+        problem = .folder(record?.proving != nil || record?.switching != nil
             ? "Your server hasn't confirmed the last change yet. Try again when this Mac is connected."
             : "Your server doesn't list this computer yet. Try again when it is connected.")
         changed()
