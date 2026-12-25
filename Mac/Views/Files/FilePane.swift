@@ -1,5 +1,6 @@
 import AppKit
 import CereaCore
+import PDFKit
 import SwiftUI
 
 /// A file in the panel: one a tool made, with its versions, or one that was attached.
@@ -18,6 +19,9 @@ struct FilePane: View {
     @State private var loading = true
     @State private var tries = 0
     @State private var preview = true
+    /// Why the file is only read, once "Edit" was pressed.
+    @State private var readOnly: String? = nil
+    @State private var starting = false
 
     private var versions: MadeFile? {
         guard let made else { return nil }
@@ -45,9 +49,51 @@ struct FilePane: View {
     private var ending: String { (name as NSString).pathExtension.lowercased() }
     private var markdown: Bool { ["md", "markdown"].contains(ending) }
 
+    /// The file as the chat names it.
+    private var fullName: String { made?.name ?? attached?.name ?? "" }
+
+    /// The edit of this file, while one is made. It stays on screen when newer versions arrive.
+    @MainActor private var editing: (edit: FileEdit, marks: PDFMarks)? {
+        guard let edit = store.fileEdit, edit.target.conversation == store.transcript.chat, edit.target.name == fullName,
+              let marks = edit.content as? PDFMarks else { return nil }
+        return (edit, marks)
+    }
+
+    private var newerArrived: Bool {
+        guard let edit = editing?.edit, let versions,
+              let at = versions.versions.firstIndex(where: { $0.versionID == edit.target.versionID }) else { return false }
+        return at < versions.versions.count - 1
+    }
+
+    /// PDFs the chat keeps, at their newest version, on a server that takes new versions.
+    private var editable: Bool {
+        guard ending == "pdf", store.documentCalls, store.transcript.chat != nil, let file, file.ref != nil,
+              !file.withheld else { return false }
+        guard let versions else { return true }
+        return version?.id == versions.latest.id
+    }
+
     var body: some View {
+        if let editing {
+            PDFEditPane(store: store, edit: editing.edit, marks: editing.marks, newer: newerArrived)
+                .task(id: made.map { "\($0.latest.id)/\($0.latest.writes)" }) { await list() }
+                // Also on appearing: a kept edit may be from another branch.
+                .onChange(of: store.transcript.messages.last?.id, initial: true) { _, leaf in
+                    if let leaf { editing.edit.leaf = leaf }
+                }
+                // A saved attachment is a file of the chat once the chat lists it.
+                .onChange(of: editing.edit.listed(in: store.transcript.items)) { _, name in
+                    if let name { store.showSaved(name) }
+                }
+        } else {
+            reading
+        }
+    }
+
+    private var reading: some View {
         VStack(spacing: 0) {
             controls
+            if let readOnly { PanelNote(text: readOnly, symbol: "pencil.slash") }
             if let versions, let version, let at = versions.versions.firstIndex(where: { $0.id == version.id }),
                at < versions.versions.count - 1 {
                 PanelNote(text: L("This is an earlier version."), symbol: "clock.arrow.circlepath") {
@@ -62,6 +108,58 @@ struct FilePane: View {
         }
         .task(id: made.map { "\($0.latest.id)/\($0.latest.writes)" }) { await list() }
         .task(id: contentKey) { await fetch() }
+        .onChange(of: contentKey) { _, _ in readOnly = nil }
+    }
+
+    /// As "Edit" on the web: the newest version is read again, and a signed or encrypted file stays
+    /// read-only.
+    private func startEditing() {
+        guard !starting, let file, let ref = file.ref, let chat = store.transcript.chat,
+              let context = store.pages else { return }
+        starting = true
+        readOnly = nil
+        let name = fullName, panel = store.panel, client = context.client
+        let leaf = store.transcript.messages.last?.id ?? ref.leaf ?? ""
+        // Changes of this file that were kept come back before anything is read again.
+        if let kept = store.unsavedEdits.takeFile(conversation: chat, name: name, context: context) {
+            kept.leaf = leaf
+            store.fileEdit = kept
+            starting = false
+            return
+        }
+        Task {
+            defer { starting = false }
+            let listed = await context.attempt { try await client.file(conversation: chat, file: ref.fileID, leaf: leaf) }
+            guard case .success(let listing)? = listed else {
+                if case .failure(let problem)? = listed { readOnly = LiveMapping.words(problem) }
+                return
+            }
+            let found: FileVersion
+            switch FileEdit.editable(listing, version: ref.versionID) {
+            case .success(let version): found = version
+            case .failure(.newer): return readOnly = L("This file has a newer version, so this one opens read-only.")
+            case .failure(.gone): return readOnly = L("The chat no longer keeps this file.")
+            }
+            guard let url = await store.actions.fetch(file), let loaded = await PDFSignature.load(url),
+                  let document = PDFDocument(data: loaded.data) else { return readOnly = L("The file could not be loaded.") }
+            if document.isEncrypted { return readOnly = L("Read only: this PDF is encrypted.") }
+            if loaded.signed {
+                return readOnly = L("Read only: this PDF is digitally signed, and editing it would break the signature.")
+            }
+            if PDFMarks.isPureXFA(document) {
+                return readOnly = L("Read only: this PDF holds a kind of form that cannot be edited here.")
+            }
+            // The panel moved on meanwhile.
+            guard store.panel == panel, store.transcript.chat == chat else { return }
+            // Another file's edit is left as when the panel moves on.
+            store.endEditing(saving: true)
+            let target = FileEdit.Target(conversation: chat, fileID: ref.fileID, versionID: found.id,
+                                         contentKey: found.contentKey, name: name)
+            let edit = FileEdit(context, target: target, leaf: leaf, content: PDFMarks(document))
+            let actions = store.actions
+            edit.changed = { actions.reread() }
+            store.fileEdit = edit
+        }
     }
 
     /// Who wrote the shown version, once the server's list says it.
@@ -115,6 +213,10 @@ struct FilePane: View {
                         store.shareLink(target, subtitle: L("File, \(ending.uppercased())"))
                     }
                 }
+            }
+            if editable {
+                Button(L("Edit"), action: startEditing).controlSize(.small).padding(.leading, 4).disabled(starting)
+                    .accessibilityLabel(L("Edit \(name)"))
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 6)

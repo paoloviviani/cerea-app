@@ -216,6 +216,11 @@ final class LiveDriver {
             return taken
         }
         actions.stop = { engine.stop() }
+        actions.sendBare = { [weak self] text in
+            let taken = engine.sendBare(text)
+            self?.apply()
+            return taken
+        }
         actions.stopAndSend = { [weak self] text in
             let taken = engine.stopAndSend(text)
             self?.apply()

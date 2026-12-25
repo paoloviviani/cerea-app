@@ -48,6 +48,8 @@ struct MacActions {
 
     /// False when it was not taken: the draft stays. The attachments are in `composer`.
     var send: (String) -> Bool = { _ in true }
+    /// A message the app wrote: what the user is writing stays.
+    var sendBare: (String) -> Bool = { _ in true }
     var stop: () -> Void = {}
     /// "Stop and send": false when it was not taken.
     var stopAndSend: (String) -> Bool = { _ in false }
@@ -140,6 +142,9 @@ final class MacStore {
     var sampleWork: WorkTranscriptState?
     /// For the pictures: the message box as while speaking.
     var sampleDictating = false
+    /// Sample screens: a page that failed, and a picture of a page being marked.
+    @ObservationIgnored var sampleProblems: PageProblems?
+    @ObservationIgnored var sampleMarking = false
     /// Pictures hold the working ridge at one time, or as with Reduce Motion.
     var sampleRidge: Double?
     var sampleStill = false
@@ -155,12 +160,15 @@ final class MacStore {
         didSet {
             if panel == nil { artifactFills = false }
             panelBack.note(from: oldValue, to: panel, same: { $0.shows(sameAs: $1) })
-            // Also where the panel is taken away, as by another chat: the edit is saved.
+            // Also where the panel is taken away, as by another chat: the edit of a document is
+            // saved, that of a file is kept.
             if panel != oldValue {
                 // The dialog for a link was about what was there.
                 sharing = nil
-                endEditing(saving: true)
-                resumeEditing()
+                if !keepingEdit {
+                    endEditing(saving: true)
+                    resumeEditing()
+                }
             }
         }
     }
@@ -172,6 +180,12 @@ final class MacStore {
     var sharing: ShareRequest? = nil
     /// The edit in the panel, if one is made.
     var editor: DocumentEditor?
+    /// The changed file in the panel, if one is edited (a PDF).
+    var fileEdit: FileEdit?
+    /// The question before a changed file is left.
+    let leaving = LeaveQuestion()
+    /// The panel moves on and the edit of the file stays: the saved version of an attached file.
+    @ObservationIgnored var keepingEdit = false
     /// Edits left behind that are not saved yet.
     @ObservationIgnored let unsavedEdits = UnsavedEdits()
     /// Leaving an edit that could not be saved: the user is asked first.
@@ -183,6 +197,12 @@ final class MacStore {
     @ObservationIgnored var roomForPanel = true
     @ObservationIgnored var autoOpen = AutoOpen()
 
+    /// Before the user goes elsewhere: false when the question about a changed file is up, and
+    /// `then` runs after the answer.
+    func mayLeaveFile(_ then: @escaping @MainActor () -> Void) -> Bool {
+        MainActor.assumeIsolated { leaving.ask(fileEdit, then: then) }
+    }
+
     /// The keyboard may have been in the panel: it goes back to the message.
     @MainActor func closePage() {
         present(nil)
@@ -190,9 +210,16 @@ final class MacStore {
     }
     /// A page instead of the chat or session: all chats, a project, the tools and so on. The chat
     /// under it stays chosen and comes back with "Write a Message".
-    var page: AppPage? = nil {
-        didSet { if page != oldValue, page != nil { pageOpened() } }
+    var page: AppPage? {
+        get { shownPage }
+        set {
+            guard newValue != shownPage else { return }
+            if newValue != nil, !mayLeaveFile({ [weak self] in self?.page = newValue }) { return }
+            shownPage = newValue
+            if newValue != nil { pageOpened() }
+        }
     }
+    private var shownPage: AppPage? = nil
     @ObservationIgnored var pendingLink: URL?
     /// What the pages work with; another one for each sign-in.
     var pages: PageContext? {
@@ -394,6 +421,7 @@ final class MacStore {
     }
 
     func select(_ id: String?) {
+        if id != selection, !mayLeaveFile({ [weak self] in self?.select(id) }) { return }
         page = nil
         picked.clear()
         leaveSession()
@@ -404,6 +432,7 @@ final class MacStore {
     }
 
     func newChat() {
+        if selection != nil, !mayLeaveFile({ [weak self] in self?.newChat() }) { return }
         select(nil)
         focusComposer += 1
     }
@@ -472,6 +501,28 @@ final class MacStore {
     var canSend: Bool {
         connection == .online && (!composer.streaming || composer.canQueue) && composer.attachments.allSatisfy { $0.failed == nil && !$0.uploading }
             && (!drafts[selection].allSatisfy(\.isWhitespace) || !composer.attachments.isEmpty)
+    }
+
+    /// A request to fix a page goes where the chat takes messages, and not while a reply is written.
+    var canSendFix: Bool { connection == .online && !composer.streaming && !composer.modelGone && openHead == nil && transcript.chat != nil }
+
+    /// Sends the request as a message of its own: what is typed and attached stays.
+    func sendFix(_ problems: PageProblems) {
+        guard canSendFix, !problems.isEmpty else { return }
+        toBottom += 1
+        if !actions.sendBare(problems.fixRequest) { hint = L("The message could not be sent.") }
+    }
+
+    /// The chat takes files, and its model can look at pictures.
+    var takesPictures: Bool { composer.model?.images == true && openHead == nil && transcript.chat != nil }
+
+    /// A marked picture goes to the message box, with the words of its notes after what is typed.
+    func attachMarked(_ png: Data, name: String, notes: String?) {
+        // The server's limit for a picture.
+        guard png.count <= 9_000_000 else { return hint = L("The picture is too large to attach.") }
+        actions.attachData(png, name)
+        if let notes { drafts[selection] = ImageMarks.joined(draft: drafts[selection], notes: notes) }
+        focusComposer += 1
     }
 
     /// Files are attached; folders and links are said to be left out.

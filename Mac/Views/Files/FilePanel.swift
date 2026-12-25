@@ -47,7 +47,7 @@ struct FilePanel: View {
             if store.transcript.hasEarlier { store.actions.loadEarlier() }
         }
         .onExitCommand {
-            guard store.editor == nil else { return }
+            guard store.editor == nil, store.fileEdit == nil else { return }
             if store.artifactFills && !alone { store.artifactFills = false } else { store.closePage() }
         }
         .sheet(item: $store.sharing) { request in
@@ -55,11 +55,13 @@ struct FilePanel: View {
         }
         .confirmationDialog(L("Discard your edits?"), isPresented: $store.discardAsked) {
             Button(L("Discard"), role: .destructive) { store.discardEdits() }
-            Button(L("Copy My Text")) {
-                store.editor?.takePending()
-                guard let text = store.editor?.text else { return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
+            if store.editor != nil {
+                Button(L("Copy My Text")) {
+                    store.editor?.takePending()
+                    guard let text = store.editor?.text else { return }
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                }
             }
             Button(L("Cancel"), role: .cancel) {}
         } message: {

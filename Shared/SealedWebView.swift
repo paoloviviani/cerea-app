@@ -19,6 +19,9 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     var progressChanged: (@MainActor (Progress) -> Void)?
     /// A web link the user clicked. Nothing has been opened or loaded: the app asks.
     var linkClicked: (@MainActor (URL) -> Void)?
+    /// The errors the page raised so far.
+    private(set) var problems = PageProblems()
+    var problemsChanged: (@MainActor (PageProblems) -> Void)?
     private var first: WKNavigation?
     #if DEBUG
     /// For the end-to-end walk, which asks the page about itself.
@@ -95,6 +98,15 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         configuration.userContentController.add(view, contentWorld: links, name: PageLink.messageName)
         configuration.userContentController.addUserScript(
             WKUserScript(source: PageLink.watchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: links))
+        if policy.kind == .artifact {
+            // Errors are only counted and shown; the handler takes text, from a world of its own.
+            let errors = WKContentWorld.world(name: "CereaProblems")
+            configuration.userContentController.add(view, contentWorld: errors, name: PageProblems.messageName)
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: PageProblems.watchScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: errors))
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: PageProblems.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         guard let hosts = policy.networkHostAllowList else {
             throw SetupFailure(description: "the policy's hosts cannot be listed")
         }
@@ -374,6 +386,10 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         }
         if message.name == "mcpRoom" {
             if let bits = message.body as? Int { (webView as? PageView)?.room = McpAppScroll.Room(rawValue: bits) }
+            return
+        }
+        if message.name == PageProblems.messageName {
+            if let report = message.body as? String, problems.capture(report: report) { problemsChanged?(problems) }
             return
         }
         guard message.name == "mcp", let app, let text = message.body as? String else { return }

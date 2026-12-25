@@ -14,7 +14,10 @@ extension SealedDocuments {
     static let katex = "https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.js"
     static let highlight = "https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"
 
-    private static func script(_ address: String) -> String { "<script src=\"\(address)\"></script>" }
+    private static func script(_ address: String, shared: Bool = false) -> String {
+        // `shared`: fetched with CORS, so that the errors thrown in it are told and not muted.
+        "<script \(shared ? "crossorigin " : "")src=\"\(address)\"></script>"
+    }
 
     private static func head(_ rest: String) -> String {
         "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" + rest
@@ -29,6 +32,8 @@ extension SealedDocuments {
       pre.textContent = String(message);
       root.innerHTML = "";
       root.appendChild(pre);
+      // Raised again, so that it counts as an error of the page.
+      setTimeout(function () { throw new Error(message); }, 0);
     }
     """
 
@@ -67,7 +72,7 @@ extension SealedDocuments {
     /// One component: compiled in the page, imports taken out, its default export drawn.
     public static func react(_ source: String) -> String {
         head("""
-        \(script(tailwind))\(script(react))\(script(reactDOM))\(script(babel))
+        \(script(tailwind))\(script(react, shared: true))\(script(reactDOM, shared: true))\(script(babel))
         <style>html, body { margin: 0; min-height: 100%; background: #fff; }</style></head><body><div id="artifact-root"></div>
         <script>(function () {
         \(failure)

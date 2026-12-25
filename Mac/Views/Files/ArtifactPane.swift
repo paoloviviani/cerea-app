@@ -1,6 +1,7 @@
 import AppKit
 import CereaCore
 import SwiftUI
+import WebKit
 
 /// One artifact in the panel: its controls, then what it holds.
 struct ArtifactPane: View {
@@ -13,6 +14,18 @@ struct ArtifactPane: View {
     @State private var changes = false
     @State private var against: Int? = nil
     @State private var page = SealedPageHandle()
+    /// The errors of the page on screen.
+    @State private var problems = PageProblems()
+    /// The problems as they were when "Fix This…" was pressed: what is shown is what is sent.
+    @State private var fixing: FixRequest? = nil
+
+    private struct FixRequest: Identifiable {
+        let id = UUID()
+        let problems: PageProblems
+    }
+    /// The picture of the page that is being marked.
+    @State private var marking: PagePicture? = nil
+    @State private var capturing = false
     @AppStorage("codeWrap", store: AppDefaults.current) private var wrap = false
 
     private var version: ArtifactVersion { chosen.flatMap { artifact.version($0) } ?? artifact.latest }
@@ -77,6 +90,41 @@ struct ArtifactPane: View {
         }
     }
 
+    #if DEBUG
+    private func showSample() {
+        if let sample = store.sampleProblems { problems = sample }
+        guard store.sampleMarking, let data = Samples.picture(.systemTeal, .systemIndigo),
+              let picture = NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        marking = PagePicture(image: picture, fileName: "offsite-v1-screenshot.png", subject: "\"Offsite\" (v1)", sample: true)
+    }
+    #endif
+
+    /// A picture of the part of the page that is on screen.
+    private func annotate() {
+        let content = version.content, before = page.onScreen
+        guard !capturing, let web = page.view?.webView,
+              PageOnScreen.pictureShows(content, before: before, after: before) else {
+            store.hint = L("Could not take the picture: the preview is not ready.")
+            return
+        }
+        capturing = true
+        // Named now: a new version can arrive while the picture is taken.
+        let identifier = linked ? artifact.identifier : version.title, number = version.number, title = version.title
+        web.takeSnapshot(with: nil) { image, _ in
+            MainActor.assumeIsolated {
+                capturing = false
+                // The same view held this version before the picture was taken and after.
+                guard PageOnScreen.pictureShows(content, before: before, after: page.onScreen),
+                      let picture = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                    store.hint = L("Could not take the picture: the preview changed.")
+                    return
+                }
+                marking = PagePicture(image: picture, fileName: ImageMarks.fileName(identifier: identifier, version: number),
+                                      subject: "\"\(title)\" (v\(number))")
+            }
+        }
+    }
+
     private func shareLink() {
         guard let chat = store.transcript.chat else { return }
         let target = ShareTarget(.artifact(conversation: chat, identifier: artifact.identifier,
@@ -93,6 +141,23 @@ struct ArtifactPane: View {
                 bars
                 Divider()
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .sheet(item: $marking) { picture in
+            MarkPictureSheet(picture: picture) { result in
+                marking = nil
+                if let result { store.attachMarked(result.0, name: picture.fileName, notes: result.1) }
+            }
+        }
+        #if DEBUG
+        .onAppear { showSample() }
+        #endif
+        .onChange(of: version.number) { _, _ in problems = PageProblems() }
+        .onChange(of: version.content) { _, _ in problems = PageProblems() }
+        .sheet(item: $fixing) { request in
+            PageProblemsSheet(problems: request.problems, waiting: store.composer.streaming, can: store.canSendFix) { send in
+                fixing = nil
+                if send { store.sendFix(request.problems) }
             }
         }
     }
@@ -164,6 +229,11 @@ struct ArtifactPane: View {
                 if linked, !version.deleted, version.complete {
                     ExportMenu(store: store, artifact: artifact, version: version)
                 }
+                if presentable && version.type != .slides && store.takesPictures {
+                    Button(L("Annotate")) { annotate() }.controlSize(.small).disabled(capturing)
+                        .help(L("Take a picture of the preview, mark it up and add it to the chat"))
+                        .padding(.leading, 4)
+                }
                 if presentable {
                     PresentButton(slides: version.type == .slides) { screen in present(on: screen) }
                 }
@@ -197,6 +267,12 @@ struct ArtifactPane: View {
             PanelNote(text: L("The reply ended before this was finished."), symbol: "exclamationmark.triangle")
         }
         if !version.complete { PanelNote(text: L("Writing…"), symbol: "ellipsis") }
+        if version.complete && !version.deleted && !problems.isEmpty {
+            PanelNote(text: problems.count == 1 ? L("The page reported 1 problem.") : L("The page reported \(problems.count) problems."),
+                      symbol: "exclamationmark.triangle") {
+                Button(L("Fix This…")) { fixing = FixRequest(problems: problems) }.controlSize(.small)
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -216,7 +292,7 @@ struct ArtifactPane: View {
             case .table: TableGrid(csv: version.content)
             default:
                 SealedArtifactPane(store: store, kind: version.type, content: version.content, complete: version.complete,
-                                   handle: page)
+                                   handle: page, problems: { problems = $0 })
                     // Another version is another page; one that grows keeps its place.
                     .id(LivePreview.isLive(version.type) ? "\(version.type.rawValue)/\(version.number)"
                         : "\(version.type.rawValue)/\(version.content.hashValue)")

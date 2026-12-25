@@ -329,11 +329,43 @@ public final class DocumentEditor {
 @MainActor
 public final class UnsavedEdits {
     private var kept: [String: DocumentEditor] = [:]
+    /// Changed files that are not saved, such as PDFs with marks.
+    private var keptFiles: [String: FileEdit] = [:]
     public nonisolated init() {}
 
     private func key(_ conversation: String, _ identifier: String) -> String { conversation + "\n" + identifier }
 
-    public var hasUnsaved: Bool { kept.values.contains { $0.dirty } }
+    public var hasUnsaved: Bool { kept.values.contains { $0.dirty } || keptFiles.values.contains { $0.unsaved } }
+
+    /// A changed file that was taken off the screen without a question. It is not sent: only the
+    /// user saves a file.
+    public func keep(_ edit: FileEdit) {
+        keptFiles[key(edit.target.conversation, edit.target.name)] = edit
+    }
+
+    /// The changed files that are kept and not saved.
+    public var unsavedFiles: [FileEdit] { keptFiles.values.filter { $0.unsaved } }
+
+    /// Saves them, as the user said. True when none is left.
+    public func saveFiles() async -> Bool {
+        for (place, edit) in keptFiles {
+            let saved = await edit.save()
+            if saved || edit.chatDeleted, keptFiles[place] === edit { keptFiles[place] = nil }
+        }
+        return unsavedFiles.isEmpty
+    }
+
+    public func discardFiles() {
+        for edit in keptFiles.values { edit.discard() }
+        keptFiles = [:]
+    }
+
+    /// The kept change of this file, to go on with.
+    public func takeFile(conversation: String, name: String, context: PageContext) -> FileEdit? {
+        guard let edit = keptFiles.removeValue(forKey: key(conversation, name)) else { return nil }
+        edit.rebind(context)
+        return edit
+    }
 
     /// The chat is deleted: no save of this can ever be taken, so it is not kept.
     private func lost(_ editor: DocumentEditor) -> Bool { editor.chatDeleted }
@@ -359,6 +391,7 @@ public final class UnsavedEdits {
     /// Another sign-in of the same account: what is kept is saved with it.
     public func rebind(_ context: PageContext) {
         for editor in kept.values { editor.rebind(context) }
+        for edit in keptFiles.values { edit.rebind(context) }
     }
 
     /// The kept edit of this artifact, to go on with.
@@ -368,7 +401,7 @@ public final class UnsavedEdits {
         return editor
     }
 
-    /// True when nothing is left unsaved.
+    /// The documents. True when none is left unsaved. Changed files are only saved by `saveFiles`.
     public func saveAll() async -> Bool {
         for (place, editor) in kept {
             let saved = await editor.save()
@@ -376,12 +409,13 @@ public final class UnsavedEdits {
             kept[place] = nil
             _ = await editor.close(saving: false)
         }
-        return !hasUnsaved
+        return !kept.values.contains { $0.dirty }
     }
 
     public func discardAll() {
         let all = kept.values
         kept = [:]
+        discardFiles()
         for editor in all { Task { _ = await editor.close(saving: false) } }
     }
 }

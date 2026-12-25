@@ -28,10 +28,14 @@ public final class PageContext {
     @ObservationIgnored private var downloads: [String: Task<Void, Never>] = [:]
     /// Marks a file as from the internet.
     @ObservationIgnored var quarantine: @MainActor (URL) throws -> Void
+    /// Where a file is put for the time it is sent: in the downloads folder, which is emptied at
+    /// sign-out and at the next start.
+    @ObservationIgnored var scratch: URL
 
     init(client: CereaClient, engine: ChatEngine?) {
         self.client = client; self.engine = engine
         quarantine = engine?.env.quarantine ?? { _ in }
+        scratch = URL(fileURLWithPath: engine?.env.downloads ?? NSTemporaryDirectory())
     }
 
     /// For a file saved where the user chose: marked as from the internet before it takes its name.

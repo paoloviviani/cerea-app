@@ -93,6 +93,15 @@ private struct MainWindow: View {
                 }
             }
         }
+        // The buttons answer it; Escape is "Cancel".
+        .confirmationDialog(L("A PDF has changes that are not saved."),
+                            isPresented: Binding(get: { store.leaving.asking }, set: { _ in })) {
+            Button(L("Save")) { store.leaving.save() }
+            Button(L("Discard"), role: .destructive) { store.leaving.discard() }
+            Button(L("Cancel"), role: .cancel) { store.leaving.cancel() }
+        } message: {
+            Text(L("Save them as a new version of the file?"))
+        }
         .confirmationDialog(L("Delete this chat?"),
                             isPresented: Binding(get: { store.confirmingDelete != nil },
                                                  set: { if !$0 { store.confirmingDelete = nil } }),

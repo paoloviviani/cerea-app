@@ -39,6 +39,7 @@ extension MacStore {
 
     /// The window shows this session.
     func openSession(_ ref: AgentRef) {
+        if !mayLeaveFile({ [weak self] in self?.openSession(ref) }) { return }
         page = nil
         editing = nil
         hint = nil
@@ -58,6 +59,7 @@ extension MacStore {
     }
 
     func follow(_ ref: AgentRef) {
+        if !mayLeaveFile({ [weak self] in self?.follow(ref) }) { return }
         page = nil
         panel = nil
         agentsDo { $0.open(ref, in: .beside) }
@@ -154,6 +156,7 @@ extension MacStore {
 
     func toggleChanges() {
         guard let open = openHead, !open.readOnly else { return }
+        if !mayLeaveFile({ [weak self] in self?.toggleChanges() }) { return }
         // Under a page they are there and not seen: closing it shows them.
         let covered = panel != nil
         panel = nil
