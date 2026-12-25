@@ -5,6 +5,9 @@
 //     node --experimental-strip-types --no-warnings run.mjs [--agent] /path/to/cerea-app [swift test filter]
 //
 // With --agent the test user also has a confirmed computer that runs coding agents (agent.mjs).
+// With --parity a connector server runs too (the checkout's tests/mock-mcp.ts), and a document service:
+// the checkout's real one when CEREA_DOCUMENTS_PYTHON names a Python that has it installed, else its
+// stand-in (tests/mock-documents.ts), whose files are not real Office files.
 //
 // The app under test sits behind a small TCP proxy, so that a test can cut every open connection.
 // A second server runs behind a TLS proxy with a self-signed certificate, which `swap` replaces.
@@ -21,14 +24,16 @@ import { randomUUID } from "node:crypto";
 import { MongoClient, ObjectId } from "mongodb";
 import { chromium } from "playwright/test";
 import config from "./playwright.config.ts";
-import { E2E_MONGO_URL, MOCK_OPENAI_ORIGIN } from "./tests/fixtures.ts";
+import { E2E_MONGO_URL, MOCK_MCP_URL, MOCK_OPENAI_ORIGIN } from "./tests/fixtures.ts";
 import { startMockOidc } from "./tests/mock-oidc.ts";
 
 import { AGENT_MODEL, startAgentComputer } from "./agent.mjs";
 
 const args = process.argv.slice(2);
 const withAgent = args.includes("--agent");
-const [appRepo, filter = "APIReal"] = args.filter((arg) => arg !== "--agent");
+const withParity = args.includes("--parity");
+const [appRepo, filter = "APIReal"] = args.filter((arg) => !["--agent", "--parity"].includes(arg));
+const documentsPython = process.env.CEREA_DOCUMENTS_PYTHON;
 if (!appRepo) throw new Error("say where the cerea-app checkout is");
 
 const APP_PORT = 5322;
@@ -410,6 +415,26 @@ try {
 	}
 	start(process.execPath, [...node, "tests/mock-openai.ts"]);
 	await until(`${MOCK_OPENAI_ORIGIN}/__control/health`);
+	if (withParity) {
+		if (documentsPython) {
+			const at = new URL(env.CHAT_DOCUMENTS_URL);
+			start(documentsPython, ["-m", "cerea_documents"], {
+				...process.env,
+				CEREA_DOCUMENTS_HOST: at.hostname, CEREA_DOCUMENTS_PORT: at.port,
+				CEREA_DOCUMENTS_SECRET: env.CHAT_DOCUMENTS_SECRET, CEREA_DOCUMENTS_LOG_LEVEL: "WARNING",
+			});
+		} else {
+			start(process.execPath, [...node, "tests/mock-documents.ts"]);
+		}
+		start(process.execPath, [...node, "tests/mock-mcp.ts"]);
+		await until(new URL("/health", MOCK_MCP_URL).href);
+		// The documents service answers only with the secret; any answer means it listens.
+		const end = Date.now() + 60_000;
+		while (!(await fetch(env.CHAT_DOCUMENTS_URL).then(() => true, () => false))) {
+			if (Date.now() > end) throw new Error("no document service: " + output.join("").slice(-2000));
+			await new Promise((r) => setTimeout(r, 200));
+		}
+	}
 	oidc = await startMockOidc(0, { browser: { sub: "core-1", name: "Core Tester", email: "core@example.org" } });
 	const database = `api-real-${Date.now()}`;
 	// The port the database took: another one when the usual port is still busy.
@@ -482,6 +507,7 @@ try {
 				...process.env,
 				CEREA_API_SERVER: origin,
 				CEREA_API_CONTROL: "http://127.0.0.1:5323",
+				...(withParity ? { CEREA_API_DOCUMENTS: documentsPython ? "real" : "stand-in", CEREA_API_MCP: MOCK_MCP_URL } : {}),
 				CEREA_SIGNIN_BROWSER: new URL("./drive.mjs", import.meta.url).pathname,
 				...(computer
 					? {
