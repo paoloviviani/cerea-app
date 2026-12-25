@@ -34,6 +34,25 @@ public enum WorkingRidge {
         return Frame(columns: columns, opacity: 0)
     }
 
+    /// Where in a round the frame becomes another one: the drawing's steps, the whole ridge, the
+    /// fade's steps and the gap.
+    private static let changes: [Double] = {
+        var times: [Double] = []
+        for step in 0..<24 { times.append(Double(step) / 24.0 * 0.5 * period) }
+        times.append(0.5 * period)
+        for step in 1..<24 { times.append((0.65 + Double(step) / 24.0 * 0.15) * period) }
+        times.append(0.8 * period)
+        return times
+    }()
+
+    /// The first time after `seconds` when `frame` answers something else: nothing is to be drawn
+    /// before it.
+    public static func change(after seconds: Double) -> Double {
+        let time = max(0, seconds)
+        let round = (time / period).rounded(.down) * period
+        return round + (changes.first { $0 > time - round + 1e-6 } ?? period)
+    }
+
     /// A part of a reply, as far as the ridge cares.
     public enum Part: Equatable, Sendable {
         case reasoning(running: Bool)

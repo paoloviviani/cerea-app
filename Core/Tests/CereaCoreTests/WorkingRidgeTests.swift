@@ -34,6 +34,21 @@ final class WorkingRidgeTests: XCTestCase {
         XCTAssertEqual(frame(2.5), frame(0.5))
     }
 
+    /// The view draws only at these times: the frame must not change between them.
+    func testTheFrameChangesOnlyWhereItSaysItDoes() {
+        var time = 0.0, changes = 0
+        while time < 2 * WorkingRidge.period {
+            let next = WorkingRidge.change(after: time + 0.001)
+            XCTAssertGreaterThan(next, time)
+            let shown = WorkingRidge.frame(at: time + 0.001)
+            XCTAssertEqual(WorkingRidge.frame(at: next - 0.0005), shown, "between \(time) and \(next)")
+            time = next
+            changes += 1
+        }
+        // 24 columns, the whole ridge, 23 steps of fading and the gap, in each of two rounds.
+        XCTAssertEqual(changes, 2 * 49)
+    }
+
     func testWhereItStands() {
         XCTAssertTrue(WorkingRidge.trails([]))
         XCTAssertTrue(WorkingRidge.trails([.other]))
