@@ -31,6 +31,10 @@ public struct AgentComputer: Identifiable, Equatable, Sendable {
     public var cloud = false
     /// How galopin is kept running there, when it says.
     public var runMode: String?
+    /// The computer's galopin, when the server says.
+    public var galopin: GalopinInfo?
+    /// Tells this Mac's own computer apart.
+    public var machineID: String?
     /// Set when only its sign-in ran out: the command that renews it, run on that computer.
     public var signInCommand: String?
     public var folders: [AgentFolder] = []

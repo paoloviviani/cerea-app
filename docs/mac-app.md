@@ -94,6 +94,11 @@ state, so the same transcript, cards and composer draw both. `LiveDriver.startAg
 - A sub-agent's card opens the session with the card's id on the same computer.
 - Agent sessions that are absent (`hidden`) show nothing anywhere.
 
+A computer whose galopin is older than the server asks for says so under its name (`Code/GalopinUpgrade.swift`,
+`Views/Code/GalopinUpgradeViews.swift`). Where the server can do it, the sheet upgrades it and follows the upgrade
+(the computers are read every few seconds while one runs); else it shows what to do on that computer. The galopin
+inside this app is told apart by the computer's `machineId` and only says that it comes with the app.
+
 ## This computer
 Settings, "This Computer" connects the Mac so that chats can use its shared folders and connectors, and can
 switch coding agents on for it (docs/this-computer.md). The screen

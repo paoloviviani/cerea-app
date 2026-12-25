@@ -739,6 +739,7 @@ private struct ComputersSection: View {
         .help(computer.cloud ? L("A cloud environment. Right-click to start or stop it.") : computer.name)
         .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
         .contextMenu { ComputerMenu(store: store, computer: computer) }
+        GalopinLine(store: store, computer: computer)
         if open {
             if computer.status == .unconfirmed {
                 quiet(L("Confirm this computer in the web interface first."), button: L("Open on the Web")) {

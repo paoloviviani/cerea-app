@@ -16,6 +16,8 @@ public final class PageContext {
     public internal(set) var webPages = Me.WebPages()
     /// The step after 0.97.0: projects, knowledge, tools and the rest have calls of their own from it on.
     public internal(set) var revision = 0
+    /// The Cerea version (`GET /me`).
+    public internal(set) var version: String?
     /// Raised when chats were changed, here or elsewhere: a page that lists them reads again.
     public internal(set) var chatsRevision = 0
     /// Raised when a schedule ran.

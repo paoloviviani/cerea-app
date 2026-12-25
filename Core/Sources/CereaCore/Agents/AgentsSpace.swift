@@ -55,6 +55,8 @@ final class ComputerTree {
 @MainActor
 final class AgentsSpace {
     var client: CereaClient
+    /// Waits to read the computers again while an upgrade runs.
+    var upgradeWait: Task<Void, Never>?
     var key: String
     unowned let engine: AgentsEngine
     /// Kept here: a task can outlive the engine by a moment.
@@ -260,6 +262,8 @@ final class AgentsSpace {
 
     func cancelReads() {
         machineReads.cancel()
+        upgradeWait?.cancel()
+        upgradeWait = nil
         linkReads.cancel()
         for reads in askReads.values { reads.cancel() }
         for tree in trees.values { tree.reads.cancel() }
@@ -340,6 +344,7 @@ final class AgentsSpace {
                 }
                 // Read since it was asked for: the sign-in there is now will do.
                 if lapsed, lapse == lapses { signedInAgain() }
+                followUpgrades()
             case .failure(let error):
                 switch (error as? APIError)?.code.known {
                 case .forbidden?, .not_found?:
@@ -352,6 +357,18 @@ final class AgentsSpace {
             }
             changed()
             return true
+        }
+    }
+
+    /// An upgrade's end comes with no event of its own: the computers are read while one runs.
+    private func followUpgrades() {
+        guard upgradeWait == nil, machines.contains(where: { $0.galopin?.info.run?.state == .running }) else { return }
+        let pacing = pacing
+        upgradeWait = Task { @MainActor [weak self] in
+            try? await pacing.sleep(5)
+            if Task.isCancelled { return }
+            self?.upgradeWait = nil
+            self?.refreshMachines()
         }
     }
 
@@ -775,6 +792,8 @@ final class AgentsSpace {
                 ? "desktop_app" : detail?.runMode
             if machine.enrollAgain == nil, detail?.credential == "expired" { computer.signInCommand = "galopin auth login" }
             computer.failed = tree?.failed ?? false
+            computer.galopin = machine.galopin?.info
+            computer.machineID = machine.machineId
             return computer
         }
         out.sessions = rows()

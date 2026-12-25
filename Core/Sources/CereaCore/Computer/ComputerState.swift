@@ -100,6 +100,8 @@ public struct ComputerState: Equatable, Sendable {
     public var phase: Phase = .checking
     /// The name the server shows for this computer.
     public var name = ""
+    /// The id of this Mac's computer, once the server lists it.
+    public var machineID: String? = nil
     public var folders: [Folder] = []
     /// The list is empty because the folders are set aside until the server has confirmed a change.
     public var foldersHeld = false

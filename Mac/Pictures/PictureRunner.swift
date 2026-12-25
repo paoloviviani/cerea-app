@@ -41,6 +41,18 @@ enum PictureRunner {
         store.agents = SampleAgents.agents
     }
 
+    /// The sidebar's first computer with this galopin, and its sheet when `sheet`.
+    private static func galopin(_ info: GalopinInfo, sheet: Bool, thisMac: Bool = false) -> (MacStore) -> Void {
+        { store in
+            agents(store); store.select("markdown"); store.computersOpen = true
+            guard !store.agents.computers.isEmpty else { return }
+            store.agents.computers[0].galopin = info
+            store.agents.computers[0].machineID = "m-sample"
+            store.computer.machineID = thisMac ? "m-sample" : nil
+            if sheet { store.code.sheet = .upgrade(computer: store.agents.computers[0].id) }
+        }
+    }
+
     static func session(_ ref: AgentRef, _ then: @escaping (MacStore) -> Void = { _ in }) -> (MacStore) -> Void {
         { store in
             agents(store)
@@ -54,6 +66,15 @@ enum PictureRunner {
         Shot(name: "70-computers") { store in
             agents(store); store.select("markdown"); store.computersOpen = true
         },
+        Shot(name: "353-galopin-outdated", prepare: galopin(
+            GalopinInfo(version: "0.90.0", outdated: true, possible: true, how: "button"), sheet: false)),
+        Shot(name: "354-galopin-upgrade", settle: 1.4, sheet: true, prepare: galopin(
+            GalopinInfo(version: "0.90.0", outdated: true, possible: true, how: "button"), sheet: true)),
+        Shot(name: "355-galopin-failed", both: false, settle: 1.4, sheet: true, prepare: galopin(
+            GalopinInfo(version: "0.90.0", outdated: true, how: "foreground",
+                        run: .init(state: .failed, target: "0.100.0")), sheet: true)),
+        Shot(name: "356-galopin-this-mac", both: false, settle: 1.4, sheet: true, prepare: galopin(
+            GalopinInfo(version: "0.90.0", outdated: true, how: "desktop_app"), sheet: true, thisMac: true)),
         Shot(name: "71-session-working", prepare: session(SampleAgents.working)),
         Shot(name: "71-session-plan-open", both: false, prepare: session(SampleAgents.working) { store in
             store.folds["/" + SampleAgents.session(SampleAgents.working).draftKey + "/plan", otherwise: false] = true
