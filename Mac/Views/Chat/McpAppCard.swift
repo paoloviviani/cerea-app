@@ -1,3 +1,4 @@
+import AppKit
 import CereaCore
 import SwiftUI
 
@@ -241,9 +242,9 @@ private struct McpAppBody: View {
 
     @ViewBuilder private var closed: some View {
         switch session.closedBy {
-        case .flooding:
+        case .flooding?:
             note(L("The view sent too much and was closed."))
-        case .stopping:
+        case .stopping?:
             VStack(spacing: 0) {
                 note(L("The view stopped working."))
                 Button(L("Reload View")) { session.reload() }.buttonStyle(AppButtonStyle())
