@@ -10,12 +10,14 @@ struct TranscriptView: View {
 
     @State private var offersJump = false
     @State private var jumps = 0
-    /// The first message when earlier ones were asked for: the view stays with it.
-    @State private var anchor: String?
     @State private var holds = 0
+    @State private var scroller = TranscriptScroller()
     @Environment(\.textScale) private var scale
 
     private static let end = "end"
+    private static let top: CGFloat = 20
+    /// The row above the first message, while there are older ones.
+    private static let earlierHeight: CGFloat = 32
 
     private var session: SessionState? { place.flatMap { store.session(in: $0) } }
     private var state: TranscriptState {
@@ -60,10 +62,11 @@ struct TranscriptView: View {
                     }
                 }
                 .frame(maxWidth: Metrics.column)
-                .padding(.horizontal, gutter).padding(.top, 20).padding(.bottom, 12)
+                .padding(.horizontal, gutter).padding(.top, Self.top).padding(.bottom, 12)
                 .frame(maxWidth: .infinity)
-                .background(ScrollFollower(jump: jumps + sent, live: live, stamp: stamp,
-                                           hold: holds, onResized: { proxy.scrollTo(Self.end, anchor: .bottom) }) { offersJump = $0 })
+                .background(ScrollFollower(jump: jumps + sent, live: live, stamp: stamp, hold: holds,
+                                           earlier: asksEarlier, onNearTop: { loadEarlier() }, scroller: scroller,
+                                           onResized: { proxy.scrollTo(Self.end, anchor: .bottom) }) { offersJump = $0 })
             }
             .onChange(of: target, initial: true) { _, found in
                 guard let found else { return }
@@ -74,12 +77,9 @@ struct TranscriptView: View {
                 }
                 store.scrollTarget = nil
             }
-            .onChange(of: state.messages.first?.id) { _, first in
-                guard let kept = anchor, first != kept else { return }
-                anchor = nil
-                proxy.scrollTo(kept, anchor: .top)
-                // Rows above are measured as they come into view: once more after that.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { proxy.scrollTo(kept, anchor: .top) }
+            .onChange(of: state.messages.first?.id) { old, _ in
+                guard let old, state.messages.firstIndex(where: { $0.id == old }) ?? 0 > 0 else { return }
+                keep(old, proxy)
             }
         }
         .overlay(alignment: .bottom) {
@@ -113,23 +113,49 @@ struct TranscriptView: View {
         Color.clear.frame(height: 1).id(Self.end)
     }
 
-    private var earlier: some View {
-        VStack(spacing: 4) {
-            if state.earlierFailed {
-                Text(L("Earlier messages couldn't be loaded.")).textFont(12).foregroundStyle(Color.danger)
-            }
-            if state.loadingEarlier {
-                ProgressView().controlSize(.small).accessibilityLabel(L("Loading earlier messages…"))
-            } else {
-                Button(state.earlierFailed ? L("Try Again") : L("Show Earlier Messages")) {
-                    anchor = state.messages.first?.id
-                    holds += 1
-                    if place == nil { store.actions.loadEarlier() }
-                    else if let ref = session?.ref { store.agentsActions?.loadEarlier(ref) }
-                }
-                .buttonStyle(AppButtonStyle())
+    /// Older messages are asked for when the user is near the top; nil while they can't be.
+    private var asksEarlier: String? {
+        guard state.hasEarlier, !state.loadingEarlier, !state.earlierFailed else { return nil }
+        return state.messages.first?.id
+    }
+
+    private func loadEarlier() {
+        if place == nil { store.actions.loadEarlier() }
+        else if let ref = session?.ref { store.agentsActions?.loadEarlier(ref) }
+    }
+
+    /// Older messages were put above `first`: what was on screen stays there. A view that follows
+    /// the end stays at the end.
+    private func keep(_ first: String, _ proxy: ScrollViewProxy) {
+        guard let view = scroller.view, !view.following, let offset = view.offset else { return }
+        let stood = Double(Self.top + Self.earlierHeight)
+        let place = {
+            proxy.scrollTo(first, anchor: .top)
+            DispatchQueue.main.async {
+                if let moved = view.offset { view.keep(at: EarlierMessages.kept(moved: moved, first: stood, offset: offset)) }
             }
         }
-        .frame(maxWidth: .infinity)
+        place()
+        // Rows above are measured as they come into view: once more, unless the user has moved.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            if !view.userMoves { place() }
+        }
+    }
+
+    /// Loading by itself; only a failed load asks the user.
+    @ViewBuilder private var earlier: some View {
+        if state.earlierFailed && !state.loadingEarlier {
+            HStack(spacing: 8) {
+                Text(L("Earlier messages couldn't be loaded.")).textFont(12).foregroundStyle(Color.danger)
+                Button(L("Try Again")) { loadEarlier() }.buttonStyle(AppButtonStyle())
+            }
+            .frame(maxWidth: .infinity, minHeight: Self.earlierHeight)
+        } else {
+            ProgressView().controlSize(.small)
+                .opacity(state.loadingEarlier ? 1 : 0)
+                .accessibilityLabel(L("Loading earlier messages…"))
+                .accessibilityHidden(!state.loadingEarlier)
+                .frame(maxWidth: .infinity, minHeight: Self.earlierHeight)
+        }
     }
 }
