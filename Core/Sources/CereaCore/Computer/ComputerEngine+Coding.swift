@@ -8,8 +8,23 @@ extension ComputerEngine {
         var out = coding
         out.changeable = connected.map { !$0.takenOver } ?? false
         out.shimDirectory = shimsDirectory
+        out.signInFirst = browserCheck
         out.confirmationURL = account.map { $0.client.session.server.appendingPathComponent("code") }
         return out
+    }
+
+    /// The account the browser must be signed in to before the pairing is made again: the last
+    /// attempt was not this account's, and one signed in there may need no confirmation again.
+    var browserCheck: String? {
+        guard record?.askBrowser == true, !browserChecked else { return nil }
+        return accountName.isEmpty ? "the account you use here" : accountName
+    }
+
+    public func confirmBrowserSignIn() {
+        guard record?.askBrowser == true else { return }
+        browserChecked = true
+        problem = nil
+        changed()
     }
 
     var shimsDirectory: String { env.supportDirectory + "/shims/galopin-shims" }
@@ -30,7 +45,11 @@ extension ComputerEngine {
         guard let record = connected else { return }
         let fallback = coding.engines.first { $0.installed }?.id ?? "opencode"
         coding.options = AgentPolicy.options(directory: record.directory, fallbackEngine: fallback)
-        if !codingAgents { coding.confirmation = .unknown }
+        if !codingAgents {
+            coding.confirmation = .unknown
+            // Left when the app quit between a confirmed switch off and their removal.
+            if record.proving == nil, record.switching == nil { removeToolDefaultsLater(of: record) }
+        }
     }
 
     // MARK: Switching
@@ -54,8 +73,9 @@ extension ComputerEngine {
     private func switchAgents(_ options: ComputerCoding.Options?) {
         guard let record = connected, !record.takenOver, !signingIn, coding.switching == nil, record.unverified == false,
               options != nil || codingAgents else { return }
-        // The pairing from before the last change is the only good copy until that one is proven.
-        if record.proving != nil {
+        // The pairing from before the last change is the only good copy until that one is proven,
+        // or put back.
+        if record.proving != nil || record.switching != nil {
             problem = .agents("Your server hasn't confirmed the last change yet. Try again when this Mac is connected.")
             return changed()
         }
@@ -64,6 +84,12 @@ extension ComputerEngine {
             problem = .agents("An engine is being installed. Turn coding agents on when it is done.")
             return changed()
         }
+        if let name = browserCheck {
+            problem = .agents("Sign in to Cerea in your browser as \(name) first.")
+            return changed()
+        }
+        // Said once for one attempt.
+        browserChecked = false
         problem = nil
         coding.switching = options.map { .installing(engine: $0.engine, line: "") } ?? .finishing
         let asked = cancels
@@ -125,16 +151,12 @@ extension ComputerEngine {
             try PairingBackup.save(directory)
             choices.accounts[account]?.switching = options == nil ? "off" : "on"
             try choices.write(env.supportDirectory)
-            if let options {
-                try AgentPolicy.align(directory: directory, with: options)
-            } else {
-                // The browser may sign in as someone else: the new pairing shares no folder until
-                // the server has shown whose it is.
-                try PairingBackup.holdShares(directory)
-            }
+            if let options { try AgentPolicy.align(directory: directory, with: options) }
+            // The browser may sign in as someone else: the new pairing shares no folder until the
+            // server has shown whose it is.
+            try PairingBackup.holdShares(directory)
         } catch {
-            restorePairing(account)
-            problem = .agents("The connection's files could not be written.")
+            if restorePairing(account) { problem = .agents("The connection's files could not be written.") }
             return await startIfWanted()
         }
         guard let client = client(for: record) else {
@@ -163,9 +185,9 @@ extension ComputerEngine {
         var failure: String?
         if case .failed(let why) = result { failure = log.redact(why) } else if !saved { failure = "The connection was not saved." }
         guard kept, failure == nil else {
-            restorePairing(account)
+            let back = restorePairing(account)
             guard mine == epoch else { return }
-            if let failure, kept { problem = .agents(failure) }
+            if back, let failure, kept { problem = .agents(failure) }
             readPairing()
             readCoding()
             return await startIfWanted()
@@ -204,18 +226,23 @@ extension ComputerEngine {
         return out
     }
 
+    static let notPutBack = ComputerState.Problem.agents("The earlier connection could not be put back.")
+
     /// Back to the pairing from before a switch that was not finished. Only files: safe at quit.
-    func restorePairing(_ account: String) {
-        guard let record = choices.accounts[account], record.switching != nil else { return }
+    /// False when it could not: the pairing on disk must not be run then.
+    @discardableResult
+    func restorePairing(_ account: String) -> Bool {
+        guard let record = choices.accounts[account], record.switching != nil else { return true }
         do {
             try PairingBackup.restore(record.directory)
         } catch {
-            // Left as it is, to be tried at the next launch.
-            problem = .agents("The earlier connection could not be put back.")
-            return
+            // Left as it is, to be tried again.
+            problem = Self.notPutBack
+            return false
         }
         choices.accounts[account]?.switching = nil
         save()
+        return true
     }
 
     // MARK: The server's word
@@ -253,16 +280,17 @@ extension ComputerEngine {
             coding.confirmation = row?.agents?.switchable == true ? .switchedOff : .unknown
         }
         guard let proving = self.record?.proving else { return }
-        let shown = proving == "on"
-            ? row != nil && (row?.pending == true || row?.agents?.used == true || row?.agents?.switchable == true)
-            : row != nil && row?.agents?.used != true && row?.online == true
+        // Online: an old row of the right account, offline, says nothing about the new pairing.
+        let shown = row?.online == true && (proving == "on"
+            ? row?.pending == true || row?.agents?.used == true || row?.agents?.switchable == true
+            : row?.agents?.used != true)
         if shown {
             // Kept as not proven while the folders can't be put back: tried at the next look.
             do { try PairingBackup.returnShares(record.directory) } catch {
                 problem = .agents("The shared folders could not be put back.")
                 return
             }
-            update { $0.proving = nil }
+            update { $0.proving = nil; $0.askBrowser = false }
             PairingBackup.discard(record.directory)
             unprovenSince = nil
             if proving == "off" {
@@ -288,9 +316,11 @@ extension ComputerEngine {
         run = .off
         await stopped()
         guard mine == epoch, connected?.directory == record.directory else { return }
-        update { $0.proving = nil; $0.switching = proving }
-        restorePairing(owner)
-        problem = .agents("Your server doesn't list this change for your account. The connection is as it was before.")
+        browserChecked = false
+        update { $0.proving = nil; $0.switching = proving; $0.askBrowser = true }
+        if restorePairing(owner) {
+            problem = .agents("Your server doesn't list this change for your account. The connection is as it was before.")
+        }
         readPairing()
         readCoding()
         await startIfWanted()

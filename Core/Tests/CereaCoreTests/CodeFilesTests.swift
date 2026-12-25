@@ -58,6 +58,23 @@ final class CodeFilesTests: CodeModelCase {
         XCTAssertFalse(files.unsaved)
     }
 
+    func testTypedWordsThrownAwayAreNeverSentWithAnotherSignIn() async {
+        server.on("GET /workspaces/files/content", text("one", revision: "r1"))
+        server.on("PUT /workspaces/files/content", saved("r2"))
+        let files = model()
+        await files.open("a.txt")
+        files.type("a.txt", "two")
+        context.close()
+        // Another account signs in: the app throws the words away before anything is rebound.
+        files.discardAll()
+        XCTAssertFalse(files.unsaved)
+        XCTAssertNil(files.currentFile?.draft)
+        files.rebind(PageContext(client: context.client, engine: nil))
+        let saved = await files.saveAll()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(server.calls("PUT /workspaces/files/content").count, 0)
+    }
+
     func testAChangedFileIsNotOverwrittenWithoutTheUsersWord() async {
         server.on("GET /workspaces/files/content", text("one", revision: "r1"), text("theirs", revision: "r9"))
         server.on("PUT /workspaces/files/content", Scripted.problem(409, "file_changed"), saved("r10"))
@@ -234,17 +251,24 @@ final class CodeFilesTests: CodeModelCase {
         try Data("old".utf8).write(to: to)
         try Data("mine".utf8).write(to: beside)
         var marked: [URL] = []
-        context.quarantine = { marked.append($0) }
+        context.quarantine = {
+            // Before it takes its name: the file of before is still there.
+            XCTAssertEqual(try? String(contentsOf: to, encoding: .utf8), "old")
+            marked.append($0)
+        }
         let entry = CodeFileEntry(name: "out.txt", path: "out.txt", type: "file")
         let problem = await model().download(entry, to: to)
         XCTAssertNil(problem)
-        XCTAssertEqual(marked, [to])
+        XCTAssertEqual(marked.count, 1)
+        XCTAssertTrue(marked[0].lastPathComponent.hasSuffix(".part"))
         XCTAssertEqual(try String(contentsOf: to, encoding: .utf8), "new")
         XCTAssertEqual(try String(contentsOf: beside, encoding: .utf8), "mine")
+        try Data("older".utf8).write(to: to)
         context.quarantine = { _ in throw CocoaError(.fileWriteUnknown) }
         let refused = await model().download(entry, to: to)
         XCTAssertNotNil(refused)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: to.path))
+        XCTAssertEqual(try String(contentsOf: to, encoding: .utf8), "older", "the user's file stays")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir).filter { $0.hasPrefix(".cerea-") }, [])
     }
 
     func testSearchSaysWhatItFound() async {

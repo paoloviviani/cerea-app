@@ -85,6 +85,9 @@ public struct ComputerCoding: Equatable, Sendable {
     /// The connection was made by this app, so it can be made again with or without coding agents.
     public var changeable = false
     public var switching: Switching?
+    /// Set: before coding agents are switched again, the user confirms that the browser is signed
+    /// in to this account.
+    public var signInFirst: String?
     public var confirmation = Confirmation.unknown
     /// The form's starting values: what was chosen before, or the usual ones.
     public var options = Options()

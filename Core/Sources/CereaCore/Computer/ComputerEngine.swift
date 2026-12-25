@@ -53,6 +53,10 @@ public final class ComputerEngine: ComputerActions {
     var listed: [Connector] = []
     var codingAgents = false
     var coding = ComputerCoding()
+    /// How the account is called in words for the user.
+    var accountName = ""
+    /// The user said the browser is signed in to this account.
+    var browserChecked = false
     /// The engine install under way, apart from the connection so that it can be stopped alone.
     var engineInstall: GalopinClient?
     /// Since when galopin has run a pairing made again that the server does not show yet.
@@ -122,6 +126,9 @@ public final class ComputerEngine: ComputerActions {
         out.phase = phase
         out.name = computer?.name ?? ""
         out.folders = folders
+        out.foldersHeld = folders.isEmpty && record.map {
+            ($0.proving != nil || $0.switching != nil) && PairingBackup.holdsShares($0.directory)
+        } == true
         out.foldersOn = files?.enabled ?? false
         out.connectors = listed.map { item in
             let status: ComputerState.Connector.Status
@@ -213,7 +220,7 @@ public final class ComputerEngine: ComputerActions {
         epoch += 1
         retire()
         endInstall(); engineInstall = nil
-        coding = ComputerCoding(); unprovenSince = nil; leftovers = nil
+        coding = ComputerCoding(); accountName = ""; browserChecked = false; unprovenSince = nil; leftovers = nil
         tail = nil
         refreshQueued = false
         serverRead?.cancel(); serverRead = nil
@@ -383,7 +390,7 @@ public final class ComputerEngine: ComputerActions {
         run = .off
         var failed = false
         // Held during a switch that was not proven: they stay for the same account.
-        if record.proving != nil {
+        if record.proving != nil || record.switching != nil {
             do { try PairingBackup.returnShares(record.directory) } catch { failed = true }
         }
         do { try setAsideCredentials(record) } catch { failed = true }
@@ -465,6 +472,7 @@ public final class ComputerEngine: ComputerActions {
             guard mine == epoch else { return }
             allowed = discovery.revision >= Self.revision && me.features["localConnectors"] == true
             coding.allowed = me.features["agents"] == true
+            accountName = me.user.flatMap { $0.email ?? $0.username ?? $0.name } ?? ""
             if owner.isEmpty {
                 // As `ChatEngine` makes the key, for when it does not have one yet.
                 let user = me.user.flatMap { $0.id ?? $0.username ?? $0.email } ?? ""
@@ -488,10 +496,13 @@ public final class ComputerEngine: ComputerActions {
         }
         // A switch the app did not finish (a crash): the pairing from before is put back.
         if record?.switching != nil {
+            poll?.cancel()
+            retire()
+            run = .off
             await orphans?.value
             await stopped()
             guard mine == epoch else { return }
-            restorePairing(owner)
+            if restorePairing(owner), problem == Self.notPutBack { problem = nil }
         }
         await endRemoved()
         guard mine == epoch else { return }
@@ -771,6 +782,12 @@ public final class ComputerEngine: ComputerActions {
             if connected != nil { run = .off }
             return
         }
+        // Half a change that could not be undone may be anybody's pairing.
+        if record.switching != nil {
+            run = .off
+            problem = Self.notPutBack
+            return changed()
+        }
         // One that gave up stays so until the user, the network or a wake asks again.
         if case .failed = run { return }
         let mine = epoch, since = stops
@@ -854,6 +871,8 @@ public final class ComputerEngine: ComputerActions {
         problem = nil
         enqueue { [weak self] in
             guard let self else { return }
+            // A pairing still to be put back is tried first.
+            if record?.switching != nil { return await check() }
             // One that gave up, or one held: tried anew.
             if case .running = run { return }
             retire()
@@ -896,6 +915,14 @@ public final class ComputerEngine: ComputerActions {
         await stopped()
         guard mine == epoch, asked.cancels == cancels else { return }
         setAsideUnrecorded()
+        // Folders held for a change that was never confirmed come back: the record that says so is
+        // about to be replaced. Kept as it is when they can't be.
+        if let old = record, old.proving != nil || old.switching != nil {
+            do { try PairingBackup.returnShares(old.directory) } catch {
+                problem = .other
+                return
+            }
+        }
         let directory = ownDirectory
         // A pairing made for another sign-in provider would refuse every enrolment.
         let old = directory + "/credentials.json"
@@ -1186,8 +1213,8 @@ public final class ComputerEngine: ComputerActions {
     /// No folder is shared before the server has listed this computer for this account, nor while
     /// it has not shown whose a pairing made again is.
     func waitsForServer() -> Bool {
-        guard connected?.unverified == true || record?.proving != nil else { return false }
-        problem = .folder(record?.proving != nil
+        guard connected?.unverified == true || record?.proving != nil || record?.switching != nil else { return false }
+        problem = .folder(record?.proving != nil || record?.switching != nil
             ? "Your server hasn't confirmed the last change yet. Try again when this Mac is connected."
             : "Your server doesn't list this computer yet. Try again when it is connected.")
         changed()

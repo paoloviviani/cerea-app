@@ -101,6 +101,8 @@ public struct ComputerState: Equatable, Sendable {
     /// The name the server shows for this computer.
     public var name = ""
     public var folders: [Folder] = []
+    /// The list is empty because the folders are set aside until the server has confirmed a change.
+    public var foldersHeld = false
     /// Shared folders are on in chats. They are turned on with the first folder added in this app.
     public var foldersOn = false
     /// The connectors of the connectors file; the built-in folders and browser ones are left out.
@@ -152,6 +154,8 @@ public protocol ComputerActions: AnyObject {
     func enableAgents(_ options: ComputerCoding.Options)
     /// Connects again for folders and connectors only.
     func disableAgents()
+    /// The user says the browser is signed in to the account signed in here (`coding.signInFirst`).
+    func confirmBrowserSignIn()
     /// Stops switching coding agents; the connection stays as it was.
     func cancelAgents()
     func installEngine(_ id: String)

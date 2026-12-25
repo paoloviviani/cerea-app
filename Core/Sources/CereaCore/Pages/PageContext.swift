@@ -32,15 +32,8 @@ public final class PageContext {
         quarantine = engine?.env.quarantine ?? { _ in }
     }
 
-    /// Marks a file saved where the user chose; one that cannot be marked is not kept.
-    func mark(_ file: URL) throws {
-        do {
-            try quarantine(file)
-        } catch {
-            try? FileManager.default.removeItem(at: file)
-            throw error
-        }
-    }
+    /// For a file saved where the user chose: marked as from the internet before it takes its name.
+    var marking: DownloadMark { { file in try await self.quarantine(file) } }
 
     func close() { closed = true; keptSettings = nil; models = [:] }
 

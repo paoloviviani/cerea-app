@@ -43,21 +43,27 @@ public final class TerminalConnection {
     @ObservationIgnored private let pause: @Sendable (Double) async -> Void
     @ObservationIgnored private let now: @Sendable () -> Double
     /// After a reset the output is replayed, with the questions programs asked long ago: they are
-    /// not answered. Holds when the last of it came; nil once it is over.
+    /// not answered. True until it is over.
+    @ObservationIgnored private var replaying = false
+    /// When the last of the replay came; nil until its first output, however long that takes.
     @ObservationIgnored private var replayed: Double?
+    /// A terminal this app has just made: nothing in its first replay was asked before, so the
+    /// programs there are waiting for the answers (a shell asks some before its first prompt).
+    @ObservationIgnored private var fresh: Bool
     /// Output that pauses this long is not the replay any more.
-    static let replayQuiet = 0.5
+    static let replayQuiet = 2.0
 
     /// An acknowledgement goes about this often; without them the output stops.
     static let ackEvery: UInt64 = 64 * 1024
 
     public init(_ context: PageContext, computer: String, terminal: String, columns: Int = 80, rows: Int = 24,
-                dialer: (any TerminalDialer)? = nil,
+                fresh: Bool = false, dialer: (any TerminalDialer)? = nil,
                 pause: (@Sendable (Double) async -> Void)? = nil,
                 now: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) {
         self.context = context
         self.computer = computer
         self.terminal = terminal
+        self.fresh = fresh
         self.dialer = dialer ?? SystemTerminalDialer(trust: context.client.session.trust)
         self.pause = pause ?? { seconds in try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
         self.now = now
@@ -220,12 +226,13 @@ public final class TerminalConnection {
         guard !payload.isEmpty else { return }
         screen.feed(payload)
         version += 1
-        if let last = replayed {
+        if replaying {
             let at = now()
-            replayed = at - last > Self.replayQuiet ? nil : at
+            if let last = replayed, at - last > Self.replayQuiet { replaying = false }
+            replayed = at
         }
         let replies = screen.takeReplies()
-        if !replies.isEmpty, replayed == nil { write(replies) }
+        if !replies.isEmpty, !replaying { write(replies) }
         if let next, next >= acknowledged + Self.ackEvery {
             acknowledged = next
             outbox?.yield(.bytes(TerminalFrame.make(kind: 3, offset: next, payload: [])))
@@ -240,7 +247,9 @@ public final class TerminalConnection {
             screen.reset()
             if let prelude = event.prelude.flatMap({ Data(base64Encoded: $0) }) { screen.feed(prelude) }
             _ = screen.takeReplies()
-            replayed = now()
+            replaying = !fresh
+            replayed = nil
+            fresh = false
             next = nil
             gap = false
             version += 1
@@ -268,7 +277,7 @@ public final class TerminalConnection {
     /// What the user typed. Dropped while there is no connection.
     public func type(_ bytes: [UInt8]) {
         guard state == .live || state == .connecting, !bytes.isEmpty else { return }
-        replayed = nil
+        replaying = false
         write(bytes)
     }
 
@@ -302,6 +311,8 @@ public final class TerminalsModel {
     @ObservationIgnored public let folder: String
     @ObservationIgnored private var connections: [String: TerminalConnection] = [:]
     @ObservationIgnored private let dialer: (any TerminalDialer)?
+    /// Made here and not yet shown.
+    @ObservationIgnored private var made: Set<String> = []
 
     public init(_ context: PageContext, computer: String, folder: String, dialer: (any TerminalDialer)? = nil) {
         self.context = context; self.computer = computer; self.folder = folder; self.dialer = dialer
@@ -309,9 +320,10 @@ public final class TerminalsModel {
 
     public func connection(_ id: String) -> TerminalConnection {
         if let kept = connections[id] { return kept }
-        let made = TerminalConnection(context, computer: computer, terminal: id, dialer: dialer)
-        connections[id] = made
-        return made
+        let connection = TerminalConnection(context, computer: computer, terminal: id,
+                                            fresh: self.made.remove(id) != nil, dialer: dialer)
+        connections[id] = connection
+        return connection
     }
 
     public func load() async {
@@ -341,6 +353,7 @@ public final class TerminalsModel {
             try await client.startTerminal(computer: computer, workspace: folder, columns: columns, rows: rows)
         }) {
         case .success(let made):
+            self.made.insert(made.id)
             terminals.append(made)
             current = made.id
             phase = .ready

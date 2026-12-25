@@ -625,13 +625,21 @@ final class ChatFixTests: LiveFixCase {
         let saved = URL(fileURLWithPath: dir + "/saved.png")
         var done = await engine.save(file, to: saved)
         XCTAssertTrue(done)
-        XCTAssertEqual(marked, ["p.png", "p.png", "saved.png"])
+        // What is saved where the user chose is marked before it takes its name.
+        XCTAssertEqual(marked, ["p.png", "p.png", "saved.png.part"])
+        let before = try Data(contentsOf: saved)
         refuse = true
         let opened = await engine.fetch(file)
         XCTAssertNil(opened)
         done = await engine.save(file, to: saved)
         XCTAssertFalse(done)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: saved.path))
+        XCTAssertEqual(try Data(contentsOf: saved), before, "the file that was there stays")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saved.path + ".part"))
+        XCTAssertFalse(engine.write(Data("new".utf8), to: saved))
+        XCTAssertEqual(try Data(contentsOf: saved), before)
+        refuse = false
+        XCTAssertTrue(engine.write(Data("new".utf8), to: saved))
+        XCTAssertEqual(try String(contentsOf: saved, encoding: .utf8), "new")
     }
 
     func testWakeAfterANetworkChangeReconnectsOnce() async throws {

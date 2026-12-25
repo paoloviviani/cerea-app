@@ -95,6 +95,10 @@ enum PairingBackup {
 
     static let shares = "files.json"
 
+    static func holdsShares(_ directory: String) -> Bool {
+        FileManager.default.fileExists(atPath: folder(directory) + "/" + shares)
+    }
+
     /// Takes the shared folders out of the pairing until `returnShares`.
     static func holdShares(_ directory: String) throws {
         let file = directory + "/" + shares
@@ -110,6 +114,8 @@ enum PairingBackup {
 
     static func save(_ directory: String) throws {
         let target = folder(directory)
+        // Folders still held from before are not thrown away with the old copy.
+        if !FileManager.default.fileExists(atPath: directory + "/" + shares) { try returnShares(directory) }
         try? FileManager.default.removeItem(atPath: target)
         try StableCopy.ensurePrivateDirectory(target)
         for name in names where FileManager.default.fileExists(atPath: directory + "/" + name) {

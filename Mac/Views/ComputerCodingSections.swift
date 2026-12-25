@@ -158,13 +158,17 @@ struct ComputerCodingSections: View {
     private var installing: Bool { coding.engines.contains { $0.working != nil } }
 
     @ViewBuilder private var state: some View {
+        if let name = coding.signInFirst, coding.switching == nil {
+            note(L("The last change was not for your account. Sign in to Cerea in your browser as \(name) first."))
+            Button(L("I'm Signed In There")) { actions?.confirmBrowserSignIn() }.buttonStyle(AppButtonStyle())
+        }
         if let switching = coding.switching {
             progress(switching)
         } else if computer.codingAgents {
             confirmation
             if coding.changeable {
                 Button(L("Turn Off…")) { confirmingOff = true }.buttonStyle(AppButtonStyle())
-                    .disabled(computer.busy && !computer.confirming)
+                    .disabled(computer.busy && !computer.confirming || coding.signInFirst != nil)
             } else {
                 note(L("Another app made this connection, so change coding agents there."))
             }
@@ -175,7 +179,7 @@ struct ComputerCodingSections: View {
         } else {
             note(L("Off. When they are on, Cerea can run coding agents on this Mac, in the folders you choose."))
             Button(L("Turn On…")) { store.computerAgentsForm = coding.options }.buttonStyle(AppButtonStyle())
-                .disabled(computer.busy || coding.allowed != true || installing)
+                .disabled(computer.busy || coding.allowed != true || installing || coding.signInFirst != nil)
             if installing { note(L("You can turn them on when the engine is installed.")) }
         }
     }

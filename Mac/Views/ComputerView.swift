@@ -291,7 +291,9 @@ struct ComputerSettingsView: View {
                 Text(L("Use shared folders in chats")).textFont(13)
             }
             .disabled(computer.busy || computer.folders.isEmpty)
-            if computer.folders.isEmpty {
+            if computer.foldersHeld {
+                explanation(L("Your shared folders come back when the server has confirmed this Mac."))
+            } else if computer.folders.isEmpty {
                 explanation(L("No folders yet. Add one, or drop it here."))
             }
             ForEach(computer.folders) { folder in folderRow(folder) }

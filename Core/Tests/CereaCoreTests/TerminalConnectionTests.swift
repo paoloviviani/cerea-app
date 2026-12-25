@@ -161,8 +161,11 @@ final class TerminalConnectionTests: CodeModelCase {
     func testOldQuestionsInAReplayAreNotAnswered() async {
         let (connection, socket) = await connected()
         socket.say(#"{"t":"reset"}"#)
+        await wait("live") { connection.state == .live }
+        // The replay may take a while to start: the quiet is counted from its first output.
+        ticks.advance(10)
         socket.output(0, "a\u{1b}[6n\u{1b}[c")
-        ticks.advance(0.1)
+        ticks.advance(1.5)
         socket.output(8, "b\u{1b}[c")
         await wait("the replay") { row(connection) == "ab" }
         connection.type(Array("x".utf8))
@@ -172,9 +175,29 @@ final class TerminalConnectionTests: CodeModelCase {
         socket.say(#"{"t":"reset"}"#)
         socket.output(0, "c\u{1b}[5n")
         await wait("again") { row(connection) == "c" }
-        ticks.advance(1)
+        ticks.advance(2.1)
         socket.output(5, "\u{1b}[5n")
         await wait("quiet") { socket.typed == "x\u{1b}[0n\u{1b}[0n" }
+        connection.close()
+    }
+
+    func testATerminalJustMadeGetsAnswersInItsFirstReplayOnly() async {
+        server.on("POST /terminals", json: ["id": "2", "name": "two", "state": "running"], status: 201)
+        server.on("POST /terminals/ticket", json: ["ticket": "t1", "expiresAt": "x"])
+        let model = TerminalsModel(context, computer: "pc", folder: "w", dialer: dialer)
+        await model.open()
+        let connection = model.connection("2")
+        connection.connect()
+        await wait("a socket") { dialer.sockets.count == 1 }
+        let socket = dialer.sockets[0]
+        socket.say(#"{"t":"reset"}"#)
+        socket.output(0, "a\u{1b}[5n")
+        await wait("an answer") { socket.typed == "\u{1b}[0n" }
+        // Lost output, replayed: those were answered already.
+        socket.say(#"{"t":"reset"}"#)
+        socket.output(0, "b\u{1b}[5n")
+        await wait("the replay") { row(connection) == "b" }
+        XCTAssertEqual(socket.typed, "\u{1b}[0n")
         connection.close()
     }
 
