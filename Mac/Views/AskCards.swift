@@ -539,6 +539,12 @@ struct QuestionCard: View {
                 }
                 if chosen(field).contains(otherTag) {
                     TextField(other ?? "", text: text(field)).textFieldStyle(.roundedBorder).textFont(13)
+                        // Cut after the change, so that the field shows what is kept.
+                        .onChange(of: typed(field), initial: true) { _, now in
+                            if now.utf16.count > AnswerRules.maxOtherLength {
+                                text(field).wrappedValue = AnswerRules.limited(now)
+                            }
+                        }
                 }
             }
             if let problem = AnswerRules.problem(values[field.id] ?? [], field.limits) {
