@@ -38,8 +38,12 @@ const [appRepo, filter = "APIReal"] = args.filter((arg) => !["--agent", "--parit
 const documentsPython = process.env.CEREA_DOCUMENTS_PYTHON;
 if (!appRepo) throw new Error("say where the cerea-app checkout is");
 
-const APP_PORT = 5322;
-const origin = "http://127.0.0.1:5321"; // the proxy
+// CEREA_REAL_PORT moves every port of this script, to run beside another one. The stand-ins' own are
+// theirs: MOCK_OPENAI_PORT, E2E_MONGO_PORT, MOCK_DOCUMENTS_PORT.
+const BASE = Number(process.env.CEREA_REAL_PORT ?? 5321);
+const APP_PORT = BASE + 1;
+const CONTROL_PORT = BASE + 2;
+const origin = `http://127.0.0.1:${BASE}`; // the proxy
 const children = [];
 const output = [];
 const start = (cmd, args, env = process.env) => {
@@ -63,8 +67,21 @@ const databaseDir = mkdtempSync(`${tmpdir()}/cerea-db-`);
 const removeDatabase = () => rmSync(databaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 
 const sockets = new Set();
+// The next request matching `lose` reaches the server, and its answer is thrown away.
+let lose;
 const proxy = tcpServer((client) => {
 	const server = createConnection(APP_PORT, "127.0.0.1");
+	let lost;
+	client.on("data", (d) => {
+		if (!lose || !lose.match.test(d.toString("latin1"))) return;
+		[lost, lose] = [lose, undefined];
+	});
+	server.prependListener("data", () => {
+		if (!lost) return;
+		client.destroy();
+		server.destroy();
+		lost.done();
+	});
 	for (const [a, b] of [[client, server], [server, client]]) {
 		sockets.add(a);
 		a.pipe(b);
@@ -74,9 +91,9 @@ const proxy = tcpServer((client) => {
 });
 
 // The HTTPS way in: its own server process, as its public address is another.
-const TLS_PORT = 5443;
-const TLS_APP_PORT = 5324;
-const CHAT_APP_PORT = 5326;
+const TLS_PORT = BASE + 122;
+const TLS_APP_PORT = BASE + 3;
+const CHAT_APP_PORT = BASE + 5;
 const tlsOrigin = `https://127.0.0.1:${TLS_PORT}`;
 const certificates = mkdtempSync(`${tmpdir()}/cerea-tls-`);
 const certificate = (name) => {
@@ -111,7 +128,7 @@ const closeSecure = async () => {
 
 // The way to the mock model. With `echo` on, a turn that has a tool's result is answered here, with
 // that result as the reply; everything else goes to the mock as it is.
-const MODEL_PORT = 5325;
+const MODEL_PORT = BASE + 4;
 let echoing = false;
 /** The newest result a tool gave since the last thing the user said. */
 const toolResult = (messages) => {
@@ -287,6 +304,7 @@ async function seed() {
 }
 
 const replies = [];
+let losses = 0;
 const actions = {
 	seed,
 	/** Starts a slow reply through the web and answers at once. */
@@ -379,7 +397,7 @@ const actions = {
 		return {};
 	},
 	async up() {
-		await new Promise((r) => proxy.listen(5321, "127.0.0.1", r));
+		await new Promise((r) => proxy.listen(BASE, "127.0.0.1", r));
 		return {};
 	},
 	/** Stops the server process and starts it again on the same database. */
@@ -392,6 +410,20 @@ const actions = {
 		await until(`http://127.0.0.1:${APP_PORT}/healthcheck`);
 		return {};
 	},
+	/** Loses the answer to the next request whose first line matches `request`: the server has done
+	 * what was asked and the app does not hear of it. With `down` the server can't be reached after. */
+	lose({ request, down }) {
+		lose = {
+			match: new RegExp(request),
+			done: () => {
+				losses++;
+				if (down) void actions.down();
+			},
+		};
+		return {};
+	},
+	/** How many answers `lose` has thrown away. */
+	losses: () => ({ count: losses }),
 	/** Breaks every connection of the app's, as a lost network does. */
 	cut() {
 		const count = sockets.size / 2;
@@ -481,7 +513,7 @@ try {
 		await listenSecure("first");
 		await until(`http://127.0.0.1:${TLS_APP_PORT}/healthcheck`);
 	}
-	await new Promise((r) => proxy.listen(5321, "127.0.0.1", r));
+	await new Promise((r) => proxy.listen(BASE, "127.0.0.1", r));
 	await until(`${origin}/healthcheck`);
 	console.log("run: Cerea is up at", origin);
 
@@ -507,7 +539,7 @@ try {
 			res.end("{}");
 		}
 	});
-	await new Promise((r) => control.listen(5323, "127.0.0.1", r));
+	await new Promise((r) => control.listen(CONTROL_PORT, "127.0.0.1", r));
 
 	if (withAgent) {
 		await actions.agentScenario({ scenario: { content: ["Hello from ", "the agent."] } });
@@ -523,7 +555,7 @@ try {
 			env: {
 				...process.env,
 				CEREA_API_SERVER: origin,
-				CEREA_API_CONTROL: "http://127.0.0.1:5323",
+				CEREA_API_CONTROL: `http://127.0.0.1:${CONTROL_PORT}`,
 				...(withParity ? { CEREA_API_DOCUMENTS: documentsPython ? "real" : "stand-in", ...(chatOrigin ? { CEREA_API_CHAT: chatOrigin } : {}) } : {}),
 				CEREA_SIGNIN_BROWSER: new URL("./drive.mjs", import.meta.url).pathname,
 				...(computer
