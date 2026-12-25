@@ -8,6 +8,8 @@ struct TerminalView: NSViewRepresentable {
     let connection: TerminalConnection
     /// Read so that the view draws again when the screen changes.
     let version: Int
+    /// An address on the screen was ⌘-clicked: the app asks before it opens.
+    let ask: @MainActor (URL) -> Void
     @Environment(\.textScale) private var textScale
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -17,6 +19,7 @@ struct TerminalView: NSViewRepresentable {
         scroll.drawsBackground = true
         scroll.backgroundColor = .textBackgroundColor
         let grid = TerminalGrid(connection: connection, size: 12 * textScale)
+        grid.ask = ask
         grid.autoresizingMask = [.width]
         scroll.documentView = grid
         scroll.contentView.postsFrameChangedNotifications = true
@@ -28,6 +31,7 @@ struct TerminalView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let grid = scroll.documentView as? TerminalGrid else { return }
+        grid.ask = ask
         grid.use(connection, size: 12 * textScale, version: version)
     }
 
@@ -38,6 +42,7 @@ struct TerminalView: NSViewRepresentable {
 
 final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations {
     private var connection: TerminalConnection
+    var ask: (@MainActor (URL) -> Void)?
     private var drawn = -1
     private var font: NSFont
     private var cell = CGSize(width: 7, height: 14)
@@ -350,6 +355,11 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
         followScreen()
         let at = place(event)
         let screen = connection.screen
+        if event.modifierFlags.contains(.command), let link = screen.link(line: at.line, column: at.column) {
+            anchor = nil
+            MainActor.assumeIsolated { ask?(link) }
+            return
+        }
         func made(_ from: Int, _ to: Int) -> TerminalSelection {
             TerminalSelection(from: TerminalSelection.Place(line: at.line, column: from),
                               to: TerminalSelection.Place(line: at.line, column: to), on: screen)

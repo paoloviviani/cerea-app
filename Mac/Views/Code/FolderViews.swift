@@ -1,3 +1,4 @@
+import AppKit
 import CereaCore
 import SwiftUI
 
@@ -75,13 +76,43 @@ struct ComputerMenu: View {
         if computer.cloud && store.pages != nil {
             Button(L("Cloud Environments…")) { store.code.sheet = .cloud }
         }
+        if let words = computer.runMode.flatMap(Self.running) {
+            Button(L("How galopin Runs There…")) {
+                let alert = NSAlert()
+                alert.messageText = words.title
+                alert.informativeText = words.help
+                alert.runModal()
+            }
+        }
         Button(L("Open on the Web")) { store.actions.openAgentsOnTheWeb() }
+    }
+
+    /// What stopping it means there; nothing for a word a newer galopin made up.
+    private static func running(_ mode: String) -> (title: String, help: String)? {
+        switch mode {
+        case "service": (L("Runs as a service"),
+                         L("galopin starts at login and restarts if it stops. To stop or remove it, run 'galopin service uninstall' on that computer; 'galopin status' shows how it is running."))
+        case "system_service": (L("Runs as a system service"),
+                                L("galopin runs as a systemd system unit (galopin.service). Stop it on that computer with 'sudo systemctl stop galopin'; remove it with 'sudo systemctl disable --now galopin' and by deleting its unit file."))
+        case "terminal": (L("Runs in a terminal"),
+                          L("galopin was started with 'galopin run' and stays up while that terminal is open. To keep it running at login, run 'galopin service install' on that computer."))
+        case "desktop_app": (L("Runs in the Cerea desktop app"),
+                             L("galopin runs while the Cerea desktop app is open on that computer. To stop it, quit the app or press Stop in it."))
+        case "mac_app": (L("Runs under the retired Cerea connector"),
+                         L("Install the Cerea desktop app instead; then quit the connector from the menu bar and delete it."))
+        case "docker": (L("Runs in a container"),
+                        L("galopin runs in a Docker container. Stop it with 'docker stop' and remove it with 'docker rm'."))
+        default: nil
+        }
     }
 }
 
 struct AddFolderSheet: View {
     let store: MacStore
     let computer: String
+    /// Set where the folder is wanted by another sheet: that one is told, and nothing else moves.
+    var onAdded: ((String) -> Void)? = nil
+    var onCancel: (() -> Void)? = nil
     @State private var model: AddFolderModel?
 
     var body: some View {
@@ -96,7 +127,8 @@ struct AddFolderSheet: View {
             if let model { fields(model) }
         } buttons: {
             if model?.busy == true { ProgressView().controlSize(.small) }
-            Button(L("Cancel")) { store.code.sheet = nil }.keyboardShortcut(.cancelAction)
+            Button(L("Cancel")) { if let onCancel { onCancel() } else { store.code.sheet = nil } }
+                .keyboardShortcut(.cancelAction)
             Button(L("Add Folder")) { add() }.keyboardShortcut(.defaultAction).disabled(model?.ready != true)
         }
         .task {
@@ -110,8 +142,9 @@ struct AddFolderSheet: View {
     private func add() {
         Task {
             guard let made = await model?.add() else { return }
-            store.code.sheet = nil
             store.agentsActions?.reload()
+            if let onAdded { return onAdded(made.id) }
+            store.code.sheet = nil
             store.page = .folder(computer: computer, folder: made.id)
         }
     }

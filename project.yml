@@ -11,8 +11,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: "3"
     # The bundle ids of this distribution start with this.
     CEREA_BUNDLE_PREFIX: org.cerea.app
 packages:
@@ -68,6 +68,10 @@ targets:
         CFBundleDisplayName: Cerea
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Links that open the app at a chat or a page.
+        CFBundleURLTypes:
+          - CFBundleURLName: org.cerea.app.link
+            CFBundleURLSchemes: [cerea]
         # Chats dragged inside the app.
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: org.cerea.app.chats

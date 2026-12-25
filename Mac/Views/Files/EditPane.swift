@@ -30,7 +30,7 @@ struct EditPane: View {
                 }
                     .disabled(!editor.dirty || saving || locked || editor.state == .conflict)
                     .keyboardShortcut("s", modifiers: .command)
-                Button(L("Done")) { done() }.disabled(saving || editor.state == .conflict)
+                Button(L("Done")) { done() }.disabled(saving || editor.state == .conflict || editor.adding > 0)
                 Button(L("Cancel")) { if editor.dirty { confirmCancel = true } else { store.endEditing(saving: false) } }
                 Text(saving ? L("Saving…") : editor.dirty ? L("Not saved") : L("Saved"))
                     .textFont(11).foregroundStyle(Color.inkFaint).fixedSize().frame(height: 22)
@@ -91,14 +91,9 @@ struct EditPane: View {
         if editor.kind == .table {
             TableGrid(csv: editor.text, edit: locked ? nil : { editor.text = $0 }, typing: { editor.pending = $0 })
         } else if preview {
-            ScrollView {
-                MarkdownText(text: editor.text).frame(maxWidth: Metrics.column, alignment: .leading)
-                    .padding(20).frame(maxWidth: .infinity)
-            }
+            DocumentPreview(store: store, markdown: editor.text)
         } else {
-            // Not SwiftUI's TextEditor, which makes curly quotes and long dashes of what is typed.
-            CodeTextView(text: editor.text, language: "markdown", wrap: true,
-                         edit: locked ? nil : { editor.text = $0 })
+            MarkdownEditorView(store: store, editor: editor, locked: locked)
         }
     }
 

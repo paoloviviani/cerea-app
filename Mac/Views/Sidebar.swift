@@ -18,6 +18,7 @@ struct SidebarView: View {
                 Divider()
                 PickedBar(store: store)
             }
+            WaitingRow(store: store)
             Divider()
             AccountRow(store: store)
         }
@@ -237,6 +238,7 @@ private struct ProjectFolderRow: View {
             if store.can(.project(project.id)) {
                 Button(L("Open Project")) { store.showProject(project.id) }
                 Button(L("New Chat in Project")) { store.newChat(inProject: project.id) }
+                Button(L("Copy Link")) { store.copyLink(.project(project.id)) }
             }
         }
         .overlay {
@@ -509,6 +511,7 @@ private struct SessionListRow: View {
     /// Under its computer and folder, whose names it needn't repeat.
     var inComputers = false
     var indent: CGFloat = 0
+    var startedByParent = false
     let focusList: () -> Void
     @State private var over = false
     @Environment(\.textScale) private var scale
@@ -533,6 +536,10 @@ private struct SessionListRow: View {
     private var button: some View {
         Button { store.openSession(row.id); focusList() } label: {
             HStack(spacing: 6) {
+                if startedByParent {
+                    Image(systemName: "arrow.turn.down.right").textFont(10).foregroundStyle(Color.inkFaint)
+                        .accessibilityLabel(L("Started by the session above"))
+                }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: row.title).textFont(13, selected ? .medium : .regular).lineLimit(1)
                         .truncationMode(.tail).foregroundStyle(Color.ink)
@@ -578,8 +585,50 @@ private struct SessionListRow: View {
         if store.canScheduleSessions {
             Button(L("Schedule this…")) { store.scheduleSession(row) }
         }
+        if store.pages != nil {
+            Button(L("Copy Link")) { store.copyLink(.session(computer: row.id.computer, agent: row.id.agent)) }
+            Button(L("Permissions…")) {
+                store.openSession(row.id)
+                store.code.sheet = .permissions(row.id)
+            }
+        }
         Divider()
         Button(L("Delete…"), role: .destructive) { store.confirmingSessionDelete = row.id }
+    }
+}
+
+/// A sub-agent under its session: it is read, not written to.
+private struct SubagentRow: View {
+    let store: MacStore
+    let node: AgentNode
+    let indent: CGFloat
+    let focusList: () -> Void
+
+    private var selected: Bool { store.page == nil && store.openHead?.ref == node.id }
+
+    var body: some View {
+        Button { store.openSession(node.id); focusList() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.turn.down.right").textFont(10).foregroundStyle(Color.inkFaint)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: node.title).textFont(12, selected ? .medium : .regular).lineLimit(1)
+                        .foregroundStyle(Color.inkMuted)
+                    if let from = node.from {
+                        Text(verbatim: from.isEmpty ? L("Started by a session that isn't listed") : L("From \(from)"))
+                            .textFont(11).lineLimit(1).foregroundStyle(Color.inkFaint)
+                    }
+                }
+                Spacer(minLength: 2)
+                SessionMarkView(mark: node.mark, words: true)
+            }
+            .padding(.leading, 8 + indent).padding(.trailing, 8).padding(.vertical, 3)
+            .frame(minHeight: 24)
+        }
+        .buttonStyle(RowButtonStyle(selected: selected))
+        .help(node.title)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .accessibilityHint(L("Sub-agent"))
     }
 }
 
@@ -611,6 +660,11 @@ private struct ComputersSection: View {
             case .ready:
                 if store.computersOpen {
                     action(L("New Session…"), symbol: "plus") { store.startSession() }
+                    if !agents.subagents.isEmpty {
+                        Toggle(L("Show Subagents"), isOn: $store.showSubagents)
+                            .toggleStyle(.checkbox).textFont(12).foregroundStyle(Color.inkMuted)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                    }
                     if let context = store.pages, context.revision >= 2 {
                         CloudEntry(store: store, context: context)
                     }
@@ -685,13 +739,18 @@ private struct ComputersSection: View {
             .padding(.horizontal, 6).frame(minHeight: 28)
         }
         .buttonStyle(RowButtonStyle(selected: false))
-        .help(computer.cloud ? L("A cloud environment. It is started and stopped in the web interface.") : computer.name)
+        .help(computer.cloud ? L("A cloud environment. Right-click to start or stop it.") : computer.name)
         .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
         .contextMenu { ComputerMenu(store: store, computer: computer) }
         if open {
             if computer.status == .unconfirmed {
                 quiet(L("Confirm this computer in the web interface first."), button: L("Open on the Web")) {
                     store.actions.openAgentsOnTheWeb()
+                }
+            } else if computer.status == .expired, let command = computer.signInCommand {
+                quiet(L("Its sign-in has run out. On that computer, run: \(command)"), button: L("Copy Command")) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
                 }
             } else if computer.status == .expired {
                 quiet(L("This computer has to be connected again."), button: L("Open on the Web")) {
@@ -721,8 +780,35 @@ private struct ComputersSection: View {
         .background(store.page == .folder(computer: computer.id, folder: folder.id) ? Color.selectedFill : .clear,
                     in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
         .contextMenu { FolderMenu(store: store, computer: computer, folder: folder) }
-        ForEach(AgentSidebar.sessions(store.knownSessions, computer: computer.id, folder: folder.id)) { row in
-            SessionListRow(store: store, row: row, inComputers: true, indent: 30) { focusList() }
+        ForEach(AgentNesting.folder(folder.id, computer: computer.id, rows: store.knownSessions,
+                                    subagents: agents.ready ? agents.subagents : [],
+                                    showSubagents: store.showSubagents)) { node in
+            nested(node)
+        }
+    }
+
+    /// A session and what stands under it.
+    @ViewBuilder private func nested(_ node: AgentNode) -> some View {
+        row(node, indent: 30)
+        let all = store.openSessionChildren.contains(node.id)
+        let visible = AgentNesting.visible(node, all: all, current: store.openHead?.ref)
+        ForEach(visible) { row($0, indent: 44) }
+        if visible.count < node.children.count || (all && node.children.count > AgentNesting.shown) {
+            let more = String(node.children.count - visible.count)
+            Button(all ? L("Show fewer") : L("+\(more) more")) {
+                if all { store.openSessionChildren.remove(node.id) }
+                else { store.openSessionChildren.insert(node.id) }
+            }
+            .buttonStyle(.link).textFont(11).padding(.leading, 52).frame(minHeight: 20)
+        }
+    }
+
+    @ViewBuilder private func row(_ node: AgentNode, indent: CGFloat) -> some View {
+        if node.kind == .subagent {
+            SubagentRow(store: store, node: node, indent: indent) { focusList() }
+        } else if let row = store.agents.row(node.id) {
+            SessionListRow(store: store, row: row, inComputers: true, indent: indent,
+                           startedByParent: node.kind == .started) { focusList() }
         }
     }
 }

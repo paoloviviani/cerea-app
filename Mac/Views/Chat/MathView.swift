@@ -51,6 +51,7 @@ enum MathInline {
             if run.italic { font = font.italic() }
             if run.bold { font = font.bold() }
             part.font = font
+            if let color = run.color.flatMap(mathColor) { part.foregroundColor = color }
             // Each script is moved from the line of the one it stands on.
             if !run.levels.isEmpty {
                 part.baselineOffset = run.levels.enumerated().reduce(0) { $0 + points($1.offset) * ($1.element > 0 ? 0.38 : -0.18) }
@@ -106,6 +107,9 @@ private struct MathDrawing: View {
         case .grid(let rows, let open, let close, let align): fenced(open, AnyView(grid(rows, align)), close)
         case .accent(let mark, let body, let under): accent(mark, draw(body), under: under)
         case .space(let ems): Color.clear.frame(width: CGFloat(ems) * font, height: 1)
+        case .color(let name, let body):
+            if let color = mathColor(name) { draw(body).foregroundStyle(color) } else { draw(body) }
+        case .rule: Rectangle().frame(height: 1)
         }
     }
 
@@ -137,6 +141,9 @@ private struct MathDrawing: View {
         let columns = rows.map(\.count).max() ?? 0
         return Grid(horizontalSpacing: align == .pairs ? 2 : font, verticalSpacing: font * 0.35) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                if row == [.rule] {
+                    Rectangle().frame(height: 1).gridCellUnsizedAxes(.horizontal)
+                } else {
                 GridRow {
                     ForEach(0..<columns, id: \.self) { column in
                         (column < row.count ? draw(row[column]) : AnyView(Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])))
@@ -144,17 +151,41 @@ private struct MathDrawing: View {
                                                  : align == .left || column % 2 == 1 ? .leading : .trailing)
                     }
                 }
+                }
             }
         }
     }
 
     @ViewBuilder private func accent(_ mark: String, _ content: AnyView, under: Bool) -> some View {
-        if under {
+        if mark == MathMark.underbrace || mark == MathMark.overbrace {
+            let brace = BraceShape(down: under).stroke(lineWidth: 1).frame(height: max(4, font * 0.35))
+            if under {
+                content.padding(.bottom, font * 0.45).overlay(alignment: .bottom) { brace }
+            } else {
+                content.padding(.top, font * 0.45).overlay(alignment: .top) { brace }
+            }
+        } else if mark == MathMark.box {
+            content.padding(.horizontal, 4).padding(.vertical, 2).overlay { Rectangle().stroke(lineWidth: 1) }
+        } else if mark == MathMark.cancel {
+            content.overlay {
+                GeometryReader { room in
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: room.size.height))
+                        path.addLine(to: CGPoint(x: room.size.width, y: 0))
+                    }
+                    .stroke(lineWidth: 1)
+                }
+            }
+        } else if mark == MathMark.phantom {
+            content.hidden()
+        } else if under {
             content.padding(.bottom, 2).overlay(alignment: .bottom) { Rectangle().frame(height: 1) }
         } else if mark == "\u{0305}" || mark == "\u{0304}" {
             content.padding(.top, 2).overlay(alignment: .top) { Rectangle().frame(height: 1) }
         } else {
-            let shown = ["\u{0302}": "^", "\u{20D7}": "→", "\u{0307}": "˙", "\u{0308}": "¨", "\u{0303}": "~"][mark] ?? mark
+            let shown = ["\u{0302}": "^", "\u{20D7}": "→", "\u{20D6}": "←", "\u{20E1}": "↔", "\u{0307}": "˙",
+                         "\u{0308}": "¨", "\u{0303}": "~", "\u{0301}": "´", "\u{0300}": "`", "\u{0306}": "˘",
+                         "\u{030C}": "ˇ", "\u{030A}": "˚"][mark] ?? mark
             content.padding(.top, font * 0.25).overlay(alignment: .top) {
                 Text(verbatim: shown).font(.system(size: font * 0.7, design: .serif)).fixedSize()
                     .offset(y: mark == "\u{20D7}" ? -font * 0.15 : 0)
@@ -254,6 +285,52 @@ private struct RadicalShape: Shape {
         path.addLine(to: CGPoint(x: rect.minX + hook * 0.6, y: rect.maxY - 1.5))
         path.addLine(to: CGPoint(x: rect.minX + hook, y: rect.minY + 1))
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + 1))
+        return path
+    }
+}
+
+/// The colours a formula names; nil leaves the text's own, as do black and white, which would be
+/// lost on the page in one of the two appearances.
+private func mathColor(_ name: String) -> Color? {
+    switch name.lowercased() {
+    case "red", "darkred", "maroon": return .red
+    case "blue", "navy", "darkblue", "royalblue": return .blue
+    case "green", "darkgreen", "forestgreen", "lime": return .green
+    case "orange": return .orange
+    case "purple", "violet", "magenta", "fuchsia": return .purple
+    case "cyan", "teal", "turquoise": return .teal
+    case "yellow", "gold", "olive": return .yellow
+    case "pink": return .pink
+    case "brown": return .brown
+    case "gray", "grey", "darkgray", "lightgray", "silver": return .gray
+    default:
+        guard name.hasPrefix("#"), name.count == 7 || name.count == 4 else { return nil }
+        var digits = String(name.dropFirst())
+        if digits.count == 3 { digits = digits.map { "\($0)\($0)" }.joined() }
+        guard let value = UInt32(digits, radix: 16), value != 0, value != 0xFFFFFF else { return nil }
+        return Color(red: Double(value >> 16 & 255) / 255, green: Double(value >> 8 & 255) / 255,
+                     blue: Double(value & 255) / 255)
+    }
+}
+
+/// A curly brace along what it spans, its point away from it.
+private struct BraceShape: Shape {
+    /// The point is below.
+    let down: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let flat = down ? rect.minY + 1 : rect.maxY - 1
+        let tip = down ? rect.maxY - 1 : rect.minY + 1
+        let mid = (flat + tip) / 2
+        let bend = min(rect.width / 4, rect.height)
+        path.move(to: CGPoint(x: rect.minX, y: flat))
+        path.addQuadCurve(to: CGPoint(x: rect.minX + bend, y: mid), control: CGPoint(x: rect.minX, y: mid))
+        path.addLine(to: CGPoint(x: rect.midX - bend, y: mid))
+        path.addQuadCurve(to: CGPoint(x: rect.midX, y: tip), control: CGPoint(x: rect.midX, y: mid))
+        path.addQuadCurve(to: CGPoint(x: rect.midX + bend, y: mid), control: CGPoint(x: rect.midX, y: mid))
+        path.addLine(to: CGPoint(x: rect.maxX - bend, y: mid))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: flat), control: CGPoint(x: rect.maxX, y: mid))
         return path
     }
 }

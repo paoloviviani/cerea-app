@@ -52,16 +52,19 @@ extension AgentsSpace {
               view.attachments.allSatisfy({ $0.ready && $0.failed == nil }),
               !text.allSatisfy(\.isWhitespace) else { return false }
         let client = client
-        let unsent = UnsentText(chatID: ref.draftKey, text: text)
+        // Held until it goes: a sign-in or an app that ends meanwhile hands it back.
+        let id = UUID(), unsent = UnsentText(chatID: ref.draftKey, text: text)
+        retrying[id] = unsent
         Task { [weak self] in
             guard let self else { return }
-            switch await attempt({ try await client.stopAgent(ref) }) {
+            guard let stopped = await attempt({ try await client.stopAgent(ref) }),
+                  retrying.removeValue(forKey: id) != nil else { return }
+            switch stopped {
             case .success: if !send(text, to: ref) { engine.env.returnUnsent([unsent]) }
             case .failure(let error):
                 // The words go back to the message box they came from.
                 engine.env.returnUnsent([unsent])
                 show(.stop, error: error)
-            case nil: return
             }
         }
         return true
@@ -76,15 +79,51 @@ extension AgentsSpace {
         }
     }
 
+    /// Takes a turn back and sends its words again, alone: the files in the message box are for the
+    /// next message.
+    func tryAgain(_ message: String, text: String, of ref: AgentRef) {
+        // Nothing is taken back when the words could not go again.
+        // One at a time: a second click would take back one turn more.
+        guard !retrying.values.contains(where: { $0.chatID == ref.draftKey }) else { return }
+        guard writable(ref) != nil, !text.allSatisfy(\.isWhitespace) else { return show(.send, .other) }
+        // Held until it goes: a sign-in that ends meanwhile hands it back.
+        let id = UUID(), unsent = UnsentText(chatID: ref.draftKey, text: text)
+        retrying[id] = unsent
+        takeBack(message, of: ref) { [weak self] taken in
+            // Nil: it was handed back with the rest, or the account is gone.
+            guard let self, retrying.removeValue(forKey: id) != nil else { return }
+            switch taken {
+            case .success:
+                if !send(text, to: ref, attaching: false) {
+                    engine.env.returnUnsent([unsent])
+                    show(.send, .other)
+                }
+            // The turn may be gone all the same.
+            case .failure(let error): if Self.unsure(error) { engine.env.returnUnsent([unsent]) }
+            }
+        }
+    }
+
     func undo(_ message: String?, of ref: AgentRef) {
+        takeBack(message, of: ref, then: { _ in })
+    }
+
+    /// `then` runs once the history was read anew, with how the taking back went.
+    private func takeBack(_ message: String?, of ref: AgentRef,
+                          then: @escaping @MainActor (Result<Void, any Error>) -> Void) {
         guard !lapsed, let view = views[ref] else { return }
         let client = client
         Task { [weak self, weak view] in
             guard let self, let view else { return }
             let done = await attempt { try await client.revertAgent(ref, message: message) }
+            let taken: Result<Void, any Error>
             switch done {
-            case .success: view.undone = message != nil
-            case .failure(let error): show(.undo, error: error)
+            case .success:
+                view.undone = message != nil
+                taken = .success(())
+            case .failure(let error):
+                show(.undo, error: error)
+                taken = .failure(error)
             case nil: return
             }
             // The history is another one now: it is read anew. A refused revert may also have
@@ -94,6 +133,7 @@ extension AgentsSpace {
             follow(view)
             if ref == changesRef { readChanges() }
             changed()
+            then(taken)
         }
     }
 

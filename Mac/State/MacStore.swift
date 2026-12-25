@@ -65,6 +65,8 @@ struct MacActions {
 
     var openLink: (URL) -> Void = { _ in }
     var openSystemNotifications: () -> Void = {}
+    /// One notification now, to see that they arrive.
+    var testNotification: () -> Void = {}
 
     var readLoginItem: () -> Void = {}
     var setStartAtLogin: (Bool) -> Void = { _ in }
@@ -88,6 +90,9 @@ struct SessionRename: Equatable {
 struct AnswerDraft: Equatable {
     var chosen: [String: Set<String>] = [:]
     var typed: [String: String] = [:]
+    /// Which question is in view when they are asked one at a time, and whether it is minimized.
+    var step = 0
+    var folded = false
 }
 
 /// The state of the window, observed by the views.
@@ -105,13 +110,18 @@ final class MacStore {
         didSet {
             summarize()
             openNewArtifact()
+            watchSessionCards()
         }
     }
+    var sessionCards = SessionCards()
     var composer = ComposerState()
     @ObservationIgnored var chatActions = ChatActions()
     /// A helper's transcript read over the chat, and the chat whose background work is listed.
     var shownWork: ShownWork?
     var shownBackground: String?
+    /// The list of everything that waits for the user; the samples fill it themselves.
+    var waitingShown = false
+    var sampleWaiting: [WaitingItem]?
     /// Where the caret of the chat's message field is (UTF-16), for spoken words.
     @ObservationIgnored var composerCaret = Int.max
     /// For the pictures: what the transcript sheet shows without a server.
@@ -132,15 +142,22 @@ final class MacStore {
     var panel: PanelContent? = nil {
         didSet {
             if panel == nil { artifactFills = false }
+            panelBack.note(from: oldValue, to: panel, same: { $0.shows(sameAs: $1) })
             // Also where the panel is taken away, as by another chat: the edit is saved.
             if panel != oldValue {
+                // The dialog for a link was about what was there.
+                sharing = nil
                 endEditing(saving: true)
                 resumeEditing()
             }
         }
     }
+    /// What the panel showed before, for its Back button.
+    var panelBack = BackStack<PanelContent>()
     /// The panel has the whole pane, not a side of it.
     var artifactFills = false
+    /// The dialog for a public link, while it is up.
+    var sharing: ShareRequest? = nil
     /// The edit in the panel, if one is made.
     var editor: DocumentEditor?
     /// Edits left behind that are not saved yet.
@@ -164,14 +181,20 @@ final class MacStore {
     var page: AppPage? = nil {
         didSet { if page != oldValue, page != nil { pageOpened() } }
     }
+    @ObservationIgnored var pendingLink: URL?
     /// What the pages work with; another one for each sign-in.
     var pages: PageContext? {
         didSet {
             guard pages !== oldValue else { return }
             page = nil
+            waitingShown = false
             resourceView.forget()
             computerAgentsForm = nil
-            MainActor.assumeIsolated { code.reset() }
+            MainActor.assumeIsolated {
+                code.reset()
+                // After what a sign-in sets up: a link that came before it.
+                if let url = pendingLink, pages != nil { Task { @MainActor in openLink(url) } }
+            }
         }
     }
     /// What is open and typed on the Resources pages.
@@ -217,6 +240,12 @@ final class MacStore {
         didSet { if persists, computersOpen != oldValue { AppDefaults.current.set(computersOpen, forKey: "computersOpen") } }
     }
     var closedComputers: Set<String> = []
+    /// Sessions whose nested rows are all shown.
+    var openSessionChildren: Set<AgentRef> = []
+    /// Sub-agents are listed under their sessions unless the user hides them.
+    var showSubagents = true {
+        didSet { if persists, showSubagents != oldValue { AppDefaults.current.set(!showSubagents, forKey: "hideSubagents") } }
+    }
     var renamingSession: SessionRename? = nil
     var confirmingSessionDelete: AgentRef? = nil
     /// The first message of the new-session sheet.
@@ -229,13 +258,16 @@ final class MacStore {
     var loginItem = LoginItemState.off
     /// macOS didn't accept the last change; `loginItem` still says what is true.
     var loginItemRefused = false
-    var about = AboutState(version: "0.1.0", project: URL(string: "https://github.com/marcoSanti/cerea-app")!)
+    var about = AboutState(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", project: URL(string: "https://github.com/marcoSanti/cerea-app")!)
 
     /// nil is a new chat.
     var selection: String? {
         didSet {
             if oldValue != selection {
+                // A new chat that got its id is the same chat.
+                if oldValue == nil || renamedChats[selection ?? ""] != oldValue { find.close() }
                 editing = nil
+                instructionsShown = false
                 panel = nil
                 autoOpen = AutoOpen()
                 hint = nil
@@ -269,6 +301,10 @@ final class MacStore {
     var chatsTab: ChatsModel.Tab? = nil
     /// A message the transcript is to scroll to, once it is there.
     var scrollTarget: String? = nil
+    /// ⌘F in the chat.
+    let find = TranscriptFind()
+    /// The chat's instructions are being read.
+    var instructionsShown = false
     /// The user message being edited in place, and its new words. Here, not in the row, which may
     /// be thrown away while scrolled out of sight.
     var editing: String? = nil
@@ -306,7 +342,12 @@ final class MacStore {
     @ObservationIgnored var actions = MacActions()
     @ObservationIgnored var persists = false
 
-    var selectedRow: ChatRowState? { sidebar.chats.first { $0.id == selection } }
+    var selectedRow: ChatRowState? { selection.flatMap(row(of:)) }
+
+    /// A chat's row: the listed one, or the open chat's when it is archived or not loaded in the list.
+    func row(of id: String) -> ChatRowState? {
+        sidebar.chats.first { $0.id == id } ?? (sidebar.open?.id == id ? sidebar.open : nil)
+    }
 
     private func summarize() {
         let reply = transcript.messages.last { $0.role == .assistant }
@@ -327,6 +368,7 @@ final class MacStore {
         }
         let last = AppDefaults.current.string(forKey: "selectedChat")
         computersOpen = AppDefaults.current.bool(forKey: "computersOpen")
+        showSubagents = !AppDefaults.current.bool(forKey: "hideSubagents")
         persists = true
         // A chat that was still being made when the app quit is not there.
         guard let last, !last.hasPrefix("new-") else { return }

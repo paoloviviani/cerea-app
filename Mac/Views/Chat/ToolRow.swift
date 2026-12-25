@@ -100,6 +100,8 @@ private struct NestedCalls: View {
             }
             ForEach(calls.filter { $0.state != .done }) { AnyView(ToolRow(tool: $0).foldPlace($0.id)) }
         }
+        // A run's own calls are not searched.
+        .environment(\.findPlace, "")
     }
 }
 
@@ -119,6 +121,7 @@ private struct ToolDetails: View {
         VStack(alignment: .leading, spacing: 8) {
             if let arguments = whole?.arguments ?? tool.arguments {
                 MonoBox(title: tool.step?.words == .runCode ? L("Code") : L("Input"), text: arguments).foldPlace("arguments")
+                    .findPlace("arguments")
             }
             if !tool.hits.isEmpty {
                 SearchHits(hits: tool.hits)
@@ -128,6 +131,7 @@ private struct ToolDetails: View {
                 asItCame
             } else if let result = whole?.result ?? tool.result {
                 MonoBox(title: tool.state == .failed ? L("Error") : L("Output"), text: result).foldPlace("result")
+                    .findPlace("result")
             }
             if tool.truncated, whole == nil, let message, store != nil {
                 HStack(spacing: 8) {

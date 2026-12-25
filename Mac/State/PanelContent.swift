@@ -9,10 +9,21 @@ enum PanelContent: Equatable {
     /// A file a tool made, by its name; `version` nil follows the latest.
     case file(String, version: String?)
     case attached(LiveFile)
+    /// A file a coding agent showed, of a session in the folder `workspace`.
+    case shown(PresentedFile, AgentRef, workspace: String)
     /// Everything the chat holds.
     case list
     /// A card that is not one of the open chat's items, as of a session.
     case loose(ArtifactState)
+
+    /// Two versions of one artifact or file are one thing.
+    func shows(sameAs other: PanelContent) -> Bool {
+        switch (self, other) {
+        case (.artifact(let a, _), .artifact(let b, _)): a == b
+        case (.file(let a, _), .file(let b, _)): a == b
+        default: self == other
+        }
+    }
 }
 
 @MainActor extension MacStore {
@@ -97,6 +108,8 @@ extension MacStore {
                 Task { @MainActor in
                     if !(await left.value) {
                         hint = L("Your edits couldn't be saved. They are kept until you open the document again.")
+                    } else if editor.pictureProblem != nil {
+                        hint = L("A picture could not be added to the document.")
                     }
                 }
             } else {
@@ -196,9 +209,9 @@ extension MacStore {
     }
 
     /// A new artifact opens beside the chat while it is written, as on the web: not over an edit,
-    /// a session or a page, and not where it would cover the chat.
+    /// a session, a page or the link just made for another one, and not where it would cover the chat.
     func openNewArtifact() {
-        let allowed = editor == nil && page == nil && openHead == nil && besideHead == nil && roomForPanel
+        let allowed = editor == nil && page == nil && sharing == nil && openHead == nil && besideHead == nil && roomForPanel
         if let identifier = autoOpen.next(transcript.items, allowed: allowed) {
             panel = .artifact(identifier, version: nil)
         }

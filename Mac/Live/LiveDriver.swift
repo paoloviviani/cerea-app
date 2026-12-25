@@ -54,8 +54,6 @@ final class LiveDriver {
         clearAgents()
         store.account = AccountState(name: "", server: "")
         store.notifications = system.notificationSettings
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        store.about.version = version ?? store.about.version
         store.starters = liveStarters()
         connect()
         MacDelegate.unsavedEdits = { [weak store] in store?.hasUnsavedEdits == true }
@@ -243,6 +241,7 @@ final class LiveDriver {
             if let url = URL(string: (server.contains("://") ? server : "https://" + server) + "/code") { system.openLink(url) }
         }
         actions.openSystemNotifications = { [system] in system.openSystemNotifications() }
+        actions.testNotification = { [system] in system.test() }
         actions.readLoginItem = { [weak self] in
             guard let self else { return }
             let now = LoginItem.state
@@ -304,6 +303,8 @@ final class LiveDriver {
 
     /// Signing out: nothing typed stays on this Mac.
     private func forget() {
+        store.sharing = nil
+        Presentation.end()
         store.discardAllEdits()
         store.drafts = Drafts()
         store.answers = [:]
@@ -360,7 +361,8 @@ final class LiveDriver {
 
         var mapping = LiveMapping()
         let phase = mapping.phase(state.phase)
-        let account = AccountState(name: state.account.name, server: state.account.server, email: state.account.email)
+        var account = AccountState(name: state.account.name, server: state.account.server, email: state.account.email)
+        account.caveat = state.account.caveat
         let connection = mapping.connection(state.connection)
         let sidebar = mapping.sidebar(state.sidebar)
         let transcript = mapping.transcript(state.transcript)

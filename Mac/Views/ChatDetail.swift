@@ -16,6 +16,7 @@ struct ChatDetail: View {
     var body: some View {
         VStack(spacing: 0) {
             if store.connection != .online { ConnectionBanner(store: store) }
+            if !isNew { ChatProjectBar(store: store) }
             if isNew {
                 NewChatView(store: store)
             } else {
@@ -34,6 +35,9 @@ struct ChatDetail: View {
                         .id(store.selection.map { store.renamedChats[$0] ?? $0 })
                 }
                 if phase == .ready {
+                    ModelNotices(store: store)
+                        .frame(maxWidth: Metrics.column)
+                        .padding(.horizontal, Metrics.gutter)
                     ComposerView(store: store)
                         .frame(maxWidth: Metrics.column)
                         .padding(.horizontal, Metrics.gutter).padding(.bottom, 14).padding(.top, 4)
@@ -41,7 +45,7 @@ struct ChatDetail: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.page)
+        .background(ChatBackdrop())
         .overlay { if dropping || store.dropTargeted { DropTarget() } }
         .dropDestination(for: URL.self) { urls, _ in
             store.attach(urls)
@@ -50,27 +54,8 @@ struct ChatDetail: View {
         .navigationTitle(title)
         .modifier(ChatSheets(store: store))
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { ChatExportMenu(store: store) }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    store.shownBackground = store.selection
-                } label: {
-                    Label(L("Background work"), systemImage: "person.2")
-                }
-                .disabled(store.selection == nil)
-                .help(L("Helpers and background work of this chat"))
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    if let row = store.selectedRow { ChatMenu(store: store, chat: row) }
-                } label: {
-                    Label(L("Chat actions"), systemImage: "ellipsis")
-                }
-                .menuIndicator(.hidden)
-                .tint(.ink)
-                .disabled(store.selectedRow == nil)
-                .help(L("Chat actions"))
-            }
+            ToolbarItem(placement: .primaryAction) { InThisChatButton(store: store) }
+            ToolbarItem(placement: .primaryAction) { ChatActionsMenu(store: store) }
         }
     }
 }
@@ -151,9 +136,11 @@ private struct NewChatView: View {
                     }
                 }
                 .padding(.bottom, 10)
+                ModelNotices(store: store)
                 ComposerView(store: store)
-                Text(L("The assistant can make mistakes. Check important information."))
+                Text(verbatim: store.account.caveat ?? L("The assistant can make mistakes. Check important information."))
                     .textFont(11).foregroundStyle(Color.inkFaint).padding(.top, 10)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: Metrics.column)
             .padding(Metrics.gutter)

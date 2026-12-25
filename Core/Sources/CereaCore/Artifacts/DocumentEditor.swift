@@ -31,6 +31,20 @@ public final class DocumentEditor {
     /// Takes into `text` what is still being typed somewhere else, such as a table's cell. While
     /// it is set there is something unsaved.
     public var pending: (@MainActor () -> Void)?
+    /// The table that is edited as a grid, while one is.
+    public private(set) var grid: TableEditing?
+    /// A picture that is in the chat and not yet in the text.
+    public struct Picture: Equatable, Sendable {
+        public var alt: String
+        public var reference: String
+    }
+    /// Pictures on their way to the chat.
+    public private(set) var adding = 0
+    /// Those that arrived and wait for a place in the text.
+    public private(set) var arrived: [Picture] = []
+    /// Why a picture could not be added, until it is dismissed.
+    public var pictureProblem: LiveProblem?
+    @ObservationIgnored private var ended = false
     @ObservationIgnored private var saved: String
     /// One for each editing session: the server keeps one version for each, and refuses a save
     /// when the document moved on from `start`, the version that session began on.
@@ -58,12 +72,62 @@ public final class DocumentEditor {
         self.state = state
     }
 
-    public var dirty: Bool { pending != nil || text != saved }
+    public var dirty: Bool {
+        pending != nil || text != saved || grid?.changed == true || adding > 0 || !arrived.isEmpty
+    }
 
+    /// Takes into `text` all that is not there yet. While the assistant holds the document, an open
+    /// grid and pictures stay as they are, for later.
     public func takePending() {
         let take = pending
         pending = nil
         take?()
+        guard !held, state != .locked else { return }
+        takeGrid()
+        takePictures()
+    }
+
+    public func editTable(_ table: MarkdownTable) { grid = TableEditing(table) }
+    public func closeTable() { grid = nil }
+
+    private func takeGrid() {
+        guard let grid, case .change(let change) = grid.outcome(in: text) else { return }
+        text = change.applied(to: text)
+        if !grid.written(into: text) { self.grid = nil }
+    }
+
+    /// Puts a picture from a file into the chat, to be put into the text once it is there.
+    /// `temporary`: the app made the file, and its folder, for this.
+    public func insertPicture(file: URL, name: String, temporary: Bool = false) {
+        pictureProblem = nil
+        adding += 1
+        let alt = (name as NSString).deletingPathExtension
+        Task {
+            let result = await addPicture(file: file, name: name)
+            if temporary { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            defer { adding -= 1 }
+            guard !ended else { return }
+            switch result {
+            case .success(let reference): arrived.append(Picture(alt: alt, reference: reference))
+            case .failure(let problem): pictureProblem = problem
+            case nil: pictureProblem = .other
+            }
+        }
+    }
+
+    /// The pictures that wait, for whoever puts them where the cursor is.
+    public func takeArrived() -> [Picture] {
+        let out = arrived
+        arrived = []
+        return out
+    }
+
+    /// Those that wait go to the end of the text.
+    public func takePictures() {
+        for picture in takeArrived() {
+            text = MarkdownEditing.change(.picture(alt: picture.alt, reference: picture.reference), in: text,
+                                          location: (text as NSString).length, length: 0).applied(to: text)
+        }
     }
 
     /// Says every few seconds that the editor is open, and hears whether the assistant took the turn.
@@ -89,6 +153,24 @@ public final class DocumentEditor {
         if self.context?.closed == true { self.context = context }
     }
 
+    /// Puts a picture from a file into the chat's documents; returns what the Markdown is to hold.
+    /// Nil: there is no account any more.
+    public func addPicture(file: URL, name: String) async -> Result<String, LiveProblem>? {
+        guard let context, !context.closed else { return nil }
+        guard let handle = try? FileHandle(forReadingFrom: file), let head = try? handle.read(upToCount: 12) else {
+            return .failure(.other)
+        }
+        let size = (try? handle.seekToEnd()) ?? 0
+        try? handle.close()
+        guard let type = RasterPicture.type(of: head) else { return .failure(.unsupportedFile) }
+        guard size <= UInt64(RasterPicture.limit) else { return .failure(.tooLarge) }
+        let client = context.client, conversation = conversation
+        return await context.attempt {
+            let upload = try await client.upload(file: file, name: name, type: type)
+            return try await client.addDocumentPicture(conversation: conversation, uploadID: upload.id).ref
+        }
+    }
+
     public func beat() async {
         guard let context, !context.closed else { return }
         let client = context.client, conversation = conversation, identifier = identifier, key = key
@@ -102,8 +184,8 @@ public final class DocumentEditor {
         }
         if !held {
             // Nothing more is typed, and what was typed is saved before the assistant writes.
-            held = true
             takePending()
+            held = true
             if state != .conflict, await save(beforeAssistant: true) { state = .locked }
         }
         // Also when nothing could be saved, so that the assistant does not wait.
@@ -118,7 +200,7 @@ public final class DocumentEditor {
         guard version.number > base, version.complete, !version.deleted else { return }
         if state == .saving {
             later = version
-        } else if text == version.content || !dirty {
+        } else if text == version.content || (text == saved && pending == nil && grid?.changed != true) {
             text = version.content; saved = version.content
             move(to: version)
             if state == .conflict { state = .editing }
@@ -147,15 +229,27 @@ public final class DocumentEditor {
     /// `beforeAssistant`: the last words before the assistant's turn.
     @discardableResult
     public func save(beforeAssistant: Bool = false) async -> Bool {
-        while let running = sending {
-            await withTaskCancellationHandler { _ = await running.value } onCancel: { running.cancel() }
-            if Task.isCancelled {
-                takePending()
-                return !dirty
+        // One save at a time. A picture on its way is waited for as well, but not before the
+        // assistant's turn: that does not wait. Each wait lets others in, so both are asked again.
+        while true {
+            if let running = sending {
+                await withTaskCancellationHandler { _ = await running.value } onCancel: { running.cancel() }
+                if Task.isCancelled {
+                    takePending()
+                    return !dirty
+                }
+            } else if adding > 0, !beforeAssistant {
+                if Task.isCancelled { return false }
+                try? await Task.sleep(for: .milliseconds(30))
+            } else {
+                break
             }
         }
+        // Discarded while it waited.
+        guard !ended else { return false }
         takePending()
-        guard dirty else { return true }
+        // Something that has no place in the text yet keeps the edit unsaved.
+        guard text != saved else { return !dirty }
         guard context != nil else { return false }
         let task = Task { () -> Bool in
             defer { sending = nil }
@@ -218,6 +312,9 @@ public final class DocumentEditor {
         if saving, !(await save()) { return false }
         pause()
         pending = nil
+        grid = nil
+        arrived = []
+        ended = true
         guard let context else { return true }
         let client = context.client, conversation = conversation, identifier = identifier, key = key
         _ = await context.attempt {

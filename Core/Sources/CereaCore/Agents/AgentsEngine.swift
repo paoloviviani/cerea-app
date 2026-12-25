@@ -139,6 +139,12 @@ public final class AgentsEngine: AgentsActions {
     // MARK: What the user does
 
     public func reload() { space?.reload() }
+    /// Held here too: a chat can be on screen before the account is known.
+    var watched: Set<AgentRef> = []
+    public func watch(_ refs: Set<AgentRef>) {
+        watched = refs
+        space?.watch(refs)
+    }
     public func open(_ ref: AgentRef?, in place: AgentPlace) { space?.open(ref, in: place) }
     public func send(_ text: String, to ref: AgentRef) -> Bool { space?.send(text, to: ref) ?? false }
     /// Sends again a message that was not sent (its block is `.notSent`). Only on the user's word.
@@ -157,6 +163,7 @@ public final class AgentsEngine: AgentsActions {
     public func stopAndSend(_ text: String, to ref: AgentRef) -> Bool { space?.stopAndSend(text, to: ref) ?? false }
     public func compact(_ ref: AgentRef) { space?.compact(ref) }
     public func undo(_ message: String?, of ref: AgentRef) { space?.undo(message, of: ref) }
+    public func tryAgain(_ message: String, text: String, of ref: AgentRef) { space?.tryAgain(message, text: text, of: ref) }
     public func loadCommands(_ ref: AgentRef) { space?.loadCommands(ref) }
     public func setEffort(_ effort: String?, of ref: AgentRef) { space?.setEffort(effort, of: ref) }
     public func attach(_ files: [URL], temporary: Bool, to ref: AgentRef) { space?.attach(files, temporary: temporary, to: ref) }

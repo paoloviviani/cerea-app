@@ -57,6 +57,8 @@ enum Samples {
                 ModelState(id: "oss", name: "GPT-OSS 120B", efforts: ["low", "medium", "high"]),
                 ModelState(id: "qwen", name: "Qwen 3 Coder", efforts: ["off", "low", "high", "xhigh"]),
                 ModelState(id: "small", name: "Mistral Small"),
+                ModelState(id: "custom:menu", name: "Menu helper", detail: "Plans the week's lunches", base: "GPT-OSS 120B"),
+                ModelState(id: "my/gpt", name: "GPT (mine)", ownKey: true, images: true),
             ],
             modelID: "oss", effort: "medium",
             connectors: [

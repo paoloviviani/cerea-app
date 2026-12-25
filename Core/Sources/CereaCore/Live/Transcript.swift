@@ -114,7 +114,10 @@ struct TranscriptBuilder {
         if let problem = unsent[message.id] { blocks.append(.notSent(problem)) }
         var live = LiveMessage(id: message.id, role: user ? .user : .assistant, blocks: blocks)
         live.time = parseDate(message.createdAt)
-        if user { live.dictated = message.dictated == true }
+        if user {
+            live.dictated = message.dictated == true
+            live.origin = message.origin.flatMap { $0 == "typed" ? nil : $0 }
+        }
         if !user {
             live.stats = message.stats ?? message.updates.last { $0.turnStats != nil }?.turnStats?.stats
             live.route = message.route
@@ -140,9 +143,13 @@ struct TranscriptBuilder {
     private func attachments(_ files: [MessageFile], into blocks: inout [LiveBlock]) {
         var images: [LiveFile] = [], others: [LiveFile] = []
         for (index, file) in files.enumerated() {
-            let live = self.file(id: file.versionId ?? file.fileId ?? "\(index):\(file.name)", name: file.name, mime: file.mime,
+            var live = self.file(id: file.versionId ?? file.fileId ?? "\(index):\(file.name)", name: file.name, mime: file.mime,
                                  size: file.size, fileID: file.fileId, versionID: file.versionId,
                                  gone: file.available == false, withheld: file.withheld != nil)
+            live.pages = file.pages
+            live.reader = file.readerModel
+            live.readerFallback = file.readerFallback == true
+            live.unread = file.extractionError.map { _ in file.extractionReason ?? "" }
             if file.mime.hasPrefix("image/") && file.withheld == nil { images.append(live) } else { others.append(live) }
         }
         if !images.isEmpty { blocks.append(.images(images)) }
@@ -156,8 +163,9 @@ struct TranscriptBuilder {
         for (file, turn) in files {
             let mime = FileKind.mime(of: file.name)
             let id = (file.versionId ?? "made/" + file.name) + (turn > 1 ? "/\(turn)" : "")
-            let live = self.file(id: id, name: file.name, mime: mime, size: file.size, fileID: file.fileId,
+            var live = self.file(id: id, name: file.name, mime: mime, size: file.size, fileID: file.fileId,
                                  versionID: file.versionId, gone: file.uploaded == false, withheld: false)
+            (live.prompt, live.revisedPrompt) = (file.prompt, file.revisedPrompt)
             if FileKind.isPicture(mime), live.ref != nil { images.append(live) } else { others.append(live) }
         }
         if !images.isEmpty { blocks.append(.images(images)) }
@@ -235,6 +243,9 @@ struct TranscriptBuilder {
                       !runCalls.contains(uuid) || update.subtype == "error",
                       placed.insert(uuid).inserted, let tool = finished(uuid) else { return }
                 blocks.append(.tool(tool))
+                // One the reply also lists as made by it has its own card.
+                let own = tool.pictures.filter { picture in !made.contains { $0.versionId == picture.ref?.versionID } }
+                if !own.isEmpty { blocks.append(.images(own)) }
             case .codeExecution:
                 guard let run = update.codeExecution else { return }
                 if let id = run.executionId, placed.insert(id).inserted, var tool = finished(id) {
@@ -323,6 +334,8 @@ struct TranscriptBuilder {
                                     state: session.action == "finished" || session.action == "ended" ? .done : .running,
                                     detail: session.labels.map { "\($0.device) · \($0.workspace)" })
                 card.kind = .session
+                card.session = LiveTaskSession(computer: session.deviceId, workspace: session.workspaceId,
+                                               agent: session.sessionId, action: session.action, wake: session.wake)
                 replace(.task(card), in: &blocks) { if case .task(let t) = $0 { return t.id == session.sessionId }; return false }
             case .elicitation:
                 guard let ask = update.elicitation, let id = ask.request?.elicitationId ?? ask.elicitationId,
@@ -330,6 +343,10 @@ struct TranscriptBuilder {
                 // Answered before: what was asked and what became of it. An open one is the card.
                 if let card = done(id) { blocks.append(.ask(card)); return }
                 let all = updates.compactMap(\.elicitation).filter { ($0.request?.elicitationId ?? $0.elicitationId) == id }
+                if streaming, all.compactMap(\.action).isEmpty, all.compactMap(\.request).last?.reviewing == true {
+                    blocks.append(.note(.reviewing))
+                    return
+                }
                 guard let action = all.compactMap(\.action).last else { return }
                 let request = all.compactMap(\.request).first
                 var card = LiveAsk(id: id, title: request?.message ?? request?.toolApproval?.tool ?? "")
@@ -400,7 +417,17 @@ struct TranscriptBuilder {
             if let card = done(ask.id) { blocks.append(.ask(card)) }
         }
         for ask in asks { blocks.append(.ask(live(ask))) }
+        for i in blocks.indices {
+            guard case .ask(var card) = blocks[i], case .answered = card.status else { continue }
+            card.replies = Self.replies(to: card.id, in: updates.compactMap(\.elicitation))
+            blocks[i] = .ask(card)
+        }
         hideAsking(&blocks)
+        if streaming, let turn = updates.last(where: { $0.turnState != nil })?.turnState, turn.state == "running",
+           let retry = turn.retry {
+            blocks.append(.note(.retrying(attempt: Int(retry.attempt), reason: ToolSteps.line(retry.message, max: 200),
+                                          next: retry.next.map { Date(timeIntervalSince1970: $0 / 1000) })))
+        }
         // Only the newest state says whether it still waits.
         if streaming, let turn = updates.last(where: { $0.turnState != nil })?.turnState, turn.state == "waiting",
            let until = turn.until {
@@ -483,6 +510,10 @@ struct TranscriptBuilder {
         if let result = update.result {
             tool.state = result.status == "success" ? .done : .failed
             tool.result = result.message ?? result.outputs.flatMap(Self.text)
+            tool.pictures = Self.pictures(result.outputs ?? []).map { found in
+                file(id: found.version, name: found.name, mime: found.mime, size: found.size, fileID: found.file,
+                     versionID: found.version, gone: false, withheld: false)
+            }
             if tool.state == .done, let text = tool.result {
                 switch tool.step?.words {
                 case .webSearch: tool.hits = ToolResults.webHits(text)
@@ -520,6 +551,24 @@ struct TranscriptBuilder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return (try? String(decoding: encoder.encode(value), as: UTF8.self)) ?? ""
+    }
+
+    /// The pictures among a tool's output that the chat keeps as files.
+    static func pictures(_ outputs: [JSONValue]) -> [(file: String, version: String, name: String, mime: String, size: Int?)] {
+        var found: [(file: String, version: String, name: String, mime: String, size: Int?)] = []
+        func walk(_ value: JSONValue) {
+            if let list = value.array { return list.forEach(walk) }
+            if let content = value["content"] { walk(content) }
+            guard let file = value["fileId"]?.string, let version = value["versionId"]?.string,
+                  let mime = value["mimeType"]?.string ?? value["mime"]?.string, FileKind.isPicture(mime),
+                  !found.contains(where: { $0.version == version }) else { return }
+            var size: Int?
+            if case .int(let bytes)? = value["size"] { size = bytes }
+            found.append((file, version, value["name"]?.string ?? "picture." + (mime.split(separator: "/").last.map(String.init) ?? "png"),
+                          mime, size))
+        }
+        outputs.forEach(walk)
+        return found
     }
 
     /// The texts of a tool's output, or the output as JSON.
@@ -562,7 +611,7 @@ struct TranscriptBuilder {
         card.url = ask.url
         card.picture = ask.picture.flatMap { Data(base64Encoded: $0.base64) }
         card.expires = parseDate(ask.expiresAt)
-        card.fields = ask.fields.map(Self.field)
+        card.fields = ask.fields.map { Self.field($0) }
         let accepts = ask.actions.indices.filter { ask.actions[$0].action.known == .accept }
         // The narrowest yes stands out.
         let primary = accepts.first { ask.actions[$0].content?["scope"]?.string == "once" } ?? accepts.last
@@ -571,10 +620,11 @@ struct TranscriptBuilder {
                        role: a.action.known == .accept ? (i == primary ? .primary : .allow) : .deny)
         }
         card.status = answering.contains(ask.id) ? .sending : .open
+        card.stepped = ask.kind.known == .question
         return card
     }
 
-    static func field(_ f: ApprovalField) -> LiveField {
+    static func field(_ f: ApprovalField, locale: Locale = .current) -> LiveField {
         let kind: LiveField.Kind
         switch f.kind.known {
         case .boolean: kind = .toggle
@@ -585,21 +635,51 @@ struct TranscriptBuilder {
         default: kind = .text
         }
         var field = LiveField(id: f.name, label: f.title ?? f.name, kind: kind)
+        field.limits = AnswerLimits(format: f.format, number: f.kind.known == .number, integer: f.integer == true,
+                                    minimum: f.minimum, maximum: f.maximum, minLength: f.minLength,
+                                    maxLength: f.maxLength, minItems: f.minItems, maxItems: f.maxItems)
         field.description = f.description
         field.required = f.required
         switch f.default {
         case .string(let v)?: field.initial = [v]
         case .bool(let v)?: field.initial = [v ? "true" : "false"]
         case .int(let v)?: field.initial = [String(v)]
-        case .number(let v)?: field.initial = [String(v)]
+        // As the user writes a number, so that it reads back as the same one.
+        case .number(let v)?: field.initial = [String(v).replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".")]
         case .array(let v)?: field.initial = v.compactMap(\.string)
         default: break
         }
+        if f.format == "date" { field.initial = field.initial.map { String($0.prefix(10)) } }
         return field
     }
 
+    /// The values a form was answered with, in the order its fields were asked, under their titles
+    /// and with a choice's words in place of its value.
+    static func replies(to id: String, in updates: [ElicitationUpdate]) -> [LiveReply] {
+        let own = updates.filter { ($0.request?.elicitationId ?? $0.elicitationId) == id }
+        guard let content = own.compactMap(\.content).last else { return [] }
+        return (own.compactMap(\.request).first?.fields ?? []).compactMap { field in
+            guard let name = field["name"]?.string, let value = content[name] else { return nil }
+            var reply = LiveReply(label: field["title"]?.string ?? name)
+            let options = field["options"]?.array ?? []
+            func words(_ value: JSONValue) -> String {
+                switch value {
+                case .string(let text): options.first { $0["value"]?.string == text }?["label"]?.string ?? text
+                case .int(let number): String(number)
+                case .number(let number): String(number)
+                case .bool(let flag): String(flag)
+                default: pretty(value)
+                }
+            }
+            if case .bool(let flag) = value { reply.flag = flag }
+            else { reply.text = value.array.map { $0.map(words).joined(separator: ", ") } ?? words(value) }
+            return reply
+        }
+    }
+
     /// What an answer sends: the action's own values and what was filled in, typed by field.
-    static func answer(_ ask: Approval, action index: Int, values: [String: [String]]) -> (action: String, content: [String: JSONValue]?)? {
+    static func answer(_ ask: Approval, action index: Int, values: [String: [String]],
+                       locale: Locale = .current) -> (action: String, content: [String: JSONValue]?)? {
         guard ask.actions.indices.contains(index) else { return nil }
         let action = ask.actions[index]
         var content = action.content ?? [:]
@@ -612,7 +692,7 @@ struct TranscriptBuilder {
                 case .number:
                     let trimmed = first.trimmingCharacters(in: .whitespaces)
                     if let n = Int(trimmed) { content[f.name] = .int(n) }
-                    else if let d = Double(trimmed.replacingOccurrences(of: ",", with: ".")) { content[f.name] = .number(d) }
+                    else if let d = AnswerRules.number(trimmed, locale: locale) { content[f.name] = .number(d) }
                     else { content[f.name] = .string(first) }
                 case .select where f.multiple == true: content[f.name] = .array(list.map(JSONValue.string))
                 default: content[f.name] = .string(first)

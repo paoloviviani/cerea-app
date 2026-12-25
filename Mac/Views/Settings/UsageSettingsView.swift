@@ -71,7 +71,7 @@ struct UsageSettingsView: View {
             } else if section.entries.isEmpty {
                 Text(L("Nothing to show.")).foregroundStyle(.secondary)
             } else {
-                ForEach(Array(section.entries.enumerated()), id: \.offset) { _, entry in row(entry) }
+                ForEach(Array(section.entries.enumerated()), id: \.offset) { _, entry in QuotaRow(entry: entry) }
             }
         } header: {
             HStack {
@@ -82,40 +82,5 @@ struct UsageSettingsView: View {
                 }
             }
         }
-    }
-
-    private func row(_ entry: UsageReport.Entry) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(verbatim: entry.label).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Text(verbatim: figures(entry)).foregroundStyle(.secondary).monospacedDigit()
-            }
-            if let fraction = entry.fraction {
-                ProgressView(value: fraction)
-                    .tint(fraction >= 1 ? Color.danger : fraction >= 0.8 ? Color.warn : Color.brand)
-                    .accessibilityLabel(entry.label)
-            }
-            if let period = entry.period {
-                Text(verbatim: period).font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func amount(_ value: Double, _ entry: UsageReport.Entry) -> String {
-        entry.money ? value.formatted(.currency(code: entry.unit))
-            : value.formatted(.number.precision(.fractionLength(0...2)))
-    }
-
-    private func figures(_ entry: UsageReport.Entry) -> String {
-        if entry.noFigures == true { return L("figures not shown") }
-        if entry.unknown == true { return L("unknown") }
-        guard let used = entry.used else {
-            guard let limit = entry.limit else { return "" }
-            return amount(limit, entry) + (entry.money ? "" : " " + entry.unit)
-        }
-        var text = amount(used, entry)
-        if let limit = entry.limit { text = L("\(text) of \(amount(limit, entry))") }
-        return entry.money ? text : text + " " + entry.unit
     }
 }

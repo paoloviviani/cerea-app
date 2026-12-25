@@ -15,6 +15,7 @@ final class Account {
     private(set) var closed = false
 
     var me: Me?
+    var modelsRead = false
     var models: [ChatModel] = []
     var customModels: [CustomModel] = []
     /// None in the list then means there are none.
@@ -158,8 +159,10 @@ final class Account {
             switch await attempt({ try await self.client.me() }) {
             case .success(let me):
                 self.me = me
+                engine.accountInfo.caveat = me.caveat.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
                 if pages.features != me.features { pages.features = me.features }
                 pages.limits = me.limits
+                pages.webPages = me.webPages
                 pages.revision = (try? await client.session.discovery().revision) ?? pages.revision
                 if let user = me.user { engine.apply(user) }
                 changed()
@@ -182,6 +185,7 @@ final class Account {
     func readChoices() async {
         if case .success(let page) = await attempt({ try await self.all { try await self.client.models(cursor: $0) } }) {
             models = page
+            modelsRead = true
             changed()
         }
         if case .success(let page) = await attempt({ try await self.all { try await self.client.customModels(cursor: $0) } }) {

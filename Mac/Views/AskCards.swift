@@ -174,7 +174,7 @@ private struct AskDetails: View {
                 }
             }
         }
-        if let arguments { MonoBox(title: L("Arguments"), text: plain(arguments), lines: nil) }
+        if let arguments { MonoBox(title: L("Arguments"), text: plain(PlainText.arguments(arguments)), lines: nil) }
     }
 }
 
@@ -287,6 +287,29 @@ struct ApprovalCard: View {
     }
 }
 
+/// A date, or a date and time: empty until one is chosen.
+private struct DateAnswer: View {
+    let label: String
+    @Binding var text: String
+    let time: Bool
+
+    var body: some View {
+        if let date = AnswerRules.date(text, time: time) {
+            HStack(spacing: 8) {
+                DatePicker(label, selection: Binding(get: { date }, set: { text = AnswerRules.text($0, time: time) }),
+                           displayedComponents: time ? [.date, .hourAndMinute] : [.date])
+                    .labelsHidden().datePickerStyle(.stepperField).textFont(13)
+                    .accessibilityLabel(label)
+                Button(L("Clear")) { text = "" }.buttonStyle(.link).textFont(12)
+                    .accessibilityLabel(L("Clear \(label)"))
+            }
+        } else {
+            Button(time ? L("Choose Date and Time…") : L("Choose Date…")) { text = AnswerRules.text(Date(), time: time) }
+                .accessibilityLabel(L("Choose a date for \(label)"))
+        }
+    }
+}
+
 struct QuestionCard: View {
     let question: QuestionState
     let actions: MacActions
@@ -313,7 +336,9 @@ struct QuestionCard: View {
         for field in question.fields {
             switch field.kind {
             case .text: out[field.id] = [typed(field)]
-            case .toggle: out[field.id] = [chosen(field).isEmpty ? "false" : "true"]
+            // A box nobody touched is not a "no": the server's own default then applies.
+            case .toggle: out[field.id] = !field.required && field.initial.isEmpty && draft.chosen[field.id] == nil
+                ? [] : [chosen(field).isEmpty ? "false" : "true"]
             case .choice(let options, _, _):
                 let set = chosen(field)
                 var list = options.map(\.value).filter(set.contains)
@@ -327,6 +352,27 @@ struct QuestionCard: View {
     private var complete: Bool {
         AnswerRules.complete(required: question.fields.filter(\.required).map(\.id), values: values,
                              others: question.fields.filter { chosen($0).contains(otherTag) }.map(typed))
+            && question.fields.allSatisfy { AnswerRules.problem(values[$0.id] ?? [], $0.limits) == nil }
+    }
+
+    /// The model's choices are asked one at a time, as in the web interface.
+    private var stepping: Bool {
+        question.stepped && !question.fields.isEmpty && question.fields.allSatisfy {
+            if case .choice = $0.kind { return true }
+            return false
+        }
+    }
+
+    private var step: Int { max(0, min(draft.step, question.fields.count - 1)) }
+
+    private func answered(_ field: FieldState) -> Bool {
+        AnswerRules.complete(required: [field.id], values: values,
+                             others: chosen(field).contains(otherTag) ? [typed(field)] : [])
+    }
+
+    private func go(to next: Int) {
+        draft.step = next
+        AccessibilityNotification.Announcement(question.fields[next].label).post()
     }
 
     private var details: AskDetails {
@@ -339,16 +385,67 @@ struct QuestionCard: View {
                  status: question.status) {
             VStack(alignment: .leading, spacing: 12) {
                 details
-                ForEach(question.fields) { field($0) }
-                Deadline(expires: question.expires) { over in
-                    ActionButtons(actions: question.actions, sending: question.status == .sending, allowed: complete,
-                                  refusing: false) {
-                        actions.answer(question.id, $0.id, $0.role == .deny ? [:] : values)
+                if stepping {
+                    steps
+                } else {
+                    ForEach(question.fields) { field($0) }
+                    Deadline(expires: question.expires) { over in
+                        buttons(question.actions, allowed: complete).disabled(over)
                     }
-                    .disabled(over)
                 }
             }
         } details: { details }
+    }
+
+    private func buttons(_ shown: [ActionState], allowed: Bool) -> some View {
+        ActionButtons(actions: shown, sending: question.status == .sending, allowed: allowed, refusing: false) {
+            actions.answer(question.id, $0.id, $0.role == .deny ? [:] : values)
+        }
+    }
+
+    @ViewBuilder private var steps: some View {
+        let count = question.fields.count
+        let current = question.fields[step]
+        HStack(spacing: 8) {
+            if count > 1 {
+                Text(L("\(String(step + 1)) of \(String(count))")).textFont(11).monospacedDigit()
+                    .foregroundStyle(Color.inkFaint)
+            }
+            Spacer(minLength: 0)
+            Button { draft.folded.toggle() } label: {
+                Image(systemName: draft.folded ? "chevron.down" : "chevron.up").textFont(11)
+                    .frame(width: 22, height: 18).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(Color.inkFaint)
+            .help(draft.folded ? L("Expand question") : L("Minimize question"))
+            .accessibilityLabel(draft.folded ? L("Expand question") : L("Minimize question"))
+        }
+        if draft.folded {
+            Text(verbatim: plain(current.label)).textFont(12).foregroundStyle(Color.inkMuted).lineLimit(1)
+        } else {
+            field(current).id(current.id)
+        }
+        Deadline(expires: question.expires) { over in
+            VStack(alignment: .leading, spacing: 8) {
+                if !draft.folded {
+                    HStack(spacing: 8) {
+                        if step > 0 {
+                            Button { go(to: step - 1) } label: { Label(L("Back"), systemImage: "arrow.left") }
+                                .buttonStyle(AppButtonStyle(kind: .plain))
+                        }
+                        if step < count - 1 {
+                            Button(L("Next")) { go(to: step + 1) }
+                                .buttonStyle(AppButtonStyle(kind: .primary))
+                                .disabled(!answered(current))
+                        }
+                    }
+                }
+                // Sending is on the last question; declining is on every one.
+                buttons(step == count - 1 && !draft.folded ? question.actions : question.actions.filter { $0.role == .deny },
+                        allowed: complete)
+            }
+            .disabled(over)
+        }
     }
 
     private func text(_ field: FieldState) -> Binding<String> {
@@ -383,25 +480,42 @@ struct QuestionCard: View {
             }
             switch field.kind {
             case .text(let placeholder):
-                TextField(placeholder, text: text(field), axis: .vertical)
-                    .textFieldStyle(.roundedBorder).textFont(13).lineLimit(1...4)
-                    .accessibilityLabel(field.label)
+                if let format = field.limits.format, format == "date" || format == "date-time" {
+                    DateAnswer(label: field.label, text: text(field), time: format == "date-time")
+                } else {
+                    TextField(field.limits.format == "email" ? L("name@example.com") : placeholder,
+                              text: text(field), axis: .vertical)
+                        .textFieldStyle(.roundedBorder).textFont(13).lineLimit(1...4)
+                        .accessibilityLabel(field.label)
+                }
             case .toggle:
                 Toggle(L("Yes"), isOn: checked(field, "true", multiple: false)).textFont(13)
                     .toggleStyle(MarkStyle())
             case .choice(let options, let multiple, let other):
                 let all = options + (other.map { [OptionState(value: otherTag, label: $0)] } ?? [])
                 if multiple {
+                    let full = field.limits.maxItems.map { chosen(field).count >= $0 } ?? false
                     ForEach(all, id: \.value) { option in
                         Toggle(isOn: checked(field, option.value, multiple: true)) { optionText(option) }
                             .toggleStyle(MarkStyle())
+                            .disabled(full && !chosen(field).contains(option.value))
+                    }
+                    if let most = field.limits.maxItems {
+                        Text(field.limits.minItems.map { L("Choose up to \(String(most)), at least \(String($0)).") }
+                             ?? L("Choose up to \(String(most))."))
+                            .textFont(11).foregroundStyle(Color.inkFaint)
                     }
                 } else {
                     let choice = Binding(get: { chosen(field).first ?? "" }, set: { draft.chosen[field.id] = [$0] })
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(all, id: \.value) { option in
                             Toggle(isOn: Binding(get: { choice.wrappedValue == option.value },
-                                                 set: { _ in choice.wrappedValue = option.value })) { optionText(option) }
+                                                 set: { _ in
+                                choice.wrappedValue = option.value
+                                if stepping, option.value != otherTag, step < question.fields.count - 1 {
+                                    go(to: step + 1)
+                                }
+                            })) { optionText(option) }
                                 .toggleStyle(MarkStyle(round: true))
                                 .focused($radio, equals: [field.id, option.value])
                         }
@@ -425,8 +539,34 @@ struct QuestionCard: View {
                 }
                 if chosen(field).contains(otherTag) {
                     TextField(other ?? "", text: text(field)).textFieldStyle(.roundedBorder).textFont(13)
+                        // Cut after the change, so that the field shows what is kept.
+                        .onChange(of: typed(field), initial: true) { _, now in
+                            if now.utf16.count > AnswerRules.maxOtherLength {
+                                text(field).wrappedValue = AnswerRules.limited(now)
+                            }
+                        }
                 }
             }
+            if let problem = AnswerRules.problem(values[field.id] ?? [], field.limits) {
+                Text(words(problem)).textFont(11).foregroundStyle(Color.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func words(_ problem: AnswerProblem) -> String {
+        switch problem {
+        case .notMail: L("Enter a mail address.")
+        case .notAddress: L("Enter a full address, for example https://example.com.")
+        case .notDate: L("Choose a date.")
+        case .notNumber: L("Enter a number.")
+        case .notWhole: L("Enter a whole number.")
+        case .below(let least): L("Enter \(least.formatted(.number.grouping(.never))) or more.")
+        case .above(let most): L("Enter \(most.formatted(.number.grouping(.never))) or less.")
+        case .tooShort(let least): L("Enter at least \(String(least)) characters.")
+        case .tooLong(let most): L("Enter at most \(String(most)) characters.")
+        case .tooFew(let least): L("Choose at least \(String(least)).")
+        case .tooMany(let most): L("Choose up to \(String(most)).")
         }
     }
 }

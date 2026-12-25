@@ -31,10 +31,10 @@ struct InstructionsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 16)
         }
-        .task {
-            await settings.load()
-            prepare(settings)
-        }
+        .task(id: ObjectIdentifier(settings)) { await settings.load() }
+        // Not after the load above: another read of the settings may overtake it, and the field would
+        // never be made.
+        .onChange(of: settings.settings.map { $0.instructions ?? "" }, initial: true) { prepare(settings) }
     }
 
     private func prepare(_ settings: SettingsStore) {

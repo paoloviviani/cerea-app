@@ -69,6 +69,7 @@ private struct MainWindow: View {
             .frame(minWidth: 320)
         }
         .codeSheets(store)
+        .sheet(isPresented: $store.waitingShown) { WaitingSheet(store: store).environment(store) }
         .sheet(isPresented: Binding(get: { store.agents.start != nil },
                                     set: { if !$0, store.agents.start != nil { store.agentsActions?.cancelStart() } })) {
             NewSessionSheet(store: store).environment(store)
@@ -95,7 +96,7 @@ private struct MainWindow: View {
                             presenting: store.confirmingDelete) { id in
             Button(L("Delete"), role: .destructive) { store.actions.delete(id) }
         } message: { id in
-            Text(L("“\(store.sidebar.chats.first { $0.id == id }?.title ?? "")” will be deleted on all your devices."))
+            Text(L("“\(store.row(of: id)?.title ?? "")” will be deleted on all your devices."))
         }
         .confirmationDialog(L("Delete this session?"),
                             isPresented: Binding(get: { store.confirmingSessionDelete != nil },

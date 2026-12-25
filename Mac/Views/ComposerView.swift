@@ -42,16 +42,14 @@ struct ComposerView: View {
                 }
             }
             field
-            if place == nil {
-                if let problem = dictation.problem {
-                    Text(problem).textFont(11).foregroundStyle(Color.warn)
-                        .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
-                }
-                if dictation.busy { DictationBar(dictation: dictation) }
-                else if store.sampleDictating {
-                    DictationRow(levels: (0..<40).map { 0.15 + Double(($0 * 7) % 11) / 14 }, seconds: 12, cancel: {}, done: {})
-                } else { chatControls }
-            } else if let session {
+            if let problem = dictation.problem {
+                Text(problem).textFont(11).foregroundStyle(Color.warn)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+            }
+            if dictation.busy { DictationBar(dictation: dictation) }
+            else if store.sampleDictating {
+                DictationRow(levels: (0..<40).map { 0.15 + Double(($0 * 7) % 11) / 14 }, seconds: 12, cancel: {}, done: {})
+            } else if place == nil { chatControls } else if let session {
                 // The narrow panel has less room for names.
                 ViewThatFits(in: .horizontal) {
                     sessionControls(session, compact: false)
@@ -125,7 +123,7 @@ struct ComposerView: View {
         HStack(spacing: 4) {
             AddMenu(store: store, draft: text)
             if !state.models.isEmpty {
-                modelMenu(state.models, id: state.modelID, effort: state.effort, compact: false,
+                ModelMenu(models: state.models, id: state.modelID, effort: state.effort, compact: false,
                           select: { store.actions.selectModel($0) }, selectEffort: { level in
                               if let level, !level.isEmpty { store.actions.selectEffort(level) }
                               else { store.chatActions.defaultEffort?() }
@@ -136,22 +134,33 @@ struct ComposerView: View {
             if state.choices.knowledgeOffered || !state.choices.knowledge.isEmpty { KnowledgeButton(store: store) }
             if !state.connectors.isEmpty { connectorMenu }
             Spacer(minLength: 8)
-            if state.choices.canTranscribe, store.chatActions.transcribe != nil {
-                IconButton(symbol: "mic", label: L("Start dictation"), size: 14) { dictate() }
-            }
+            micButton
             sendButton(stop: state.streaming, enabled: state.streaming || store.canSend)
+        }
+    }
+
+    /// Where the server writes recordings down: the same for a chat and a session.
+    @ViewBuilder private var micButton: some View {
+        if state.choices.canTranscribe, store.chatActions.transcribe != nil {
+            IconButton(symbol: "mic", label: L("Start dictation"), size: 14) { dictate() }
         }
     }
 
     private func dictate() {
         guard let transcribe = store.chatActions.transcribe else { return }
-        let key = key
+        let key = key, place = place
         dictation.start { file, type in
             guard let words = await transcribe(file, type, key), !words.isEmpty, !Task.isCancelled else { return }
             // Into the text it was spoken for, at the caret when that is still on screen. A new chat
             // may have got its id meanwhile.
             let chat = key.flatMap { was in store.renamedChats.first { $0.value == was }?.key } ?? key
-            let caret = store.selection == chat ? store.composerCaret : Int.max
+            // The caret is the window's box: the one beside a chat keeps none.
+            let shown = switch place {
+            case nil: store.selection == chat
+            case .window?: store.agentSession?.draftKey == chat
+            case .beside?: false
+            }
+            let caret = shown ? store.composerCaret : Int.max
             store.drafts[chat] = DictationText.insert(words, into: store.drafts[chat], at: caret).text
         }
     }
@@ -163,14 +172,15 @@ struct ComposerView: View {
         return HStack(spacing: 4) {
             IconButton(symbol: "plus", label: L("Attach files"), size: 14) { pickFiles(store, session: ref) }
             if !session.models.isEmpty {
-                modelMenu(session.models, id: session.modelID, effort: session.effort, compact: compact,
-                          select: { store.agentsActions?.setModel($0, of: ref) },
+                ModelMenu(models: session.models, id: session.modelID, effort: session.effort, compact: compact,
+                          session: true, select: { store.agentsActions?.setModel($0, of: ref) },
                           selectEffort: { store.agentsActions?.setEffort($0, of: ref) })
             }
             if session.modes.count > 1 { ModeMenu(store: store, session: session, compact: compact) }
             if let permissions = session.permissions { permissionsButton(permissions, ref: ref, compact: compact) }
             Spacer(minLength: 8)
             if let used = session.contextUsed { ContextButton(store: store, session: session, used: used) }
+            micButton
             if session.busy {
                 Button { store.agentsActions?.stop(ref) } label: {
                     Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold))
@@ -249,42 +259,6 @@ struct ComposerView: View {
         .disabled(!enabled)
         .help(stop ? L("Stop (⌘.)") : L("Send (Return)"))
         .accessibilityLabel(stop ? L("Stop") : L("Send"))
-    }
-
-    /// `chosen`: nil where the level cannot go back to the default; else whether one is chosen.
-    private func modelMenu(_ models: [ModelState], id: String?, effort: String?, compact: Bool,
-                           select: @escaping (String) -> Void, selectEffort: @escaping (String?) -> Void,
-                           chosen: Bool? = nil) -> some View {
-        let model = models.first { $0.id == id }
-        return Menu {
-            Picker(L("Model"), selection: Binding(get: { id ?? "" }, set: { select($0) })) {
-                ForEach(models) { m in Text(verbatim: m.name).tag(m.id) }
-            }
-            .pickerStyle(.inline)
-            if let efforts = model?.efforts, !efforts.isEmpty {
-                Picker(L("Effort"), selection: Binding(get: { chosen == false ? "" : effort ?? "" }, set: { selectEffort($0) })) {
-                    if chosen != nil { Text(L("Default")).tag("") }
-                    ForEach(efforts, id: \.self) { e in Text(effortName(e)).tag(e) }
-                }
-                .pickerStyle(.inline)
-            }
-        } label: {
-            HStack(spacing: 4) {
-                if compact {
-                    Image(systemName: "cpu").textFont(12)
-                } else {
-                    Text(verbatim: model?.name ?? L("Model")).textFont(12, .medium).lineLimit(1)
-                    if let effort, model?.efforts.isEmpty == false {
-                        Text(effortName(effort)).textFont(12).foregroundStyle(Color.inkFaint).lineLimit(1)
-                    }
-                }
-                Image(systemName: "chevron.down").textFont(8, .semibold)
-            }
-            .padding(.horizontal, 8).frame(height: 26)
-        }
-        .menuStyle(.button).buttonStyle(QuietButtonStyle()).menuIndicator(.hidden).fixedSize()
-        .help(model?.name ?? L("Model"))
-        .accessibilityLabel(L("Model: \(model?.name ?? "")"))
     }
 
     private var connectorMenu: some View {

@@ -11,6 +11,10 @@ struct ChooserRow: Identifiable, Equatable {
     /// A heading stands where this changes from the row above.
     var group: String? = nil
     var checked = false
+    /// A second, smaller line under the title.
+    var note: String? = nil
+    /// Small marks after the title, such as "custom".
+    var marks: [String] = []
 }
 
 /// A search field over a list: arrows move, Return chooses, Escape leaves. For the ⌘K palette, and
@@ -88,7 +92,15 @@ struct SearchChooser: View {
                     Image(systemName: symbol).textFont(12).foregroundStyle(Color.inkFaint).frame(width: 16)
                         .accessibilityHidden(true)
                 }
-                Text(verbatim: row.title).textFont(13).lineLimit(1).truncationMode(.tail).foregroundStyle(Color.ink)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text(verbatim: row.title).textFont(13).lineLimit(1).truncationMode(.tail).foregroundStyle(Color.ink)
+                        ForEach(row.marks, id: \.self) { RowMark(text: $0) }
+                    }
+                    if let note = row.note, !note.isEmpty {
+                        Text(verbatim: note).textFont(11).lineLimit(1).truncationMode(.tail).foregroundStyle(Color.inkFaint)
+                    }
+                }
                 Spacer(minLength: 8)
                 if let detail = row.detail {
                     Text(verbatim: detail).textFont(11).lineLimit(1).foregroundStyle(Color.inkFaint)
@@ -115,6 +127,17 @@ struct SearchChooser: View {
                                  userInfo: [.announcement: row.title,
                                             .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
+    }
+}
+
+/// A small mark beside a row's name.
+struct RowMark: View {
+    let text: String
+    var body: some View {
+        Text(verbatim: text).textFont(10, .medium).foregroundStyle(Color.inkMuted)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(Color.hoverFill, in: Capsule())
+            .fixedSize()
     }
 }
 

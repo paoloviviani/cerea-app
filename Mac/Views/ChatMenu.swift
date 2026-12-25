@@ -15,6 +15,9 @@ struct ChatMenu: View {
         Button(L("Rename")) {
             if let rename { rename() } else { store.startRename(chat.id) }
         }
+        if store.pages != nil {
+            Button(L("Copy Link")) { store.copyLink(.chat(chat.id, artifact: nil)) }
+        }
         // A title the user typed stays theirs: the server refuses to replace it.
         if !chat.titleByUser {
             Button(L("Regenerate Title")) { store.actions.regenerateTitle(chat.id) }

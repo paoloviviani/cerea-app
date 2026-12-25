@@ -5,6 +5,8 @@ public struct MathRun: Equatable, Sendable {
     public var bold: Bool
     /// Raised (1) and lowered (-1), outermost first: empty on the line, two for a script on a script.
     public var levels: [Int]
+    /// The colour written for it, if any.
+    public var color: String? = nil
     /// The innermost of them, 0 on the line.
     public var level: Int { levels.last ?? 0 }
 }
@@ -18,7 +20,7 @@ public enum MathText {
 
     private static func put(_ text: String, _ levels: [Int], _ out: inout [MathRun], italic: Bool = false, bold: Bool = false) {
         guard !text.isEmpty else { return }
-        if let last = out.last, last.levels == levels, last.italic == italic, last.bold == bold {
+        if let last = out.last, last.levels == levels, last.italic == italic, last.bold == bold, last.color == nil {
             // In place: a copy of the run for each atom of a long formula is quadratic.
             out[out.count - 1].text += text
         } else {
@@ -86,15 +88,30 @@ public enum MathText {
             put(open, level, &out)
             guard add(body, level, &out) else { return false }
             put(close, level, &out)
+        case .color(let name, let body):
+            var inner: [MathRun] = []
+            guard add(body, level, &inner) else { return false }
+            out += inner.map { run in
+                var run = run
+                if run.color == nil { run.color = name }
+                return run
+            }
+        case .rule:
+            return false
         case .accent(let mark, let body, _):
+            // Braces, boxes and unseen parts need lines of their own.
+            if mark == MathMark.box { return fencedBox(body, level, &out) }
+            if mark == MathMark.underbrace || mark == MathMark.overbrace || mark == MathMark.phantom { return false }
             var inner: [MathRun] = []
             guard add(body, level, &inner), !inner.isEmpty else { return false }
             // The mark follows each character it covers: a line spans them all, another mark one.
-            let spans = mark == "\u{0305}" || mark == "\u{0332}"
+            let spans = mark == "\u{0305}" || mark == "\u{0332}" || mark == MathMark.cancel
             if !spans && inner.map(\.text.count).reduce(0, +) > 1 { return false }
+            let combining = mark == MathMark.cancel ? "\u{0338}" : mark
             for run in inner {
-                let marked = run.text.map { String($0) + mark }.joined()
+                let marked = run.text.map { String($0) + combining }.joined()
                 put(marked, run.levels, &out, italic: run.italic, bold: run.bold)
+                if run.color != nil { out[out.count - 1].color = run.color }
             }
         case .space(let ems):
             if ems >= 1 { put("\u{2003}", level, &out) } else if ems > 0 { put("\u{2009}", level, &out) }
@@ -104,8 +121,16 @@ public enum MathText {
         return true
     }
 
+    private static func fencedBox(_ body: MathNode, _ level: [Int], _ out: inout [MathRun]) -> Bool {
+        put("[", level, &out)
+        guard add(body, level, &out) else { return false }
+        put("]", level, &out)
+        return true
+    }
+
     public static func isName(_ node: MathNode) -> Bool {
         if case .scripts(let base, _, _, _) = node { return isName(base) }
+        if case .atom(_, .limitName) = node { return true }
         guard case .atom(let text, .upright) = node else { return false }
         return MathParser.functions.contains(text) || MathParser.limitFunctions.contains(text)
     }

@@ -28,13 +28,16 @@ struct BlockView: View {
         case .markdown(let text): MarkdownText(text: text, streaming: streaming)
         case .reasoning(let reasoning): ReasoningView(state: reasoning)
         case .tool(let tool): ToolRow(tool: tool).environment(\.toolMessage, messageID)
+        case .shown(let file): ShownFileCard(file: file, store: store)
         case .sources(let sources): SourcesView(sources: sources)
-        case .images(let images): ImagesView(images: images, actions: actions)
+        case .images(let images): MadePicturesView(images: images, actions: actions)
         case .files(let files): MadeFilesView(files: files, actions: actions)
         case .artifact(let artifact): ArtifactCard(artifact: artifact, store: store) { show(artifact) }
         case .edited(let artifact): EditedCard(artifact: artifact) { show(artifact) }
         case .subAgent(let agent): SubAgentView(agent: agent)
-        case .task(let task): TaskView(task: task)
+        case .task(let task):
+            if task.session != nil, agent == nil { AgentSessionCard(task: task, messageID: messageID, store: store) }
+            else { TaskView(task: task) }
         case .memory(let memory): MemoryCard(memory: memory)
         case .approval(let approval): ApprovalCard(approval: approval, actions: actions)
         case .question(let question):
@@ -45,6 +48,7 @@ struct BlockView: View {
             ReplyFailure(failure: failure, messageID: messageID, blocked: retryBlocked, actions: actions, store: store)
         case .stopped:
             Label(L("Stopped"), systemImage: "stop.circle").textFont(12).foregroundStyle(Color.inkFaint)
+        case .note(let note): LiveNoteLine(note: note)
         case .compaction(let running, let summary): CompactionNote(running: running, summary: summary)
         case .waiting(let until, let reason): WaitingBanner(until: until, reason: reason, messageID: messageID)
         }
@@ -149,7 +153,7 @@ struct MonoBox: View {
                 CopyButton(text: text, label: L("Copy"))
             }
             .padding(.leading, 10).padding(.trailing, 4).padding(.top, 2)
-            Text(verbatim: short ?? text)
+            FindableText(text: AttributedString(short ?? text))
                 .textFont(11, design: .monospaced).lineSpacing(2)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

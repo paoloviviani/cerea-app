@@ -25,7 +25,8 @@ separate target.
   web interface does. A new artifact opens the panel once while it is written, not over an edit, a session or a page,
   and not in a narrow window. Enlarged, the panel takes the whole pane; the same web view moves, so a page keeps its
   state. Closing it frees the web view and with it the page's scripts. The app's shortcuts reach the menu before the page.
-- HTML, React, SVG, Mermaid and slides are drawn in the sealed view. Documents, tables, code, text files, PDFs and
+- HTML, React, SVG, Mermaid and slides are drawn in the sealed view. A Mermaid block of a reply is code with a
+  Preview button, and one in a document is drawn when the user asks, so no library loads before a click. Documents, tables, code, text files, PDFs and
   pictures are drawn natively; Office files, sound and video by Quick Look. A file is only ever opened in another app
   when its kind runs nothing; others are shown in the Finder.
 - Documents and tables can be edited where the server offers it: saving makes a new version, and the editor gives way
@@ -165,6 +166,13 @@ UI text: short, user-side, says "users" not "people", no marketing.
   menu, ⌘K and a chat's background work. Scheduled chats need access that is given and stopped on the web.
 - The Mac's notifications of scheduled runs and background tasks come from the event stream, so they arrive
   only while the app runs. Which to show is chosen in Settings and is off at first.
+
+## Links into the app
+
+`cerea://<server's host and path>/…` is the web address with that scheme (`AppLink` in Core):
+chats (with `?artifact=`), projects, models, Resources pages, sessions (`/code?device=&agent=`) and
+a new chat with text. It opens only for the signed-in server, fills the message field at most, and
+never sends or starts anything. "Copy Link" in the menus gives the `https` address.
 
 ## Pictures
 `Cerea --pictures <folder>` writes every screen and state as PNG (light, dark, 1280x800 and minimum size, more

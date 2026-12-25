@@ -110,6 +110,18 @@ final class Uptime: @unchecked Sendable {
     func advance(_ by: TimeInterval) { lock.lock(); seconds += by; lock.unlock() }
 }
 
+final class SignedInAccountTests: XCTestCase {
+    func testOnlyTwoKnownAddressesThatDifferCount() {
+        XCTAssertTrue(SignedInAccount.differs("b@x.org", from: "a@x.org"))
+        XCTAssertFalse(SignedInAccount.differs("A@X.org", from: "a@x.org"))
+        XCTAssertFalse(SignedInAccount.differs(nil, from: "a@x.org"))
+        XCTAssertFalse(SignedInAccount.differs("b@x.org", from: nil))
+        XCTAssertEqual(SignedInAccount.email(userinfo: ["email": "a@x.org"]), "a@x.org")
+        XCTAssertNil(SignedInAccount.email(userinfo: ["email": "a@x.org", "email_verified": false]))
+        XCTAssertNil(SignedInAccount.safe("http://id.example/u"))
+    }
+}
+
 @MainActor
 final class ComputerEngineTests: APITestCase {
     static let machine = "0123456789abcdef0123456789abcdef"
@@ -237,12 +249,11 @@ final class ComputerEngineTests: APITestCase {
             sleep 0.1 9>&-
           done ;;
         files)
-          list="$at/folders"
-          touch "$list"
+          list="$at/files.json"
           case "$2" in
           list)
             out=""
-            while IFS='|' read -r p w; do out="$out${out:+,}{\\"path\\":\\"$p\\",\\"write\\":$w,\\"missing\\":false,\\"kind\\":\\"folder\\"}"; done < "$list"
+            [ -f "$list" ] && while IFS='|' read -r p w; do out="$out${out:+,}{\\"path\\":\\"$p\\",\\"write\\":$w,\\"missing\\":false,\\"kind\\":\\"folder\\"}"; done < "$list"
             echo "{\\"folders\\":[$out${out:+,}{\\"path\\":\\"/ws\\",\\"write\\":true,\\"kind\\":\\"workspace\\"}]}" ;;
           add) [ "$5" = /nope ] && { echo "error: no such folder"; exit 1; }
                grep -q "^$5|" "$list" && [ "$6" != --write ] && exit 0
@@ -289,6 +300,7 @@ final class ComputerEngineTests: APITestCase {
         env.appExecutable = ComputerEnvironment.ps().first { $0.pid == getpid() }?.command ?? ""
         env.supervision = .init(quickExit: 1, retryBase: 0.05, stopGrace: 2)
         env.settle = 0.2
+        env.signedInEmail = { _ in nil }
         return env
     }
 
@@ -1040,6 +1052,52 @@ final class ComputerEngineTests: APITestCase {
         try await look(e)
         XCTAssertFalse(e.state.foldersOn)
         XCTAssertEqual(server.patches, ["cerea-files=true"])
+    }
+
+    func testFoldersOfARemovedComputerWaitUntilTheServerListsTheNewPairing() async throws {
+        let e = await connected()
+        e.addFolder("/data", write: true)
+        await until { e.state.foldersOn && !e.state.busy }
+        try write("", to: dir + "/revoke")
+        await until { e.state.problem == .removed }
+        // The browser signs in as someone else: this account's server never lists the new pairing.
+        let rows = server.computers
+        server.set { $0.computers = [] }
+        e.connect()
+        await until("up") { alive.count == 1 && e.state.confirming }
+        XCTAssertFalse(exists(own + "/files.json"))
+        XCTAssertTrue(e.state.foldersHeld)
+        try await look(e)
+        uptime.advance(61)
+        await until { e.state.problem == .otherAccount && !e.state.busy }
+        XCTAssertTrue(exists(own + "/files.json"))
+        XCTAssertFalse(exists(own + "/before-switch/files.json"))
+        // Signed in as the right one.
+        server.set { $0.computers = rows }
+        e.connect()
+        await until { e.state.phase == online && !e.state.busy }
+        XCTAssertEqual(e.state.folders, [.init(path: "/data", write: true, missing: false)])
+        XCTAssertFalse(e.state.foldersHeld)
+    }
+
+    func testABrowserSignedInAsSomeoneElseIsNotStarted() async throws {
+        fake.set { $0.meExtra = $0.meExtra.replacingOccurrences(of: #""name":"Ada""#, with: #""name":"Ada","email":"ada@example.org""#) }
+        var env = environment()
+        env.signedInEmail = { _ in "bob@example.org" }
+        let e = engine(env)
+        await until { e.state.phase == .notConnected(existing: nil) }
+        e.connect()
+        await until { e.state.problem == .otherAccount && !e.state.busy }
+        XCTAssertEqual(e.state.phase, .notConnected(existing: nil))
+        XCTAssertFalse(exists(own + "/credentials.json"))
+        XCTAssertEqual(runs, [])
+        e.shutdown()
+        // The same address, however it is written.
+        env.signedInEmail = { _ in "Ada@Example.org" }
+        let again = engine(env)
+        await until { again.state.phase == .notConnected(existing: nil) }
+        again.connect()
+        await until { again.state.phase == online && !again.state.busy }
     }
 
     func testAPairingForAnOlderSignInProviderIsSetAside() async throws {

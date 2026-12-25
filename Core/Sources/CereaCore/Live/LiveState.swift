@@ -53,6 +53,8 @@ public struct LiveAccount: Equatable, Sendable {
     public var name = ""
     public var server = ""
     public var email = ""
+    /// The operator's own line under the message box; nil: the app's.
+    public var caveat: String? = nil
     public init(name: String = "", server: String = "", email: String = "") {
         self.name = name; self.server = server; self.email = email
     }
@@ -76,12 +78,17 @@ public struct LiveChatRow: Identifiable, Equatable, Sendable {
     public var unread = false
     /// The user typed the title: it is not written again.
     public var titleByUser = false
+    public var archived = false
 }
 
 public struct LiveSidebar: Equatable, Sendable {
     public var phase: LiveListPhase = .loading
     public var projects: [LiveProject] = []
     public var chats: [LiveChatRow] = []
+    /// The chat on screen, also one that is archived or on a page not loaded; nil while it isn't read.
+    public var open: LiveChatRow? = nil
+    /// How many chats wait for the user, listed or not.
+    public var waiting = 0
     public var hasMore = false
     /// The older ones could not be read: asked for again with a button.
     public var moreFailed = false
@@ -97,6 +104,9 @@ public struct LiveTranscript: Equatable, Sendable {
     public var phase: LiveTranscriptPhase = .ready
     public var messages: [LiveMessage] = []
     public var hasEarlier = false
+    /// The instructions the chat was started with, and its project's name as the chat says it.
+    public var instructions: String? = nil
+    public var projectName: String? = nil
     public var loadingEarlier = false
     public var earlierFailed = false
     /// The chat these are of; nil for a new one.
@@ -127,10 +137,19 @@ public struct LiveMessage: Identifiable, Equatable, Sendable {
     public var route: Route? = nil
     /// Of a user's message: spoken, not typed.
     public var dictated = false
+    /// What wrote a user's message when the user did not type it: `schedule` or `wake`.
+    public var origin: String? = nil
 
     public init(id: String, role: Role, blocks: [LiveBlock]) {
         self.id = id; self.role = role; self.blocks = blocks
     }
+}
+
+public enum LiveNote: Equatable, Sendable {
+    /// The automatic reviewer is deciding on an action: nothing is asked of the user yet.
+    case reviewing
+    /// The model's provider did not answer and is being tried again.
+    case retrying(attempt: Int, reason: String, next: Date?)
 }
 
 public enum LiveRun: Equatable, Sendable { case running, waiting, done, failed }
@@ -143,6 +162,10 @@ public enum LiveBlock: Equatable, Sendable {
     case files([LiveFile])
     case subAgent(LiveSubAgent)
     case task(LiveTask)
+    #if !os(iOS)
+    /// A file an agent showed, where its call's row would be.
+    case shown(PresentedFile)
+    #endif
     /// Something was stored in, or removed from, what the assistant remembers.
     case memory(MemoryUpdate)
     case artifact(LiveArtifact)
@@ -154,6 +177,8 @@ public enum LiveBlock: Equatable, Sendable {
     case waiting(until: Date, reason: String?)
     case ask(LiveAsk)
     case failure(reason: String, canRetry: Bool)
+    /// A quiet line about what is going on.
+    case note(LiveNote)
     /// A message that was not sent; "try again" sends it with the same ids.
     case notSent(LiveProblem)
     case stopped
@@ -177,6 +202,8 @@ public struct LiveTool: Identifiable, Equatable, Sendable {
     public var nested: [LiveTool] = []
     /// The server keeps more of its input or output than it sent.
     public var truncated = false
+    /// Pictures the call returned, which the chat keeps as files.
+    public var pictures: [LiveFile] = []
     /// Bytes of a long call that is still being written.
     public var writingBytes: Int? = nil
     /// A helper's step the user or a rule refused.
@@ -239,6 +266,22 @@ public struct LiveTask: Identifiable, Equatable, Sendable {
     public var result: String? = nil
     public var followUp = false
     public var automatic = false
+    /// Of a session card: which session, and what the reply did with it.
+    public var session: LiveTaskSession? = nil
+}
+
+public struct LiveTaskSession: Equatable, Sendable {
+    public var computer: String
+    public var workspace: String
+    public var agent: String
+    /// `started`, `prompted`, `ended` or `deleted`.
+    public var action: String
+    /// Why the chat will not carry on by itself: `needs-access` or `paused`.
+    public var wake: String?
+    public init(computer: String, workspace: String, agent: String, action: String, wake: String? = nil) {
+        self.computer = computer; self.workspace = workspace; self.agent = agent; self.action = action
+        self.wake = wake
+    }
 }
 
 /// A file or picture of a message.
@@ -252,6 +295,15 @@ public struct LiveFile: Identifiable, Equatable, Sendable {
     /// A thumbnail, once fetched.
     public var thumbnail: Data? = nil
     public var withheld = false
+    /// Of a picture the assistant made: what was asked for, and what it was drawn from.
+    public var prompt: String? = nil
+    public var revisedPrompt: String? = nil
+    /// Of a document sent: how many pages were read, with which reader (`readerFallback`: not the
+    /// chosen one), and why none of it could be read (empty: no reason given).
+    public var pages: Int? = nil
+    public var reader: String? = nil
+    public var readerFallback = false
+    public var unread: String? = nil
 }
 
 public struct LiveArtifact: Identifiable, Equatable, Sendable {
@@ -288,6 +340,10 @@ public struct LiveAction: Identifiable, Equatable, Sendable {
     public var role: Role
 }
 
+extension LiveAction {
+    public init(id: String, label: String, role: Role) { self.init(id: id, label: label, help: nil, role: role) }
+}
+
 public struct LiveOption: Equatable, Sendable {
     public var value: String
     public var label: String
@@ -308,6 +364,15 @@ public struct LiveField: Identifiable, Equatable, Sendable {
     public var kind: Kind
     public var required = true
     public var initial: [String] = []
+    public var limits = AnswerLimits()
+}
+
+/// One value a form was answered with.
+public struct LiveReply: Equatable, Sendable {
+    public var label: String
+    public var text: String = ""
+    /// A yes or no, which the app words itself.
+    public var flag: Bool? = nil
 }
 
 /// What saying yes lets happen, or (not `warns`) only where the ask comes from.
@@ -335,9 +400,15 @@ public struct LiveAsk: Identifiable, Equatable, Sendable {
     public var actions: [LiveAction] = []
     public var expires: Date? = nil
     public var status: LiveAskStatus = .open
+    /// The model's own questions are asked one at a time.
+    public var stepped = false
+    /// What an answered form was filled in with.
+    public var replies: [LiveReply] = []
 }
 
 extension LiveAsk {
+    public init(id: String, title: String) { self.init(id: id, title: title, askedBy: nil) }
+
     /// Who asks, when the title does not already name it.
     public var source: String? {
         (askedBy ?? server ?? tool).flatMap { title.localizedCaseInsensitiveContains($0) ? nil : $0 }
@@ -351,6 +422,12 @@ public struct LiveModel: Identifiable, Equatable, Sendable {
     public var name: String
     public var detail = ""
     public var efforts: [String] = []
+    /// One of the user's own assistants: the model it runs on.
+    public var base: String? = nil
+    /// Runs on the user's own key at a provider.
+    public var ownKey = false
+    public var images = false
+    public var tools = false
 }
 
 public struct LiveConnector: Identifiable, Equatable, Sendable {
@@ -380,6 +457,10 @@ public struct LiveComposer: Equatable, Sendable {
     /// A reply of this chat is being written: the button stops it.
     public var streaming = false
     public var choices = LiveChoices()
+    /// The open chat's model is not one of the list any more.
+    public var modelGone = false
+    /// The list was read and holds no model.
+    public var noModels = false
 }
 
 /// What the message box offers besides the model, for the open chat or the one not yet started.

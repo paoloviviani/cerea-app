@@ -158,6 +158,102 @@ final class ArtifactEditTests: APITestCase {
         ArtifactVersion(type: .markdown, title: "Doc", content: content, change: .update, number: number, messageID: "m\(number)")
     }
 
+    func testAnOpenGridIsUnsavedAndGoesWithTheEdit() async throws {
+        let versions = Versions()
+        let (editor, _) = editor(versions)
+        editor.text = "| a |\n|---|\n| 1 |"
+        _ = await editor.save()
+        editor.editTable(try XCTUnwrap(MarkdownTable.at(0, in: editor.text)))
+        XCTAssertFalse(editor.dirty)
+        let grid = try XCTUnwrap(editor.grid)
+        grid.rows[1].cells[grid.columns[0].id] = "2"
+        XCTAssertTrue(editor.dirty)
+        let saved = await editor.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(versions.all.last, "| a |\n|---|\n| 2 |")
+        XCTAssertFalse(grid.changed, "it goes on from what it wrote")
+        // The text is another one: the grid stays, and so does the edit.
+        grid.rows[1].cells[grid.columns[0].id] = "3"
+        editor.text = "gone"
+        let kept = await editor.save()
+        XCTAssertFalse(kept)
+        XCTAssertTrue(editor.dirty)
+        XCTAssertNotNil(editor.grid)
+    }
+
+    private func picture() throws -> URL {
+        let folder = URL(fileURLWithPath: dir + "/" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("shot.png")
+        try Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]).write(to: file)
+        return file
+    }
+
+    private func servePictures(_ versions: Versions, fails: Bool = false) {
+        routes { r in
+            if r.route.hasSuffix("/documents/pictures") {
+                return fails ? .json(#"{"code":"internal","status":500}"#, status: 500)
+                    : .json(#"{"ref":"cerea-file:abc"}"#, status: 201)
+            }
+            if r.route.hasPrefix("/uploads") {
+                let tus = ["Tus-Resumable: 1.0.0"]
+                if r.method == "POST" { return .init(status: 201, headers: tus + ["Location: /chat/api/v3/uploads/up1"]) }
+                if r.method == "PATCH" { return .init(status: 204, headers: tus + ["Upload-Offset: 12"]) }
+                return .json(#"{"id":"up1","name":"shot.png","type":"image/png","size":12,"offset":12,"state":"ready"}"#)
+            }
+            return versions.handle(r)
+        }
+    }
+
+    func testASaveWaitsForAPictureOnItsWayAndTheFileTheAppMadeGoes() async throws {
+        let versions = Versions()
+        let (editor, _) = editor(versions)
+        servePictures(versions)
+        let file = try picture()
+        editor.insertPicture(file: file, name: "shot.png", temporary: true)
+        XCTAssertTrue(editor.dirty)
+        let saved = await editor.save()
+        XCTAssertTrue(saved, "\(String(describing: editor.pictureProblem))")
+        XCTAssertTrue(versions.all.last?.contains("![shot](cerea-file:abc)") == true, "\(versions.all)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testWhatIsDiscardedWhileAPictureIsOnItsWayIsNotSaved() async throws {
+        let versions = Versions()
+        let (editor, _) = editor(versions)
+        servePictures(versions)
+        editor.text = "thrown away"
+        editor.insertPicture(file: try picture(), name: "shot.png")
+        async let saving = editor.save()
+        await Task.yield()
+        _ = await editor.close(saving: false)
+        let saved = await saving
+        XCTAssertFalse(saved)
+        XCTAssertEqual(versions.all, ["one"])
+    }
+
+    func testTwoSavesThatWaitForAPictureMakeOneVersion() async throws {
+        let versions = Versions()
+        let (editor, _) = editor(versions)
+        servePictures(versions)
+        editor.insertPicture(file: try picture(), name: "shot.png")
+        async let first = editor.save()
+        async let second = editor.save()
+        let both = await [first, second]
+        XCTAssertEqual(both, [true, true])
+        XCTAssertEqual(versions.all.count, 2)
+    }
+
+    func testAPictureThatCannotBeAddedIsSaid() async throws {
+        let versions = Versions()
+        let (editor, _) = editor(versions)
+        servePictures(versions, fails: true)
+        editor.insertPicture(file: try picture(), name: "shot.png")
+        _ = await editor.save()
+        XCTAssertNotNil(editor.pictureProblem)
+        XCTAssertEqual(editor.text, "one")
+    }
+
     func testASecondSaveDoesNotOverwriteSomeoneElses() async {
         let versions = Versions()
         let (editor, _) = editor(versions)

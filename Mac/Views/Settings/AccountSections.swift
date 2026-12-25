@@ -5,6 +5,7 @@ import SwiftUI
 /// interface has.
 struct GeneralAccountSections: View {
     let context: PageContext
+    let open: (URL) -> Void
 
     var body: some View {
         let settings = context.userSettings
@@ -29,6 +30,32 @@ struct GeneralAccountSections: View {
         } footer: {
             Text(L("Connected apps are managed in the web interface."))
         }
+        onTheWeb
+    }
+
+    @ViewBuilder private var onTheWeb: some View {
+        let pages = context.webPages
+        if pages.administration != nil || pages.console != nil {
+            Section(L("On the web")) {
+                if let address = pages.administration { row(L("Administration"), address) }
+                if let address = pages.console { row(L("Console"), address) }
+            }
+        }
+    }
+
+    private func row(_ title: String, _ address: URL) -> some View {
+        Button { open(address) } label: {
+            HStack {
+                Text(verbatim: title)
+                Spacer()
+                Image(systemName: "arrow.up.right").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(address.absoluteString)
+        .accessibilityRemoveTraits(.isButton)
+        .accessibilityAddTraits(.isLink)
     }
 
     private func name(_ code: String) -> String {
@@ -38,6 +65,7 @@ struct GeneralAccountSections: View {
 
 /// What the account is told about where notifications are on in a browser.
 struct BrowserNotificationSections: View {
+    let store: MacStore
     let context: PageContext
 
     var body: some View {
@@ -49,6 +77,14 @@ struct BrowserNotificationSections: View {
                         AccountToggle(store: settings, title: Self.title(event), help: Self.help(event),
                                       isOn: choices[event] ?? (event != .chatTurn),
                                       change: { .notification(event, $0) }, field: "notifications/" + event.rawValue)
+                    }
+                    Button(L("Use These on This Mac")) {
+                        func on(_ event: NotificationEvent) -> Bool { choices[event] ?? (event != .chatTurn) }
+                        store.notifications.approvals = on(.permission)
+                        store.notifications.sessions = on(.agentTurn)
+                        store.notifications.scheduledRuns = on(.scheduleRun)
+                        store.notifications.backgroundTasks = on(.backgroundTask)
+                        store.notifications.replies = on(.chatTurn)
                     }
                 } header: {
                     Text(L("In your browsers"))

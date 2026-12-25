@@ -103,6 +103,30 @@ final class SealTests: XCTestCase {
         XCTAssertEqual(seen, "18.3.1 refused")
     }
 
+    /// A link is reported only for a click of the user: not for one a script makes, and the page
+    /// cannot call the app itself.
+    func testAScriptCannotAskForALink() async throws {
+        let page = """
+        <!doctype html><a id="a" href="https://example.com/">a</a><script>
+        var a = document.getElementById('a');
+        a.click();
+        a.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+        window.__handler = typeof (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pageLink);
+        </script>
+        """
+        let view = try await SealedWebView.make(html: page, policy: SealedPolicy(kind: .artifact))
+        var asked: [URL] = []
+        view.linkClicked = { asked.append($0) }
+        window.contentView?.addSubview(view.webView)
+        view.load()
+        for _ in 0..<200 where view.progress == .loading { try await pause(0.1) }
+        try await pause(0.5)
+        let seen = try await view.webView.evaluateJavaScript("window.__handler") as? String
+        view.close()
+        XCTAssertEqual(seen, "undefined")
+        XCTAssertEqual(asked, [])
+    }
+
     private static func wait(_ id: String) -> Double {
         if id.hasPrefix("webrtc-") { return 3 }
         if id == "webtransport" { return 2 }

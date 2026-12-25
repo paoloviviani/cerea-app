@@ -9,6 +9,8 @@ public struct AgentMachine: Decodable, Sendable, Identifiable, Redacted {
         public struct Detail: Decodable, Sendable {
             /// `ok`, `expiring` or `expired`.
             public var credential: String?
+            /// `service`, `system_service`, `terminal`, `mac_app`, `desktop_app` or `docker`.
+            public var runMode: String?
             public var cloudEnvironmentId: String?
             public struct Engine: Decodable, Sendable {
                 public var id: String
@@ -31,7 +33,12 @@ public struct AgentMachine: Decodable, Sendable, Identifiable, Redacted {
     public var name: String
     public var kind: String?
     public var pending: Bool?
+    public struct Galopin: Decodable, Sendable {
+        public struct Upgrade: Decodable, Sendable { public var how: String? }
+        public var upgrade: Upgrade?
+    }
     public var enrollAgain: String?
+    public var galopin: Galopin?
     public var online: Bool
     public var agents: Agents?
 }
@@ -79,6 +86,13 @@ public struct AgentRecord: Decodable, Hashable, Sendable, Identifiable {
     public var parentId: String?
     public var rootId: String?
     public var startedBy: Starter?
+    /// Of the session's sub-agents, while it has any.
+    public var subagents: Children?
+    public struct Children: Decodable, Hashable, Sendable {
+        public var total: Int?
+        public var running: Int?
+        public var waiting: Int?
+    }
     /// Limits from before the permissions last changed still hold.
     public var staleDeny: Bool?
     public var stalePolicy: Bool?

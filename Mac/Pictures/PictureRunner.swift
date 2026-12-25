@@ -82,6 +82,15 @@ enum PictureRunner {
         Shot(name: "76-beside-chat", settle: 1.4, prepare: { store in
             agents(store); store.select("delegated"); store.follow(SampleAgents.delegated)
         }),
+        Shot(name: "320-try-again", both: false, settle: 1.4, sheet: true, prepare: session(SampleAgents.working) { store in
+            store.code.sheet = .tryAgain(SampleAgents.working, message: "u1", text: "Show the total with tax.", files: true)
+        }),
+        Shot(name: "321-background-glow", prepare: session(SampleAgents.failed) { _ in
+            AppDefaults.current.set("glow", forKey: "chatBackground")
+        }),
+        Shot(name: "322-background-off", both: false, prepare: session(SampleAgents.failed) { _ in
+            AppDefaults.current.removeObject(forKey: "chatBackground")
+        }),
         Shot(name: "77-new-session", both: false, settle: 1.4, sheet: true, prepare: { store in
             agents(store); store.select("markdown"); store.startSession()
         }),
@@ -122,7 +131,7 @@ enum PictureRunner {
     ]
 
     private static let shots: [Shot] = chatShots + agentShots + fileShots + navShots + resourceShots + partShots + toolShots + codeShots
-        + ridgeShots
+        + ridgeShots + chatPartShots
 
     /// A sample session with a server behind its panel.
     private static func code(_ then: @escaping (MacStore, PageContext) -> Void) -> (MacStore) -> Void {
@@ -226,6 +235,20 @@ enum PictureRunner {
         }
     }
 
+    private static func shareLink(made: Bool) -> (MacStore) -> Void {
+        { store in
+            panel(.artifact("notes", version: nil))(store)
+            guard let context = SamplePages.context(empty: false) else { return }
+            let model = ShareLinkModel(context, target: ShareTarget(
+                .artifact(conversation: SampleArtifacts.chat, identifier: "notes", version: 2, latest: 2), title: "Meeting notes"))
+            let link = #"{"id":"s","title":"Meeting notes","artifactId":"notes","audience":"signed_in","status":"active","views":3,"version":1,"createdAt":"2026-12-01T09:00:00Z","expiresAt":"2026-12-31T09:00:00Z"}"#
+            model.fill(existing: made ? try? JSONDecoder().decode(SharedLink.self, from: Data(link.utf8)) : nil,
+                       address: made ? URL(string: "https://cerea.example.org/s/4Qd8uTgKp2mZ7wXb1nRc") : nil)
+            store.sharing = ShareRequest(model: model, subtitle: "Document, version 2",
+                                         excerpt: "# Meeting notes\nThe plan for the next quarter, with the owners of each part.")
+        }
+    }
+
     private static func file(_ name: String, version: String? = nil) -> (MacStore) -> Void {
         panel(.file(name, version: version))
     }
@@ -255,6 +278,9 @@ enum PictureRunner {
             store.artifactFills = true
         }),
         Shot(name: "119-not-loaded", prepare: panel(.artifact("gone", version: nil))),
+        Shot(name: "292-in-this-chat-dates", both: false, prepare: panel(.list)),
+        Shot(name: "290-share-link", settle: 1.4, sheet: true, prepare: shareLink(made: false)),
+        Shot(name: "291-share-link-made", settle: 1.4, sheet: true, prepare: shareLink(made: true)),
     ]
 
     /// A Resources page with sample answers.

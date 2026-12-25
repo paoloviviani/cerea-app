@@ -12,6 +12,12 @@ struct SessionActionsMenu: View {
             Button(L("Compact Now")) { store.agentsDo { $0.compact(ref) } }.disabled(session.busy)
         }
         if session.abilities.undo {
+            Button(L("Try Last Turn Again…")) {
+                if let last = session.lastSent {
+                    store.code.sheet = .tryAgain(ref, message: last.id, text: last.text, files: session.hasFiles(last.id))
+                }
+            }
+            .disabled(session.busy || session.lastSent == nil)
             Button(L("Undo Last Turn…")) {
                 if let last = session.lastSent { store.code.sheet = .undo(ref, message: last.id, text: last.text) }
             }
@@ -42,11 +48,30 @@ struct SessionMessageMenu: View {
                 Button(L("Changes of This Turn")) { store.showTurnChanges(message.id) }
             }
             if session.abilities.undo {
+                if !text.isEmpty {
+                    Button(L("Try Again From Here…")) {
+                        store.code.sheet = .tryAgain(ref, message: message.id, text: text,
+                                                     files: session.hasFiles(message.id))
+                    }
+                    .disabled(session.busy)
+                }
                 Button(L("Undo From Here…")) { store.code.sheet = .undo(ref, message: message.id, text: text) }
                     .disabled(session.busy)
             }
             Button(L("Fork From Here…")) { store.code.sheet = .fork(ref, upto: message.id) }
         }
+    }
+}
+
+extension SessionState {
+    /// Whether the user's message had files with it.
+    /// Earlier messages were summarised at some point of what is loaded.
+    var compacted: Bool {
+        transcript.messages.contains { $0.blocks.contains { if case .compaction = $0 { true } else { false } } }
+    }
+
+    func hasFiles(_ message: String) -> Bool {
+        transcript.messages.first { $0.id == message }?.blocks.contains { if case .files = $0 { true } else { false } } ?? false
     }
 }
 
@@ -211,9 +236,18 @@ private struct ContextPopover: View {
                 let had = used.formatted(), of = max.formatted()
                 row(L("Context"), L("\(had) of \(of) tokens"))
             }
+            if let tokens = session.tokens {
+                if let n = tokens.input { row(L("Input"), n.formatted()) }
+                if let n = tokens.output { row(L("Output"), n.formatted()) }
+                if let n = tokens.cacheRead { row(L("Cache read"), n.formatted()) }
+                if let n = tokens.reasoning { row(L("Reasoning"), n.formatted()) }
+            }
+            if session.compacted {
+                Text(L("Earlier messages were compacted.")).textFont(11).foregroundStyle(Color.inkMuted)
+            }
             if let model {
                 cost(model)
-                ForEach(Array(model.quotas.enumerated()), id: \.offset) { _, section in quota(section) }
+                if !model.quotas.isEmpty { quotas(model.quotas) }
             }
             if session.abilities.compact {
                 Button(L("Compact Now")) {
@@ -253,17 +287,29 @@ private struct ContextPopover: View {
         }
     }
 
-    private func quota(_ section: UsageReport.Section) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: section.title).textFont(11, .semibold).foregroundStyle(Color.inkFaint)
-            if let error = section.error { Text(verbatim: error).textFont(11).foregroundStyle(Color.inkMuted) }
-            ForEach(Array(section.entries.enumerated()), id: \.offset) { _, entry in
-                if let fraction = entry.fraction {
-                    VStack(alignment: .leading, spacing: 2) {
-                        let percent = String(Int((fraction * 100).rounded()))
-                        row(entry.label, percent + "%")
-                        ProgressView(value: fraction).tint(fraction >= 0.9 ? Color.danger : Color.brand)
-                    }
+    /// The same rows as in Settings, Usage. Scrolls where there are many: the popover has no room to grow.
+    private func quotas(_ sections: [UsageReport.Section]) -> some View {
+        let count = sections.reduce(0) { $0 + $1.entries.count + ($1.error == nil ? 0 : 1) }
+        return VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            Text(L("Quotas")).textFont(12, .semibold).accessibilityAddTraits(.isHeader)
+            if count > 5 {
+                ScrollView { quotaRows(sections) }.frame(height: 240)
+            } else {
+                quotaRows(sections)
+            }
+        }
+    }
+
+    private func quotaRows(_ sections: [UsageReport.Section]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                if let error = section.error {
+                    Text(verbatim: section.title + ": " + error).textFont(11).foregroundStyle(Color.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(Array(section.entries.enumerated()), id: \.offset) { _, entry in
+                    QuotaRow(entry: entry).textFont(12)
                 }
             }
         }

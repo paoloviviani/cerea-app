@@ -456,6 +456,46 @@ final class AgentsStartTests: AgentsEngineCase {
         XCTAssertEqual(agents.calls("POST /agents").count, 1)
     }
 
+    /// What `GET /agents/auto-approval` answers for a user with these defaults for new sessions.
+    private func beginIn(_ step: String, model: String?) {
+        let model = model.map { "\"\($0)\"" } ?? "null"
+        let json = #"{"settings":{"enabled":false,"decisionModelId":null,"threshold":0.85,"instructions":"","sessionStartStep":"STEP","sessionStartModel":MODEL},"sessionModels":[],"frame":{"defaultInstructions":"d"},"decisionModels":[]}"#
+            .replacingOccurrences(of: "STEP", with: step).replacingOccurrences(of: "MODEL", with: model)
+        agents.edit { fake in
+            fake.other = { route, _, _ in route == "GET /agents/auto-approval" ? .json(json) : nil }
+        }
+    }
+
+    func testTheSheetStartsFromTheUsersStepAndModel() async throws {
+        beginIn("deny", model: "m1")
+        serve(); make()
+        await sheet()
+        XCTAssertEqual(engine.state.start?.permissions, .plan)
+        XCTAssertEqual(engine.state.start?.model, "m1", "the saved one, not the computer's default")
+        XCTAssertEqual(engine.state.start?.defaultModelMissing, false)
+        engine.updateStart { $0.title = "  Careful look " }
+        engine.start("Add tests")
+        await until { $0.start == nil && $0.open != nil }
+        let body = agents.calls("POST /agents")[0].body
+        XCTAssertEqual(body["title"] as? String, "Careful look")
+        XCTAssertEqual(body["modelId"] as? String, "m1")
+        await wait("the step before the prompt") { agents.calls("POST /agents/messages").count == 1 }
+        XCTAssertEqual(agents.calls("PATCH /agents").first?.body["permissions"] as? String, "deny")
+    }
+
+    func testAChoiceByHandStaysAndAModelNotOfferedIsSaid() async throws {
+        beginIn("allow", model: "gone")
+        serve(); make()
+        await sheet()
+        XCTAssertEqual(engine.state.start?.permissions, .allow)
+        XCTAssertEqual(engine.state.start?.model, "m2", "the computer's default")
+        XCTAssertEqual(engine.state.start?.defaultModelMissing, true)
+        engine.updateStart { $0.permissions = .ask }
+        engine.updateStart { $0.folder = nil }
+        await until { $0.start?.loading == false }
+        XCTAssertEqual(engine.state.start?.permissions, .ask, "what was chosen by hand stays")
+    }
+
     func testMorePermissionsThanChosenNeverRunThePrompt() async throws {
         agents.fail["PATCH /agents"] = .init(status: 409, code: "not_supported_by_computer")
         serve(); make()
@@ -1262,3 +1302,126 @@ final class AgentsInChatEngineTests: EngineTestCase {
     }
 }
 #endif
+
+/// The cards of a chat: a session's state and asks without following it.
+@MainActor
+final class AgentsCardTests: AgentsEngineCase {
+    private var shown: AgentChatSession? { engine.state.chatSessions[ref] }
+
+    func testAWatchedSessionHasItsStateAndAsksAndTheyAreAnswered() async throws {
+        agents.edit { $0.asks["c1"] = [FakeAgents.ask("a1", agent: "s1", root: "s1")] }
+        serve(); make()
+        engine.watch([ref])
+        await until { $0.chatSessions[self.ref]?.asks.count == 1 }
+        XCTAssertEqual(shown?.state, .needsYou)
+        XCTAssertTrue(agents.calls("GET /agents/events").isEmpty, "not followed")
+        let ask = try XCTUnwrap(shown?.asks.first)
+        let allow = try XCTUnwrap(ask.actions.first { $0.role != .deny })
+        engine.answer(ask.id, action: allow.id, values: [:], of: ref)
+        await until { $0.chatSessions[self.ref]?.asks.first.map { if case .answered = $0.status { true } else { false } } == true }
+        XCTAssertEqual(agents.calls("POST /agents/approvals").count, 1)
+    }
+
+    func testAnAnswerFromTheCardStaysOnItWhileTheSessionIsHeld() async throws {
+        agents.edit { $0.asks["c1"] = [FakeAgents.ask("a1", agent: "s1", root: "s1")] }
+        serve(); make()
+        await openSession()
+        engine.open(nil, in: .window)
+        engine.watch([ref])
+        await until { $0.chatSessions[self.ref]?.asks.count == 1 }
+        let ask = try XCTUnwrap(shown?.asks.first)
+        let allow = try XCTUnwrap(ask.actions.first { $0.role != .deny })
+        agents.edit { $0.asks["c1"] = [] }
+        engine.answer(ask.id, action: allow.id, values: [:], of: ref)
+        await until { $0.chatSessions[self.ref]?.asks.first.map { if case .answered = $0.status { true } else { false } } == true }
+    }
+
+    func testOneThatIsNotOnItsComputerIsSaidSoAndAnOfflineComputerIsOffline() async throws {
+        serve(); make()
+        let lost = AgentRef(computer: "c1", agent: "nothing")
+        engine.watch([lost])
+        await until { $0.chatSessions[lost]?.state == .missing }
+        engine.watch([AgentRef(computer: "gone", agent: "x")])
+        await until { $0.chatSessions.values.first?.state == .missing }
+    }
+}
+
+/// Trying a turn again, and what the session says it holds.
+@MainActor
+final class AgentsTurnTests: AgentsEngineCase {
+    private func reverting(_ status: Int) {
+        agents.edit { fake in
+            fake.other = { route, _, _ in
+                route == "POST /agents/revert"
+                    ? (status == 204 ? .json("", status: 204) : .json(#"{"code":"forbidden","detail":"No."}"#, status: status))
+                    : nil
+            }
+        }
+    }
+
+    func testTryingAgainTakesTheTurnBackAndThenSends() async throws {
+        reverting(204)
+        serve(); make()
+        await openSession()
+        engine.tryAgain("u1", text: "Once more", of: ref)
+        await wait("sent after the revert") { sends.count == 1 }
+        XCTAssertEqual(agents.calls("POST /agents/revert")[0].body["messageId"] as? String, "u1")
+        XCTAssertEqual(sends[0].body["text"] as? String, "Once more")
+    }
+
+    func testNothingIsSentWhenTheTurnCannotBeTakenBack() async throws {
+        reverting(403)
+        serve(); make()
+        await openSession()
+        engine.tryAgain("u1", text: "Once more", of: ref)
+        await until { $0.notice != nil }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(sends.isEmpty)
+    }
+
+    func testTryingAgainLeavesTheFilesOfTheMessageBoxWhereTheyAre() async throws {
+        reverting(204)
+        serve(); make()
+        await openSession()
+        try await attachNotes()
+        engine.tryAgain("u1", text: "Once more", of: ref)
+        await wait("sent after the revert") { sends.count == 1 }
+        XCTAssertEqual((sends[0].body["uploads"] as? [String]) ?? [], [])
+        XCTAssertEqual(engine.state.open?.attachments.count, 1)
+        XCTAssertTrue(returned.isEmpty)
+    }
+
+    func testAWordlessTurnIsNotTakenBack() async throws {
+        reverting(204)
+        serve(); make()
+        await openSession()
+        engine.tryAgain("u1", text: "  ", of: ref)
+        await until { $0.notice != nil }
+        XCTAssertTrue(agents.calls("POST /agents/revert").isEmpty)
+    }
+
+    func testTheWordsAreKeptWhileTheTurnIsTakenBack() async throws {
+        agents.edit { fake in
+            fake.other = { route, _, _ in
+                guard route == "POST /agents/revert" else { return nil }
+                var reply = FakeCerea.Reply(status: 204)
+                reply.delay = 0.3
+                return reply
+            }
+        }
+        serve(); make()
+        await openSession()
+        engine.tryAgain("u1", text: "Once more", of: ref)
+        await wait("asked") { !agents.calls("POST /agents/revert").isEmpty }
+        XCTAssertEqual(engine.unsentTexts().map(\.text), ["Once more"])
+        // Once it went, it is the session's message and no longer kept apart.
+        await wait("sent") { sends.count == 1 }
+    }
+
+    func testTokensAreKeptByKind() async throws {
+        serve(); make()
+        await openSession(extra: Frames.text("usage", ["used": 900, "max": 2000, "input": 700, "output": 200], id: "e:0"))
+        await until { $0.open?.tokens != nil }
+        XCTAssertEqual(engine.state.open?.tokens, AgentTokens(input: 700, output: 200))
+    }
+}

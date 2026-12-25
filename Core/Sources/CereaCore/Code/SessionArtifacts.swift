@@ -10,6 +10,18 @@ public struct CodeAgentArtifact: Decodable, Equatable, Sendable, Identifiable {
         public var type: String?
         public var createdAt: String?
         public var changedSinceShown: Bool?
+        /// `agent`, or `user` for an edit written back.
+        public var author: String?
+        /// The `show_user` calls this copy stands for.
+        public var callIds: [String]?
+        public var callId: String?
+        public var revision: String?
+        /// The files kept with a page, beside the main one.
+        public var files: [Extra]?
+    }
+    public struct Extra: Decodable, Equatable, Sendable {
+        public var path: String
+        public var size: Int
     }
     public var id: String
     public var path: String

@@ -31,6 +31,12 @@ struct CereaMacApp: App {
         live = LiveDriver(store: store, system: LiveSystem())
         #endif
         _store = State(initialValue: store)
+        MacDelegate.openLink = { url in
+            MacDelegate.showMain()
+            store.openLink(url)
+        }
+        for url in MacDelegate.waitingLinks { store.openLink(url) }
+        MacDelegate.waitingLinks = []
         // The first key or click ends the time in which the window's own choice doesn't count.
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
             MainActor.assumeIsolated { store.keyboard.userActed() }
@@ -64,6 +70,9 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     /// Opens the main window. Set by whatever has SwiftUI's `openWindow`: the menus, which are there
     /// also when no window is, and the window itself.
     @MainActor static var openMain: () -> Void = {}
+    /// Takes a `cerea://` link; set once there is a store.
+    @MainActor static var openLink: (@MainActor (URL) -> Void)?
+    @MainActor static var waitingLinks: [URL] = []
     /// Stops what runs for this computer, before the app quits. Nil: nothing to stop.
     @MainActor static var shutdown: (@MainActor () async -> Void)?
     /// Whether edits are unsaved, and what saves them or asks before they are lost.
@@ -99,6 +108,12 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     @MainActor static func showMain() {
         startingHidden = false
         openMain()
+    }
+
+    @MainActor func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.scheme?.lowercased() == AppLink.scheme {
+            if let open = Self.openLink { open(url) } else { Self.waitingLinks.append(url) }
+        }
     }
 
     /// A click on the Dock icon, or the app opened again.
@@ -236,7 +251,15 @@ struct MacCommands: Commands {
                 .disabled(!signedIn || store.openHead?.readOnly == true)
         }
         CommandGroup(after: .textEditing) {
-            Button(L("Search Chats")) { show { store.showSearch() } }.keyboardShortcut("f").disabled(!signedIn)
+            // The same items whatever is open: a menu that swaps items keeps the key of the old one.
+            Button(L("Find in Chat")) { show { if store.canFind { store.find.open() } else { store.showSearch() } } }
+                .keyboardShortcut("f").disabled(!signedIn)
+            Button(L("Find Next")) { show { store.find.step(1) } }.keyboardShortcut("g")
+                .disabled(!store.find.shown)
+            Button(L("Find Previous")) { show { store.find.step(-1) } }.keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(!store.find.shown)
+            Button(L("Search Chats")) { show { store.showSearch() } }.keyboardShortcut("f", modifiers: [.command, .option])
+                .disabled(!signedIn)
             Button(L("Jump To…")) { show { store.paletteShown.toggle() } }.keyboardShortcut("k")
                 .disabled(!signedIn || store.agents.start != nil)
         }
@@ -253,6 +276,7 @@ struct MacCommands: Commands {
             Divider()
         }
         CommandMenu(L("Chat")) {
+            Button(L("Needs You…")) { show { store.waitingShown = true } }.disabled(!signedIn)
             Button(L("Write a Message")) {
                 show {
                     store.page = nil

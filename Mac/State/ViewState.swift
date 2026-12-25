@@ -43,6 +43,7 @@ struct AccountState: Equatable {
     var name: String
     var server: String
     var email: String = ""
+    var caveat: String? = nil
 }
 
 // MARK: - Sidebar
@@ -70,6 +71,10 @@ struct SidebarState: Equatable {
     var phase: ListPhase = .loaded
     var projects: [ProjectState] = []
     var chats: [ChatRowState] = []
+    /// The chat on screen when the engine knows it, listed or not.
+    var open: ChatRowState? = nil
+    /// Chats that wait for the user, listed or not; nil where only the listed ones are known.
+    var waiting: Int? = nil
     /// Older chats not listed yet.
     var hasMore = false
     var moreFailed = false
@@ -88,6 +93,8 @@ struct TranscriptState: Equatable {
     var hasEarlier = false
     var loadingEarlier = false
     var earlierFailed = false
+    var instructions: String? = nil
+    var projectName: String? = nil
     /// The chat these are of; nil for a new one.
     var chat: String? = nil
     /// Artifacts and files of the branch shown.
@@ -108,6 +115,8 @@ struct MessageState: Identifiable, Equatable {
     var stats: TurnStats? = nil
     var route: Route? = nil
     var dictated = false
+    /// `schedule` or `wake` when the user did not type it.
+    var origin: String? = nil
 
     /// The written text, without reasoning, tools and cards: what "Copy" takes.
     var text: String {
@@ -127,6 +136,8 @@ enum BlockState: Equatable {
     case markdown(String)
     case reasoning(ReasoningState)
     case tool(ToolCallState)
+    /// A file a coding agent showed.
+    case shown(PresentedFile)
     case sources([SourceState])
     case images([ImageState])
     case files([FileState])
@@ -141,6 +152,7 @@ enum BlockState: Equatable {
     case failure(FailureState)
     /// A quiet line such as "Stopped".
     case stopped
+    case note(LiveNote)
     /// A quiet line: earlier messages are being summarised for the assistant, or were.
     case compaction(running: Bool, summary: String? = nil)
     case waiting(until: Date, reason: String?)
@@ -149,6 +161,7 @@ enum BlockState: Equatable {
     private func key(_ index: Int) -> String {
         switch self {
         case .tool(let tool): "tool/" + tool.id
+        case .shown(let file): "shown/" + file.callID
         case .subAgent(let agent): "agent/" + agent.id
         case .task(let task): "task/" + task.id
         case .memory(let memory): "memory/" + memory.uuid
@@ -211,6 +224,8 @@ struct ImageState: Identifiable, Equatable {
     var name: String
     var data: Data?
     var available = false
+    var prompt: String? = nil
+    var revisedPrompt: String? = nil
 }
 
 struct ArtifactState: Identifiable, Equatable {
@@ -263,6 +278,7 @@ struct TaskCardState: Identifiable, Equatable {
     var result: String? = nil
     var followUp = false
     var automatic = false
+    var session: LiveTaskSession? = nil
 }
 
 struct FailureState: Equatable {
@@ -337,6 +353,7 @@ struct FieldState: Identifiable, Equatable {
     var required = true
     var help: String? = nil
     var initial: [String] = []
+    var limits = AnswerLimits()
 }
 
 struct QuestionState: Identifiable, Equatable {
@@ -354,6 +371,7 @@ struct QuestionState: Identifiable, Equatable {
     var arguments: String? = nil
     var expires: Date? = nil
     var picture: Data? = nil
+    var stepped = false
 }
 
 // MARK: - Composer
@@ -363,6 +381,10 @@ struct ModelState: Identifiable, Equatable {
     var name: String
     var detail: String = ""
     var efforts: [String] = []
+    var base: String? = nil
+    var ownKey = false
+    var images = false
+    var tools = false
 }
 
 struct ConnectorState: Identifiable, Equatable {
@@ -391,6 +413,8 @@ struct ComposerState: Equatable {
     var attachments: [AttachmentState] = []
     var streaming = false
     var choices = LiveChoices()
+    var modelGone = false
+    var noModels = false
 
     var model: ModelState? { models.first { $0.id == modelID } }
 }
