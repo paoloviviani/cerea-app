@@ -66,9 +66,7 @@ struct MarkdownText: View {
                     .padding(.top, index == 0 ? 0 : 8)
                     .accessibilityAddTraits(.isHeader)
                     .directed(by: s)
-            case .code(let language, let code):
-                if !open, CodeFence(language).preview(of: code) == .mermaid { MermaidBlock(code: code).foldPlace("\(index)") }
-                else { CodeBlockView(language: language, code: code, plain: open).findPlace("\(index)") }
+            case .code(let language, let code): CodeBlockView(language: language, code: code, plain: open).findPlace("\(index)")
             case .math(let source): MathBlockView(source: source, size: size)
             case .table(let rows): TableView(rows: rows, size: size).findPlace("\(index)")
             case .rule: Divider().padding(.vertical, 4)

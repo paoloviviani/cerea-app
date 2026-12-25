@@ -84,13 +84,13 @@ struct CodeBlockView: View {
                         .textFont(11, .medium).foregroundStyle(Color.inkFaint).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                if !plain, let preview = fence.preview(of: code), preview != .mermaid {
+                if !plain, let preview = fence.preview(of: code) {
                     Button { open(preview) } label: {
                         Label(L("Preview"), systemImage: "play").textFont(11, .medium)
                             .padding(.horizontal, 6).frame(minHeight: 22)
                     }
                     .buttonStyle(QuietButtonStyle())
-                    .help(L("Show the page beside the chat"))
+                    .help(preview == .mermaid ? L("Show the diagram beside the chat") : L("Show the page beside the chat"))
                 }
                 if let name = fence.downloadName, !plain, let store {
                     Button { store.actions.saveData(name, Data(code.utf8)) } label: {
@@ -118,9 +118,13 @@ struct CodeBlockView: View {
 
     private var highlighted: AttributedString { highlightedCode(code, language: fence.language) }
 
-    /// The page or drawing in the side panel's sealed view, as an artifact is shown.
+    /// The page, drawing or diagram in the side panel's sealed view, as an artifact is shown.
     private func open(_ preview: CodeFence.Preview) {
-        let kind = preview == .svg ? "svg" : "html"
+        let kind = switch preview {
+        case .html: "html"
+        case .svg: "svg"
+        case .mermaid: "mermaid"
+        }
         show(ArtifactState(id: "code/\(kind)/\(code.hashValue)", title: fence.fileName ?? L("Preview"),
                            kind: kind, language: kind, content: code))
     }

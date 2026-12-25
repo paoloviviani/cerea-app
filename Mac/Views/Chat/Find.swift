@@ -117,9 +117,7 @@ private enum FindText {
             case .block(let block):
                 switch block {
                 case .paragraph(let s), .heading(_, let s): add("\(index)", inline(s))
-                case .code(let language, let code):
-                    // A diagram is drawn, so its source is not on screen.
-                    if CodeFence(language).preview(of: code) != .mermaid { add("\(index)", code) }
+                case .code(_, let code): add("\(index)", code)
                 case .table(let rows):
                     for (r, row) in rows.enumerated() {
                         for (c, cell) in row.enumerated() { add("\(index)/\(r).\(c)", inline(cell)) }

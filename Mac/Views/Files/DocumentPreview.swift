@@ -2,11 +2,13 @@ import AppKit
 import CereaCore
 import SwiftUI
 
-/// A document as it reads: its text with formulas, its pictures and its diagrams drawn.
+/// A document as it reads: its text with formulas, its pictures and, on request, its diagrams drawn.
 struct DocumentPreview: View {
     let store: MacStore
     let markdown: String
     var streaming = false
+    /// The diagrams the user asked to see, by their source: other text is not drawn unasked.
+    @State private var drawn: Set<String> = []
 
     var body: some View {
         let parts = DocumentPart.split(markdown)
@@ -19,12 +21,10 @@ struct DocumentPreview: View {
                     case .picture(let alt, let hash):
                         DocumentPictureView(store: store, alt: alt, hash: hash).id(hash)
                     case .diagram(let source):
-                        SealedArtifactPane(store: store, kind: .mermaid, content: source)
-                            .environment(\.pageLetsScrollThrough, true)
-                            .frame(height: 300)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
-                            .id(source)
-                            .accessibilityLabel(L("Diagram"))
+                        DocumentDiagramView(store: store, source: source, shown: drawn.contains(source)) {
+                            drawn.formSymmetricDifference([source])
+                        }
+                        .id(source)
                     }
                 }
             }
@@ -32,6 +32,43 @@ struct DocumentPreview: View {
             .padding(20)
             .frame(maxWidth: .infinity)
         }
+    }
+}
+
+/// A diagram of a document: its source until the user asks for the drawing, which loads the
+/// drawing library from its public site. Hidden and shown again, it is drawn anew.
+private struct DocumentDiagramView: View {
+    let store: MacStore
+    let source: String
+    let shown: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(L("Diagram")).textFont(11, .medium).foregroundStyle(Color.inkFaint)
+                Spacer(minLength: 4)
+                Button(shown ? L("Hide Diagram") : L("Show Diagram"), action: toggle)
+                    .buttonStyle(.link).textFont(11)
+                CopyButton(text: source, label: L("Copy code"), showsTitle: true)
+            }
+            .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
+            Divider()
+            if shown {
+                SealedArtifactPane(store: store, kind: .mermaid, content: source)
+                    .environment(\.pageLetsScrollThrough, true)
+                    .frame(height: 300)
+                    .background(Color.white)
+                    .accessibilityLabel(L("Diagram"))
+            } else {
+                SidewaysScroll(behind: .sunken) {
+                    Text(verbatim: source).textFont(12, design: .monospaced).lineSpacing(3)
+                        .textSelection(.enabled).fixedSize().padding(12)
+                }
+                .environment(\.layoutDirection, .leftToRight)
+            }
+        }
+        .card(radius: Radius.md, fill: .sunken)
     }
 }
 
