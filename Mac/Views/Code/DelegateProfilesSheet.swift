@@ -68,6 +68,11 @@ struct DelegateProfilesSheet: View {
             if model.saved {
                 Text(L("Saved.")).textFont(12).foregroundStyle(Color.inkMuted)
             }
+            if model.changedThere {
+                Text(L("These profiles changed on the computer since they were loaded. Save again to replace them with yours, or load them again."))
+                    .textFont(12).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
+                Button(L("Load Again")) { Task { await model.load() } }.disabled(model.saving)
+            }
             if model.problem != nil {
                 Text(L("Not saved")).textFont(12, .semibold).foregroundStyle(Color.danger)
                 CodeProblemLine(problem: model.problem)

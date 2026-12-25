@@ -70,7 +70,24 @@ public final class DelegateProfilesModel {
     /// Why the last save was not taken.
     public private(set) var problem: CodeProblem?
     public private(set) var saved = false
+    /// The computer's set was no longer the one loaded here, so nothing was sent. Saving again replaces it.
+    public private(set) var changedThere = false
 
+    /// The computer's set as last read or written.
+    private struct Held: Equatable {
+        var models: [String: String]
+        var chosen: String?
+
+        init(_ profiles: [(name: String, model: String)], chosen: String?) {
+            models = Dictionary(profiles.map { ($0.name, $0.model) }, uniquingKeysWith: { a, _ in a })
+            self.chosen = chosen.flatMap { models[$0] == nil ? nil : $0 }
+        }
+        init(_ set: DelegateProfileSet) {
+            self.init(set.profiles.map { (name: $0.name, model: $0.modelId) }, chosen: set.defaultProfile)
+        }
+    }
+
+    @ObservationIgnored private var held: Held?
     @ObservationIgnored private var serial = 0
     @ObservationIgnored private let context: PageContext
     @ObservationIgnored public let computer: String
@@ -79,6 +96,9 @@ public final class DelegateProfilesModel {
 
     public func load() async {
         phase = .loading
+        problem = nil
+        saved = false
+        changedThere = false
         let client = context.client, id = computer
         let found = await context.code { () async throws -> (DelegateProfileSet, [AgentEngineModel]) in
             let set = try await client.delegateProfiles(computer: id)
@@ -101,6 +121,7 @@ public final class DelegateProfilesModel {
             return Row(id: serial, name: profile.name, model: profile.modelId)
         }
         defaultRow = rows.first { $0.name == set.defaultProfile }?.id
+        held = Held(set)
     }
 
     /// Lower case, spaces as "-", and no leading "-" or "_": what a phone or an autocorrection
@@ -166,19 +187,36 @@ public final class DelegateProfilesModel {
         saving = true
         problem = nil
         saved = false
+        changedThere = false
         defer { saving = false }
         let client = context.client, id = computer
         let chosen = rows.first { $0.id == defaultRow }?.name
         let list = rows.map { (name: $0.name, model: $0.model) }
+        let read = { try await client.delegateProfiles(computer: id) }
+        // The whole set is replaced: what someone else changed since it was loaded is said first.
+        switch await context.code(read) {
+        case .success(let there):
+            let now = Held(there)
+            if now != held {
+                held = now
+                changedThere = true
+                return
+            }
+        case .failure(let failed): return problem = failed
+        case nil: return
+        }
         switch await context.code({ try await client.setDelegateProfiles(computer: id, default: chosen, profiles: list) }) {
         case .success(let kept):
             take(kept)
             saved = true
         case .failure(let failed):
             problem = failed
-            // It may have been done: what is there is read, and what was typed stays when it isn't.
-            if failed == .unsure, case .success(let now)? = await context.code({ try await client.delegateProfiles(computer: id) }) {
+            // It may have been done: saved when the computer has what was sent. Else what was typed stays.
+            if failed == .unsure || failed == .offline, case .success(let now)? = await context.code(read),
+               Held(now) == Held(list, chosen: chosen) {
                 take(now)
+                problem = nil
+                saved = true
             }
         case nil: break
         }

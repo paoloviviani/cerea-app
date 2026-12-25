@@ -61,6 +61,52 @@ final class DelegateProfilesTests: CodeModelCase {
         XCTAssertFalse(model.saved)
     }
 
+    private func edited() async -> DelegateProfilesModel {
+        script([["name": "one", "modelId": "m1"]], default: "one")
+        let model = DelegateProfilesModel(context, computer: "c1")
+        await model.load()
+        model.setModel(model.rows[0].id, "m2")
+        return model
+    }
+
+    private func set(_ model: String) -> FakeCerea.Reply {
+        Scripted.json(["defaultProfile": "one", "profiles": [["name": "one", "modelId": model]]])
+    }
+
+    func testAnUnclearSaveCountsWhenTheComputerHasWhatWasSent() async {
+        let model = await edited()
+        server.on("GET /agents/profiles", set("m1"), set("m2"))
+        server.on("PUT /agents/profiles", Scripted.problem(504, "computer_did_not_answer"))
+        await model.save()
+        XCTAssertTrue(model.saved)
+        XCTAssertNil(model.problem)
+        XCTAssertEqual(model.rows.map(\.model), ["m2"])
+    }
+
+    func testAnUnclearSaveThatIsNotThereKeepsTheRows() async {
+        let model = await edited()
+        server.on("PUT /agents/profiles", Scripted.problem(504, "computer_did_not_answer"))
+        await model.save()
+        XCTAssertFalse(model.saved)
+        XCTAssertEqual(model.problem, .unsure)
+        XCTAssertEqual(model.rows.map(\.model), ["m2"])
+    }
+
+    func testAChangeMadeElsewhereIsSaidBeforeItIsReplaced() async {
+        let model = await edited()
+        server.on("GET /agents/profiles", set("gone"))
+        server.on("PUT /agents/profiles", set("m2"))
+        await model.save()
+        XCTAssertTrue(model.changedThere)
+        XCTAssertFalse(model.saved)
+        XCTAssertEqual(model.rows.map(\.model), ["m2"])
+        XCTAssertTrue(server.calls("PUT /agents/profiles").isEmpty)
+        // Said once: saving again replaces it.
+        await model.save()
+        XCTAssertTrue(model.saved)
+        XCTAssertFalse(model.changedThere)
+    }
+
     func testWhyAComputerCannotBeEdited() {
         var computer = AgentComputer(id: "c1", name: "Laptop", status: .offline)
         XCTAssertEqual(DelegateProfilesUnavailable.of(computer), .offline)
