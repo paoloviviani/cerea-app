@@ -294,6 +294,20 @@ final class SendFixTests: LiveFixCase {
         XCTAssertEqual(chats.posts.count, 0)
     }
 
+    func testChoicesForTheNextNewChatStayWithIt() async throws {
+        await signIn()
+        engine.open(nil)
+        let gate = await held("create") { self.engine.send("first") }
+        engine.open(nil)
+        engine.setWebSearch(true)
+        engine.selectEffort("high")
+        gate.signal()
+        await eventually { self.chats.posts.count == 1 }
+        XCTAssertEqual(count("PATCH /conversations/new1"), 0, "chosen for the next chat")
+        XCTAssertEqual(engine.account?.draftWebSearch, true)
+        XCTAssertEqual(engine.account?.draftEffort, "high")
+    }
+
     func testANameGivenBeforeTheChatExistsIsKept() async throws {
         var made: [[String]] = []
         configure = { $0.chatMade = { made.append([$0, $1]) } }
