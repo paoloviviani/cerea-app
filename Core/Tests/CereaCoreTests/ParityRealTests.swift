@@ -707,4 +707,333 @@ final class ParityRealETests: ParityRealCase {
         try await wait("the composer no longer offers it") { !chat.state.composer.models.contains { $0.id == choice } }
     }
 }
+
+/// f. Connectors, settings, usage, shared links.
+@MainActor
+final class ParityRealFTests: ParityRealCase {
+    func testAConnectorIsAddedChangedAndRemoved() async throws {
+        let context = try await signIn()
+        // A user's connector must be served over https at a public address, which nothing here can stand in
+        // for: the one added answers nowhere, and its tools are never used.
+        let address = "https://tools.example.test/mcp"
+        let model = ConnectorsPageModel(context)
+        await model.load()
+        XCTAssertEqual(model.phase, .loaded)
+        step("connectors at first: \(model.connectors.map(\.name))")
+        var draft = ConnectorDraft()
+        draft.name = "Echo tools"
+        draft.url = address
+        draft.kind = .none
+        XCTAssertTrue(draft.complete(new: true))
+        // An address of numbers is refused in the server's words, and nothing is added.
+        var numbers = draft
+        numbers.url = "http://127.0.0.1:9/mcp"
+        do {
+            _ = try await model.add(numbers)
+            XCTFail("added over plain http")
+        } catch let error as APIError {
+            XCTAssertTrue(error.detail.contains("HTTPS"), error.detail)
+        }
+        XCTAssertEqual(model.own, [])
+        _ = try await model.add(draft)
+        let added = try XCTUnwrap(model.own.first { $0.name == "Echo tools" }, "\(model.connectors)")
+        await model.check(added.id)
+        step("after a check: \(String(describing: model.problems[added.id]))".prefix(600).description)
+        await model.readDetail(added.id)
+        step("detail: \(String(describing: model.details[added.id]))".prefix(600).description)
+        try await wait("the composer offers it") { chat.state.composer.connectors.contains { $0.id == added.id } }
+
+        var changed = draft
+        changed.name = "Echo tools two"
+        _ = try await model.change(added.id, changed, from: draft)
+        XCTAssertEqual(model.connector(added.id)?.name, "Echo tools two")
+        model.setEnabled(added.id, false)
+        try await wait("switched off") { chat.state.composer.connectors.first { $0.id == added.id }.map { !$0.on } ?? true }
+        try await wait("the server has it") { model.problems[added.id] == nil }
+        model.setEnabled(added.id, true)
+        try await wait("switched on in the message box") { chat.state.composer.connectors.first { $0.id == added.id }?.on == true }
+
+        let deleted = await model.delete(added.id)
+        XCTAssertTrue(deleted, "\(String(describing: model.problems[added.id]))")
+        XCTAssertNil(model.connector(added.id))
+        try await wait("gone from the message box") { !chat.state.composer.connectors.contains { $0.id == added.id } }
+    }
+
+    func testSettingsAndUsage() async throws {
+        let context = try await signIn()
+        let settings = context.userSettings
+        await settings.load()
+        XCTAssertEqual(settings.phase, .loaded)
+        settings.change(.language("it"))
+        settings.change(.webSearch(false))
+        settings.change(.toolApproval(.manual))
+        settings.change(.notification(.chatTurn, false))
+        try await wait("saved") { !settings.saving }
+        XCTAssertEqual(settings.failures.map(\.key), [])
+        let read = try await context.client.settings()
+        XCTAssertEqual(read.language, "it")
+        XCTAssertEqual(read.webSearchEnabled, false)
+        settings.change(.language(nil))
+        settings.change(.webSearch(true))
+        settings.change(.notification(.chatTurn, true))
+        try await wait("set back") { !settings.saving }
+        XCTAssertEqual(settings.failures.map(\.key), [])
+
+        let usage = UsagePageModel(context)
+        await usage.load()
+        XCTAssertEqual(usage.phase, .loaded)
+        step("usage: \(usage.sections)".prefix(500).description)
+        let footer = UsageModel(context)
+        XCTAssertTrue(footer.offered)
+        await footer.load()
+        step("summary: \(String(describing: footer.summary))".prefix(300).description)
+    }
+
+    func testSharedLinksAreListedAndTakenBack() async throws {
+        let context = try await signIn()
+        XCTAssertTrue(context.has("artifactSharing"))
+        chat.selectModel("test-org/artifact-tool")
+        try await calls("artifact", ["command": "create", "identifier": "leaflet", "type": "markdown", "title": "Leaflet",
+                                     "content": "# Jam\n"], then: "Here it is.")
+        try await send("Make a leaflet", expecting: "Here it is.")
+        let id = try XCTUnwrap(chat.state.openID)
+        // The app has no way to make a link; it is made here as the web page makes it.
+        struct Made: Decodable { var url: String }
+        let made: Made = try await context.client.decode(CereaClient.Call(method: "POST", path: ["shares"], body: try CereaClient.json([
+            "kind": .string("artifact"), "conversationId": .string(id), "identifier": .string("leaflet"), "version": .int(1),
+            "audience": .string("anyone"), "expiryDays": .int(30),
+        ])))
+        XCTAssertFalse(made.url.isEmpty)
+        let links = SharedLinksPageModel(context)
+        await links.load()
+        XCTAssertEqual(links.phase, .loaded)
+        XCTAssertTrue(links.enabled)
+        let link = try XCTUnwrap(links.links.first { $0.title == "Leaflet" }, "\(links.links)")
+        XCTAssertEqual(link.audience, "anyone")
+        XCTAssertEqual(link.status, "active")
+        XCTAssertNotNil(link.expiresAt)
+        XCTAssertEqual(link.conversationId, id)
+        await links.revoke(link.id)
+        XCTAssertNil(links.problem)
+        XCTAssertEqual(links.links.first { $0.id == link.id }?.status, "revoked")
+        await links.load()
+        XCTAssertEqual(links.links.first { $0.id == link.id }.map(\.status) ?? "revoked", "revoked")
+    }
+}
+
+/// g. The list of chats, export, versions, editing a message.
+@MainActor
+final class ParityRealGTests: ParityRealCase {
+    private func newChat(_ question: String, _ answer: String) async throws -> String {
+        try await says(answer)
+        chat.open(nil)
+        try await send(question, expecting: answer)
+        try await wait("the chat is listed as \(question)") {
+            chat.state.openID?.hasPrefix("new-") == false
+                && chat.state.sidebar.chats.contains { $0.id == chat.state.openID && $0.title == question }
+        }
+        return try XCTUnwrap(chat.state.openID)
+    }
+
+    func testSearchArchiveAndSeveral() async throws {
+        let context = try await signIn()
+        let one = try await newChat("About marmalade", "Oranges and sugar.")
+        let two = try await newChat("About bread", "Flour and water.")
+        let three = try await newChat("About cheese", "Milk and rennet.")
+
+        let list = ChatsModel(context)
+        await list.open()
+        XCTAssertEqual(list.phase, .loaded)
+        XCTAssertTrue(Set([one, two, three]).isSubset(of: Set(list.rows.map(\.id))))
+        list.input = "rennet"
+        await list.submit()
+        XCTAssertEqual(list.rows.map(\.id), [three], "found by what a message says")
+        XCTAssertNotNil(list.rows.first?.snippet)
+        chat.search("flour")
+        try await wait("the sidebar finds it too") { chat.state.sidebar.results?.map(\.id) == [two] }
+        chat.search("")
+        list.input = ""
+        await list.submit()
+
+        await list.act(.archive, on: [one, two])
+        XCTAssertFalse(list.rows.contains { $0.id == one || $0.id == two })
+        XCTAssertFalse(chat.state.sidebar.chats.contains { $0.id == one || $0.id == two })
+        await list.show(.archived)
+        XCTAssertEqual(Set(list.rows.map(\.id)), Set([one, two]))
+        await list.act(.unarchive, on: [one])
+        XCTAssertEqual(list.rows.map(\.id), [two])
+        await list.show(.chats)
+        XCTAssertTrue(list.rows.contains { $0.id == one })
+        try await wait("back in the sidebar") { chat.state.sidebar.chats.contains { $0.id == one } }
+        await list.act(.delete, on: [one, three])
+        XCTAssertFalse(list.rows.contains { $0.id == one || $0.id == three })
+        XCTAssertNil(chat.state.notice)
+    }
+
+    func testVersionsEditingAndExport() async throws {
+        try await signIn()
+        let id = try await newChat("Which jar?", "The small one.")
+        func lastID(_ role: LiveMessage.Role) -> String { messages.last { $0.role == role }?.id ?? "" }
+
+        try await says("The tall one.")
+        chat.retry(lastID(.assistant))
+        try await wait("tried again") { !chat.state.composer.streaming && reply == "The tall one." }
+        XCTAssertEqual(messages.last?.branchCount, 2)
+        chat.showBranch(lastID(.assistant), -1)
+        try await wait("the version before") { reply == "The small one." }
+        XCTAssertEqual(messages.last?.branch?.index, 1)
+        chat.showBranch(lastID(.assistant), 1)
+        try await wait("and the newer again") { reply == "The tall one." }
+
+        try await says("The blue one.")
+        XCTAssertTrue(chat.edit(lastID(.user), "Which colour?"))
+        try await wait("answered the edit") { !chat.state.composer.streaming && reply == "The blue one." }
+        XCTAssertEqual(text(messages.last { $0.role == .user }), "Which colour?")
+        XCTAssertEqual(messages.last { $0.role == .user }?.branchCount, 2)
+        chat.showBranch(lastID(.user), -1)
+        try await wait("the question before") { text(messages.last { $0.role == .user }) == "Which jar?" }
+
+        let found = await chat.export(includeToolCalls: true)
+        let export = try XCTUnwrap(found)
+        XCTAssertEqual(export.id, id)
+        XCTAssertEqual(export.title, "Which jar?")
+        let markdown = export.markdown()
+        XCTAssertTrue(markdown.contains("Which jar?") && markdown.contains("The tall one."), markdown)
+        XCTAssertFalse(markdown.contains("Which colour?"), "only the branch on screen")
+        let json = String(decoding: try export.data(.json), as: UTF8.self)
+        XCTAssertTrue(json.contains("Which jar?"), json)
+    }
+}
+
+/// h. Schedules and tools.
+@MainActor
+final class ParityRealHTests: ParityRealCase {
+    func testAScheduleFromStartToEnd() async throws {
+        let context = try await signIn()
+        let model = SchedulesModel(context)
+        await model.load()
+        XCTAssertEqual(model.phase, .loaded, "\(model.phase)")
+        XCTAssertTrue(model.chatsOffered)
+        step("access \(String(describing: model.access))")
+        model.new(ScheduleDraft(kind: .chat))
+        let editor = try XCTUnwrap(model.editor)
+        await editor.load()
+        XCTAssertFalse(editor.chatModels.isEmpty)
+        editor.draft.name = "Morning jam"
+        editor.draft.prompt = "What shall I cook?"
+        editor.draft.chatMode = .new
+        editor.draft.model = "test-org/test-model"
+        editor.draft.repeats = .daily
+        editor.draft.at = "07:30"
+        await editor.refreshPreview()
+        XCTAssertNil(editor.previewProblem)
+        XCTAssertFalse(editor.preview == nil, "the next times are shown")
+        let saved = await editor.save()
+        XCTAssertTrue(saved, "\(String(describing: editor.problem)) \(String(describing: editor.failure))")
+        let made = try XCTUnwrap(model.schedules.first { $0.name == "Morning jam" })
+        XCTAssertTrue(made.enabled)
+        XCTAssertNotNil(made.nextRunAt)
+
+        model.edit(made)
+        let second = try XCTUnwrap(model.editor)
+        await second.load()
+        XCTAssertEqual(second.draft.at, "07:30")
+        XCTAssertFalse(second.unsaved)
+        second.draft.name = "Evening jam"
+        second.draft.at = "19:00"
+        let changed = await second.save()
+        XCTAssertTrue(changed, "\(String(describing: second.problem)) \(String(describing: second.failure))")
+        XCTAssertEqual(model.schedule(made.id)?.name, "Evening jam")
+
+        await model.setEnabled(made.id, false)
+        XCTAssertNil(model.problem)
+        XCTAssertEqual(model.schedule(made.id)?.enabled, false)
+        await model.setEnabled(made.id, true)
+        XCTAssertEqual(model.schedule(made.id)?.enabled, true)
+
+        try await says("Make quince jam.", title: "Evening jam")
+        await model.runNow(made.id)
+        XCTAssertNil(model.problem)
+        XCTAssertNotNil(model.ran)
+        model.showHistory(made.id)
+        let history = try XCTUnwrap(model.history)
+        var run: ScheduleOccurrence?
+        for _ in 0..<150 where run?.result?.chat == nil || run?.status.raw == "running" {
+            try await Task.sleep(nanoseconds: 200_000_000)
+            await history.load()
+            run = history.items.first
+        }
+        step("run: \(String(describing: run))".prefix(600).description)
+        let conversation = try XCTUnwrap(run?.result?.chat?.conversationId, "\(history.items)")
+        chat.reload()
+        try await wait("the run's chat is marked unread") { chat.state.sidebar.chats.first { $0.id == conversation }?.unread == true }
+        chat.open(conversation)
+        try await wait("read once it is opened") { chat.state.sidebar.chats.first { $0.id == conversation }?.unread == false }
+        try await wait("the run's chat holds the reply") { chat.state.openID == conversation && reply == "Make quince jam." }
+
+        await model.delete(made.id)
+        XCTAssertNil(model.problem)
+        XCTAssertNil(model.schedule(made.id))
+        await model.load()
+        XCTAssertNil(model.schedule(made.id))
+    }
+
+    func testToolsWithTheStandInModels() async throws {
+        let context = try await signIn()
+        let status = ToolStatusModel(context)
+        await status.load()
+        XCTAssertEqual(status.phase, .loaded)
+        let tools = try XCTUnwrap(status.status)
+        step("tools: \(tools)".prefix(900).description)
+
+        let pdf = URL(fileURLWithPath: dir + "/scan.pdf")
+        try Data("%PDF-1.4\n% a stand-in\n".utf8).write(to: pdf)
+        let extraction = ToolRunModel(context, tool: .extraction)
+        extraction.choose(pdf, maxBytes: tools.extraction.maxBytes)
+        XCTAssertNil(extraction.problem)
+        extraction.run()
+        await extraction.finished()
+        step("extraction: \(String(describing: extraction.result?.text)) \(String(describing: extraction.problem))".prefix(300).description)
+        XCTAssertTrue(extraction.result?.text.contains("Page one of the mock PDF") == true, "\(String(describing: extraction.problem))")
+        await extraction.history.load()
+        XCTAssertEqual(extraction.history.items.count, 1)
+        await extraction.delete(try XCTUnwrap(extraction.history.items.first))
+        XCTAssertEqual(extraction.history.items.count, 0)
+
+        let wave = URL(fileURLWithPath: dir + "/a.wav")
+        try Self.wave.write(to: wave)
+        let transcription = ToolRunModel(context, tool: .transcription)
+        transcription.choose(wave, maxBytes: tools.transcription.maxBytes)
+        transcription.run()
+        await transcription.finished()
+        XCTAssertEqual(transcription.result?.text, "The launch is on Tuesday, said the mock voice.",
+                       "\(String(describing: transcription.problem))")
+        let dictated = await chat.transcribe(wave, type: "audio/wav")
+        XCTAssertEqual(dictated, "The launch is on Tuesday, said the mock voice.", "\(String(describing: chat.state.notice))")
+
+        let speech = SpeechModel(context)
+        let offered = tools.speech
+        if offered.available {
+            await speech.start(offered)
+            XCTAssertFalse(speech.voices.isEmpty)
+            speech.text = "Jam."
+            speech.run(maxCharacters: offered.maxChars)
+            await speech.finished()
+            XCTAssertNil(speech.problem)
+            XCTAssertEqual(speech.audio.map { String(decoding: $0.data.prefix(4), as: UTF8.self) }, "RIFF")
+        } else {
+            step("speech is not offered: \(String(describing: tools.speech))")
+        }
+    }
+
+    /// A tenth of a second of silence.
+    private static var wave: Data {
+        var data = Data("RIFF".utf8)
+        func add(_ value: UInt32, _ bytes: Int) { for i in 0..<bytes { data.append(UInt8(truncatingIfNeeded: value >> (8 * i))) } }
+        add(36 + 3200, 4); data.append(Data("WAVEfmt ".utf8))
+        add(16, 4); add(1, 2); add(1, 2); add(16000, 4); add(32000, 4); add(2, 2); add(16, 2)
+        data.append(Data("data".utf8)); add(3200, 4); data.append(Data(count: 3200))
+        return data
+    }
+}
 #endif

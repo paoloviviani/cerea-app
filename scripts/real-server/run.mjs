@@ -5,7 +5,7 @@
 //     node --experimental-strip-types --no-warnings run.mjs [--agent] /path/to/cerea-app [swift test filter]
 //
 // With --agent the test user also has a confirmed computer that runs coding agents (agent.mjs).
-// With --parity a connector server runs too (the checkout's tests/mock-mcp.ts), and a document service:
+// With --parity a document service runs too:
 // the checkout's real one when CEREA_DOCUMENTS_PYTHON names a Python that has it installed, else its
 // stand-in (tests/mock-documents.ts), whose files are not real Office files.
 //
@@ -24,7 +24,7 @@ import { randomUUID } from "node:crypto";
 import { MongoClient, ObjectId } from "mongodb";
 import { chromium } from "playwright/test";
 import config from "./playwright.config.ts";
-import { E2E_MONGO_URL, MOCK_MCP_URL, MOCK_OPENAI_ORIGIN } from "./tests/fixtures.ts";
+import { E2E_MONGO_URL, MOCK_OPENAI_ORIGIN } from "./tests/fixtures.ts";
 import { startMockOidc } from "./tests/mock-oidc.ts";
 
 import { AGENT_MODEL, startAgentComputer } from "./agent.mjs";
@@ -434,8 +434,6 @@ try {
 		} else {
 			start(process.execPath, [...node, "tests/mock-documents.ts"]);
 		}
-		start(process.execPath, [...node, "tests/mock-mcp.ts"]);
-		await until(new URL("/health", MOCK_MCP_URL).href);
 		// The documents service answers only with the secret; any answer means it listens.
 		const end = Date.now() + 60_000;
 		while (!(await fetch(env.CHAT_DOCUMENTS_URL).then(() => true, () => false))) {
@@ -515,7 +513,7 @@ try {
 				...process.env,
 				CEREA_API_SERVER: origin,
 				CEREA_API_CONTROL: "http://127.0.0.1:5323",
-				...(withParity ? { CEREA_API_DOCUMENTS: documentsPython ? "real" : "stand-in", CEREA_API_MCP: MOCK_MCP_URL } : {}),
+				...(withParity ? { CEREA_API_DOCUMENTS: documentsPython ? "real" : "stand-in" } : {}),
 				CEREA_SIGNIN_BROWSER: new URL("./drive.mjs", import.meta.url).pathname,
 				...(computer
 					? {
