@@ -15,6 +15,8 @@ struct MessageView: View {
     @Environment(\.agentContext) private var agent
 
     private var text: String { message.text }
+    /// The occurrence found is in this message's words: they are shown whole.
+    private var holdsFound: Bool { store.find.state.hit?.place == message.id + "/text" }
     private var long: Bool { text.utf8.count > 1200 || text.filter(\.isNewline).count > 12 }
     private var actions: MacActions { store.actions }
     private var editing: Bool { agent == nil && store.editing == message.id }
@@ -62,9 +64,10 @@ struct MessageView: View {
                 editor
             } else if !text.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: text).textFont(14).lineSpacing(4)
+                    FindableText(text: AttributedString(text)).textFont(14).lineSpacing(4)
+                        .environment(\.findPlace, message.id + "/text")
                         .textSelection(.enabled)
-                        .lineLimit(long && !unfolded ? 12 : nil)
+                        .lineLimit(long && !unfolded && !holdsFound ? 12 : nil)
                         .fixedSize(horizontal: false, vertical: true)
                     if long {
                         Button(unfolded ? L("Show Less") : L("Show More")) { unfolded.toggle() }
@@ -128,6 +131,7 @@ struct MessageView: View {
                         BlockView(block: block, messageID: message.id, streaming: message.streaming,
                                   retryBlocked: message.retryBlocked, store: store)
                             .foldPlace(message.id + "/" + item.id)
+                            .environment(\.findPlace, message.id + "/" + item.id)
                     }
                 }
             }

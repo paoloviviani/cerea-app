@@ -76,7 +76,7 @@ struct CodeBlockView: View {
             .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
             Divider()
             SidewaysScroll(behind: .sunken) {
-                Text(plain ? AttributedString(code) : highlighted).textFont(12, design: .monospaced).lineSpacing(3)
+                FindableText(text: plain ? AttributedString(code) : highlighted).textFont(12, design: .monospaced).lineSpacing(3)
                     .textSelection(.enabled)
                     .fixedSize()
                     .padding(12)
@@ -126,7 +126,7 @@ struct TableView: View {
                     if index > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
                     GridRow {
                         ForEach(0..<columns, id: \.self) { column in
-                            cell(column < row.count ? row[column] : "", head: index == 0)
+                            cell(column < row.count ? row[column] : "", head: index == 0, at: "\(index).\(column)")
                         }
                     }
                 }
@@ -137,9 +137,9 @@ struct TableView: View {
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
     }
 
-    private func cell(_ text: String, head: Bool) -> some View {
+    private func cell(_ text: String, head: Bool, at place: String) -> some View {
         Capped(cap: 280 * scale) {
-            Text(InlineMarkdown.attributed(text, codeSize: ((size - 2) * scale).rounded()))
+            FindableText(text: InlineMarkdown.attributed(text, codeSize: ((size - 2) * scale).rounded()), place: place)
                 .textFont(size - 1, head ? .semibold : .regular)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

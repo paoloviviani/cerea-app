@@ -149,7 +149,7 @@ struct MonoBox: View {
                 CopyButton(text: text, label: L("Copy"))
             }
             .padding(.leading, 10).padding(.trailing, 4).padding(.top, 2)
-            Text(verbatim: short ?? text)
+            FindableText(text: AttributedString(short ?? text))
                 .textFont(11, design: .monospaced).lineSpacing(2)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

@@ -15,7 +15,7 @@ struct MarkdownText: View {
         let open = streaming && MarkdownBlock.endsInCode(text)
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-                view(for: group, first: index == 0, open: open && index == groups.count - 1)
+                view(for: group, at: index, open: open && index == groups.count - 1)
             }
         }
         .foregroundStyle(color)
@@ -25,22 +25,31 @@ struct MarkdownText: View {
         InlineMarkdown.attributed(s, codeSize: ((size - 1) * scale).rounded())
     }
 
-    private func paragraph(_ s: String) -> some View {
+    /// A list item's words, and the box of a task in place of its marker.
+    static func listText(_ item: MarkdownGroup.Item) -> (text: String, box: String?) {
+        var text = item.text
+        guard item.marker == "•" else { return (text, nil) }
+        if text.hasPrefix("[ ] ") { text.removeFirst(4); return (text, "square") }
+        if text.lowercased().hasPrefix("[x] ") { text.removeFirst(4); return (text, "checkmark.square") }
+        return (text, nil)
+    }
+
+    private func paragraph(_ s: String, at place: String) -> some View {
         let text = inline(s)
-        return Text(text).textFont(size).lineSpacing(4)
+        return FindableText(text: text, place: place).textFont(size).lineSpacing(4)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .linkHelp(text)
     }
 
-    @ViewBuilder private func view(for group: MarkdownGroup, first: Bool, open: Bool) -> some View {
+    @ViewBuilder private func view(for group: MarkdownGroup, at index: Int, open: Bool) -> some View {
         switch group {
         case .list(let items):
             VStack(alignment: .leading, spacing: 5) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in row(item) }
+                ForEach(Array(items.enumerated()), id: \.offset) { i, item in row(item, at: "\(index)/\(i)") }
             }
         case .quote(let s):
-            paragraph(s)
+            paragraph(s, at: "\(index)")
                 .foregroundStyle(Color.inkMuted)
                 .padding(.leading, 14)
                 .overlay(alignment: .leading) { Capsule().fill(Color.lineStrong).frame(width: 3) }
@@ -48,35 +57,30 @@ struct MarkdownText: View {
         case .block(let block):
             switch block {
             case .paragraph(let s):
-                paragraph(s).directed(by: s)
+                paragraph(s, at: "\(index)").directed(by: s)
             case .heading(let level, let s):
-                Text(inline(s))
+                FindableText(text: inline(s), place: "\(index)")
                     .textFont(level == 1 ? 20 : level == 2 ? 17 : 15, .semibold)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, first ? 0 : 8)
+                    .padding(.top, index == 0 ? 0 : 8)
                     .accessibilityAddTraits(.isHeader)
                     .directed(by: s)
             case .code(let language, let code):
                 if !open, ["mermaid", "svg"].contains(language.lowercased()) { DiagramBlock(language: language, code: code) }
-                else { CodeBlockView(language: language, code: code, plain: open) }
+                else { CodeBlockView(language: language, code: code, plain: open).findPlace("\(index)") }
             case .math(let source): MathBlockView(source: source, size: size)
-            case .table(let rows): TableView(rows: rows, size: size)
+            case .table(let rows): TableView(rows: rows, size: size).findPlace("\(index)")
             case .rule: Divider().padding(.vertical, 4)
             case .bullet, .quote: EmptyView()   // grouped above
             }
         }
     }
 
-    private func row(_ item: MarkdownGroup.Item) -> some View {
-        var text = item.text
+    private func row(_ item: MarkdownGroup.Item, at place: String) -> some View {
+        let (text, box) = Self.listText(item)
         var marker = item.marker
-        var box: String? = nil
-        if marker == "•" {
-            if text.hasPrefix("[ ] ") { box = "square"; text.removeFirst(4) }
-            else if text.lowercased().hasPrefix("[x] ") { box = "checkmark.square"; text.removeFirst(4) }
-            else { marker = ["•", "◦", "▪"][min(item.depth, 2)] }
-        }
+        if marker == "•" { marker = ["•", "◦", "▪"][min(item.depth, 2)] }
         return HStack(alignment: .firstTextBaseline, spacing: 7) {
             Group {
                 if let box {
@@ -88,7 +92,7 @@ struct MarkdownText: View {
             }
             .foregroundStyle(Color.inkFaint)
             .frame(minWidth: 16 * scale, alignment: .trailing)
-            paragraph(text)
+            paragraph(text, at: place)
         }
         .padding(.leading, CGFloat(item.depth) * 22)
         .directed(by: item.text)

@@ -49,7 +49,29 @@ struct TranscriptView: View {
         return "\(state.messages.last?.id ?? "") \(blocks) \(pictures) \(scale)"
     }
 
+    private var finding: Bool { place != .beside && store.find.shown }
+    private var marks: FindMarks? {
+        guard finding, !store.find.state.query.isEmpty else { return nil }
+        return FindMarks(query: store.find.state.query, place: store.find.state.hit?.place,
+                         ordinal: store.find.state.hit?.ordinal ?? 0)
+    }
+    /// The first message while older ones are still to be searched.
+    private var unsearched: String? { finding && !store.find.text.isEmpty ? asksEarlier : nil }
+
     var body: some View {
+        VStack(spacing: 0) {
+            if finding {
+                FindBar(store: store, reading: !store.find.text.isEmpty && state.hasEarlier && !state.earlierFailed,
+                        failed: state.earlierFailed, retry: { loadEarlier() })
+            }
+            transcript
+        }
+        .onChange(of: store.find.text, initial: true) { _, _ in store.find.update(state.messages) }
+        .onChange(of: state.messages) { _, messages in store.find.update(messages) }
+        .onChange(of: unsearched, initial: true) { _, first in if first != nil { loadEarlier() } }
+    }
+
+    private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 // Rows laid out lazily only estimate their height, and a view at the end of an
@@ -68,6 +90,8 @@ struct TranscriptView: View {
                                            earlier: asksEarlier, onNearTop: { loadEarlier() }, scroller: scroller,
                                            onResized: { proxy.scrollTo(Self.end, anchor: .bottom) }) { offersJump = $0 })
             }
+            .environment(\.findMarks, marks)
+            .onChange(of: store.find.jumps) { _, _ in if finding { showFound(proxy) } }
             .onChange(of: target, initial: true) { _, found in
                 guard let found else { return }
                 holds += 1
@@ -97,6 +121,21 @@ struct TranscriptView: View {
             }
         }
         .accessibilityLabel(L("Transcript"))
+    }
+
+    /// Opens what hides the occurrence and brings it into view.
+    private func showFound(_ proxy: ScrollViewProxy) {
+        guard let hit = store.find.state.hit else { return }
+        for fold in hit.opens { store.folds[fold, otherwise: false] = true }
+        holds += 1
+        // The message first: a long chat has no rows far from the view. Then the words in it, at the
+        // same height in the view as in their text, so that they are on screen however long it is.
+        proxy.scrollTo(hit.message, anchor: .top)
+        for delay in [0.05, 0.3] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                if store.find.state.hit == hit { proxy.scrollTo(hit.place, anchor: UnitPoint(x: 0, y: hit.fraction)) }
+            }
+        }
     }
 
     @ViewBuilder private var rows: some View {

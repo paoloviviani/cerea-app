@@ -236,7 +236,16 @@ struct MacCommands: Commands {
                 .disabled(!signedIn || store.openHead?.readOnly == true)
         }
         CommandGroup(after: .textEditing) {
-            Button(L("Search Chats")) { show { store.showSearch() } }.keyboardShortcut("f").disabled(!signedIn)
+            if signedIn && store.canFind {
+                Button(L("Find in Chat")) { show { store.find.open() } }.keyboardShortcut("f")
+                Button(L("Find Next")) { show { store.find.step(1) } }.keyboardShortcut("g")
+                    .disabled(!store.find.shown)
+                Button(L("Find Previous")) { show { store.find.step(-1) } }.keyboardShortcut("g", modifiers: [.command, .shift])
+                    .disabled(!store.find.shown)
+                Button(L("Search Chats")) { show { store.showSearch() } }.keyboardShortcut("f", modifiers: [.command, .option])
+            } else {
+                Button(L("Search Chats")) { show { store.showSearch() } }.keyboardShortcut("f").disabled(!signedIn)
+            }
             Button(L("Jump To…")) { show { store.paletteShown.toggle() } }.keyboardShortcut("k")
                 .disabled(!signedIn || store.agents.start != nil)
         }

@@ -122,7 +122,7 @@ enum PictureRunner {
     ]
 
     private static let shots: [Shot] = chatShots + agentShots + fileShots + navShots + resourceShots + partShots + toolShots + codeShots
-        + ridgeShots
+        + ridgeShots + chatPartShots
 
     /// A sample session with a server behind its panel.
     private static func code(_ then: @escaping (MacStore, PageContext) -> Void) -> (MacStore) -> Void {
