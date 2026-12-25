@@ -11,6 +11,8 @@ struct ToolWhole: Equatable {
 struct ChatActions {
     /// Nil: tools' pages aren't shown.
     var appSession: @MainActor (_ app: LiveApp) -> McpAppSession? = { _ in nil }
+    /// The text of an artifact's version that builds on a deleted one. Nil: not offered.
+    var wholeArtifact: (@MainActor (_ identifier: String) async -> String?)? = nil
     var wholeTool: @MainActor (_ message: String, _ tool: String) async -> ToolWhole? = { _, _ in nil }
     /// Nil: not offered.
     var continueReply: (@MainActor (_ message: String, _ words: String) -> Void)? = nil

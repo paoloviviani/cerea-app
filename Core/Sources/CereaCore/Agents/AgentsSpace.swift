@@ -594,7 +594,17 @@ final class AgentsSpace {
             announced.insert(key)
         }
         heardSnapshot = true
-        for computer in Set(waiting.map(\.computerId)) { refreshAsks(computer) }
+        // One answered elsewhere while the feed was lost is not listed, and had no event.
+        var computers = Set(waiting.map(\.computerId))
+        if found.asksListed {
+            let listed = Set(waiting.map { Self.key($0.computerId, $0.agentId, $0.id) })
+            for (computer, held) in asks where !held.isEmpty {
+                computers.insert(computer)
+                asks[computer] = held.filter { listed.contains(Self.key(computer, $0.agentId, $0.id)) }
+            }
+        }
+        // Also one that has nothing held now: the computer says what is still open.
+        for computer in computers { refreshAsks(computer, held: true) }
         for ref in [openRef, besideRef].compactMap({ $0 }) { refreshAsks(ref.computer) }
         changed()
     }
@@ -634,9 +644,10 @@ final class AgentsSpace {
     // MARK: Asks
 
     /// An ask read from the computer, when one of its sessions is followed, or one is to be told of.
-    func refreshAsks(_ computer: String) {
+    /// `held`: it has or had asks here, so it is read whatever else is shown.
+    func refreshAsks(_ computer: String, held: Bool = false) {
         guard !closed, !lapsed else { return }
-        let wanted = [openRef, besideRef].contains { $0?.computer == computer }
+        let wanted = held || [openRef, besideRef].contains { $0?.computer == computer }
             || announcing.contains { $0.hasPrefix(computer + "\n") }
             || !(asks[computer] ?? []).isEmpty
             || watched.contains { $0.computer == computer }

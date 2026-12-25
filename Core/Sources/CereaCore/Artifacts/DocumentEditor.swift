@@ -201,7 +201,7 @@ public final class DocumentEditor {
 
     /// The assistant's newer version, shown once it gave the turn back and nothing is unsaved.
     public func follow(_ version: ArtifactVersion, leaf: String? = nil) {
-        guard version.number > base, version.complete, !version.deleted else { return }
+        guard version.number > base, version.complete, !version.deleted, !version.partial else { return }
         if state == .saving {
             later = (version, leaf)
         } else if text == version.content || (text == saved && pending == nil && grid?.changed != true) {

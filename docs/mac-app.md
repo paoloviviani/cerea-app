@@ -33,6 +33,10 @@ separate target.
   Cerea 0.98.0 or newer), read only. Save, Share, "Open in" and drag keep the file itself. Where the server can't
   make it, and for the files of an agent session (the server has no PDF of those), Quick Look draws it under a note
   that the preview is simplified.
+- The API leaves out the text of deleted versions, so an `update` on one can't be rebuilt. A server newer than
+  0.100.0 sends the result in the part's `whole`. Without it the newest version's text is read from
+  `artifacts/content` when needed, only where the chat is loaded whole and no other branch holds the identifier
+  (that call folds all branches). Otherwise the version is not shown, and nothing hands out or compares its text.
 - Documents and tables can be edited where the server offers it: saving makes a new version, and the editor gives way
   while the assistant writes. An edit that can't be saved when the panel moves on is kept until the document is opened
   again (`UnsavedEdits`); quitting and signing out save it first, and ask when that fails. Changed files (PDFs) are

@@ -20,6 +20,9 @@ final class Account {
     var customModels: [CustomModel] = []
     /// None in the list then means there are none.
     var customModelsRead = false
+    /// A new read of the model lists that has not started yet, and when the last one did.
+    private var modelLook: Task<(models: Bool, custom: Bool), Never>?
+    private var modelLookedAt: TimeInterval?
     var settings: Settings?
     var projects: [Project] = []
     var connectors: [Connector] = []
@@ -238,6 +241,46 @@ final class Account {
         }
     }
 
+    /// The open chat's model is not in the lists, which may be old (read at start) or short (a server
+    /// whose gateway is slow): they are read again before the chat says that it is gone.
+    func lookForModel(_ id: String, in chat: Chat) {
+        let look = modelLook ?? Task { await self.readModelsAgain() }
+        modelLook = look
+        let use = chat.used
+        Task { [weak self] in
+            let read = await look.value
+            guard let self, !closed, chat.used == use, id.hasPrefix("custom:") ? read.custom : read.models else { return }
+            chat.modelSought = id
+            changed()
+        }
+    }
+
+    /// Not more often than every half minute, however many chats are opened.
+    private func readModelsAgain() async -> (models: Bool, custom: Bool) {
+        if let last = modelLookedAt {
+            let wait = last + 30 - pacing.uptime()
+            if wait > 0 { try? await pacing.sleep(wait) }
+        }
+        // What asks from here on gets a later read.
+        modelLook = nil
+        modelLookedAt = pacing.uptime()
+        var read = (models: false, custom: false)
+        guard !closed else { return read }
+        switch await attempt({ try await self.all { try await self.client.models(cursor: $0) } }) {
+        case .success(let page): (models, modelsRead, read.models) = (page, true, true)
+        case .failure(let error): _ = engine.problem(error)
+        case nil: return read
+        }
+        switch await attempt({ try await self.all { try await self.client.customModels(cursor: $0) } }) {
+        case .success(let page): (customModels, customModelsRead, read.custom) = (page, true, true)
+        case .failure(let error): _ = engine.problem(error)
+        case nil: return read
+        }
+        checkLinkModel()
+        changed()
+        return read
+    }
+
     /// The models and the user's own choice, where they are not known yet. What went wrong, when there
     /// is no model to use.
     func readModels() async -> LiveProblem? {
@@ -404,6 +447,9 @@ final class Account {
         case .snapshot:
             engine.feedLost = false
             engine.succeeded()
+            // One answered elsewhere while the feed was lost: the list read next can fail or lag.
+            let listed = Set(feed.approvals.map(\.id))
+            approvals.removeAll { !listed.contains($0.id) }
             refreshList()
             refreshApprovals()
             refreshShown()
@@ -503,6 +549,11 @@ final class Account {
                     approvalFailures = 0
                     approvals = page.items.filter { self.answered[$0.id] == nil && !self.closedAsks.contains($0.id) }
                     answering.formIntersection(page.items.map(\.id))
+                    // A lost feed still lists what was answered since: a whole list says what is left.
+                    if !feed.connected, page.nextCursor == nil {
+                        let open = Set(page.items.map(\.id))
+                        feed.approvals.removeAll { !open.contains($0.id) }
+                    }
                     for ask in approvals where wanting.remove(ask.id) != nil {
                         tell(.approval, chat: ask.conversationId, title: ask.conversationTitle)
                     }
@@ -531,6 +582,18 @@ final class Account {
 
     /// Asks the feed announced and the user has not been told of.
     private var wanting: Set<String> = []
+
+    /// The "Needs You" list found something else than before, or answered: the counts are read again.
+    /// The feed may be down while everything else works.
+    func recheckWaiting(computers: [String]) {
+        refreshApprovals()
+        guard let space = engine.agents?.space else { return }
+        for computer in computers {
+            space.refreshAsks(computer, held: true)
+            // A session's own state says that it waits too.
+            space.refreshTree(computer)
+        }
+    }
 
     func refreshShown() {
         if let chat = openID.flatMap({ chats[$0] }), !chat.isNew { refresh(chat) }

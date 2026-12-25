@@ -168,50 +168,118 @@ final class OpenChatRowTests: EngineTestCase {
         XCTAssertEqual(engine.state.sidebar.chats.filter { $0.mark == .waiting }.map(\.id), ["a"])
     }
 
-    /// A question that expired leaves its reply `awaiting_input` for days, with nothing to answer.
-    func testARepliesOldQuestionIsNotCountedAsWaiting() async throws {
+    /// The feed's stream is `write`; everything else is the fake's.
+    private func feed(failing: Int = 0, _ write: @escaping @Sendable (FakeStream, Int) -> Void) {
+        let connections = Counter()
         fake.set { [chats] server in
             server.routes = { r in
-                guard r.method == "GET", r.route.hasSuffix("/events") else { return chats.handle(r) }
+                guard r.method == "GET", r.route == "/events" else { return chats.handle(r) }
+                let number = connections.next()
+                if number == failing { return .json(#"{"code":"internal","status":500}"#, status: 500) }
                 var reply = FakeCerea.Reply(headers: ["Content-Type: text/event-stream"])
-                reply.stream = { out in
-                    out.write("""
-                    event: snapshot
-                    data: {"replies":[{"conversationId":"a","messageId":"m1","state":"awaiting_input"},\
-                    {"conversationId":"elsewhere","messageId":"m2","state":"awaiting_input"},\
-                    {"conversationId":"b","messageId":"m3","state":"running"}],"approvals":[],"tasks":[]}
-
-
-                    """)
-                    out.waitForHangUp()
-                }
+                reply.stream = { out in write(out, number) }
                 return reply
             }
+        }
+    }
+
+    nonisolated private static func snapshot(replies: String = "", approvals: String = "") -> String {
+        "event: snapshot\ndata: {\"replies\":[\(replies)],\"approvals\":[\(approvals)],\"tasks\":[]}\n\n"
+    }
+
+    nonisolated private static let askA = #"{"id":"ask-a","conversationId":"a"}"#
+
+    private func approval() -> [String: Any] {
+        ["id": "ask-a", "conversationId": "a", "messageId": "a-a0", "kind": "form", "title": "?",
+         "createdAt": "2026-12-22T10:00:00.000Z", "notes": [], "facts": [], "risks": [], "fields": [],
+         "actions": [["label": "Allow", "action": "accept"]]]
+    }
+
+    /// A question that expired leaves its reply `awaiting_input` for days, with nothing to answer.
+    func testARepliesOldQuestionIsNotCountedAsWaiting() async throws {
+        chats.put(.init(id: "a-u1", parent: "a-a0", role: "user", text: "more", status: nil), in: "a")
+        chats.put(.init(id: "m1", parent: "a-u1", role: "assistant", text: "May I?", status: "awaiting_input"), in: "a")
+        feed { out, _ in
+            out.write(Self.snapshot(replies: #"{"conversationId":"a","messageId":"m1","state":"awaiting_input"},"#
+                + #"{"conversationId":"elsewhere","messageId":"m2","state":"awaiting_input"},"#
+                + #"{"conversationId":"b","messageId":"m3","state":"running"}"#))
+            out.waitForHangUp()
         }
         await signIn()
         // The working reply shows that the feed was read.
         await until { $0.sidebar.chats.first { $0.id == "b" }?.mark == .live }
         XCTAssertEqual(engine.state.sidebar.waiting, 0)
         XCTAssertEqual(engine.state.sidebar.chats.first { $0.id == "a" }?.mark, LiveChatRow.Mark.none)
+
+        engine.open("a")
+        await until { $0.transcript.chatID == "a" && $0.transcript.messages.count == 4 }
+        XCTAssertEqual(engine.state.sidebar.waiting, 0)
+        XCTAssertEqual(engine.state.sidebar.chats.first { $0.id == "a" }?.mark, LiveChatRow.Mark.none)
+        XCTAssertEqual(engine.state.sidebar.open?.mark, LiveChatRow.Mark.none)
     }
 
     func testAnOpenAskInTheFeedIsCountedOnce() async throws {
-        chats.approvals = [["id": "ask-a", "conversationId": "a", "messageId": "m", "kind": "form", "title": "?",
-                            "createdAt": "2026-12-22T10:00:00.000Z", "notes": [], "facts": [], "risks": [], "fields": [],
-                            "actions": []]]
-        fake.set { [chats] server in
-            server.routes = { r in
-                guard r.method == "GET", r.route.hasSuffix("/events") else { return chats.handle(r) }
-                var reply = FakeCerea.Reply(headers: ["Content-Type: text/event-stream"])
-                reply.stream = { out in
-                    out.write("event: snapshot\ndata: {\"replies\":[{\"conversationId\":\"a\",\"messageId\":\"m\",\"state\":\"awaiting_input\"}],\"approvals\":[{\"id\":\"ask-a\",\"conversationId\":\"a\"}],\"tasks\":[]}\n\n")
-                    out.waitForHangUp()
-                }
-                return reply
-            }
+        // Only the feed has it.
+        feed { out, _ in
+            out.write(Self.snapshot(replies: #"{"conversationId":"a","messageId":"a-a0","state":"awaiting_input"}"#,
+                                    approvals: Self.askA))
+            out.waitForHangUp()
         }
         await signIn()
         await until { $0.sidebar.waiting == 1 }
         XCTAssertEqual(engine.state.sidebar.chats.first { $0.id == "a" }?.mark, .waiting)
+    }
+
+    func testAnAskAnsweredHereIsNotCountedWhileTheFeedStillListsIt() async throws {
+        chats.approvals = [approval()]
+        feed { out, _ in
+            out.write(Self.snapshot(approvals: Self.askA))
+            out.waitForHangUp()
+        }
+        await signIn()
+        engine.open("a")
+        await until { state in
+            state.sidebar.waiting == 1 && state.transcript.messages.contains { $0.blocks.contains { if case .ask = $0 { true } else { false } } }
+        }
+        engine.answer("ask-a", action: "0", values: [:])
+        await until { $0.sidebar.waiting == 0 }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(engine.state.sidebar.waiting, 0)
+        XCTAssertEqual(chats.answers.count, 1)
+    }
+
+    /// The feed is lost and REST works: the "Needs You" list reads again what the count comes from.
+    func testTheNeedsYouListCorrectsTheCountWhileTheFeedIsDown() async throws {
+        chats.approvals = [approval()]
+        feed(failing: 2) { out, number in
+            // The first stream ends, the next is refused and later ones say nothing.
+            if number == 1 { out.write(Self.snapshot(approvals: Self.askA)) } else { out.waitForHangUp() }
+        }
+        await signIn()
+        await until { $0.sidebar.waiting == 1 && $0.connection == .connecting }
+        chats.approvals = []
+        let list = WaitingListModel(try XCTUnwrap(engine.account).pages, computers: [])
+        await list.load()
+        XCTAssertEqual(list.items, [])
+        await until { $0.sidebar.waiting == 0 }
+    }
+
+    func testAnAskNotInTheNextSnapshotIsDroppedThoughTheListCannotBeRead() async throws {
+        chats.approvals = [approval()]
+        let again = DispatchSemaphore(value: 0)
+        feed { out, number in
+            if number == 1 {
+                out.write(Self.snapshot(approvals: Self.askA))
+                again.wait()
+                return
+            }
+            out.write(Self.snapshot())
+            out.waitForHangUp()
+        }
+        await signIn()
+        await until { $0.sidebar.waiting == 1 }
+        chats.approvalFailures = 1000
+        again.signal()
+        await until { $0.sidebar.waiting == 0 }
     }
 }

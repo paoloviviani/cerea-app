@@ -248,6 +248,34 @@ final class ArtifactsTests: XCTestCase {
         XCTAssertEqual(fold.artifact("page")?.latest.failedPairs, 0)
     }
 
+    private func gone() -> MessagePart {
+        var part = create("page", "")
+        part.deleted = true
+        return part
+    }
+
+    func testAnUpdateOnADeletedVersionIsTheWholeTextTheServerSends() throws {
+        for text in ["one two", ""] {
+            var changed = update("page", [("a", "b")])
+            changed.whole = text
+            let (fold, _) = fold([message("m1", [gone()]), message("m2", [changed])])
+            let latest = try XCTUnwrap(fold.artifact("page")?.latest)
+            XCTAssertEqual(latest.content, text)
+            XCTAssertEqual([latest.partial, latest.failedPairs > 0], [false, false])
+        }
+        var changed = update("page", [("a", "b")])
+        changed.whole = "one two"
+        // Later ones build on it, in the same reply and after it.
+        let (same, _) = fold([message("m1", [gone()]),
+                              message("m2", [update("page", [("x", "y")]), changed, update("page", [("two", "2")])], oneVersion: true),
+                              message("m3", [update("page", [("one", "1")])])])
+        XCTAssertEqual(same.artifact("page")?.versions.map(\.content), ["", "one 2", "1 2"])
+        XCTAssertEqual(same.artifact("page")?.versions.map(\.partial), [false, false, false])
+        XCTAssertEqual(same.artifact("page")?.latest.failedPairs, 0)
+        let decoded = try decodeJSON(MessagePart.self, from: Data(#"{"id":"p","type":"artifact","whole":""}"#.utf8))
+        XCTAssertEqual(decoded.whole, "")
+    }
+
     // MARK: Hand edits
 
     func testAHandEditIsAVersionOnceAndAfterTheReply() throws {

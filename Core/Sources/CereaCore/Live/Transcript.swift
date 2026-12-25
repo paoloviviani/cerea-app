@@ -40,11 +40,14 @@ struct TranscriptBuilder {
     /// A reply of the chat is being written: nothing can be tried again meanwhile.
     var replying = false
     var cache: TranscriptCache?
+    /// Whole texts read for versions that build on a deleted one.
+    var wholes: [ArtifactWholeKey: String] = [:]
 
     func messages(tree: MessageTree, path: [Message]) -> [LiveMessage] { build(tree: tree, path: path).messages }
 
     func build(tree: MessageTree, path: [Message]) -> (messages: [LiveMessage], items: ChatItems) {
         var items = ChatItems()
+        items.artifacts.wholes = wholes
         var out: [LiveMessage] = []
         let shown = path.filter { $0.role.known != .system }
         // Only those that an edit names: the whole path would change with every message.

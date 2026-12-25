@@ -18,8 +18,11 @@ extension Account {
         // A reply can be `awaiting_input` for days after its question expired: only an open ask,
         // which the "Needs You" list shows too, counts as waiting.
         for reply in feed.replies where reply.state.known != .awaiting_input { live.insert(reply.conversationId) }
-        // The chat on screen knows sooner than the feed.
-        if let chat = openChat, streaming { live.insert(chat.id) }
+        // The chat on screen knows sooner than the feed. A reply that only waits for an answer is not at work.
+        if let chat = openChat, streaming,
+           chat.unfinished?.status?.known != .awaiting_input || chat.pending.values.contains(where: { $0.problem == nil }) {
+            live.insert(chat.id)
+        }
         func row(_ summary: ConversationSummary) -> LiveChatRow {
             LiveChatRow(id: summary.id, title: summary.title, projectID: summary.projectId, updated: summary.lastActivity,
                         mark: waiting.contains(summary.id) ? .waiting : live.contains(summary.id) ? .live : .none,
@@ -50,7 +53,7 @@ extension Account {
         return out
     }
 
-    private func transcript(_ chat: Chat) -> LiveTranscript {
+    func transcript(_ chat: Chat) -> LiveTranscript {
         var out = LiveTranscript()
         out.chatID = chat.id
         if !chat.loaded, chat.tree.count == 0 {
@@ -61,6 +64,7 @@ extension Account {
         builder.conversationID = chat.id
         builder.apps = true
         builder.cache = chat.built
+        builder.wholes = chat.wholes
         builder.replying = streaming
         builder.modelNames = Dictionary((models.map { ($0.id, $0.name) } + customModels.map { ($0.id, $0.name) }),
                                         uniquingKeysWith: { a, _ in a })
@@ -84,6 +88,7 @@ extension Account {
         out.rail = railTicks(chat, partial: out.hasEarlier, unsent: unsent.map(Account.asShown))
         out.items.elsewhere = ChatItems.identifiers(in: chat.tree.all, outside: Set(path.map(\.id)))
         out.items.countsByBranch = countsByBranch == true
+        out.items.writing = Set(path.filter(\.isUnfinished).map(\.id))
         if !out.items.elsewhere.isEmpty { readCountsByBranch() }
         out.leaf = path.last?.id
         out.instructions = chat.conversation?.systemPrompt.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
@@ -125,8 +130,13 @@ extension Account {
             out.canQueue = queuesOnServer && streaming && chat.loaded
         }
         out.noModels = modelsRead && out.models.isEmpty
-        if modelsRead, !out.models.isEmpty, let modelID, openChat?.isNew == false {
-            out.modelGone = !out.models.contains { $0.id == modelID }
+        if modelsRead, !out.models.isEmpty, let modelID, let chat = openChat, !chat.isNew,
+           !out.models.contains(where: { $0.id == modelID }) {
+            if chat.modelSought == modelID { out.modelGone = true }
+            else if chat.modelAsked != modelID {
+                chat.modelAsked = modelID
+                lookForModel(modelID, in: chat)
+            }
         }
         // A reply of a model that is gone cannot be followed by another.
         if out.modelGone { out.canQueue = false }
