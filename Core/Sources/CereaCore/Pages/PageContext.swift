@@ -12,6 +12,8 @@ public final class PageContext {
     /// What the server offers this user (`GET /me`). What is missing is hidden, never guessed from a version.
     public internal(set) var features: [String: Bool] = [:]
     public internal(set) var limits: Me.Limits?
+    /// The web interface's pages this user can open (`GET /me`).
+    public internal(set) var webPages = Me.WebPages()
     /// The step after 0.97.0: projects, knowledge, tools and the rest have calls of their own from it on.
     public internal(set) var revision = 0
     /// Raised when chats were changed, here or elsewhere: a page that lists them reads again.

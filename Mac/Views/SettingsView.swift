@@ -55,7 +55,7 @@ struct MacSettingsView: View {
                 }
             }
             startAtLogin
-            if let context = store.pages { GeneralAccountSections(context: context) }
+            if let context = store.pages { GeneralAccountSections(context: context, open: store.actions.openLink) }
         }
         .formStyle(.grouped)
         .frame(height: 560)

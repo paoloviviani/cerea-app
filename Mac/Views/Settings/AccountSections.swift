@@ -5,6 +5,7 @@ import SwiftUI
 /// interface has.
 struct GeneralAccountSections: View {
     let context: PageContext
+    let open: (URL) -> Void
 
     var body: some View {
         let settings = context.userSettings
@@ -29,6 +30,32 @@ struct GeneralAccountSections: View {
         } footer: {
             Text(L("Connected apps are managed in the web interface."))
         }
+        onTheWeb
+    }
+
+    @ViewBuilder private var onTheWeb: some View {
+        let pages = context.webPages
+        if pages.administration != nil || pages.console != nil {
+            Section(L("On the web")) {
+                if let address = pages.administration { row(L("Administration"), address) }
+                if let address = pages.console { row(L("Console"), address) }
+            }
+        }
+    }
+
+    private func row(_ title: String, _ address: URL) -> some View {
+        Button { open(address) } label: {
+            HStack {
+                Text(verbatim: title)
+                Spacer()
+                Image(systemName: "arrow.up.right").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(address.absoluteString)
+        .accessibilityRemoveTraits(.isButton)
+        .accessibilityAddTraits(.isLink)
     }
 
     private func name(_ code: String) -> String {
