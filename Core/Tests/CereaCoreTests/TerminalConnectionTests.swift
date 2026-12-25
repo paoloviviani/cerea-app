@@ -178,6 +178,18 @@ final class TerminalConnectionTests: CodeModelCase {
         connection.close()
     }
 
+    /// As in the app's pictures: there is no server to say where its API is.
+    func testASampleContextReachesItsStandInTerminal() async throws {
+        let sample = try XCTUnwrap(PageContext.sample(features: [:]) { _, path, _ in
+            path == "terminals/ticket" ? (200, #"{"ticket":"sample"}"#) : (404, "")
+        })
+        let connection = TerminalConnection(sample, computer: "pc", terminal: "1", dialer: dialer)
+        connection.connect()
+        await wait("a socket") { dialer.sockets.count == 1 }
+        await wait("live") { connection.state == .live }
+        connection.close()
+    }
+
     func testATerminalThatIsNotThereAnyMoreSaysSo() async {
         server.on("POST /terminals/ticket", Scripted.problem(404, "not_found"))
         let connection = TerminalConnection(context, computer: "pc", terminal: "1", dialer: dialer)

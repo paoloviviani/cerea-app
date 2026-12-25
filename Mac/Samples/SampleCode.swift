@@ -102,11 +102,26 @@ private final class SampleTerminalSocket: TerminalSocket {
 
     func receive() async throws -> TerminalMessage {
         if await state.first() {
-            let text = "\u{1b}[1;32mada@laptop\u{1b}[0m:\u{1b}[1;34m~/code/shop-app\u{1b}[0m$ npm test\r\n\r\n"
-                + "  \u{1b}[32m✓\u{1b}[0m totals without a code\r\n  \u{1b}[32m✓\u{1b}[0m takes the code off\r\n"
-                + "  \u{1b}[31m✗\u{1b}[0m never below zero \u{1b}[2m(12 ms)\u{1b}[0m\r\n\r\n"
-                + "\u{1b}[38;5;208mwarning\u{1b}[0m \u{1b}[48;2;40;60;90;38;2;255;255;255m 中文 wide \u{1b}[0m \u{1b}[7m inverse \u{1b}[0m\r\n"
-                + "\u{1b}[1;32mada@laptop\u{1b}[0m:\u{1b}[1;34m~/code/shop-app\u{1b}[0m$ "
+            let prompt = "\u{1b}[1;32mada@laptop\u{1b}[0m:\u{1b}[1;34m~/code/shop-app\u{1b}[0m$ "
+            let blue = "\u{1b}[1;34m", green = "\u{1b}[32m", faint = "\u{1b}[2m", plain = "\u{1b}[0m"
+            let lines = [
+                prompt + "ls",
+                "\(blue)node_modules\(plain)  package.json  README.md  \(blue)src\(plain)  \(blue)test\(plain)",
+                prompt + "npm test",
+                "",
+                "> shop-app@1.4.0 test",
+                "> vitest run",
+                "",
+                "  \(green)✓\(plain) totals a cart without a code \(faint)(3 ms)\(plain)",
+                "  \(green)✓\(plain) takes the code off the total \(faint)(1 ms)\(plain)",
+                "  \(green)✓\(plain) never goes below zero \(faint)(1 ms)\(plain)",
+                "",
+                " Test Files  \u{1b}[1;32m1 passed\(plain) (1)",
+                "      Tests  \u{1b}[1;32m3 passed\(plain) (3)",
+                "",
+                prompt,
+            ]
+            let text = lines.joined(separator: "\r\n")
             var frame: [UInt8] = [1, 1, UInt8(ascii: "b")]
             frame += [UInt8](repeating: 0, count: 8)
             frame += Array(text.utf8)
