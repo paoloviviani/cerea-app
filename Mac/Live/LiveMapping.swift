@@ -297,6 +297,8 @@ struct LiveMapping {
         }
         out.attachments = composer.attachments.map(attachment)
         out.streaming = composer.streaming
+        out.waiting = composer.waiting
+        out.canQueue = composer.canQueue
         out.modelGone = composer.modelGone
         out.noModels = composer.noModels
         return out
@@ -330,6 +332,8 @@ struct LiveMapping {
         case .alreadyAnswered: L("It was already answered.")
         case .modelGone: L("This chat's model is gone. Choose another.")
         case .chatChanged: L("The chat changed. Send it again.")
+        case .filesNotKept: L("The files attached to your unsent message were not kept. Attach them again when you send it.")
+        case .signedOut: L("You are signed out. Sign in again.")
         case .server(let text): text
         case .other: L("Something went wrong.")
         }
@@ -353,7 +357,10 @@ struct LiveMapping {
         case .retitle: L("Couldn't write a new title.")
         case .setting: L("Couldn't change this setting.")
         case .dictation: L("Couldn't write down the recording.")
+        // The problem's own words say what happened.
+        case .waiting: ""
         }
+        if notice.what == .waiting { return words(notice.problem) }
         if notice.what == .chatDeleted { return what }
         return what + " " + words(notice.problem)
     }

@@ -412,6 +412,10 @@ struct ComposerState: Equatable {
     var connectors: [ConnectorState] = []
     var attachments: [AttachmentState] = []
     var streaming = false
+    /// Messages that wait for the reply to end.
+    var waiting: [LiveWaiting] = []
+    /// A reply runs and a message can be sent to wait for it.
+    var canQueue = false
     var choices = LiveChoices()
     var modelGone = false
     var noModels = false

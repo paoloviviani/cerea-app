@@ -49,6 +49,10 @@ struct MacActions {
     /// False when it was not taken: the draft stays. The attachments are in `composer`.
     var send: (String) -> Bool = { _ in true }
     var stop: () -> Void = {}
+    /// "Stop and send": false when it was not taken.
+    var stopAndSend: (String) -> Bool = { _ in false }
+    var editWaiting: (String) -> Void = { _ in }        // waiting message id
+    var cancelWaiting: (String) -> Void = { _ in }
     var retry: (String) -> Void = { _ in }              // message id
     /// False when it was not taken: the editor keeps the words.
     var edit: (String, String) -> Bool = { _, _ in true } // message id, new text
@@ -443,8 +447,18 @@ final class MacStore {
         if !actions.send(text) { drafts[chat] = text }
     }
 
+    func stopAndSend() {
+        let text = drafts[selection].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canSend else { return }
+        let chat = selection
+        drafts[chat] = ""
+        toBottom += 1
+        if !actions.stopAndSend(text) { drafts[chat] = text }
+    }
+
+    /// While a reply runs, a message can be sent only where it can wait for it.
     var canSend: Bool {
-        connection == .online && !composer.streaming && composer.attachments.allSatisfy { $0.failed == nil && !$0.uploading }
+        connection == .online && (!composer.streaming || composer.canQueue) && composer.attachments.allSatisfy { $0.failed == nil && !$0.uploading }
             && (!drafts[selection].allSatisfy(\.isWhitespace) || !composer.attachments.isEmpty)
     }
 

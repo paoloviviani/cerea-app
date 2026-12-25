@@ -47,6 +47,12 @@ separate target.
   (`Screen/WorkingRidge.swift` has the art, its timing and where it stands). With Reduce Motion it is still.
 - Dictation records on the Mac and the server writes it down; the recording is removed afterwards.
 
+## Messages sent while a reply runs
+On a server of API revision 4 or newer (after Cerea 0.99.0) a message sent while a chat replies waits on the
+server (`Live/Waiting.swift`), shows above the box and can be edited or cancelled. It comes back to the box when
+the reply is stopped or fails; "Stop and send" ends the reply first. A request with no answer is repeated with
+the same id, so a message is stored once. On an older server nothing can be sent while a reply runs.
+
 ## Agent sessions
 The screens draw `AgentsState` (Core/Sources/CereaCore/Agents) and call `AgentsActions`. `LiveDriver.showAgents`
 is the one place they are filled: `Mac/Live/AgentsMapping.swift` turns a session's messages into the chats' view

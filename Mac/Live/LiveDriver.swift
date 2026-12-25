@@ -42,6 +42,7 @@ final class LiveDriver {
         environment.returnUnsent = { texts in
             for unsent in texts { store.drafts.giveBack(unsent.text, to: unsent.chatID) }
         }
+        environment.takenBack = { store.drafts.append($0.text, to: $0.chatID) }
         environment.chatMade = { was, id in
             store.drafts.moved(was, to: id)
             store.renamedChats[id] = store.renamedChats[was] ?? was
@@ -208,6 +209,13 @@ final class LiveDriver {
             return taken
         }
         actions.stop = { engine.stop() }
+        actions.stopAndSend = { [weak self] text in
+            let taken = engine.stopAndSend(text)
+            self?.apply()
+            return taken
+        }
+        actions.editWaiting = { engine.editWaiting($0) }
+        actions.cancelWaiting = { engine.cancelWaiting($0) }
         actions.retry = { engine.retry($0) }
         actions.edit = { engine.edit($0, $1) }
         actions.showBranch = { engine.showBranch($0, $1) }
