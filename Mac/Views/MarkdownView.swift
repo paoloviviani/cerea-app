@@ -144,6 +144,10 @@ enum InlineMarkdown {
         return out
     }
 
+    /// The words as shown, without keeping them: a search over a long chat would push out what
+    /// the screen needs.
+    @MainActor static func characters(_ s: String) -> String { String(parse(s, codeSize: 13).characters) }
+
     private static func parse(_ s: String, codeSize: CGFloat) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                               failurePolicy: .returnPartiallyParsedIfPossible)
