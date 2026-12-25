@@ -53,8 +53,12 @@ separate target.
   The page only hands over text, which is bounded and shown to the user before it is sent; nothing sends it by itself.
 - "Annotate" takes a picture of the part of a drawn page that is on screen, for marks and notes
   (`Artifacts/ImageMarks.swift`); the picture is attached to the message and the notes join the typed text.
-- What another branch of the chat holds too (`ChatItems.numbersMatch`) has no server exports by version number and no
-  Edit: the server counts versions over all branches and refuses the save. The panel says the text can be copied.
+- Try Again makes branches. A server that counts an artifact's versions on each branch says so in its contract
+  (the export takes `messageId`; asked only for a chat that needs it, from revision 5). There a save names the last
+  message shown, an export and a shared link name the message the version is counted from, and a hand edit with a
+  `branchId` counts only on branches holding that message. An older server counts over all branches: what another
+  branch holds too (`ChatItems.numbersMatch`) has no export by version number there and no Edit, and the panel says
+  the text can be copied.
 - A page from the assistant may load script libraries from the same three public sites as in the web interface
   (`SealedPolicy.scriptHosts`), because models write pages that expect them. Pictures, fonts, frames, forms and
   requests stay closed.
@@ -86,6 +90,13 @@ state, so the same transcript, cards and composer draw both. `LiveDriver.startAg
   when the listed sessions name exactly one that fits.
 - A sub-agent's card opens the session with the card's id on the same computer.
 - Agent sessions that are absent (`hidden`) show nothing anywhere.
+
+The "Agents" page (API revision 2 and newer) lists the sessions that wait for the user, those working and those
+last used (`Core/Sources/CereaCore/Agents/AgentStartGroups.swift`); with no computer yet it says what agents are
+and offers to pair one or connect this Mac. "Pair a Computer" writes the install command of the web interface,
+with its options (`Code/Enrollment.swift`); the new computer is approved on the web. The Docker way is only on the
+web. From revision 3, a computer with the browser connector also gets the browser extension's download and the
+steps to install it.
 
 ## This computer
 Settings, "This Computer" connects the Mac so that chats can use its shared folders and connectors, and can
@@ -171,7 +182,8 @@ Run on Linux only; macOS is not yet tried.
 
 ## Look
 Cerea's own design language on native controls: tokens in Cerea's src/styles/tokens.css and docs/dev/design-tokens.md
-(light and dark). Blue is for actions, never for "selected". Native where macOS has an answer: NavigationSplitView with
+(light and dark). The backgrounds of a chat include a drifting starfield (`Screen/Starfield.swift`, still with
+Reduce Motion), and the sidebar can be translucent, contrast or flat. Blue is for actions, never for "selected". Native where macOS has an answer: NavigationSplitView with
 a real sidebar material, toolbar, Settings scene, menus, context menus, sheets, popovers, focus rings, SF Symbols.
 UI text: short, user-side, says "users" not "people", no marketing.
 
