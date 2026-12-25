@@ -52,16 +52,19 @@ extension AgentsSpace {
               view.attachments.allSatisfy({ $0.ready && $0.failed == nil }),
               !text.allSatisfy(\.isWhitespace) else { return false }
         let client = client
-        let unsent = UnsentText(chatID: ref.draftKey, text: text)
+        // Held until it goes: a sign-in or an app that ends meanwhile hands it back.
+        let id = UUID(), unsent = UnsentText(chatID: ref.draftKey, text: text)
+        retrying[id] = unsent
         Task { [weak self] in
             guard let self else { return }
-            switch await attempt({ try await client.stopAgent(ref) }) {
+            guard let stopped = await attempt({ try await client.stopAgent(ref) }),
+                  retrying.removeValue(forKey: id) != nil else { return }
+            switch stopped {
             case .success: if !send(text, to: ref) { engine.env.returnUnsent([unsent]) }
             case .failure(let error):
                 // The words go back to the message box they came from.
                 engine.env.returnUnsent([unsent])
                 show(.stop, error: error)
-            case nil: return
             }
         }
         return true
@@ -80,6 +83,8 @@ extension AgentsSpace {
     /// next message.
     func tryAgain(_ message: String, text: String, of ref: AgentRef) {
         // Nothing is taken back when the words could not go again.
+        // One at a time: a second click would take back one turn more.
+        guard !retrying.values.contains(where: { $0.chatID == ref.draftKey }) else { return }
         guard writable(ref) != nil, !text.allSatisfy(\.isWhitespace) else { return show(.send, .other) }
         // Held until it goes: a sign-in that ends meanwhile hands it back.
         let id = UUID(), unsent = UnsentText(chatID: ref.draftKey, text: text)

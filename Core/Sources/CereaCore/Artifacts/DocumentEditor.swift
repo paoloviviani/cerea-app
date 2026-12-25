@@ -229,18 +229,24 @@ public final class DocumentEditor {
     /// `beforeAssistant`: the last words before the assistant's turn.
     @discardableResult
     public func save(beforeAssistant: Bool = false) async -> Bool {
-        while let running = sending {
-            await withTaskCancellationHandler { _ = await running.value } onCancel: { running.cancel() }
-            if Task.isCancelled {
-                takePending()
-                return !dirty
+        // One save at a time. A picture on its way is waited for as well, but not before the
+        // assistant's turn: that does not wait. Each wait lets others in, so both are asked again.
+        while true {
+            if let running = sending {
+                await withTaskCancellationHandler { _ = await running.value } onCancel: { running.cancel() }
+                if Task.isCancelled {
+                    takePending()
+                    return !dirty
+                }
+            } else if adding > 0, !beforeAssistant {
+                if Task.isCancelled { return false }
+                try? await Task.sleep(for: .milliseconds(30))
+            } else {
+                break
             }
         }
-        // A picture on its way is waited for, but not before the assistant's turn: that does not wait.
-        while adding > 0, !beforeAssistant {
-            if Task.isCancelled { return false }
-            try? await Task.sleep(for: .milliseconds(30))
-        }
+        // Discarded while it waited.
+        guard !ended else { return false }
         takePending()
         // Something that has no place in the text yet keeps the edit unsaved.
         guard text != saved else { return !dirty }

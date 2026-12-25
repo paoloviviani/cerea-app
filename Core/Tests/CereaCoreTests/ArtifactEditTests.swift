@@ -218,6 +218,32 @@ final class ArtifactEditTests: APITestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
+    func testWhatIsDiscardedWhileAPictureIsOnItsWayIsNotSaved() async throws {
+        let versions = Versions()
+        let (editor, _) = editor(versions)
+        servePictures(versions)
+        editor.text = "thrown away"
+        editor.insertPicture(file: try picture(), name: "shot.png")
+        async let saving = editor.save()
+        await Task.yield()
+        _ = await editor.close(saving: false)
+        let saved = await saving
+        XCTAssertFalse(saved)
+        XCTAssertEqual(versions.all, ["one"])
+    }
+
+    func testTwoSavesThatWaitForAPictureMakeOneVersion() async throws {
+        let versions = Versions()
+        let (editor, _) = editor(versions)
+        servePictures(versions)
+        editor.insertPicture(file: try picture(), name: "shot.png")
+        async let first = editor.save()
+        async let second = editor.save()
+        let both = await [first, second]
+        XCTAssertEqual(both, [true, true])
+        XCTAssertEqual(versions.all.count, 2)
+    }
+
     func testAPictureThatCannotBeAddedIsSaid() async throws {
         let versions = Versions()
         let (editor, _) = editor(versions)
