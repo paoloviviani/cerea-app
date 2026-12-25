@@ -150,17 +150,26 @@ public final class SchedulesModel {
     public func new(_ draft: ScheduleDraft? = nil) {
         var made = draft ?? ScheduleDraft(kind: filter == .agent || !chatsOffered ? .agent : .chat)
         if made.kind == .agent && !agentsOffered { made.kind = .chat }
-        editor = ScheduleEditorModel(context, draft: made, editing: nil, chooseKind: draft == nil && filter == .all)
+        open(ScheduleEditorModel(context, draft: made, editing: nil, chooseKind: draft == nil && filter == .all))
         history = nil
         problem = nil
         route = .editor
     }
 
     public func edit(_ schedule: Schedule) {
-        editor = ScheduleEditorModel(context, draft: ScheduleDraft(schedule), editing: schedule, chooseKind: false)
+        open(ScheduleEditorModel(context, draft: ScheduleDraft(schedule), editing: schedule, chooseKind: false))
         history = nil
         problem = nil
         route = .editor
+    }
+
+    private func open(_ made: ScheduleEditorModel) {
+        made.isOpen = { [weak self, weak made] in made != nil && self?.editor === made }
+        made.onSaved = { [weak self, weak made] in
+            guard let self else { return }
+            if editor === made { await saved() } else { await load() }
+        }
+        editor = made
     }
 
     /// The form was saved.
@@ -199,7 +208,15 @@ public final class ScheduleEditorModel {
         public init(id: String, name: String, online: Bool) { self.id = id; self.name = name; self.online = online }
     }
 
-    public var draft: ScheduleDraft
+    public var draft: ScheduleDraft {
+        didSet {
+            guard !applying else { return }
+            if draft.chatPermission != oldValue.chatPermission { chatPermissionTouched = true }
+            if draft.permission != oldValue.permission { permissionTouched = true }
+            if draft.agentModel != oldValue.agentModel { agentModelTouched = true }
+            if draft.computer != oldValue.computer { computerTouched = true }
+        }
+    }
     public let editing: Schedule?
     /// The form asks what it runs: a new one from the whole list, where both are offered.
     public let chooseKind: Bool
@@ -232,6 +249,26 @@ public final class ScheduleEditorModel {
     @ObservationIgnored private var previewRead = 0
     @ObservationIgnored var pacing = Pacing.real
     @ObservationIgnored private var fixed = false
+    /// Whether this form is still the one that is open: nothing is sent for one that is not.
+    @ObservationIgnored var isOpen: @MainActor () -> Bool = { true }
+    /// The server holds the form. Told from inside the request, also after a new sign-in.
+    @ObservationIgnored var onSaved: @MainActor () async -> Void = {}
+    @ObservationIgnored private var sent = false
+    /// The user's own settings are the starting values of a new form, taken once and never over
+    /// what the user chose.
+    @ObservationIgnored private var chatDefaulted = false
+    @ObservationIgnored private var agentDefaulted = false
+    @ObservationIgnored private var applying = false
+    @ObservationIgnored private var chatPermissionTouched = false
+    @ObservationIgnored private var permissionTouched = false
+    @ObservationIgnored private var agentModelTouched = false
+    @ObservationIgnored private var computerTouched = false
+
+    private func apply(_ change: () -> Void) {
+        applying = true
+        change()
+        applying = false
+    }
 
     init(_ context: PageContext, draft: ScheduleDraft, editing: Schedule?, chooseKind: Bool) {
         self.context = context
@@ -259,8 +296,11 @@ public final class ScheduleEditorModel {
             if case .success(let settings)? = await context.attempt({ try await client.settings() }) {
                 mayAllow = settings.toolApprovalPolicy?.known == .alwaysAllow
                 // A new one starts at the user's own policy, and is never looser than it.
-                if editing == nil && mayAllow { draft.chatPermission = .allow }
-                if !mayAllow { draft.chatPermission = .ask }
+                apply {
+                    if editing == nil && mayAllow && !chatDefaulted && !chatPermissionTouched { draft.chatPermission = .allow }
+                    if !mayAllow { draft.chatPermission = .ask }
+                }
+                chatDefaulted = true
             }
             if case .success(let found)? = await context.attempt({
                 try await self.context.all { try await client.models(cursor: $0) }
@@ -293,16 +333,22 @@ public final class ScheduleEditorModel {
         }
         if editing == nil {
             // A new one starts from the user's choices for new sessions.
-            if case .success(let approval)? = await context.attempt({ try await client.autoApproval() }) {
-                switch approval.settings.sessionStartStep {
-                case "deny": draft.permission = .deny
-                case "ask": draft.permission = .ask
-                case "auto", "allow": draft.permission = .allow
-                default: break
+            if !agentDefaulted, case .success(let approval)? = await context.attempt({ try await client.autoApproval() }),
+               !agentDefaulted {
+                agentDefaulted = true
+                apply {
+                    if !permissionTouched {
+                        switch approval.settings.sessionStartStep {
+                        case "deny": draft.permission = .deny
+                        case "ask": draft.permission = .ask
+                        case "auto", "allow": draft.permission = .allow
+                        default: break
+                        }
+                    }
                 }
-                if draft.agentModel.isEmpty { wantedModel = approval.settings.sessionStartModel }
+                if !agentModelTouched && draft.agentModel.isEmpty { wantedModel = approval.settings.sessionStartModel }
             }
-            if draft.computer.isEmpty && computers.count == 1 { draft.computer = computers[0].id }
+            if !computerTouched && draft.computer.isEmpty && computers.count == 1 { apply { draft.computer = computers[0].id } }
         }
         if !draft.computer.isEmpty { await readComputer() }
     }
@@ -320,13 +366,18 @@ public final class ScheduleEditorModel {
 
     public func choose(computer: String) async {
         guard computer != draft.computer else { return }
-        draft.computer = computer
-        draft.workspace = ""
-        draft.session = ""
-        draft.mode = ""
-        draft.agentModel = ""
-        draft.newPath = ""
-        draft.workspaceName = ""
+        computerTouched = true
+        apply {
+            draft.computer = computer
+            draft.workspace = ""
+            draft.session = ""
+            draft.mode = ""
+            draft.agentModel = ""
+            draft.newPath = ""
+            draft.workspaceName = ""
+        }
+        // Another computer, other models.
+        agentModelTouched = false
         await readComputer()
     }
 
@@ -363,8 +414,9 @@ public final class ScheduleEditorModel {
             if draft.mode.isEmpty && editing == nil {
                 draft.mode = modes.first { $0.id == "plan" }?.id ?? modes.first?.id ?? ""
             }
-            if let wantedModel, draft.agentModel.isEmpty, models.contains(where: { $0.id == wantedModel }) {
-                draft.agentModel = wantedModel
+            if let wantedModel, !agentModelTouched, draft.agentModel.isEmpty, models.contains(where: { $0.id == wantedModel }) {
+                apply { draft.agentModel = wantedModel }
+                self.wantedModel = nil
             }
         case .failure(let failure): computerProblem = failure
         case nil: break
@@ -392,7 +444,8 @@ public final class ScheduleEditorModel {
         let client = context.client
         let answer = await context.attempt { try await client.agents(computer: computer, workspace: workspace) }
         guard read == sessionRead, case .success(let page)? = answer else { return }
-        sessions = page.items.map { Choice(id: $0.id, name: $0.title) }
+        // A sub-agent answers to its session, not to a schedule.
+        sessions = page.items.filter { $0.parentId == nil }.map { Choice(id: $0.id, name: $0.title) }
     }
 
     /// The next three runs, a moment after the last change.
@@ -414,6 +467,7 @@ public final class ScheduleEditorModel {
 
     /// True when the server holds the form. A new workspace is made first, and kept if the schedule
     /// is then refused, so that trying again makes no second one.
+    @discardableResult
     public func save() async -> Bool {
         guard !saving else { return false }
         problem = draft.problem(grantMissing: grantMissing)
@@ -421,9 +475,11 @@ public final class ScheduleEditorModel {
         guard problem == nil else { return false }
         saving = true
         defer { saving = false }
+        sent = false
         let client = context.client
         let outcome = await context.attemptSignedIn { [weak self] in
-            guard let self else { return }
+            // Also before the request is sent again, after a sign-in: the form may be gone.
+            guard let self, isOpen() else { throw CancellationError() }
             if draft.kind == .agent && draft.makesWorkspace {
                 let made = try await client.addWorkspace(computer: draft.computer,
                                                          path: draft.newPath.trimmingCharacters(in: .whitespaces),
@@ -431,6 +487,7 @@ public final class ScheduleEditorModel {
                 workspaces.append(Choice(id: made.id, name: made.name))
                 draft.workspace = made.id
                 draft.workspaceName = made.name
+                guard isOpen() else { throw CancellationError() }
             }
             var body = draft.body
             if let editing {
@@ -440,9 +497,11 @@ public final class ScheduleEditorModel {
                 if body["maxOccurrences"] == .null { body["maxOccurrences"] = nil }
                 _ = try await client.createSchedule(body)
             }
+            sent = true
+            await onSaved()
         }
         if case .failed(let problem) = outcome { failure = problem }
-        return outcome == .done
+        return sent
     }
 
     #if DEBUG

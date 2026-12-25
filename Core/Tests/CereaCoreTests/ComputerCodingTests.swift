@@ -54,7 +54,7 @@ extension ComputerEngineTests {
         await until("waiting") { e.state.coding.confirmation == .waiting && e.state.coding.switching == nil && !e.state.busy }
         XCTAssertTrue(e.state.codingAgents)
         XCTAssertEqual(enrolls.count, 2)
-        for flag in ["--yes", "--engine opencode", "--default-group", "--no-file-write", "--allow-terminal",
+        for flag in ["--yes", "--engine opencode", "--default-group", "--no-file-write", "--allow-terminal", "--allow-command-shell",
                      "--workspace-root \(home)/code", "--creds \(credentialsFile)", "--loopback"] {
             XCTAssertTrue(enrolls[1].contains(flag), "\(flag): \(enrolls[1])")
         }
@@ -271,6 +271,147 @@ extension ComputerEngineTests {
         XCTAssertEqual(read(credentialsFile), before)
         XCTAssertEqual(alive, running, "galopin was not touched")
         XCTAssertEqual(enrolls.count, 1)
+    }
+
+    private var installs: [Int32] { read(dir + "/installs").split(separator: "\n").compactMap { Int32($0) } }
+
+    /// An install that ignores the first signal and takes seconds to be ended.
+    private func stubbornInstall() async throws -> ComputerEngine {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        try write("", to: dir + "/slowengine")
+        try write("", to: dir + "/stubborn")
+        e.installEngine("goose")
+        await until("installing") { engineState(e, "goose")?.working?.hasPrefix("Installing goose") == true }
+        return e
+    }
+
+    func testStoppingAnInstallDoesNotHoldUpTheMainThreadAndIsNoFailure() async throws {
+        let e = try await stubbornInstall()
+        let start = Date()
+        e.stopEngineInstall()
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1)
+        await until("stopped") { engineState(e, "goose")?.working == nil && installs.allSatisfy(ended) }
+        XCTAssertNil(e.state.problem)
+    }
+
+    func testQuittingStillEndsAnInstall() async throws {
+        let e = try await stubbornInstall()
+        e.shutdown()
+        XCTAssertEqual(installs.filter { !ended($0) }, [])
+    }
+
+    func testCodingAgentsAreNotSwitchedOnWhileAnEngineIsInstalled() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        try write("", to: dir + "/slowengine")
+        e.installEngine("goose")
+        await until("installing") { engineState(e, "goose")?.working != nil }
+        let running = alive
+        e.enableAgents(options)
+        XCTAssertNil(e.state.coding.switching)
+        XCTAssertEqual(e.state.problem, .agents("An engine is being installed. Turn coding agents on when it is done."))
+        XCTAssertEqual(alive, running)
+        e.stopEngineInstall()
+    }
+
+    private var shares: String { own + "/files.json" }
+    private var shared: String { #"{"folders":[{"path":"/shared","write":true}]}"# }
+
+    /// Switched off, but the server still shows the agents: the new pairing is not proven.
+    private func unprovenOff() async throws -> ComputerEngine {
+        try codingWorld()
+        try write("#!/bin/sh\n", to: home + "/tools/claude", mode: 0o700)
+        let e = try await switchedOn()
+        e.setToolDefault("claude", true)
+        await until("set up") { tool(e, "claude")?.byDefault == true && !e.state.busy }
+        try write(shared, to: shares)
+        row(pending: false, used: true)
+        e.disableAgents()
+        await until("switched") { !e.state.codingAgents && e.state.coding.switching == nil && !e.state.busy }
+        return e
+    }
+
+    func testUntilAPairingMadeAgainIsProvenNothingIsShared() async throws {
+        let e = try await unprovenOff()
+        XCTAssertFalse(exists(shares), "the new pairing may be another account's")
+        XCTAssertEqual(tool(e, "claude")?.byDefault, true)
+        let folder = home + "/code"
+        e.addFolder(folder, write: true)
+        XCTAssertEqual(e.state.problem, .folder("Your server hasn't confirmed the last change yet. Try again when this Mac is connected."))
+        let enrolled = enrolls.count
+        e.enableAgents(options)
+        XCTAssertNil(e.state.coding.switching)
+        XCTAssertEqual(e.state.problem, .agents("Your server hasn't confirmed the last change yet. Try again when this Mac is connected."))
+        XCTAssertEqual(enrolls.count, enrolled)
+        row(pending: false, used: false)
+        try await look(e)
+        await until("proven") { exists(shares) && !exists(e.state.coding.shimDirectory + "/claude") }
+        XCTAssertEqual(read(shares), shared)
+        XCTAssertFalse(exists(own + "/before-switch"))
+    }
+
+    func testAChangeTheServerNeverShowsPutsTheFoldersAndCommandsBack() async throws {
+        let e = try await unprovenOff()
+        try await look(e)
+        uptime.advance(61)
+        try await look(e)
+        await until("put back") { e.state.codingAgents && !e.state.busy }
+        XCTAssertEqual(read(shares), shared)
+        XCTAssertTrue(exists(e.state.coding.shimDirectory + "/claude"))
+    }
+
+    func testAFailedTurnOffKeepsTheCommands() async throws {
+        try codingWorld()
+        let e = try await switchedOn()
+        e.setToolDefault("claude", true)
+        await until("set up") { tool(e, "claude")?.byDefault == true && !e.state.busy }
+        try write(shared, to: shares)
+        try write("", to: dir + "/enrollfails")
+        e.disableAgents()
+        await until("failed") { e.state.problem != nil && e.state.coding.switching == nil && !e.state.busy }
+        XCTAssertTrue(e.state.codingAgents)
+        XCTAssertTrue(exists(e.state.coding.shimDirectory + "/claude"))
+        XCTAssertEqual(read(shares), shared)
+    }
+
+    func testARemovedComputerTakesItsCommandsAway() async throws {
+        try codingWorld()
+        let e = try await switchedOn()
+        e.setToolDefault("claude", true)
+        await until("set up") { tool(e, "claude")?.byDefault == true && !e.state.busy }
+        let shim = e.state.coding.shimDirectory + "/claude"
+        try write("", to: dir + "/revoke")
+        await until("removed") { e.state.problem == .removed && !exists(shim) }
+        XCTAssertFalse(exists(support + "/shims/claude-galopin"))
+    }
+
+    func testTerminalsOffAlsoRefusesShellInSlashCommands() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        row(pending: true, used: true)
+        var chosen = options
+        chosen.terminals = false
+        e.enableAgents(chosen)
+        await until("on") { e.state.codingAgents && e.state.coding.switching == nil && !e.state.busy }
+        XCTAssertTrue(enrolls[1].contains("--no-command-shell"), enrolls[1])
+        XCTAssertFalse(enrolls[1].contains("--allow-command-shell"), enrolls[1])
+    }
+
+    func testAScriptJustWrittenIsLeftForItsTerminal() async throws {
+        try codingWorld()
+        try write("#!/bin/sh\n", to: home + "/tools/claude", mode: 0o700)
+        var env = codingEnvironment()
+        var scripts: [URL] = []
+        env.openTerminal = { scripts.append($0); return true }
+        let e = try await switchedOn(env)
+        e.launchTool("claude", folder: home + "/code")
+        e.launchTool("claude", folder: home + "/code")
+        XCTAssertEqual(scripts.map { exists($0.path) }, [true, true])
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -120)],
+                                              ofItemAtPath: scripts[0].path)
+        e.launchTool("claude", folder: home + "/code")
+        XCTAssertEqual(scripts.map { exists($0.path) }, [false, true, true])
     }
 
     private func tool(_ e: ComputerEngine, _ id: String) -> ComputerCoding.Tool? {

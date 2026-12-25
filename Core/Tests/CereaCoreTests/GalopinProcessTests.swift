@@ -35,6 +35,23 @@ final class GalopinProcessTests: XCTestCase {
         return condition()
     }
 
+    func testCommandsLeaveNoDescriptorOpen() throws {
+        let s = try script("a", "echo one; echo two >&2")
+        let listing = FileManager.default.fileExists(atPath: "/proc/self/fd") ? "/proc/self/fd" : "/dev/fd"
+        func open() -> Int { (try? FileManager.default.contentsOfDirectory(atPath: listing).count) ?? 0 }
+        func run(_ times: Int) {
+            for _ in 0..<times {
+                XCTAssertEqual(Command.run(executable: s, arguments: [], environment: [:], timeout: 10).code, 0)
+            }
+            _ = Command.run(executable: dir + "/absent", arguments: [], environment: [:], timeout: 10)
+        }
+        run(5)
+        let before = open()
+        run(50)
+        // Other tests may hold a few; a leak of two for each run is a hundred.
+        XCTAssertTrue(wait { open() < before + 20 }, "\(before) → \(open())")
+    }
+
     func testRunCollectsBothStreamsAndTheExitCode() throws {
         let s = try script("a", "echo one; echo two >&2; printf last; exit 3")
         let r = Command.run(executable: s, arguments: [], environment: [:], timeout: 10)

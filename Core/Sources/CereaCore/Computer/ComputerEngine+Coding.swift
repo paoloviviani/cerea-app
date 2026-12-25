@@ -45,7 +45,7 @@ extension ComputerEngine {
     public func cancelAgents() {
         guard coding.switching != nil else { return }
         cancels += 1
-        engineInstall?.shutdown()
+        endInstall()
         // A sign-in under way ends with its command; the work under way puts the pairing back.
         if case .installing = coding.switching {} else { retire() }
         changed()
@@ -54,6 +54,16 @@ extension ComputerEngine {
     private func switchAgents(_ options: ComputerCoding.Options?) {
         guard let record = connected, !record.takenOver, !signingIn, coding.switching == nil, record.unverified == false,
               options != nil || codingAgents else { return }
+        // The pairing from before the last change is the only good copy until that one is proven.
+        if record.proving != nil {
+            problem = .agents("Your server hasn't confirmed the last change yet. Try again when this Mac is connected.")
+            return changed()
+        }
+        // Switching on would stop the connection and wait for the install.
+        if options != nil && engineInstall != nil {
+            problem = .agents("An engine is being installed. Turn coding agents on when it is done.")
+            return changed()
+        }
         problem = nil
         coding.switching = options.map { .installing(engine: $0.engine, line: "") } ?? .finishing
         let asked = cancels
@@ -106,9 +116,6 @@ extension ComputerEngine {
         }
         coding.switching = .finishing
         changed()
-        // Switched off, the tools no longer work through this pairing.
-        if options == nil { await removeToolDefaults() }
-        guard mine == epoch, asked == cancels else { return }
         poll?.cancel()
         retire()
         run = .off
@@ -118,7 +125,13 @@ extension ComputerEngine {
             try PairingBackup.save(directory)
             choices.accounts[account]?.switching = options == nil ? "off" : "on"
             try choices.write(env.supportDirectory)
-            if let options { try AgentPolicy.align(directory: directory, with: options) }
+            if let options {
+                try AgentPolicy.align(directory: directory, with: options)
+            } else {
+                // The browser may sign in as someone else: the new pairing shares no folder until
+                // the server has shown whose it is.
+                try PairingBackup.holdShares(directory)
+            }
         } catch {
             restorePairing(account)
             problem = .agents("The connection's files could not be written.")
@@ -181,6 +194,9 @@ extension ComputerEngine {
         }
         out.noTerminal = !o.terminals
         out.allowTerminal = o.terminals
+        // A repository's slash commands can run shell snippets: that goes with terminals.
+        out.noCommandShell = !o.terminals
+        out.allowCommandShell = o.terminals
         out.noFiles = !o.files
         out.saveFiles = o.files && o.saveFiles
         out.allowProjectConfig = o.projectConfig
@@ -241,9 +257,19 @@ extension ComputerEngine {
             ? row != nil && (row?.pending == true || row?.agents?.used == true || row?.agents?.switchable == true)
             : row != nil && row?.agents?.used != true && row?.online == true
         if shown {
+            // Kept as not proven while the folders can't be put back: tried at the next look.
+            do { try PairingBackup.returnShares(record.directory) } catch {
+                problem = .agents("The shared folders could not be put back.")
+                return
+            }
             update { $0.proving = nil }
             PairingBackup.discard(record.directory)
             unprovenSince = nil
+            if proving == "off" {
+                await readFolders()
+                // Switched off, the tools no longer work through this pairing.
+                await removeToolDefaults()
+            }
             return
         }
         guard case .running = run, link.isUp else {

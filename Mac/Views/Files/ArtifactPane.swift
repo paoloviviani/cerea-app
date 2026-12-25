@@ -117,6 +117,10 @@ struct ArtifactPane: View {
             }
         }
         if version.byUser { PanelNote(text: L("This version has your edits."), symbol: "pencil") }
+        if linked && chosen == nil && store.documentCalls && store.transcript.items.heldElsewhere(artifact.identifier) {
+            PanelNote(text: L("Another version of this chat has this file too, so it can't be edited here. You can copy its text."),
+                      symbol: "pencil.slash")
+        }
         if version.partial {
             PanelNote(text: L("Parts of this version are missing: it builds on a deleted one."), symbol: "exclamationmark.triangle")
         }

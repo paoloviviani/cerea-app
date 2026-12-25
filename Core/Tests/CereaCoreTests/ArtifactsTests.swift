@@ -356,14 +356,19 @@ final class ArtifactsTests: XCTestCase {
     }
 
     func testOtherBranchesMakeTheNumbersDiffer() {
-        let shared = message("m1", [create("a", "x"), create("b", "y")])
-        let other = message("m2", [create("a", "z")])
+        let shared = message("m1", [create("a", "x", type: "markdown"), create("b", "y", type: "markdown")])
+        let other = message("m2", [create("a", "z", type: "markdown")])
         let shown = message("m3", [])
         var items = ChatItems()
         items.apply(shared)
         items.elsewhere = ChatItems.identifiers(in: [shared, other, shown], outside: ["m1", "m3"])
         XCTAssertFalse(items.numbersMatch("a"))
         XCTAssertTrue(items.numbersMatch("b"))
+        // The server refuses every save where another branch holds the same one.
+        XCTAssertNil(items.editable("a"))
+        XCTAssertTrue(items.heldElsewhere("a"))
+        XCTAssertNotNil(items.editable("b"))
+        XCTAssertFalse(items.heldElsewhere("b"))
         items.whole = false
         XCTAssertFalse(items.numbersMatch("b"))
     }

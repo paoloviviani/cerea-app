@@ -76,26 +76,24 @@ public enum RichText {
         return out
     }
 
+    private static let links = try? NSRegularExpression(pattern: #"\[([^\[\]]*)\]\(<?([^()<>\s]+)>?\)"#)
+
+    /// Matched over the whole text once: searching the rest of it after each link takes the square of
+    /// its length.
     private static func styled(_ text: String) -> String {
-        var out = "", rest = Substring(text)
-        let link = #"\[([^\[\]]*)\]\(<?([^()<>\s]+)>?\)"#
-        while let found = rest.range(of: link, options: .regularExpression) {
-            out += emphasis(String(rest[..<found.lowerBound]))
-            let match = rest[found]
-            if let middle = match.range(of: "](") {
-                let label = String(match[match.index(after: match.startIndex)..<middle.lowerBound])
-                var address = String(match[middle.upperBound..<match.index(before: match.endIndex)])
-                if address.hasPrefix("<") { address.removeFirst() }
-                if address.hasSuffix(">") { address.removeLast() }
-                if let scheme = URL(string: address)?.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
-                    out += "<a href=\"\(escape(address))\">\(emphasis(label))</a>"
-                } else {
-                    out += escape(String(match))
-                }
+        let all = text as NSString
+        var out = "", at = 0
+        for found in links?.matches(in: text, range: NSRange(location: 0, length: all.length)) ?? [] {
+            out += emphasis(all.substring(with: NSRange(location: at, length: found.range.location - at)))
+            let label = all.substring(with: found.range(at: 1)), address = all.substring(with: found.range(at: 2))
+            if let scheme = URL(string: address)?.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
+                out += "<a href=\"\(escape(address))\">\(emphasis(label))</a>"
+            } else {
+                out += escape(all.substring(with: found.range))
             }
-            rest = rest[found.upperBound...]
+            at = found.range.location + found.range.length
         }
-        return out + emphasis(String(rest))
+        return out + emphasis(all.substring(from: at))
     }
 
     private static func emphasis(_ text: String) -> String {

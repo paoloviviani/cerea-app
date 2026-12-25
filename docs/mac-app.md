@@ -31,6 +31,8 @@ separate target.
 - Documents and tables can be edited where the server offers it: saving makes a new version, and the editor gives way
   while the assistant writes. An edit that can't be saved when the panel moves on is kept until the document is opened
   again (`UnsavedEdits`); quitting and signing out save it first, and ask when that fails.
+- What another branch of the chat holds too (`ChatItems.numbersMatch`) has no server exports by version number and no
+  Edit: the server counts versions over all branches and refuses the save. The panel says the text can be copied.
 - A page from the assistant may load script libraries from the same three public sites as in the web interface
   (`SealedPolicy.scriptHosts`), because models write pages that expect them. Pictures, fonts, frames, forms and
   requests stay closed.

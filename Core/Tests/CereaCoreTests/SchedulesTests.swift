@@ -1,5 +1,8 @@
 #if os(macOS) || os(Linux)
 import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import CereaCore
 
 /// The schedules of a `FakeCerea`.
@@ -36,8 +39,15 @@ final class FakeSchedules: @unchecked Sendable {
         case ("DELETE", "/schedules"): return .init(status: 204)
         case ("POST", "/schedules/run"):
             return .json(#"{"id":"r1","scheduleId":"a","firedAt":"2026-01-02T00:00:00Z","status":"skipped-still-running","trigger":"manual","detail":"Busy."}"#)
+        case ("GET", "/computers"):
+            return .json(#"{"items":[{"id":"d1","name":"box","online":true,"agents":{"used":true}}]}"#)
+        case ("GET", "/agents/auto-approval"):
+            return .json(#"{"settings":{"enabled":true,"threshold":0.8,"sessionStartStep":"auto","sessionStartModel":"m"},"frame":{"defaultInstructions":""}}"#)
+        case ("GET", "/settings"): return .json(#"{"toolApprovalPolicy":"always-allow"}"#)
         case ("GET", "/schedules/access"): return .json(#"{"required":true,"granted":false,"active":false,"chatSchedules":1}"#)
         case ("POST", "/schedules/preview"): return .json(#"{"description":"x","next":["2026-01-02T15:00:00Z"]}"#)
+        case ("GET", "/agents"):
+            return .json(#"{"items":[{"id":"s1","workspaceId":"w1","engineId":"e","title":"Top","state":"idle"},{"id":"s2","workspaceId":"w1","engineId":"e","title":"Child","state":"idle","parentId":"s1"}]}"#)
         case ("POST", "/workspaces"): return .json(#"{"id":"w9","name":"new","path":"/x"}"#)
         default: return nil
         }
@@ -162,6 +172,42 @@ final class SchedulesTests: APITestCase {
         XCTAssertTrue(editor.unsaved)
     }
 
+    func testTheUsersChoiceOfPermissionSurvivesTheFormComingBack() async {
+        let model = SchedulesModel(context)
+        model.new(ScheduleDraft(kind: .agent))
+        let editor = model.editor!
+        await editor.load()
+        XCTAssertEqual(editor.draft.chatPermission, .allow)
+        XCTAssertEqual(editor.draft.permission, .allow)
+        XCTAssertEqual(editor.draft.computer, "d1")
+        editor.draft.chatPermission = .ask
+        editor.draft.permission = .deny
+        editor.draft.agentModel = ""
+        await editor.load()
+        XCTAssertEqual(editor.draft.chatPermission, .ask)
+        XCTAssertEqual(editor.draft.permission, .deny)
+        await editor.loadComputers()
+        XCTAssertEqual(editor.draft.permission, .deny)
+    }
+
+    func testAChoiceMadeBeforeTheSettingsAreThereIsKept() async {
+        let model = SchedulesModel(context)
+        model.new(ScheduleDraft(kind: .agent))
+        let editor = model.editor!
+        editor.draft.permission = .deny
+        await editor.load()
+        XCTAssertEqual(editor.draft.permission, .deny)
+    }
+
+    func testSubAgentsAreNotOfferedAsSessions() async {
+        let model = SchedulesModel(context)
+        model.new(ScheduleDraft(kind: .agent))
+        let editor = model.editor!
+        await editor.load()
+        await editor.choose(workspace: "w1")
+        XCTAssertEqual(editor.sessions.map(\.id), ["s1"])
+    }
+
     func testThePreviewSaysWhenTheTimetableIsRefused() async {
         let model = SchedulesModel(context)
         model.new()
@@ -173,6 +219,84 @@ final class SchedulesTests: APITestCase {
         await editor.refreshPreview()
         XCTAssertNil(editor.preview)
         XCTAssertEqual(editor.previewProblem, .server("Refused."))
+    }
+}
+#endif
+
+#if os(macOS) || os(Linux)
+/// Saving while the server asks for a new sign-in.
+@MainActor
+final class ScheduleSignInTests: EngineTestCase {
+    private var server = FakeSchedules()
+
+    private func form() async -> (SchedulesModel, ScheduleEditorModel) {
+        server = FakeSchedules()
+        fake.set { [chats, server] in $0.routes = { server.handle($0) ?? chats.handle($0) } }
+        await signIn()
+        engine.pages!.features = ["schedules": true, "agentSchedules": true]
+        let model = SchedulesModel(engine.pages!)
+        model.new(ScheduleDraft(kind: .agent))
+        let editor = model.editor!
+        editor.draft.name = "n"
+        editor.draft.prompt = "p"
+        editor.draft.computer = "d1"
+        editor.draft.workspace = "w1"
+        server.refuse("/schedules", "reauth_required", 401)
+        return (model, editor)
+    }
+
+    private var created: Int { server.sent.filter { $0.hasPrefix("POST /schedules ") }.count }
+
+    /// The browser's answer to the sign-in that waits.
+    private func consent() {
+        guard let url = opened.last, let query = fake.consent(url, allow: true),
+              let redirect = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                  .queryItems?.first(where: { $0.name == "redirect_uri" })?.value,
+              let back = URL(string: redirect + "?" + query) else { return XCTFail("no sign-in to answer") }
+        URLSession.shared.dataTask(with: back).resume()
+    }
+
+    func testTheFormClosesOnceTheScheduleIsMadeAfterTheSignIn() async {
+        let (model, editor) = await form()
+        let saved = await editor.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(model.route, .list)
+        XCTAssertNil(model.editor)
+        // The one that was refused, and the one after the sign-in.
+        XCTAssertEqual(created, 2)
+    }
+
+    func testNothingIsSentForAFormThatWasLeftDuringTheSignIn() async {
+        let (model, editor) = await form()
+        allow = nil
+        let saving = Task { await editor.save() }
+        await until { if case .signingIn = $0.phase { return true } else { return false } }
+        while opened.count < 2 { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(editor.saving)
+        model.showList()
+        model.new()
+        let next = model.editor
+        consent()
+        let saved = await saving.value
+        XCTAssertFalse(saved)
+        XCTAssertFalse(editor.saving)
+        XCTAssertEqual(created, 1)
+        XCTAssertTrue(model.editor === next)
+    }
+
+    func testTheListNeedsNoSignInAfterSigningInAgain() async {
+        server = FakeSchedules()
+        fake.set { [chats, server] in $0.routes = { server.handle($0) ?? chats.handle($0) } }
+        await signIn()
+        engine.pages!.features = ["schedules": true]
+        let model = SchedulesModel(engine.pages!)
+        server.refuse("/schedules", "reauth_required", 401)
+        await model.load()
+        XCTAssertTrue(model.needsSignIn)
+        server.refuse("/schedules", "reauth_required", 401)
+        await model.signInAgain()
+        XCTAssertFalse(model.needsSignIn)
+        XCTAssertEqual(model.phase, .loaded)
     }
 }
 #endif

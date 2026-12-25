@@ -155,6 +155,8 @@ struct ComputerCodingSections: View {
         }
     }
 
+    private var installing: Bool { coding.engines.contains { $0.working != nil } }
+
     @ViewBuilder private var state: some View {
         if let switching = coding.switching {
             progress(switching)
@@ -173,7 +175,8 @@ struct ComputerCodingSections: View {
         } else {
             note(L("Off. When they are on, Cerea can run coding agents on this Mac, in the folders you choose."))
             Button(L("Turn On…")) { store.computerAgentsForm = coding.options }.buttonStyle(AppButtonStyle())
-                .disabled(computer.busy || coding.allowed != true)
+                .disabled(computer.busy || coding.allowed != true || installing)
+            if installing { note(L("You can turn them on when the engine is installed.")) }
         }
     }
 
@@ -278,7 +281,7 @@ struct ComputerAgentsSheet: View {
                 }
                 .buttonStyle(AppButtonStyle(kind: .primary))
                 .keyboardShortcut(.defaultAction)
-                .disabled(!options.isComplete || engineMissing)
+                .disabled(!options.isComplete || engineMissing || coding.engines.contains { $0.working != nil })
             }
             .padding(14)
         }

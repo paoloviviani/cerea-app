@@ -196,6 +196,8 @@ final class ComputerEngineTests: APITestCase {
         launch)
           echo "$PWD|$*" > $D/launched ;;
         engine)
+          [ -f $D/stubborn ] && trap '' TERM
+          echo $$ >> $D/installs
           echo "Installing $3 (this can take a few minutes)…"
           while [ -f $D/slowengine ]; do sleep 0.05; done
           [ -f $D/nouv ] && { echo "error: Mistral Vibe needs uv, which was not found"; exit 1; }
