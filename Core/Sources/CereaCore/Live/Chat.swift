@@ -14,6 +14,9 @@ final class Chat {
     var tree = MessageTree()
     /// What is built of it for the screen.
     let built = TranscriptCache()
+    /// Texts read for artifact versions that build on a deleted one, and those on their way.
+    var wholes: [ArtifactWholeKey: String] = [:]
+    var wholeReads: [ArtifactWholeKey: Task<String?, Never>] = [:]
     var conversation: Conversation?
     /// Older messages not read yet.
     var cursor: String?
@@ -290,6 +293,39 @@ extension Account {
             return .failed
         case nil: return .failed
         }
+    }
+
+    /// The whole text of the open chat's newest version of an artifact that builds on a deleted one
+    /// (`ChatItems.wholeKey`). Nil when it cannot be read.
+    func wholeArtifact(_ identifier: String) async -> String? {
+        guard let chat = openChat else { return nil }
+        let items = transcript(chat).items
+        guard let key = items.wholeKey(identifier) else {
+            // Read meanwhile.
+            let latest = items.artifact(identifier)?.latest
+            return latest.flatMap { $0.partial || $0.deleted || !$0.complete ? nil : $0.content }
+        }
+        let task = chat.wholeReads[key] ?? Task { await self.readWhole(key, in: chat) }
+        chat.wholeReads[key] = task
+        let text = await task.value
+        chat.wholeReads[key] = nil
+        return text
+    }
+
+    private func readWhole(_ key: ArtifactWholeKey, in chat: Chat) async -> String? {
+        let answer = await attempt { try await self.client.artifactContent(conversation: chat.id, identifier: key.identifier) }
+        guard case .success(let data)? = answer else {
+            if case .failure(let error)? = answer { _ = engine.problem(error) }
+            return nil
+        }
+        // A version written elsewhere since would answer for this one: the chat is read again first.
+        var again = await read(chat)
+        if again == .stale { again = await read(chat) }
+        guard again == .done, !closed, transcript(chat).items.wholeKey(key.identifier) == key else { return nil }
+        let text = String(decoding: data, as: UTF8.self)
+        chat.wholes[key] = text
+        changed()
+        return text
     }
 
     /// A page's messages, but not older than what is held of them.

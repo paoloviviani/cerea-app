@@ -49,6 +49,17 @@ public struct ArtifactRef: Hashable, Sendable {
     public var version: Int
 }
 
+/// Which version a whole text read from the server is of. With the message, so that the same number
+/// on another branch is another one.
+public struct ArtifactWholeKey: Hashable, Sendable {
+    public var identifier: String
+    public var number: Int
+    public var messageID: String
+    public init(identifier: String, number: Int, messageID: String) {
+        self.identifier = identifier; self.number = number; self.messageID = messageID
+    }
+}
+
 public struct ArtifactEditResult: Equatable, Sendable {
     public var content: String
     public var applied: Int
@@ -107,6 +118,8 @@ public struct ArtifactFold: Equatable, Sendable {
     /// The messages of the branch shown that a hand edit counts from (`ArtifactHandEdit.branchId`):
     /// an edit that counts from any other message is left out.
     public var branchPoints: Set<String> = []
+    /// Texts read from the server for versions that build on a deleted one, of finished replies.
+    public var wholes: [ArtifactWholeKey: String] = [:]
     public init() {}
 
     public func artifact(_ identifier: String) -> Artifact? { artifacts.first { $0.identifier == identifier } }
@@ -121,8 +134,22 @@ public struct ArtifactFold: Equatable, Sendable {
         for part in message.parts where part.type.known == .artifact {
             refs[part.id] = apply(part, of: message)
         }
+        // After all parts: the text read is what the whole reply left.
+        complete(of: message.id)
         for edit in message.artifactEdits { apply(edit, on: message.id) }
         return refs
+    }
+
+    private mutating func complete(of messageID: String) {
+        guard !wholes.isEmpty else { return }
+        for i in artifacts.indices {
+            guard var latest = artifacts[i].versions.last, latest.partial, latest.messageID == messageID,
+                  let text = wholes[ArtifactWholeKey(identifier: artifacts[i].identifier, number: latest.number,
+                                                     messageID: messageID)] else { continue }
+            latest.content = text
+            latest.partial = false
+            artifacts[i].versions[artifacts[i].versions.count - 1] = latest
+        }
     }
 
     /// The version this reply already made, when all its writes make one.
@@ -176,9 +203,13 @@ public struct ArtifactFold: Equatable, Sendable {
         guard let i = at, let base = artifacts[i].versions.last else { return ArtifactRef(identifier: wanted, version: -1) }
         let pairs = (part.edits ?? []).map { (old: $0.old, new: $0.new) }
         // Of a deleted part the changes are gone too.
-        let result = deleted ? ArtifactEditResult(content: "", applied: 0, failed: 0) : ArtifactText.apply(pairs, to: base.content)
-        let lost = base.deleted || base.partial
-        let failed = deleted || lost ? 0 : max(result.failed, !live && pairs.isEmpty ? 1 : 0)
+        // Sent where the base is deleted: the text itself, so nothing is missing and nothing to match.
+        let whole = deleted ? nil : part.whole
+        let result = deleted ? ArtifactEditResult(content: "", applied: 0, failed: 0)
+            : whole.map { ArtifactEditResult(content: $0, applied: pairs.count, failed: 0) }
+                ?? ArtifactText.apply(pairs, to: base.content)
+        let lost = whole == nil && (base.deleted || base.partial)
+        let failed = deleted || lost || whole != nil ? 0 : max(result.failed, !live && pairs.isEmpty ? 1 : 0)
         let title = part.title.flatMap { $0.isEmpty ? nil : $0 } ?? base.title
         if ownVersion(i, message) {
             var own = artifacts[i].versions.removeLast()
@@ -186,6 +217,7 @@ public struct ArtifactFold: Equatable, Sendable {
             own.content = result.content
             own.complete = !live; own.interrupted = interrupted
             own.failedPairs += failed
+            if whole != nil { own.failedPairs = 0; own.partial = false }
             if deleted { own.deleted = true; own.content = "" }
             artifacts[i].versions.append(own)
         } else {

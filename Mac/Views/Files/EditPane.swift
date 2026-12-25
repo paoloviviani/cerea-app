@@ -58,13 +58,13 @@ struct EditPane: View {
             PanelNote(text: L("This was changed while you were editing."), symbol: "exclamationmark.triangle") {
                 copyMine
                 Button(L("Keep My Text")) { editor.keepMine(on: latest, leaf: store.transcript.leaf) }.controlSize(.small)
-                    .disabled(locked || latest.number <= editor.base || !latest.complete)
+                    .disabled(locked || latest.number <= editor.base || !latest.complete || latest.partial)
                 Button(L("Take the New Version")) {
                     editor.keepMine(on: latest, leaf: store.transcript.leaf)
                     editor.text = latest.content
                 }
                 .controlSize(.small)
-                .disabled(locked || latest.number <= editor.base || !latest.complete)
+                .disabled(locked || latest.number <= editor.base || !latest.complete || latest.partial)
             }
         case .failed(let problem):
             PanelNote(text: L("Not saved: \(LiveMapping.words(problem))"), symbol: "exclamationmark.triangle") {

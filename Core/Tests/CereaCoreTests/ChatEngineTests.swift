@@ -13,6 +13,8 @@ final class FakeChats: @unchecked Sendable {
         var files: [[String: Any]] = []
         /// Not in the newest page: a branch read only when asked for.
         var unlisted = false
+        /// In place of the one part made of the text.
+        var parts: [[String: Any]]?
     }
 
     private let lock = NSLock()
@@ -110,7 +112,7 @@ final class FakeChats: @unchecked Sendable {
     private func message(_ m: Stored, in chat: String) -> [String: Any] {
         var out: [String: Any] = ["id": m.id, "role": m.role, "createdAt": String(format: "2026-12-22T10:00:%02d.000Z", messages[chat, default: []].firstIndex { $0.id == m.id } ?? 0),
                                   "children": messages[chat, default: []].filter { $0.parent == m.id }.map(\.id),
-                                  "parts": m.text.isEmpty ? [] : [["id": "p0", "type": "text", "text": m.text, "complete": m.status == "done"]],
+                                  "parts": m.parts ?? (m.text.isEmpty ? [] : [["id": "p0", "type": "text", "text": m.text, "complete": m.status == "done"]]),
                                   "updates": [], "files": m.files]
         if let parent = m.parent { out["parentId"] = parent }
         if let status = m.status { out["status"] = status }

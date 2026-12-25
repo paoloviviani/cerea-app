@@ -53,7 +53,7 @@ extension Account {
         return out
     }
 
-    private func transcript(_ chat: Chat) -> LiveTranscript {
+    func transcript(_ chat: Chat) -> LiveTranscript {
         var out = LiveTranscript()
         out.chatID = chat.id
         if !chat.loaded, chat.tree.count == 0 {
@@ -64,6 +64,7 @@ extension Account {
         builder.conversationID = chat.id
         builder.apps = true
         builder.cache = chat.built
+        builder.wholes = chat.wholes
         builder.replying = streaming
         builder.modelNames = Dictionary((models.map { ($0.id, $0.name) } + customModels.map { ($0.id, $0.name) }),
                                         uniquingKeysWith: { a, _ in a })
@@ -87,6 +88,7 @@ extension Account {
         out.rail = railTicks(chat, partial: out.hasEarlier, unsent: unsent.map(Account.asShown))
         out.items.elsewhere = ChatItems.identifiers(in: chat.tree.all, outside: Set(path.map(\.id)))
         out.items.countsByBranch = countsByBranch == true
+        out.items.writing = Set(path.filter(\.isUnfinished).map(\.id))
         if !out.items.elsewhere.isEmpty { readCountsByBranch() }
         out.leaf = path.last?.id
         out.instructions = chat.conversation?.systemPrompt.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }

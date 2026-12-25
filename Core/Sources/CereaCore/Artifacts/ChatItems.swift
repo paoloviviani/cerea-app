@@ -48,7 +48,18 @@ public struct ChatItems: Equatable, Sendable {
     /// The server counts an artifact's versions on the branch it is asked about. An older one counts
     /// them over all branches, so for what other branches hold its numbers are not these.
     public var countsByBranch = false
+    /// Replies still being written.
+    public var writing: Set<String> = []
     public init() {}
+
+    /// The newest version of an artifact, when it builds on a deleted one and the server can be asked
+    /// for its whole text. That answer covers all branches: only for a chat loaded whole where no other
+    /// branch holds the identifier.
+    public func wholeKey(_ identifier: String) -> ArtifactWholeKey? {
+        guard whole, !elsewhere.contains(identifier), let latest = artifact(identifier)?.latest, latest.partial,
+              latest.complete, !latest.deleted, !writing.contains(latest.messageID) else { return nil }
+        return ArtifactWholeKey(identifier: identifier, number: latest.number, messageID: latest.messageID)
+    }
 
     /// Whether the server can be asked for a version of this artifact by its number.
     public func numbersMatch(_ identifier: String) -> Bool {
@@ -86,7 +97,7 @@ public struct ChatItems: Equatable, Sendable {
     /// The size of the newest version: of a document its text, of a file as far as it was said.
     public func size(of item: ChatItem) -> Int? {
         switch item {
-        case .artifact(let identifier): artifact(identifier).flatMap { $0.latest.deleted ? nil : $0.latest.content.utf8.count }
+        case .artifact(let identifier): artifact(identifier).flatMap { $0.latest.deleted || $0.latest.partial ? nil : $0.latest.content.utf8.count }
         case .file(let name): file(name)?.latest.size
         }
     }

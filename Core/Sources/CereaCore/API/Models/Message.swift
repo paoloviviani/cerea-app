@@ -18,6 +18,9 @@ public struct MessagePart: Decodable, Hashable, Sendable, Identifiable {
     public var title: String?
     public var language: String?
     public var edits: [TextEdit]?
+    /// The whole text an update results in, where the version it builds on was deleted (a server newer
+    /// than 0.100.0). Also empty.
+    public var whole: String?
     /// The user deleted this version.
     public var deleted: Bool?
 
@@ -26,7 +29,7 @@ public struct MessagePart: Decodable, Hashable, Sendable, Identifiable {
     }
 
     private enum Key: String, CodingKey {
-        case id, type, text, complete, identifier, operation, artifactType, title, language, edits, deleted
+        case id, type, text, complete, identifier, operation, artifactType, title, language, edits, whole, deleted
     }
 
     /// Also reads a part's header on the stream, which has no text yet.
@@ -42,6 +45,7 @@ public struct MessagePart: Decodable, Hashable, Sendable, Identifiable {
         title = try c.decodeIfPresent(String.self, forKey: .title)
         language = try c.decodeIfPresent(String.self, forKey: .language)
         edits = try c.decodeIfPresent([TextEdit].self, forKey: .edits)
+        whole = try c.decodeIfPresent(String.self, forKey: .whole)
         deleted = try c.decodeIfPresent(Bool.self, forKey: .deleted)
     }
 }

@@ -27,10 +27,23 @@ struct ArtifactPane: View {
     @State private var marking: PagePicture? = nil
     @State private var capturing = false
     @AppStorage("codeWrap", store: AppDefaults.current) private var wrap = false
+    /// The version whose whole text did not come.
+    @State private var unread: ArtifactWholeKey? = nil
+    @State private var tries = 0
 
     private var version: ArtifactVersion { chosen.flatMap { artifact.version($0) } ?? artifact.latest }
     private var count: Int { artifact.versions.count }
     private var linked: Bool { !artifact.identifier.isEmpty }
+    /// There is no text of this version to hand out: it was deleted, or builds on one that was.
+    private var textless: Bool { version.deleted || version.partial }
+    /// The newest version's whole text to ask the server for, also for the editor.
+    private var wanted: ArtifactWholeKey? {
+        linked && (editor != nil || version.number == count) ? store.transcript.items.wholeKey(artifact.identifier) : nil
+    }
+    /// Another chat, a newer version or "Try Again" asks again.
+    private var request: String {
+        wanted.map { "\(store.transcript.chat ?? "")/\($0.number)/\($0.messageID)/\(tries)" } ?? ""
+    }
     private var editor: DocumentEditor? {
         store.editor.flatMap { $0.identifier == artifact.identifier ? $0 : nil }
     }
@@ -41,10 +54,10 @@ struct ArtifactPane: View {
     private var waiting: Bool { !version.complete && version.type.isDrawn && !LivePreview.isLive(version.type) }
     private var showsSource: Bool { source || waiting || version.type == .code }
 
-    /// The versions this one can be compared with: the earlier ones that still have their text.
-    private var earlier: [ArtifactVersion] { artifact.versions.filter { $0.number < version.number && !$0.deleted } }
+    /// The versions this one can be compared with: the earlier ones that have their text.
+    private var earlier: [ArtifactVersion] { artifact.versions.filter { $0.number < version.number && !$0.deleted && !$0.partial } }
     private var compared: ArtifactVersion? { earlier.first { $0.number == against } ?? earlier.last }
-    private var comparable: Bool { version.complete && !version.deleted && compared != nil }
+    private var comparable: Bool { version.complete && !textless && compared != nil }
 
     private func author(_ version: ArtifactVersion) -> String {
         !version.byUser ? L("The assistant") : version.beforeAssistant ? L("Before the assistant's changes") : L("Your edits")
@@ -73,13 +86,13 @@ struct ArtifactPane: View {
 
     /// A link names a version by the number the server counts, over every branch of the chat.
     private var linkable: Bool {
-        linked && store.canShareLinks && store.transcript.chat != nil && !version.deleted && version.complete
+        linked && store.canShareLinks && store.transcript.chat != nil && !textless && version.complete
             && store.transcript.items.numbersMatch(artifact.identifier)
     }
 
     /// A drawn page or deck, as it is on screen.
     private var presentable: Bool {
-        version.complete && !version.deleted && !showsSource && !(changes && comparable) && version.type.isDrawn
+        version.complete && !textless && !showsSource && !(changes && comparable) && version.type.isDrawn
     }
 
     private func present(on screen: NSScreen?) {
@@ -160,6 +173,7 @@ struct ArtifactPane: View {
         #if DEBUG
         .onAppear { showSample() }
         #endif
+        .task(id: request) { await readWhole() }
         .onChange(of: version.number) { _, _ in problems = PageProblems() }
         .onChange(of: version.content) { _, _ in problems = PageProblems() }
         .sheet(item: $fixing) { request in
@@ -178,7 +192,7 @@ struct ArtifactPane: View {
                     Text(L("Source")).tag(true)
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .disabled(waiting || version.deleted)
+                .disabled(waiting || textless)
             }
             if count > 1 {
                 HStack(spacing: 2) {
@@ -223,18 +237,18 @@ struct ArtifactPane: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(version.content, forType: .string)
                 }
-                .disabled(version.deleted)
+                .disabled(textless)
                 IconButton(symbol: "arrow.down.circle", label: L("Save to This Mac…"), size: 12) {
                     store.actions.saveData(fileName, Data(version.content.utf8))
                 }
-                .disabled(version.deleted || !version.complete)
+                .disabled(textless || !version.complete)
                 ShareButton { store.actions.copyData(fileName, Data(version.content.utf8)) }
                     .frame(width: 26, height: 24)
-                    .disabled(version.deleted || !version.complete)
+                    .disabled(textless || !version.complete)
                 if linkable {
                     IconButton(symbol: "link", label: L("Share Link…"), size: 12) { shareLink() }
                 }
-                if linked, !version.deleted, version.complete {
+                if linked, !textless, version.complete {
                     ExportMenu(store: store, artifact: artifact, version: version)
                 }
                 if presentable && version.type != .slides && store.takesPictures {
@@ -265,9 +279,6 @@ struct ArtifactPane: View {
             PanelNote(text: L("Another version of this chat has this file too, so it can't be edited here. You can copy its text."),
                       symbol: "pencil.slash")
         }
-        if version.partial {
-            PanelNote(text: L("Parts of this version are missing: it builds on a deleted one."), symbol: "exclamationmark.triangle")
-        }
         if version.failedPairs > 0 {
             PanelNote(text: L("\(version.failedPairs) changes did not match and were left out."), symbol: "exclamationmark.triangle")
         }
@@ -275,7 +286,7 @@ struct ArtifactPane: View {
             PanelNote(text: L("The reply ended before this was finished."), symbol: "exclamationmark.triangle")
         }
         if !version.complete { PanelNote(text: L("Writing…"), symbol: "ellipsis") }
-        if version.complete && !version.deleted && !problems.isEmpty {
+        if version.complete && !textless && !problems.isEmpty {
             PanelNote(text: problems.count == 1 ? L("The page reported 1 problem.") : L("The page reported \(problems.count) problems."),
                       symbol: "exclamationmark.triangle") {
                 Button(L("Fix This…")) { fixing = FixRequest(problems: problems) }.controlSize(.small)
@@ -286,6 +297,8 @@ struct ArtifactPane: View {
     @ViewBuilder private var content: some View {
         if version.deleted {
             PanelMessage(text: L("This version was deleted."), symbol: "trash")
+        } else if version.partial {
+            missingText
         } else if version.content.isEmpty {
             PanelMessage(text: version.complete ? L("There is nothing in it.") : L("Writing…"), symbol: version.type.symbol)
         } else if changes, comparable, let compared {
@@ -306,6 +319,33 @@ struct ArtifactPane: View {
                         : "\(version.type.rawValue)/\(version.content.hashValue)")
             }
         }
+    }
+
+    /// A version that builds on a deleted one: its text on the way, or why it isn't shown.
+    @ViewBuilder private var missingText: some View {
+        if let wanted, unread != wanted {
+            ProgressView(L("Opening…")).controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if wanted != nil {
+            PanelMessage(text: L("The whole text of this version couldn't be loaded."), symbol: "exclamationmark.triangle") {
+                Button(L("Try Again")) { unread = nil; tries += 1 }
+            }
+        } else if version.number == count && (store.transcript.items.writing.contains(version.messageID)
+                    || (store.transcript.hasEarlier && !store.transcript.earlierFailed)) {
+            // It is asked for once the reply has ended and the chat is loaded.
+            ProgressView(L("Opening…")).controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            PanelMessage(text: L("This version can't be shown because it builds on a deleted one."),
+                         symbol: "exclamationmark.triangle") {
+                if version.number < count { Button(L("Open the Current Version")) { show(count) } }
+            }
+        }
+    }
+
+    private func readWhole() async {
+        guard let key = wanted else { return }
+        unread = nil
+        let text = await store.chatActions.wholeArtifact?(artifact.identifier)
+        if text == nil, !Task.isCancelled, wanted == key { unread = key }
     }
 
     private func show(_ number: Int) {
