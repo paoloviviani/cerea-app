@@ -770,6 +770,7 @@ final class AgentsReviewTests: AgentsEngineCase {
         agents.edit { $0.fail["PATCH /agents"] = answer }
         engine.setPermissions(.allow, of: ref)
         await wait("asked") { asked == ["allow"] }
+        await said(1)
         await until { $0.open?.permissions == .plan }
         try? await Task.sleep(nanoseconds: 300_000_000)
     }
@@ -813,7 +814,14 @@ final class AgentsReviewTests: AgentsEngineCase {
         agents.edit { $0.fail["PATCH /agents"] = self.unanswered }
         engine.setPermissions(.allow, of: ref)
         await wait("asked") { asked == ["allow"] }
+        await said(1)
         await until { $0.open?.permissions == .plan }
+    }
+
+    /// Waits for the answer of the `count`th request that was not taken. A read that started before it
+    /// may show the old permissions while the request is still under way.
+    private func said(_ count: Int) async {
+        await until("notice \(count)") { ($0.notice?.id ?? 0) >= count }
     }
 
     func testARefusalAfterAnUnknownAnswerLeavesItUnknown() async throws {
@@ -821,6 +829,7 @@ final class AgentsReviewTests: AgentsEngineCase {
         agents.edit { $0.fail["PATCH /agents"] = self.refusedOnce }
         engine.setPermissions(.auto, of: ref)
         await wait("auto") { asked == ["allow", "auto"] }
+        await said(2)
         await until { $0.open?.permissions == .plan }
         XCTAssertTrue(engine.send("Look only", to: ref))
         await wait("sent") { sends.count == 1 }
@@ -910,6 +919,7 @@ final class AgentsReviewTests: AgentsEngineCase {
             agents.edit { $0.fail["PATCH /agents"] = self.unanswered }
             engine.setPermissions(choice, of: ref)
             await wait("asked") { asked.count == count }
+            await said(count)
             await until { $0.open?.permissions == .allow }
         }
         await shows("ask", .ask)
@@ -979,10 +989,9 @@ final class AgentsReviewTests: AgentsEngineCase {
         await wait("asked") { asked == ["allow"] }
         // Not only asked: the failure is in, and the screen is back to what was confirmed. A read
         // started before it would not count.
+        await said(1)
         await until { $0.open?.permissions == .ask }
-        agents.edit { $0.agents["c1"]![0]["permissions"] = "allow" }
-        engine.reload()
-        await until { $0.open?.permissions == .allow }
+        await shows("allow", .allow)
         XCTAssertTrue(engine.send("Go on", to: ref))
         await wait("sent") { sends.count == 1 }
         XCTAssertEqual(asked, ["allow"])
@@ -996,6 +1005,7 @@ final class AgentsReviewTests: AgentsEngineCase {
         await until { $0.open?.permissions == .allow }
         engine.setPermissions(.plan, of: ref)
         await wait("asked") { asked == ["deny"] }
+        await said(1)
         await until { $0.open?.permissions == .allow }
         XCTAssertTrue(engine.send("Look only", to: ref))
         await wait("sent") { sends.count == 1 }
