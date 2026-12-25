@@ -114,10 +114,16 @@ extension Account {
             return live
         }
         out.streaming = streaming
+        if let chat = openChat {
+            out.waiting = waitingLines(chat)
+            out.canQueue = queuesOnServer && streaming && chat.loaded
+        }
         out.noModels = modelsRead && out.models.isEmpty
         if modelsRead, !out.models.isEmpty, let modelID, openChat?.isNew == false {
             out.modelGone = !out.models.contains { $0.id == modelID }
         }
+        // A reply of a model that is gone cannot be followed by another.
+        if out.modelGone { out.canQueue = false }
         out.choices = choices()
         return out
     }

@@ -177,20 +177,20 @@ extension Account {
 
     // MARK: Attachments
 
-    func attach(_ files: [(url: URL, type: String)], temporary: Bool = false) {
+    func attach(_ files: [(url: URL, type: String)], temporary: Bool = false, to chat: Chat? = nil) {
         for (url, type) in files {
             let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? nil
             let attachment = PendingFile(file: url, name: url.lastPathComponent, type: type, size: size ?? 0, temporary: temporary)
             if type.hasPrefix("image/"), let size, size <= 4 << 20 { attachment.thumbnail = try? Data(contentsOf: url) }
             if size == nil { attachment.failed = .other }
             else if let size, let limit = me?.limits?.maxAttachmentBytes, size > limit { attachment.failed = .tooLarge }
-            attachments.append(attachment)
+            if let chat { chat.attachments.append(attachment) } else { attachments.append(attachment) }
             if attachment.failed == nil { upload(attachment) }
         }
         changed()
     }
 
-    private func upload(_ attachment: PendingFile) {
+    func upload(_ attachment: PendingFile) {
         attachment.upload(client: client, pacing: pacing, closed: { [weak self] in self?.closed ?? true },
                           changed: { [weak self] in self?.changed() },
                           problem: { [weak self] in self?.engine.problem($0) ?? .other })
@@ -225,7 +225,9 @@ extension Account {
     @discardableResult
     func send(_ text: String, bare: Bool = false) -> Bool {
         let held = bare ? [] : attachments
-        guard !streaming, held.allSatisfy(\.ready), !text.isEmpty || !held.isEmpty else { return false }
+        guard held.allSatisfy(\.ready), !text.isEmpty || !held.isEmpty else { return false }
+        if let open = openChat, queuesBehind(open, bare: bare) { return queue(text, held, bare: bare, in: open) }
+        guard !streaming else { return false }
         let chat: Chat
         if let open = openChat {
             // What it would follow is not known yet.
@@ -240,6 +242,12 @@ extension Account {
             chats[chat.id] = chat
             openID = chat.id
         }
+        post(text, held, to: chat, bare: bare)
+        return true
+    }
+
+    /// Sends `text` with the files `held`, which are out of the box already.
+    func post(_ text: String, _ held: [PendingFile], to chat: Chat, bare: Bool = false) {
         chat.moves += 1
         var message = OutgoingMessage(conversationID: chat.id, text: text, parentID: chat.path.last?.id,
                                       uploadIDs: held.compactMap(\.uploadID))
@@ -254,7 +262,6 @@ extension Account {
         }
         held.forEach(discard)
         add(PendingSend(message: message, files: files), to: chat)
-        return true
     }
 
     func add(_ send: PendingSend, to chat: Chat) {
@@ -452,6 +459,8 @@ extension Account {
                     chat.tree.insert([held])
                 }
                 if stop { self.stop(chat, sent.replyID) }
+                // What waited for this send to be taken goes now.
+                pumpWaiting(chat)
                 follow(chat)
                 refresh(chat)
                 refreshList()
@@ -584,6 +593,7 @@ extension Account {
             chat.pending[reply] = send
         }
         if problem == .replyRunning { refresh(chat) }
+        pumpWaiting(chat)
         changed()
     }
 
@@ -594,6 +604,7 @@ extension Account {
 
     func stopReply() {
         guard let chat = openChat else { return }
+        stoppingWaiting(chat)
         var asked = false
         for (reply, send) in chat.pending where send.problem == nil {
             chat.pending[reply]?.stopRequested = true
@@ -635,7 +646,8 @@ extension Account {
             switch await attempt({ try await self.client.stopReply(conversation: chat.id, message: message, lastEvent: seen) }) {
             case .success:
                 // The follower hears the end; without one, the chat is read again.
-                if chat.followers[message] == nil { refresh(chat) }
+                // What waited is held now: it is read, to come back to the box.
+                if chat.followers[message] == nil || !chat.waiting.isEmpty { refresh(chat) }
             case .failure(let error): engine.show(.stop, engine.problem(error))
             case nil: return
             }
@@ -644,10 +656,11 @@ extension Account {
 
     /// What was written and has not arrived, oldest first. Nil id: the new chat.
     func unsentTexts() -> [UnsentText] {
-        chats.values.flatMap { chat in chat.pending.values.map { (chat, $0) } }
+        let queued = chats.values.flatMap { waitingTexts($0) }
+        return chats.values.flatMap { chat in chat.pending.values.map { (chat, $0) } }
             .filter { $0.1.message.mode != .retry && !$0.1.message.text.isEmpty }
             .sorted { $0.1.order < $1.1.order }
-            .map { UnsentText(chatID: $0.0.isNew ? nil : $0.0.id, text: $0.1.message.text) }
+            .map { UnsentText(chatID: $0.0.isNew ? nil : $0.0.id, text: $0.1.message.text) } + queued
     }
 
     // MARK: Approvals
@@ -734,6 +747,7 @@ extension Account {
         let chat = chats[id]
         let before = rows
         if openID == id { openID = nil }
+        deletingHere.insert(id)
         rows.removeAll { $0.id == id }
         searchResults?.removeAll { $0.id == id }
         if let chat, chat.isNew {
@@ -754,6 +768,7 @@ extension Account {
             case .failure(let error):
                 let problem = engine.problem(error)
                 if problem != .gone {
+                    deletingHere.remove(id)
                     if !rows.contains(where: { $0.id == id }), let row = before.first(where: { $0.id == id }) { rows.insert(row, at: 0) }
                     engine.show(.delete, problem)
                     refreshList()

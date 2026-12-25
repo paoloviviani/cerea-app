@@ -22,6 +22,8 @@ public enum FeedEvent: Sendable, Equatable {
     /// whatever else is shown.
     case snapshot
     case reply(FeedReply)
+    /// A chat's waiting messages changed: read them again.
+    case waitingMessages(conversation: String)
     case approval(FeedApproval, open: Bool)
     case task(FeedTask)
     case scheduleRun(ScheduleRun)
@@ -108,6 +110,7 @@ public actor FeedFollower {
 
     private struct ComputerChange: Decodable { var computerId: String }
     private struct ConnectorChange: Decodable { var connectorId: String }
+    private struct WaitingChange: Decodable { var conversationId: String }
     private struct Change: Decodable { var conversationId: String; var change: Open<ConversationChange> }
 
     private func take(_ event: ServerSentEvent) -> Bool {
@@ -152,6 +155,8 @@ public actor FeedFollower {
             if let change = read(Change.self), change.change.known != nil {
                 emit(.conversation(id: change.conversationId, change: change.change))
             }
+        case "waiting_messages":
+            if let found = read(WaitingChange.self) { emit(.waitingMessages(conversation: found.conversationId)) }
         case "computer":
             if let found = read(ComputerChange.self) { emit(.computer(id: found.computerId)) }
         case "connector":

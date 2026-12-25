@@ -72,6 +72,8 @@ final class Account {
     /// The id each new chat had here before the server gave it one, to that one.
     var madeAs: [String: String] = [:]
     var draftAttachments: [PendingFile] = []
+    /// Chats the user is deleting here: what waited in them goes with them.
+    var deletingHere: Set<String> = []
 
     let thumbnails: ByteCache
     /// Being fetched.
@@ -109,7 +111,7 @@ final class Account {
     }
 
     /// By the choice the user sees: one still on its way to the server counts.
-    private var sendsDeviceLocation: Bool {
+    var sendsDeviceLocation: Bool {
         let on = (pages.shownLocationMode ?? settings?.locationMode) == "device"
         if !on { engine.env.forgetLocation() }
         return on
@@ -174,6 +176,7 @@ final class Account {
             case nil: return
             }
             retries = 0
+            retryWaiting()
             refreshList()
             refreshApprovals()
             if let open = openID.flatMap({ self.chats[$0] }), !open.isNew { refresh(open) }
@@ -382,6 +385,9 @@ final class Account {
             engine.computer?.computerFeed()
         case .reply(let reply):
             replyChanged(reply)
+        case .waitingMessages(let id):
+            if id == openID, let chat = chats[id] { refresh(chat) }
+            else { chats[id]?.stale = true }
         case .approval(let approval, let open):
             if !open { approvals.removeAll { $0.id == approval.id } }
             refreshApprovals(notify: open ? approval.id : nil)
@@ -389,6 +395,7 @@ final class Account {
         case .conversation(let id, let change):
             pages.chatsRevision += 1
             if change.known == .deleted {
+                if let chat = chats[id] { abandonWaiting(chat) }
                 rows.removeAll { $0.id == id }
                 searchResults?.removeAll { $0.id == id }
                 chats.removeValue(forKey: id)?.cancel()

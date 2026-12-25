@@ -34,6 +34,12 @@ public struct Drafts: Codable, Equatable, Sendable {
         self[chat] = held.allSatisfy(\.isWhitespace) ? text : held + "\n\n" + text
     }
 
+    /// A message that was taken back, after what is there.
+    public mutating func append(_ text: String, to chat: String?) {
+        guard !text.isEmpty else { return }
+        self[chat] = self[chat].allSatisfy(\.isWhitespace) ? text : self[chat] + "\n\n" + text
+    }
+
     /// A new chat got its id: what was typed there goes with it.
     public mutating func moved(_ chat: String, to id: String) {
         guard let text = byChat.removeValue(forKey: chat) else { return }

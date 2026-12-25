@@ -36,6 +36,23 @@ final class Chat {
     /// What each followed reply is writing now, not logged yet.
     var drafts: [String: [ReplyDraft]] = [:]
     var attachments: [PendingFile] = []
+    /// Messages the server holds for a later turn, oldest first.
+    var waiting: [WaitingMessage] = []
+    /// Messages on their way into that queue.
+    var adding: [AddingMessage] = []
+    var addingTask: Task<Void, Never>?
+    var addingRun = 0
+    /// Messages being taken back, by id.
+    var withdrawing: [String: Withdrawal] = [:]
+    /// The files of the messages added from here, to put back into the box.
+    var waitingFiles: [String: [PendingFile]] = [:]
+    /// "Stop and send": what goes once the reply has stopped.
+    var stopSending: AddingMessage?
+    /// Stop was pressed here: what the server holds back comes to this box at once.
+    var stoppedHere = false
+    var heldSince: (id: String, at: TimeInterval)?
+    var takingHeld = false
+    var waitingPoll: Task<Void, Never>?
     /// Raised by every change made here: a page asked for before it is out of date.
     var epoch = 0
     /// Raised when the user moves to another branch or sends.
@@ -66,6 +83,9 @@ final class Chat {
     func cancel() {
         stopFollowing()
         for send in pending.values { send.task?.cancel() }
+        addingTask?.cancel()
+        waitingPoll?.cancel()
+        for file in waitingFiles.values.joined() { file.task?.cancel() }
         for attachment in attachments { attachment.task?.cancel() }
     }
 
@@ -75,7 +95,7 @@ final class Chat {
     }
 
     /// Nothing of the user's would be lost with it.
-    var forgettable: Bool { !isNew && pending.isEmpty && attachments.isEmpty && followers.isEmpty && changing == nil }
+    var forgettable: Bool { !isNew && adding.isEmpty && withdrawing.isEmpty && stopSending == nil && !takingHeld && pending.isEmpty && attachments.isEmpty && followers.isEmpty && changing == nil }
 
     /// The branch shown, oldest first.
     var path: [Message] { (leaf ?? tree.defaultLeaf()).map { tree.path(to: $0).messages } ?? [] }
@@ -162,17 +182,21 @@ extension Account {
     @discardableResult
     func read(_ chat: Chat) async -> Read {
         let id = chat.id, epoch = chat.epoch
+        let queues = queuesOnServer
         let result = await attempt {
             let conversation = try await self.client.conversation(id)
+            // Before the messages: one that is gone from this list has its message in the page.
+            let waiting = queues ? try? await self.client.waitingMessages(conversation: id) : nil
             let page = try await self.client.messages(conversation: id, limit: 100)
-            return (conversation, page)
+            return (conversation, page, waiting)
         }
         switch result {
-        case .success(let (conversation, page)):
+        case .success(let (conversation, page, waiting)):
             // Something was sent or finished since: this page would undo it.
             guard chat.epoch == epoch else { return .stale }
             if chat.changing == nil { chat.conversation = conversation }
             apply(page, to: chat)
+            if let waiting { takeWaiting(waiting, in: chat) }
             markedRead(chat.id)
             chat.failed = false
             chat.stale = false
@@ -182,6 +206,7 @@ extension Account {
         case .failure(let error):
             let problem = engine.problem(error)
             if problem == .gone {
+                abandonWaiting(chat)
                 chats.removeValue(forKey: chat.id)?.cancel()
                 rows.removeAll { $0.id == chat.id }
                 if openID == chat.id { openID = nil; engine.show(.chatDeleted, .gone) }

@@ -448,7 +448,24 @@ public struct LiveAttachment: Identifiable, Equatable, Sendable {
     public var failed: LiveProblem? = nil
 }
 
+/// A message that waits for the reply to end, shown above the box.
+public struct LiveWaiting: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var text: String
+    public var files: Int
+    /// On its way, or being sent or taken back: it cannot be changed now.
+    public var busy: Bool
+    /// The server has not said that it has it: it is sent again until it does.
+    public var unconfirmed: Bool
+    public init(id: String, text: String, files: Int = 0, busy: Bool = false, unconfirmed: Bool = false) {
+        self.id = id; self.text = text; self.files = files; self.busy = busy; self.unconfirmed = unconfirmed
+    }
+}
+
 public struct LiveComposer: Equatable, Sendable {
+    public var waiting: [LiveWaiting] = []
+    /// A reply runs and a message can be sent to wait for it.
+    public var canQueue = false
     public var models: [LiveModel] = []
     public var modelID: String? = nil
     public var effort: String? = nil
@@ -497,6 +514,9 @@ public struct LiveChoices: Equatable, Sendable {
 public enum LiveProblem: Equatable, Sendable {
     case offline, replyRunning, tooLarge, unsupportedFile, rateLimited, limitReached, gone, fileWithheld
     case alreadyAnswered, modelGone, chatChanged
+    /// Files of a message that was taken back could not be put into the box again.
+    case filesNotKept
+    case signedOut
     /// Of an agent session: the permissions chosen for it were not taken.
     case permissionsNotSet
     /// Of an agent session: its computer has no permissions setting. Sending again sends anyway.
@@ -512,6 +532,8 @@ public struct LiveNotice: Equatable, Sendable {
         case rename, move, delete, answer, stop, open, download, attach, model, connector, search, chatDeleted
         case archive, retitle
         case setting, dictation
+        /// A message that waited for a reply.
+        case waiting
     }
     /// New with each notice.
     public var id: Int

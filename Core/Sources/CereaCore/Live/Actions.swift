@@ -18,6 +18,13 @@ extension ChatEngine {
     @discardableResult
     public func sendBare(_ text: String) -> Bool { account?.send(text, bare: true) ?? false }
     public func stop() { account?.stopReply() }
+    /// Ends the reply, then sends this at once. False when nothing was taken.
+    @discardableResult
+    public func stopAndSend(_ text: String) -> Bool { account?.stopAndSend(text) ?? false }
+    /// Takes a waiting message back into the box.
+    public func editWaiting(_ message: String) { account?.takeBack(message, .edit) }
+    /// Drops a waiting message.
+    public func cancelWaiting(_ message: String) { account?.takeBack(message, .cancel) }
     public func retry(_ message: String) { account?.retry(message) }
     /// False when it was not taken: the words stay in the editor.
     @discardableResult

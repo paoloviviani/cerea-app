@@ -22,6 +22,9 @@ public struct LiveEnvironment {
     public var quarantine: @MainActor (URL) throws -> Void = { _ in }
     /// Words that did not arrive, when the sign-in ends.
     public var returnUnsent: @MainActor ([UnsentText]) -> Void = { _ in }
+    /// A waiting message that was taken back: its text goes into the chat's box, after what is
+    /// there, also where the box already holds the same words. Nil: as `returnUnsent`.
+    public var takenBack: (@MainActor (UnsentText) -> Void)? = nil
     /// A new chat got its id on the server.
     public var chatMade: @MainActor (_ was: String, _ id: String) -> Void = { _, _ in }
     /// The account was left: what the system still shows of it goes.
