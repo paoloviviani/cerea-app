@@ -1016,7 +1016,7 @@ extension Walk {
         print("OPEN long chat: first messages drawn \(drawn) ms, main thread idle \(idle) ms, "
               + "\(first) messages first, \(store.transcript.messages.count) loaded")
         guard drawn <= 10_000, idle <= 10_000 else { throw Failure(description: "OPEN long chat: over 10 s") }
-        try await read("89-heavy-chat", "the heavy chat opens on its end") { $0.localizedCaseInsensitiveContains("harbour") }
+        try await read("89-heavy-chat", "the heavy chat opens on its end") { $0.localizedCaseInsensitiveContains("alongside") }
     }
 
     /// A reply still says it waits for an answer to a question whose time is over: nobody is needed.
