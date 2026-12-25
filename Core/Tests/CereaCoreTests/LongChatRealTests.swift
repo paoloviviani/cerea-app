@@ -82,6 +82,31 @@ final class LongChatRealTests: XCTestCase {
         let others = try median { _ = ChatItems.identifiers(in: tree.all, outside: Set(path.map(\.id))) }
         let copy = built
         let compare = try median { XCTAssertTrue(copy == builder.build(tree: tree, path: path).messages) }
+        var start = TranscriptWindow.start(before: built.count, weight: TranscriptWindow.opening) { i in
+            built[i].blocks.reduce(0) { sum, block in
+                if case .markdown(let text) = block { return sum + text.utf8.count }
+                return sum + 200
+            }
+        }
+        start = max(0, start)
+        for (name, shown) in [("all", ArraySlice(built)), ("laid out", built[start...])] {
+            let texts = shown.flatMap(\.blocks).compactMap { if case .markdown(let text) = $0 { text } else { nil } }
+            var cells = 0, code: [(String, String)] = []
+            let parse = try median {
+                cells = 0
+                code = []
+                for text in texts {
+                    for block in MarkdownBlock.parse(text) {
+                        if case .table(let rows) = block { cells += rows.reduce(0) { $0 + $1.count } }
+                        else if case .code(let language, let source) = block { code.append((language, source)) }
+                        else { cells += 1 }
+                    }
+                }
+            }
+            let colour = try median { for (language, source) in code { _ = SyntaxColors.spans(source, language: language) } }
+            print("LONG limit \(limit): \(name): \(shown.count) messages, \(texts.reduce(0) { $0 + $1.utf8.count }) bytes of markdown, "
+                  + "\(cells) pieces of inline text, parse \(parse) ms, \(code.count) code blocks coloured in \(colour) ms")
+        }
         print(String(format: "LONG limit %3d: tree %.2f ms, artifacts %d in %.1f ms, shown cold %.1f ms, "
                      + "again %.2f ms, with compare %.2f ms, markdown %d texts %d bytes %.1f ms, elsewhere %.2f ms",
                      limit, folding, items.artifacts.artifacts.count, artifacts, cold, warm, compare, texts.count,
