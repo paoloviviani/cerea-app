@@ -146,7 +146,8 @@ struct TranscriptView: View {
                 .id(message.id)
         }
         // A turn that has not answered yet has no reply to carry the ridge.
-        if session?.turn == .running, state.messages.last?.role == .user {
+        // A message queued behind a reply that is still being written is not one of those.
+        if session?.turn == .running, state.messages.last?.role == .user, !state.messages.contains(where: \.streaming) {
             WorkingRidgeView(frozen: store.sampleRidge, still: store.sampleStill)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
