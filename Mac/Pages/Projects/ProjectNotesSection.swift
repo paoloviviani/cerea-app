@@ -99,6 +99,9 @@ struct ProjectNotesSection: View {
         if let who = note.mine == true ? L("you") : note.author {
             out.append(note.source == "model" ? L("Remembered in a chat of \(who)") : L("Added by \(who)"))
         }
+        if let text = note.createdAt, let date = parseDate(text) {
+            out.append(date.formatted(.dateTime.day().month(.abbreviated).year()))
+        }
         if model.omitted.contains(note.id) { out.append(L("Not used any more")) }
         return out.joined(separator: " · ")
     }
