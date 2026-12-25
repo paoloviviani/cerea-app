@@ -27,8 +27,12 @@ separate target.
   state. Closing it frees the web view and with it the page's scripts. The app's shortcuts reach the menu before the page.
 - HTML, React, SVG, Mermaid and slides are drawn in the sealed view. A Mermaid block of a reply is code with a
   Preview button, and one in a document is drawn when the user asks, so no library loads before a click. Documents, tables, code, text files, PDFs and
-  pictures are drawn natively; Office files, sound and video by Quick Look. A file is only ever opened in another app
+  pictures are drawn natively; sound and video by Quick Look. A file is only ever opened in another app
   when its kind runs nothing; others are shown in the Finder.
+- An Office file is shown as the server's PDF of it, as on the web (`Screen/OfficePreview.swift`; `serverPreviews`,
+  Cerea 0.98.0 or newer), read only. Save, Share, "Open in" and drag keep the file itself. Where the server can't
+  make it, and for the files of an agent session (the server has no PDF of those), Quick Look draws it under a note
+  that the preview is simplified.
 - Documents and tables can be edited where the server offers it: saving makes a new version, and the editor gives way
   while the assistant writes. An edit that can't be saved when the panel moves on is kept until the document is opened
   again (`UnsavedEdits`); quitting and signing out save it first, and ask when that fails. Changed files (PDFs) are

@@ -40,6 +40,8 @@ struct MacActions {
     /// read only; saved where the user chooses; copied for dragging out and sharing.
     var fetch: (LiveFile) async -> URL? = { _ in nil }
     var saveLive: (LiveFile) -> Void = { _ in }
+    /// The server's PDF of an Office file. Nil when there is nothing to say.
+    var officePreview: (OfficePreview.Request) async -> OfficePreview.Answer? = { _ in nil }
     var saveData: (String, Data) -> Void = { _, _ in }
     var copyData: (String, Data) -> URL? = { _, _ in nil }
     var copyFile: (String, URL) -> URL? = { _, _ in nil }

@@ -5,6 +5,11 @@ import SwiftUI
 /// What an approval shows is never read as Markdown, never cut, and hides no character.
 private func plain(_ text: String) -> String { PlainText.visible(text) }
 
+/// An optional line with something to read: an empty one would draw its frame around nothing.
+private func written(_ text: String?) -> String? {
+    text.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
+}
+
 /// The frame of an approval or a question: who asks, and what became of it.
 private struct AskFrame<Content: View, Details: View>: View {
     let id: String
@@ -26,7 +31,7 @@ private struct AskFrame<Content: View, Details: View>: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
-                    if let askedBy {
+                    if let askedBy = written(askedBy) {
                         Text(verbatim: plain(askedBy)).textFont(11, .medium).foregroundStyle(Color.warn)
                             .padding(.horizontal, 7).padding(.vertical, 2)
                             .background(Color.warnSubtle, in: RoundedRectangle(cornerRadius: Radius.sm))
@@ -80,7 +85,7 @@ private struct ActionButtons: View {
                 HStack(spacing: 8) { buttons; if sending { ProgressView().controlSize(.small) } }
                 VStack(alignment: .leading, spacing: 8) { buttons }
             }
-            ForEach(actions.filter { $0.help != nil }) { action in
+            ForEach(actions.filter { written($0.help) != nil }) { action in
                 Text(verbatim: plain(L("\(action.label): \(action.help ?? "")"))).textFont(11).foregroundStyle(Color.inkFaint)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -132,7 +137,7 @@ private struct AskDetails: View {
             } icon: { Image(systemName: "info.circle") }
             .textFont(12).foregroundStyle(Color.inkMuted)
         }
-        if let message {
+        if let message = written(message) {
             Text(verbatim: plain(message)).textFont(13).lineSpacing(3)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -151,7 +156,7 @@ private struct AskDetails: View {
                 }
             }
         }
-        if let url { LinkText(url: url) }
+        if let url = written(url) { LinkText(url: url) }
         if let data = picture, let image = NSImage(data: data) {
             Button { large = true } label: {
                 Image(nsImage: image).resizable().scaledToFit()
@@ -465,7 +470,7 @@ struct QuestionCard: View {
     private func optionText(_ option: OptionState) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(verbatim: plain(option.label)).textFont(13)
-            if let help = option.help {
+            if let help = written(option.help) {
                 Text(verbatim: plain(help)).textFont(11).foregroundStyle(Color.inkFaint)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -475,7 +480,7 @@ struct QuestionCard: View {
     @ViewBuilder private func field(_ field: FieldState) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: plain(field.label)).textFont(12, .semibold).fixedSize(horizontal: false, vertical: true)
-            if let help = field.help {
+            if let help = written(field.help) {
                 Text(verbatim: plain(help)).textFont(11).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
             }
             switch field.kind {

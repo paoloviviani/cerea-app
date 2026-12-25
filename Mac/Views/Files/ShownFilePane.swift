@@ -148,7 +148,12 @@ private struct ShownFileContent: View {
                                                             content: text, complete: true), chosen: nil)
                     .id(model.version?.id)
             } else if let drawn {
-                FileView(store: store, url: drawn, name: file.fileName).id(drawn)
+                // The server makes no PDF of a session's files.
+                VStack(spacing: 0) {
+                    if OfficePreview.makes(file.fileName) { SimplifiedPreviewNote() }
+                    FileView(store: store, url: drawn, name: file.fileName).id(drawn)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             }

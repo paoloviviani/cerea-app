@@ -136,6 +136,7 @@ final class SampleDriver {
     private func wireActions() {
         var actions = MacActions()
         actions.fetch = { SampleArtifacts.url(for: $0.name) }
+        actions.officePreview = { SampleArtifacts.preview(for: $0.ref.versionID) }
         actions.copyData = { name, data in
             let url = FileManager.default.temporaryDirectory.appendingPathComponent((name as NSString).lastPathComponent)
             return (try? data.write(to: url)) == nil ? nil : url
