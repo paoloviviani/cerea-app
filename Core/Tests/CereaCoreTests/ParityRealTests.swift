@@ -1037,6 +1037,26 @@ final class ParityRealHTests: ParityRealCase {
     }
 }
 
+/// j. Cerea served under `/chat`, and an address typed without it.
+@MainActor
+final class ParityRealJTests: ParityRealCase {
+    func testTheBareAddressFindsCereaUnderChat() async throws {
+        guard let origin = ProcessInfo.processInfo.environment["CEREA_API_CHAT"] else {
+            throw XCTSkip("the checkout has no build made with APP_BASE=/chat in build-chat/")
+        }
+        launch()
+        chat.submitServer(origin)
+        try await wait("signed in", 60) {
+            chat.state.phase == .signedIn && chat.state.sidebar.phase == .loaded && !chat.state.composer.models.isEmpty
+        }
+        XCTAssertNil(chat.state.notice)
+        let context = try XCTUnwrap(chat.pages)
+        XCTAssertEqual(context.client.session.server.path, "/chat", "\(context.client.session.server)")
+        try await says("Found it.")
+        try await send("Are you there?", expecting: "Found it.")
+    }
+}
+
 /// i. A computer that runs coding agents: sessions, files, git, a terminal. Only with `--agent`.
 @MainActor
 final class ParityRealITests: ParityRealCase {
