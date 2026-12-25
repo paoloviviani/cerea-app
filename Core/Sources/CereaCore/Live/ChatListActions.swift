@@ -135,6 +135,8 @@ extension Account {
     func reveal(_ message: String, in id: String) async -> Bool {
         guard openID == id, let chat = chats[id] else { return false }
         if !chat.loaded { await read(chat) }
+        // The next older page first: a branch read on its own could leave a gap below it.
+        if chat.tree[message] == nil, chat.cursor != nil { _ = await earlierPage(of: chat)?.value }
         if chat.tree[message] == nil {
             // On a branch or a page not read yet.
             guard case .success(let page)? = await attempt({

@@ -245,6 +245,11 @@ extension Account {
         for chat in old.prefix(chats.count - Self.kept) { chats[chat.id] = nil }
     }
 
+    /// The newest messages a chat is opened with: it shows before all of them have come.
+    static let firstPage = 16
+    /// The first page is drawn before the next one is asked for.
+    static let nextDelay: TimeInterval = 0.3
+
     /// Reads the chat again: the cached copy stays on screen meanwhile.
     func refresh(_ chat: Chat) {
         guard !closed, !chat.isNew else { return }
@@ -264,6 +269,18 @@ extension Account {
         }
     }
 
+    /// The page before the first one, soon after it: it holds the earlier versions of the artifacts
+    /// shown, and what the user scrolls up to. The transcript does not lay it out until then.
+    private func readNext(_ chat: Chat) {
+        let cursor = chat.cursor
+        Task { [weak self, pacing] in
+            try? await pacing.sleep(Self.nextDelay)
+            guard let self, !closed, !engine.suspended, openID == chat.id, chats[chat.id] === chat,
+                  chat.cursor == cursor else { return }
+            _ = earlierPage(of: chat)
+        }
+    }
+
     /// A read of the open chat that starts from now, in turn with its other reads. False when it did
     /// not come.
     private func readAgain(_ chat: Chat) async -> Bool {
@@ -278,11 +295,22 @@ extension Account {
     func read(_ chat: Chat) async -> Read {
         let id = chat.id, epoch = chat.epoch
         let queues = queuesOnServer
+        // Only with nothing held: a short page over older ones could leave a gap.
+        let first = !chat.loaded && chat.tree.count == 0
+        let asked = [chat.wanted].compactMap { $0 }
+            + approvals.filter { $0.conversationId == id }.compactMap(\.messageId)
         let result = await attempt {
             let conversation = try await self.client.conversation(id)
             // Before the messages: one that is gone from this list has its message in the page.
             let waiting = queues ? try? await self.client.waitingMessages(conversation: id) : nil
-            let page = try await self.client.messages(conversation: id, limit: 100)
+            var page = try await self.client.messages(conversation: id, limit: first ? Self.firstPage : 100)
+            // What the chat opens on has to be in it.
+            if first, page.nextCursor != nil {
+                let needed = asked + [conversation.reply?.messageId].compactMap { $0 }
+                if !Set(needed).isSubset(of: page.items.map(\.id)) {
+                    page = try await self.client.messages(conversation: id, limit: 100)
+                }
+            }
             return (conversation, page, waiting)
         }
         switch result {
@@ -297,6 +325,7 @@ extension Account {
             chat.stale = false
             if openID == chat.id { follow(chat) }
             changed()
+            if first, chat.cursor != nil { readNext(chat) }
             return .done
         case .failure(let error):
             let problem = engine.problem(error)
@@ -477,7 +506,7 @@ extension Account {
     }
 
     /// The next page of older messages, shared by all who wait for it: false when it did not come.
-    private func earlierPage(of chat: Chat) -> Task<Bool, Never>? {
+    func earlierPage(of chat: Chat) -> Task<Bool, Never>? {
         if let reading = chat.earlierRead { return reading }
         guard let cursor = chat.cursor else { return nil }
         chat.earlierFailed = false

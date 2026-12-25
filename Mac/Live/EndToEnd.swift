@@ -972,7 +972,8 @@ extension Walk {
         window?.makeKeyAndOrderFront(nil)
         let seed = try await ask("realData")
         guard let office = seed["office"] as? String, let slides = seed["slides"] as? String,
-              let long = seed["long"] as? String, let expired = seed["expired"] as? String else {
+              let long = seed["long"] as? String, let expired = seed["expired"] as? String,
+              let heavy = seed["heavy"] as? String else {
             throw Failure(description: "real data: not seeded")
         }
         store.actions.submitServer(server)
@@ -981,9 +982,41 @@ extension Walk {
         }
         // First, while nothing else can have asked for anything.
         try await nobodyWaits(expired)
+        // Before anything has read the chat.
+        try await openingTime(heavy)
         try await officeFiles(office)
         try await prunedDeck(slides)
         try await longChat(long)
+    }
+
+    /// Times the opening of a chat long by its size: to its first messages on screen, and to the main
+    /// thread being free again. One line to grep for; the limit is only there to catch a hang.
+    private func openingTime(_ id: String) async throws {
+        let start = Date()
+        func since(_ date: Date) -> Int { Int(date.timeIntervalSince(start) * 1000) }
+        store.select(id)
+        while store.transcript.chat != id || store.transcript.messages.isEmpty {
+            if since(Date()) > 10_000 { throw Failure(description: "OPEN long chat: no messages after 10 s") }
+            await pause(0.005)
+        }
+        let first = store.transcript.messages.count
+        // A turn of the run loop lays it out and draws it.
+        await pause(0.001)
+        window?.displayIfNeeded()
+        let drawn = since(Date())
+        // Free again: a second in which no pause of 10 ms came back late.
+        var busy = Date()
+        while Date().timeIntervalSince(busy) < 1 {
+            let asked = Date()
+            await pause(0.01)
+            if Date().timeIntervalSince(asked) > 0.05 { busy = Date() }
+            if since(Date()) > 20_000 { break }
+        }
+        let idle = since(busy)
+        print("OPEN long chat: first messages drawn \(drawn) ms, main thread idle \(idle) ms, "
+              + "\(first) messages first, \(store.transcript.messages.count) loaded")
+        guard drawn <= 10_000, idle <= 10_000 else { throw Failure(description: "OPEN long chat: over 10 s") }
+        try await read("89-heavy-chat", "the heavy chat opens on its end") { $0.localizedCaseInsensitiveContains("alongside") }
     }
 
     /// A reply still says it waits for an answer to a question whose time is over: nobody is needed.

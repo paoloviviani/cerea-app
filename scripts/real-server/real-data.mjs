@@ -4,7 +4,7 @@
 // written into the database as the server keeps them, since no model or tool here makes these.
 // Copied beside run.mjs.
 import { createHash, randomUUID } from "node:crypto";
-import { crc32 } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 import { GridFSBucket, ObjectId } from "mongodb";
 
 /** A ZIP of stored (uncompressed) files, which is what an Office file is. */
@@ -37,6 +37,57 @@ function zip(files) {
 	end.writeUInt32LE(listed.length, 12);
 	end.writeUInt32LE(at, 16);
 	return Buffer.concat([...parts, listed, end]);
+}
+
+/** A picture of noise, so that it does not pack to nothing. */
+function png(width, height, seed) {
+	const rows = Buffer.alloc((width * 3 + 1) * height);
+	let x = seed;
+	for (let row = 0; row < height; row++) {
+		for (let i = 1; i <= width * 3; i++) {
+			x = (x * 1103515245 + 12345) & 0x7fffffff;
+			rows[row * (width * 3 + 1) + i] = (x >> 16) & 0xff;
+		}
+	}
+	const chunk = (name, data) => {
+		const out = Buffer.alloc(data.length + 12);
+		out.writeUInt32BE(data.length, 0);
+		out.write(name, 4);
+		data.copy(out, 8);
+		out.writeUInt32BE(crc32(out.subarray(4, data.length + 8)) >>> 0, data.length + 8);
+		return out;
+	};
+	const header = Buffer.alloc(13);
+	header.writeUInt32BE(width, 0);
+	header.writeUInt32BE(height, 4);
+	header.set([8, 2, 0, 0, 0], 8);
+	return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", header),
+		chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/** An answer of some 6000 characters: headings, prose, a list, a table and a code block. */
+function answer(n) {
+	const sentence = (i) =>
+		`The harbour log for day ${n}.${i} notes a **falling tide**, a light wind from the *south-west* and the ferry ` +
+		`\`Marigold\` alongside the north quay at ${String(6 + (i % 12)).padStart(2, "0")}:${String((i * 7) % 60).padStart(2, "0")}, ` +
+		`with [the tide table](https://example.org/tides/${n}/${i}) to hand.`;
+	const prose = (from) => [0, 1, 2, 3].map((i) => sentence(from + i)).join(" ");
+	const list = Array.from({ length: 8 }, (_, i) => `- Berth ${i + 1}: ${sentence(i)}`).join("\n");
+	const table = ["| Day | Tide | Time | Height | Note |", "| --- | --- | --- | ---: | --- |",
+		...Array.from({ length: 12 }, (_, i) => `| ${n}.${i} | ${i % 2 ? "low" : "high"} | 0${i % 10}:15 | ${(i * 0.37).toFixed(2)} | quay ${i} is **clear** |`)].join("\n");
+	const code = ["```python", ...Array.from({ length: 30 }, (_, i) => `def tide_${n}_${i}(hour):\n    return ${i} * sin(hour / 12.42)  # harbour ${n}`), "```"].join("\n");
+	return `## Day ${n}\n\n${prose(1)}\n\n${prose(5)}\n\n### Berths\n\n${list}\n\n### Tides\n\n${table}\n\n${code}\n\n${prose(9)}`;
+}
+
+/** A document of about `bytes`, whose first line says its revision. */
+function document(name, revision, bytes) {
+	let out = `# ${name} revision ${revision}\n`;
+	for (let i = 0; out.length < bytes; i++) {
+		out += i % 9 === 0
+			? `\n## Section ${i / 9 + 1}\n\n| Berth | Length | Depth |\n| --- | --- | --- |\n| ${i} | ${20 + (i % 30)} m | ${3 + (i % 5)} m |\n\n`
+			: `Line ${i} of ${name}: the harbour master writes down the turn of the tide and the boats that came in.\n`;
+	}
+	return out;
 }
 
 const OFFICE = "application/vnd.openxmlformats-officedocument";
@@ -76,6 +127,68 @@ const powerPoint = () =>
 		"ppt/presentation.xml": xml(`<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">` +
 			`<p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`),
 	});
+
+/** A chat that is long by its size: some 150 000 tokens in 22 turns, with tool results of 20 to
+ * 100 KB, five documents rewritten and changed, and three pictures. */
+async function seedHeavyChat({ db, chat, outputs }) {
+	return chat("Heavy harbour talk", async ({ add, root, conversationId, userId }) => {
+		let parent = root;
+		const sizes = [20, 35, 100, 45, 25, 60, 30, 80];
+		// Which turn writes each document, and which turns change it.
+		const created = { 2: 1, 4: 2, 7: 3, 10: 4, 12: 5 };
+		const rewritten = { 13: 1, 15: 2, 18: 3, 20: 4 };
+		const changed = { 16: 5, 19: 1, 21: 2, 22: 3 };
+		const revisions = {};
+		for (let n = 1; n <= 22; n++) {
+			const asked = add(parent, "user", `Day ${n}: what does the harbour log say, and what should change?`);
+			const updates = [];
+			let text = answer(n);
+			if (n % 3 === 0) {
+				const uuid = randomUUID();
+				const size = sizes[(n / 3 - 1) % sizes.length] * 1024;
+				const call = { name: "fetch_url", parameters: { url: `https://example.org/log/${n}` } };
+				updates.push({ type: "tool", subtype: "call", uuid, call });
+				updates.push({ type: "tool", subtype: "result", uuid, result: {
+					status: "success", call, display: true,
+					outputs: [{ content: [{ type: "text", text: document(`log ${n}`, 1, size) }] }] } });
+			}
+			const tag = (id, body, type = "document") =>
+				`\n\n<artifact identifier="harbour-doc-${id}" type="${type}"${type === "update" ? "" : ` title="Harbour document ${id}"`}>\n${body}\n</artifact>`;
+			for (const [turns, kind] of [[created, "create"], [rewritten, "rewrite"], [changed, "update"]]) {
+				const id = turns[n];
+				if (!id) continue;
+				const was = revisions[id] ?? 0;
+				revisions[id] = was + 1;
+				text += kind === "update"
+					? tag(id, `<old_str># harbour ${id} revision ${was}</old_str>\n<new_str># harbour ${id} revision ${was + 1}</new_str>`, "update")
+					: tag(id, document(`harbour ${id}`, was + 1, (30 + id * 5) * 1024));
+			}
+			if (n === 6 || n === 14 || n === 22) {
+				const bytes = png(360, 240, n);
+				const name = `chart-${n}.png`;
+				const sha256 = createHash("sha256").update(bytes).digest("hex");
+				const gridFsId = new ObjectId();
+				await new Promise((ok, no) => {
+					const upload = outputs.openUploadStreamWithId(gridFsId, `${conversationId}-${sha256}`, {
+						metadata: { conversation: String(conversationId), mime: "image/png" },
+					});
+					upload.on("error", no).on("finish", ok).end(bytes);
+				});
+				const reply = add(asked, "assistant", text, { updates });
+				await db.collection("codeExecutionOutputs").insertOne({
+					_id: new ObjectId(), conversationId, userId, sha256, name, mime: "image/png", size: bytes.length,
+					gridFsId, tool: "python", version: 1, messageIds: [reply.id], createdAt: new Date(),
+				});
+				updates.push({ type: "file", name, sha: sha256, mime: "image/png" });
+				parent = reply;
+				continue;
+			}
+			// One answer asked for again: the chat opens on the newer.
+			if (n === 17) add(asked, "assistant", answer(1000 + n));
+			parent = add(asked, "assistant", text, { updates });
+		}
+	});
+}
 
 /** Makes the chats and says their ids. `create` makes an empty conversation as the web does. */
 export async function seedRealData({ db, create }) {
@@ -200,5 +313,7 @@ export async function seedRealData({ db, create }) {
 		});
 	});
 
-	return { office, slides, long, expired };
+	const heavy = await seedHeavyChat({ db, chat, outputs });
+
+	return { office, slides, long, expired, heavy };
 }
