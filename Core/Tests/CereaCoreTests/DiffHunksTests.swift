@@ -11,9 +11,15 @@ final class DiffHunksTests: XCTestCase {
         XCTAssertEqual(hunks.map(\.key), ["a0cvkz", "1a113pw", "olsska"])
         XCTAssertEqual(hunks.map(\.added), [1, 1, 1])
         XCTAssertEqual(hunks.map(\.removed), [1, 1, 0])
-        XCTAssertEqual(hunks.map(\.lines.count), [6, 7, 4])
+        XCTAssertEqual(hunks.map(\.lines.count), [6, 6, 1])
         XCTAssertEqual(DiffHunks.pairKey(old: a, new: b), "qzb34x")
         XCTAssertEqual(DiffHunks.pairKey(old: "", new: ""), "1efc4f")
+    }
+
+    func testNoLineIsShownTwiceAndNoneOfAnotherChange() {
+        let old = "a\nb\nc\nd\ne\n", new = "a\nB\nc\nd\nE\n"
+        let shown = DiffHunks.hunks(old: old, new: new).map { $0.lines.map(\.text) }
+        XCTAssertEqual(shown, [["a", "b", "B", "c", "d"], ["e", "E"]])
     }
 
     func testRevertingPutsOnlyThoseBack() {
