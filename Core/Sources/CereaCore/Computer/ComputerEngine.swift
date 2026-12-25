@@ -127,7 +127,7 @@ public final class ComputerEngine: ComputerActions {
         out.name = computer?.name ?? ""
         out.folders = folders
         out.foldersHeld = folders.isEmpty && record.map {
-            ($0.proving != nil || $0.switching != nil) && PairingBackup.holdsShares($0.directory)
+            ($0.unverified || $0.proving != nil || $0.switching != nil) && PairingBackup.holdsShares($0.directory)
         } == true
         out.foldersOn = files?.enabled ?? false
         out.connectors = listed.map { item in
@@ -389,9 +389,9 @@ public final class ComputerEngine: ComputerActions {
         retire()
         run = .off
         var failed = false
-        // Held during a switch that was not proven: they stay for the same account.
-        if record.proving != nil || record.switching != nil {
-            do { try PairingBackup.returnShares(record.directory) } catch { failed = true }
+        // Held while the pairing was not proven: they stay for the same account.
+        if record.unverified || record.proving != nil || record.switching != nil {
+            do { try PairingBackup.releaseShares(record.directory) } catch { failed = true }
         }
         do { try setAsideCredentials(record) } catch { failed = true }
         drop()
@@ -668,8 +668,22 @@ public final class ComputerEngine: ComputerActions {
             unlistedSince = nil
             return
         }
-        if computer != nil {
+        // With folders held, an old row of this account that is offline says nothing about the new
+        // pairing: only one that is online does.
+        let held = PairingBackup.holdsShares(record.directory)
+        if let computer, computer.online || !held {
             unlistedSince = nil
+            if held {
+                let mine = epoch
+                do { try PairingBackup.releaseShares(record.directory) } catch {
+                    problem = .folder("The shared folders could not be put back.")
+                    return
+                }
+                // While it still counts as new: folders of an earlier pairing are not switched on
+                // in chats by themselves.
+                await readFolders()
+                guard mine == epoch, connected?.directory == record.directory else { return }
+            }
             update { $0.unverified = false }
             return
         }
@@ -695,6 +709,7 @@ public final class ComputerEngine: ComputerActions {
         run = .off
         do {
             try setAsideCredentials(still)
+            try PairingBackup.releaseShares(still.directory)
             problem = .otherAccount
         } catch {
             problem = .other
@@ -935,6 +950,12 @@ public final class ComputerEngine: ComputerActions {
         var made = ComputerChoices.Record(directory: directory, server: .init(server))
         made.unverified = true
         guard let client = client(for: made) else { return }
+        // Folders shared before (the computer was removed): the browser may sign in as someone else,
+        // so the new pairing gets them only once the server has shown whose it is.
+        do { try PairingBackup.holdSharesForPairing(directory) } catch {
+            problem = .other
+            return
+        }
         signingIn = true
         changed()
         // Only a pairing already in this account's own place can be there.
@@ -961,12 +982,17 @@ public final class ComputerEngine: ComputerActions {
         if mine == epoch { signingIn = false }
         if case .failed(let why) = result {
             if keep { problem = .pairingFailed(log.redact(why)) }
-            return await abandon(number, api: mine == epoch ? api : nil)
+            await abandon(number, api: mine == epoch ? api : nil)
+            return releaseShares(directory)
         }
-        if !keep { return await abandon(number, api: mine == epoch ? api : nil) }
+        if !keep {
+            await abandon(number, api: mine == epoch ? api : nil)
+            return releaseShares(directory)
+        }
         guard paired else {
             problem = .pairingFailed("The connection was not saved.")
-            return await abandon(number, api: api)
+            await abandon(number, api: api)
+            return releaseShares(directory)
         }
         enrolling = nil
         var record = made
@@ -981,6 +1007,11 @@ public final class ComputerEngine: ComputerActions {
         await readFolders()
         await startIfWanted()
         await readServer()
+    }
+
+    /// Gives held folders back to a directory no pairing was made in.
+    func releaseShares(_ directory: String) {
+        do { try PairingBackup.releaseShares(directory) } catch { problem = .other }
     }
 
     /// Sets aside the credentials an enrolment saved and nothing recorded. Returns the machine id

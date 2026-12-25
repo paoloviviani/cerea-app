@@ -237,12 +237,11 @@ final class ComputerEngineTests: APITestCase {
             sleep 0.1 9>&-
           done ;;
         files)
-          list="$at/folders"
-          touch "$list"
+          list="$at/files.json"
           case "$2" in
           list)
             out=""
-            while IFS='|' read -r p w; do out="$out${out:+,}{\\"path\\":\\"$p\\",\\"write\\":$w,\\"missing\\":false,\\"kind\\":\\"folder\\"}"; done < "$list"
+            [ -f "$list" ] && while IFS='|' read -r p w; do out="$out${out:+,}{\\"path\\":\\"$p\\",\\"write\\":$w,\\"missing\\":false,\\"kind\\":\\"folder\\"}"; done < "$list"
             echo "{\\"folders\\":[$out${out:+,}{\\"path\\":\\"/ws\\",\\"write\\":true,\\"kind\\":\\"workspace\\"}]}" ;;
           add) [ "$5" = /nope ] && { echo "error: no such folder"; exit 1; }
                grep -q "^$5|" "$list" && [ "$6" != --write ] && exit 0
@@ -1040,6 +1039,32 @@ final class ComputerEngineTests: APITestCase {
         try await look(e)
         XCTAssertFalse(e.state.foldersOn)
         XCTAssertEqual(server.patches, ["cerea-files=true"])
+    }
+
+    func testFoldersOfARemovedComputerWaitUntilTheServerListsTheNewPairing() async throws {
+        let e = await connected()
+        e.addFolder("/data", write: true)
+        await until { e.state.foldersOn && !e.state.busy }
+        try write("", to: dir + "/revoke")
+        await until { e.state.problem == .removed }
+        // The browser signs in as someone else: this account's server never lists the new pairing.
+        let rows = server.computers
+        server.set { $0.computers = [] }
+        e.connect()
+        await until("up") { alive.count == 1 && e.state.confirming }
+        XCTAssertFalse(exists(own + "/files.json"))
+        XCTAssertTrue(e.state.foldersHeld)
+        try await look(e)
+        uptime.advance(61)
+        await until { e.state.problem == .otherAccount && !e.state.busy }
+        XCTAssertTrue(exists(own + "/files.json"))
+        XCTAssertFalse(exists(own + "/before-switch/files.json"))
+        // Signed in as the right one.
+        server.set { $0.computers = rows }
+        e.connect()
+        await until { e.state.phase == online && !e.state.busy }
+        XCTAssertEqual(e.state.folders, [.init(path: "/data", write: true, missing: false)])
+        XCTAssertFalse(e.state.foldersHeld)
     }
 
     func testAPairingForAnOlderSignInProviderIsSetAside() async throws {
