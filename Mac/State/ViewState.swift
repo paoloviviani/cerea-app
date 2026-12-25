@@ -101,6 +101,8 @@ struct TranscriptState: Equatable {
     var items = ChatItems()
     /// The messages the user wrote on the branch, listed or not.
     var rail: [RailTick] = []
+    /// The last message of the branch shown that the server has or is sent.
+    var leaf: String? = nil
 }
 
 struct MessageState: Identifiable, Equatable {

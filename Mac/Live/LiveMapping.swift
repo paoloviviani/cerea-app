@@ -97,6 +97,7 @@ struct LiveMapping {
         out.chat = transcript.chatID
         out.items = transcript.items
         out.rail = transcript.rail
+        out.leaf = transcript.leaf
         out.messages = transcript.messages.map { message($0) }
         return out
     }

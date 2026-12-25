@@ -50,13 +50,13 @@ public final class DocumentEditor {
     /// when the document moved on from `start`, the version that session began on.
     @ObservationIgnored public private(set) var key = UUID().uuidString.lowercased()
     @ObservationIgnored private var start: Int
-    /// The last message of the branch shown when the session began.
+    /// The last message of the branch shown when the session, or the version it now starts from, was seen.
     @ObservationIgnored private var leaf: String? = nil
     @ObservationIgnored private var context: PageContext?
     @ObservationIgnored private var beating: Task<Void, Never>?
     @ObservationIgnored private var sending: Task<Bool, Never>?
-    /// A newer version that arrived while a save was under way.
-    @ObservationIgnored private var later: ArtifactVersion?
+    /// A newer version that arrived while a save was under way, and the branch it was on.
+    @ObservationIgnored private var later: (version: ArtifactVersion, leaf: String?)?
     /// Called after a version was made: the chat is read again.
     @ObservationIgnored public var changed: () -> Void = {}
 
@@ -200,13 +200,13 @@ public final class DocumentEditor {
     }
 
     /// The assistant's newer version, shown once it gave the turn back and nothing is unsaved.
-    public func follow(_ version: ArtifactVersion) {
+    public func follow(_ version: ArtifactVersion, leaf: String? = nil) {
         guard version.number > base, version.complete, !version.deleted else { return }
         if state == .saving {
-            later = version
+            later = (version, leaf)
         } else if text == version.content || (text == saved && pending == nil && grid?.changed != true) {
             text = version.content; saved = version.content
-            move(to: version)
+            move(to: version, leaf: leaf)
             if state == .conflict { state = .editing }
         } else {
             state = .conflict
@@ -214,7 +214,8 @@ public final class DocumentEditor {
     }
 
     /// The text now starts from a version this session did not make: that is a session of its own.
-    private func move(to version: ArtifactVersion) {
+    private func move(to version: ArtifactVersion, leaf: String?) {
+        if let leaf { self.leaf = leaf }
         base = version.number; start = version.number; message = version.messageID
         let old = key
         key = UUID().uuidString.lowercased()
@@ -278,7 +279,7 @@ public final class DocumentEditor {
             base = answer.version ?? base
             state = before == .locked || held ? .locked : .editing
             changed()
-            if let version = later { later = nil; follow(version) }
+            if let next = later { later = nil; follow(next.version, leaf: next.leaf) }
             return !dirty
         } catch let error as APIError where error.code.known == .conflict {
             state = .conflict
@@ -305,9 +306,9 @@ public final class DocumentEditor {
     }
 
     /// Keeps what was typed on the newest version instead: the next save writes it over that one.
-    public func keepMine(on version: ArtifactVersion) {
+    public func keepMine(on version: ArtifactVersion, leaf: String? = nil) {
         saved = version.content
-        move(to: version)
+        move(to: version, leaf: leaf)
         state = .editing
     }
 
