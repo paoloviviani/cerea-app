@@ -174,7 +174,7 @@ private struct AskDetails: View {
                 }
             }
         }
-        if let arguments { MonoBox(title: L("Arguments"), text: plain(arguments), lines: nil) }
+        if let arguments { MonoBox(title: L("Arguments"), text: plain(PlainText.arguments(arguments)), lines: nil) }
     }
 }
 
