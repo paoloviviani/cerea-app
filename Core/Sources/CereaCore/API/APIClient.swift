@@ -33,6 +33,8 @@ public struct CereaClient: Sendable {
         var body: Data?
         var headers: [String: String] = [:]
         var timeout: TimeInterval = 60
+        /// Answered once: never repeated behind the caller's back.
+        var alone = false
     }
 
     func request(_ call: Call) async throws -> URLRequest {
@@ -66,7 +68,7 @@ public struct CereaClient: Sendable {
         #if DEBUG
         if let stand { return try standing(stand, call) }
         #endif
-        let (data, response) = try await session.send(try await request(call))
+        let (data, response) = try await session.send(try await request(call), alone: call.alone)
         guard response.statusCode < 400 else {
             throw APIError.from(status: response.statusCode, data: data, retryAfter: retryAfter(response))
         }

@@ -29,6 +29,10 @@ final class FakeChats: @unchecked Sendable {
     var refuse: (status: Int, code: String)?
     /// Held replies stop after the first piece until released.
     var holdReplies = false
+    /// A stop is taken and the reply runs on for this many reads of its messages, as a server's run
+    /// does for a moment.
+    var stopsAfterReads = 0
+    private var ending: (chat: String, reply: String, reads: Int)?
     /// The messages of this chat wait here.
     var holdMessages: (chat: String, gate: DispatchSemaphore)?
     var approvals: [[String: Any]] = []
@@ -162,6 +166,14 @@ final class FakeChats: @unchecked Sendable {
             return .json("{}")
         case ("GET", 3, "conversations") where path[2] == "messages":
             if let hold = holdMessages, hold.chat == path[1] { hold.gate.wait() }
+            if let ended = locked({ () -> String? in
+                guard var slow = ending, slow.chat == path[1] else { return nil }
+                slow.reads -= 1
+                ending = slow.reads > 0 ? slow : nil
+                guard ending == nil, let i = messages[slow.chat]?.firstIndex(where: { $0.id == slow.reply }) else { return nil }
+                messages[slow.chat]![i].status = "stopped"
+                return slow.reply
+            }) { release(ended) }
             let page = json(["items": locked {
                 messages[path[1], default: []].filter { !$0.unlisted || r.query["leaf"] != nil }.reversed().map { message($0, in: path[1]) }
             }])
@@ -169,15 +181,17 @@ final class FakeChats: @unchecked Sendable {
             return .json(page)
         case ("POST", 3, "conversations") where path[2] == "messages":
             wait("post")
+            if locked({ ending?.chat == path[1] }) { return problem(409, "reply_running") }
             return send(path[1], r.body, body)
         case ("GET", 5, "conversations") where path[4] == "events":
             return events(path[1], path[3])
         case ("POST", 5, "conversations") where path[4] == "stop":
             locked {
                 stops.append(path[3] + " " + r.body)
-                if let i = messages[path[1]]?.firstIndex(where: { $0.id == path[3] }) { messages[path[1]]![i].status = "stopped" }
+                if stopsAfterReads > 0 { ending = (path[1], path[3], stopsAfterReads) }
+                else if let i = messages[path[1]]?.firstIndex(where: { $0.id == path[3] }) { messages[path[1]]![i].status = "stopped" }
             }
-            release(path[3])
+            if locked({ ending == nil }) { release(path[3]) }
             return .json("{}")
         case ("POST", 4, "conversations") where path[2] == "approvals":
             locked {

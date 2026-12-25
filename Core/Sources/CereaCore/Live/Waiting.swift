@@ -591,6 +591,9 @@ extension Account {
                 return false
             case nil: return false
             }
+        }
+        guard await ended(Set(unfinished.map(\.id)), in: chat) else { return false }
+        for reply in unfinished {
             chat.followers.removeValue(forKey: reply.id)?.cancel()
             chat.drafts[reply.id] = nil
             if var held = chat.tree[reply.id] {
@@ -601,6 +604,25 @@ extension Account {
         chat.epoch += 1
         refresh(chat)
         return true
+    }
+
+    /// The server takes a stop before the reply has ended, and refuses a send under it until it has.
+    private func ended(_ replies: Set<String>, in chat: Chat) async -> Bool {
+        guard !replies.isEmpty else { return true }
+        var problem = LiveProblem.replyRunning
+        // Some ten seconds.
+        for _ in 0..<40 {
+            switch await attempt({ try await self.client.messages(conversation: chat.id) }) {
+            case .success(let page):
+                if !page.items.contains(where: { replies.contains($0.id) && $0.isUnfinished }) { return true }
+            case .failure(let error): problem = engine.problem(error)
+            case nil: return false
+            }
+            do { try await pacing.sleep(0.25) } catch { return false }
+            if closed { return false }
+        }
+        engine.show(.stop, problem)
+        return false
     }
 
     // MARK: A chat that is gone
