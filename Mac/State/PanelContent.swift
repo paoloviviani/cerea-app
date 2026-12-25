@@ -209,9 +209,9 @@ extension MacStore {
     }
 
     /// A new artifact opens beside the chat while it is written, as on the web: not over an edit,
-    /// a session or a page, and not where it would cover the chat.
+    /// a session, a page or the link just made for another one, and not where it would cover the chat.
     func openNewArtifact() {
-        let allowed = editor == nil && page == nil && openHead == nil && besideHead == nil && roomForPanel
+        let allowed = editor == nil && page == nil && sharing == nil && openHead == nil && besideHead == nil && roomForPanel
         if let identifier = autoOpen.next(transcript.items, allowed: allowed) {
             panel = .artifact(identifier, version: nil)
         }

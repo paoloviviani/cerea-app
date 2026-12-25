@@ -204,6 +204,10 @@ private struct SealedPage: NSViewRepresentable {
                 if drawn != nil { break }
                 try? await Task.sleep(for: .milliseconds(100))
             }
+            // A script that never ends keeps the page loading: it does not answer either.
+            if !holder.closed, !silent, drawn == nil, view.progress == .loading {
+                silent = await view.drawn(within: 1) == .silent
+            }
         }
         guard !holder.closed else { return view.close() }
         // Its script never ended: the page is given up, and the last picture stays.

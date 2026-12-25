@@ -60,7 +60,7 @@ struct DiffView<Actions: View>: View {
 
     private func hunkHeader(_ hunk: DiffHunks.Hunk) -> some View {
         HStack(spacing: 8) {
-            let line = String(hunk.lines.first?.new ?? hunk.lines.first?.old ?? 1)
+            let line = String(hunk.lines.lazy.compactMap(\.new).first ?? hunk.lines.first?.old ?? 1)
             Text(L("Line \(line)")).textFont(11).foregroundStyle(Color.inkFaint)
             Spacer(minLength: 4)
             if let pick, pick.hunk == hunk.index, ask != nil {
