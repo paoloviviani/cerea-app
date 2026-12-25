@@ -2,6 +2,17 @@
 import Foundation
 import Observation
 
+/// Where a helper or a task stands in the chat's list: in view, or in a fold that is closed at first.
+public enum WorkFold: Sendable, Equatable {
+    case open, completed, archived
+
+    /// Archiving wins. Only what finished well is put away: a failed, stopped or interrupted one stays in view.
+    public static func of(state: String, archived: Bool?) -> WorkFold {
+        if archived == true { return .archived }
+        return state == "done" || state == "completed" ? .completed : .open
+    }
+}
+
 /// The helpers and background tasks of one chat.
 @MainActor
 @Observable
@@ -21,6 +32,12 @@ public final class ChatWorkModel {
     }
 
     public var isEmpty: Bool { subAgents.isEmpty && tasks.isEmpty }
+    public func tasks(in fold: WorkFold) -> [BackgroundTask] {
+        tasks.filter { WorkFold.of(state: $0.state.raw, archived: $0.archived) == fold }
+    }
+    public func subAgents(in fold: WorkFold) -> [SubAgent] {
+        subAgents.filter { WorkFold.of(state: $0.status, archived: $0.archived) == fold }
+    }
     public var running: Bool {
         tasks.contains { $0.state.known == .running } || subAgents.contains { $0.status == "running" }
     }

@@ -149,7 +149,8 @@ struct ChatWorkSheet: View {
     @Bindable var store: MacStore
     @State private var model: ChatWorkModel?
     @State private var removing: Removal?
-    @State private var archived = false
+    @State private var completedShown = false
+    @State private var archivedShown = false
     @Environment(\.dismiss) private var dismiss
 
     private struct Removal: Identifiable { var id: String; var title: String; var task: Bool }
@@ -159,7 +160,6 @@ struct ChatWorkSheet: View {
             HStack {
                 Text(L("Background Work")).textFont(14, .semibold).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Toggle(L("Show Archived"), isOn: $archived).toggleStyle(.checkbox).textFont(12)
                 Button(L("Done")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
             .padding(12)
@@ -194,14 +194,13 @@ struct ChatWorkSheet: View {
 
     @ViewBuilder private var content: some View {
         if let model, model.phase == .loaded {
-            let tasks = model.tasks.filter { ($0.archived == true) == archived }
-            let agents = model.subAgents.filter { ($0.archived == true) == archived }
-            if tasks.isEmpty && agents.isEmpty {
-                PlaceholderView(symbol: "person.2", title: archived ? L("Nothing archived") : L("No helpers or background work yet"))
+            if model.isEmpty {
+                PlaceholderView(symbol: "person.2", title: L("No helpers or background work yet"))
             } else {
                 List {
-                    ForEach(tasks) { task in row(task, model) }
-                    ForEach(agents) { agent in row(agent, model) }
+                    rows(.open, model)
+                    fold(.completed, L("Completed (\(count(.completed, model)))"), $completedShown, model)
+                    fold(.archived, L("Archived (\(count(.archived, model)))"), $archivedShown, model)
                 }
                 .listStyle(.inset)
             }
@@ -212,6 +211,27 @@ struct ChatWorkSheet: View {
             PlaceholderView(symbol: "person.2", title: L("No helpers or background work yet"))
         } else {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func count(_ fold: WorkFold, _ model: ChatWorkModel) -> Int {
+        model.tasks(in: fold).count + model.subAgents(in: fold).count
+    }
+
+    @ViewBuilder private func rows(_ fold: WorkFold, _ model: ChatWorkModel) -> some View {
+        ForEach(model.tasks(in: fold)) { task in row(task, model) }
+        ForEach(model.subAgents(in: fold)) { agent in row(agent, model) }
+    }
+
+    /// A closed part of the list, shown only when it holds something.
+    @ViewBuilder private func fold(_ fold: WorkFold, _ title: String, _ shown: Binding<Bool>,
+                                   _ model: ChatWorkModel) -> some View {
+        if count(fold, model) > 0 {
+            DisclosureGroup(isExpanded: shown) {
+                rows(fold, model)
+            } label: {
+                Text(verbatim: title).textFont(12).foregroundStyle(Color.inkMuted)
+            }
         }
     }
 
