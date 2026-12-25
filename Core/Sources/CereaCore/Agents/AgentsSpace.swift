@@ -94,6 +94,13 @@ final class AgentsSpace {
     var feedStates: [AgentRef: AgentState] = [:]
     var heardSnapshot = false
 
+    /// The sessions of the cards in the chat on screen.
+    var watched: Set<AgentRef> = []
+    /// Of those, the ones a whole list of their computer's sessions has been read for since.
+    var looked: Set<AgentRef> = []
+    var cardAnswering: Set<String> = []
+    var cardAnswered: [AgentRef: [(Approval, LiveAnswer)]] = [:]
+
     var views: [AgentRef: SessionView] = [:]
     var openRef: AgentRef?
     var besideRef: AgentRef?
@@ -107,6 +114,10 @@ final class AgentsSpace {
 
     var draft: AgentStart?
     var startNumber = 0
+    /// The user's "Begin in" and model for new sessions, once read for the sheet.
+    var startDefaults: (step: AgentPermissions?, model: String?)?
+    /// The sheet's permissions were chosen by hand: the default no longer applies.
+    var startChosePermissions = false
     /// A session asked for that may be there: looked for before anything is made again.
     var unsureStart: UnsureStart?
 
@@ -126,6 +137,7 @@ final class AgentsSpace {
     func start() {
         refreshMachines()
         refreshLinks()
+        watched = engine.watched
     }
 
     func close() {
@@ -356,6 +368,8 @@ final class AgentsSpace {
     private func read(_ tree: ComputerTree, _ computer: String) async {
         let client = client
         tree.touched = [:]
+        // A list asked for before a card was shown says nothing about its session being gone.
+        let asked = watched.filter { $0.computer == computer }
         let marks = views.compactMapValues { $0.ref.computer == computer ? $0.permissions.mark : nil }
         // One given up leaves it to the read that took its place.
         defer { if !Task.isCancelled { tree.touched = nil } }
@@ -376,6 +390,7 @@ final class AgentsSpace {
                 if let view = views[ref], let record = next[ref.agent] { permissionsSeen(view, record, since: mark) }
             }
             tree.loaded = true
+            if complete { looked.formUnion(asked) }
             tree.failed = false
             let unknown = agents.contains { !linksAsked.contains(AgentRef(computer: computer, agent: $0.id)) }
             if unknown { refreshLinks() }
@@ -596,6 +611,7 @@ final class AgentsSpace {
         let wanted = [openRef, besideRef].contains { $0?.computer == computer }
             || announcing.contains { $0.hasPrefix(computer + "\n") }
             || !(asks[computer] ?? []).isEmpty
+            || watched.contains { $0.computer == computer }
         guard wanted else { return }
         let reads = askReads[computer] ?? Coalesced()
         askReads[computer] = reads
@@ -682,15 +698,47 @@ final class AgentsSpace {
             for record in tree.agents.values where record.parentId == nil {
                 let ref = AgentRef(computer: machine.id, agent: record.id)
                 guard linksFailed || linksAsked.contains(ref) else { continue }
-                out.append(AgentRow(id: ref, title: record.title, computer: machine.name,
-                                    folder: tree.folder(record.workspaceId)?.name ?? "", folderID: record.workspaceId,
-                                    updated: record.updatedAt?.date, mark: mark(record, ref), chatID: chat(of: ref)))
+                var row = AgentRow(id: ref, title: record.title, computer: machine.name,
+                                   folder: tree.folder(record.workspaceId)?.name ?? "", folderID: record.workspaceId,
+                                   updated: record.updatedAt?.date, mark: mark(record, ref), chatID: chat(of: ref))
+                if let starter = record.startedBy {
+                    row.startedBy = AgentRef(computer: starter.computerId ?? machine.id, agent: starter.agentId)
+                }
+                out.append(row)
             }
         }
         return out.sorted {
             let a = $0.updated ?? .distantPast, b = $1.updated ?? .distantPast
             return a != b ? a > b : ($0.id.computer, $0.id.agent) < ($1.id.computer, $1.id.agent)
         }
+    }
+
+    private func subRows() -> [AgentSubRow] {
+        var out: [AgentSubRow] = []
+        for machine in machines {
+            guard let tree = trees[machine.id] else { continue }
+            let waiting = Set((asks[machine.id] ?? []).map(\.agentId))
+            let records = tree.agents.values.filter { $0.parentId != nil }.sorted {
+                let a = $0.updatedAt?.date ?? .distantPast, b = $1.updatedAt?.date ?? .distantPast
+                return a != b ? a > b : $0.id < $1.id
+            }
+            for record in records {
+                var mark = AgentRow.Mark.none
+                if isOnline(machine.id) {
+                    switch record.state.known {
+                    case .running: mark = .working
+                    case .waiting_approval: mark = .needsYou
+                    case .error: mark = .failed
+                    default: break
+                    }
+                    if waiting.contains(record.id) { mark = .needsYou }
+                }
+                out.append(AgentSubRow(id: AgentRef(computer: machine.id, agent: record.id), title: record.title,
+                                       folderID: record.workspaceId,
+                                       parent: AgentRef(computer: machine.id, agent: record.parentId ?? ""), mark: mark))
+            }
+        }
+        return out
     }
 
     var state: AgentsState {
@@ -703,6 +751,7 @@ final class AgentsSpace {
             out.beside = besideRef.map(AgentSession.init(ref:))
             out.open?.link = .offline
             out.beside?.link = .offline
+            out.chatSessions = Dictionary(uniqueKeysWithValues: watched.map { ($0, AgentChatSession(state: .signInAgain)) })
             return out
         }
         out.phase = phase
@@ -717,16 +766,23 @@ final class AgentsSpace {
                                 branch: $0.branch, worktreeOf: $0.worktreeOf)
                 } ?? [])
             computer.abilities = Self.abilities(machine)
+            let detail = machine.agents?.detail
+            // An older galopin says `terminal` where the desktop app runs it.
+            computer.runMode = detail?.runMode == "terminal" && machine.galopin?.upgrade?.how == "desktop_app"
+                ? "desktop_app" : detail?.runMode
+            if machine.enrollAgain == nil, detail?.credential == "expired" { computer.signInCommand = "galopin auth login" }
             computer.failed = tree?.failed ?? false
             return computer
         }
         out.sessions = rows()
+        out.subagents = subRows()
         for row in out.sessions {
             guard let chat = row.chatID, row.mark != .none else { continue }
             if Self.strength.firstIndex(of: row.mark)! > Self.strength.firstIndex(of: out.chatMarks[chat] ?? .none)! {
                 out.chatMarks[chat] = row.mark
             }
         }
+        out.chatSessions = chatSessions()
         out.open = openRef.flatMap { views[$0] }.map(session)
         out.beside = besideRef.flatMap { views[$0] }.map(session)
         out.changes = changes

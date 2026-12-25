@@ -17,6 +17,8 @@ private struct CodeSheets: ViewModifier {
                 case .connectors(let ref): SessionConnectorsSheet(store: store, ref: ref)
                 case .fork(let ref, let upto): ForkSheet(store: store, ref: ref, upto: upto)
                 case .undo(let ref, let message, let text): UndoSheet(store: store, ref: ref, message: message, text: text)
+                case .tryAgain(let ref, let message, let text, let files):
+                    TryAgainSheet(store: store, ref: ref, message: message, text: text, hadFiles: files)
                 case .addFolder(let computer): AddFolderSheet(store: store, computer: computer)
                 case .worktree(let computer, let folder): WorktreeSheet(store: store, computer: computer, folderID: folder)
                 case .renameFolder(let computer, let folder):
@@ -115,6 +117,95 @@ private struct UndoSheet: View {
     }
 }
 
+/// A turn taken back and sent again. Where files go back too, which ones is said first.
+private struct TryAgainSheet: View {
+    let store: MacStore
+    let ref: AgentRef
+    let message: String
+    let text: String
+    let hadFiles: Bool
+    @State private var files: [String]? = nil
+    @State private var unsure = false
+
+    private var session: SessionState? {
+        [store.agentSession, store.agentBeside].compactMap { $0 }.first { $0.ref == ref }
+    }
+    private var restores: Bool { session?.abilities.restoresFiles == true }
+
+    var body: some View {
+        CodeSheetFrame(title: L("Try again from here?"), width: 480) {
+            Text(verbatim: text).textFont(12).foregroundStyle(Color.inkMuted).lineLimit(4)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(8).card(radius: Radius.sm, fill: .sunken)
+            Text(restores
+                 ? L("The session goes back to before this message, which is then sent again. The files go back too.")
+                 : L("The session goes back to before this message, which is then sent again. The files stay as they are now."))
+                .textFont(12).fixedSize(horizontal: false, vertical: true)
+            if hadFiles {
+                Text(L("The files attached to the message are not sent again.")).textFont(12)
+                    .foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
+            }
+            if restores { changed }
+        } buttons: {
+            Button(L("Cancel")) { store.code.sheet = nil }.keyboardShortcut(.cancelAction)
+            Button(L("Go Back and Send"), role: .destructive) {
+                store.agentsDo { $0.tryAgain(message, text: text, of: ref) }
+                store.code.sheet = nil
+            }
+            // Not before the files that change are on screen.
+            .disabled(session?.busy != false || (restores && files == nil && !unsure))
+        }
+        .task { await read() }
+    }
+
+    @ViewBuilder private var changed: some View {
+        if let files {
+            if files.isEmpty {
+                Text(L("No file changes are listed for these turns.")).textFont(12).foregroundStyle(Color.inkMuted)
+            } else {
+                Text(L("Files that change back:")).textFont(12, .medium)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(files, id: \.self) { path in
+                            Text(verbatim: PlainText.visible(path)).textFont(11, design: .monospaced)
+                                .lineLimit(1).truncationMode(.head).help(path)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 140)
+            }
+        }
+        if unsure {
+            Text(L("The list may not be whole.")).textFont(12).foregroundStyle(Color.warn)
+        } else if files == nil {
+            ProgressView().controlSize(.small).accessibilityLabel(L("Reading the changes…"))
+        }
+    }
+
+    /// What the retried turn and those after it changed.
+    private func read() async {
+        guard restores, let client = store.pages?.client, let session else {
+            unsure = store.pages == nil
+            return
+        }
+        let asked = session.transcript.messages.filter { $0.role == .user }.map(\.id)
+        guard let first = asked.firstIndex(of: message) else { unsure = true; return }
+        let turns = asked[first...]
+        var found = Set<String>()
+        var whole = turns.count <= 12
+        for turn in turns.prefix(12) {
+            guard let record = try? await client.turnChanges(ref, scope: "turn", message: turn) else {
+                whole = false
+                continue
+            }
+            if record.truncated == true { whole = false }
+            found.formUnion(record.files.map(\.path))
+        }
+        files = found.sorted()
+        unsure = !whole
+    }
+}
+
 private struct PermissionsSheet: View {
     let store: MacStore
     let ref: AgentRef
@@ -122,6 +213,17 @@ private struct PermissionsSheet: View {
 
     var body: some View {
         CodeSheetFrame(title: L("Permissions of this session"), width: 520) {
+            if let session = [store.agentSession, store.agentBeside].compactMap({ $0 }).first(where: { $0.ref == ref }),
+               let current = session.permissions {
+                Picker(L("Permissions"), selection: Binding(get: { current },
+                                                            set: { value in store.agentsDo { $0.setPermissions(value, of: ref) } })) {
+                    ForEach(AgentPermissions.allCases, id: \.self) { Text(permissionName($0)).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                Text(permissionHelp(current)).textFont(11).foregroundStyle(Color.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Divider()
+            }
             if let model {
                 CodeStates(phase: model.phase, retry: { Task { await model.load() } }) { list(model) }
                     .frame(height: 340)

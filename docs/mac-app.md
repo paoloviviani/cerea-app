@@ -166,6 +166,13 @@ UI text: short, user-side, says "users" not "people", no marketing.
 - The Mac's notifications of scheduled runs and background tasks come from the event stream, so they arrive
   only while the app runs. Which to show is chosen in Settings and is off at first.
 
+## Links into the app
+
+`cerea://<server's host and path>/…` is the web address with that scheme (`AppLink` in Core):
+chats (with `?artifact=`), projects, models, Resources pages, sessions (`/code?device=&agent=`) and
+a new chat with text. It opens only for the signed-in server, fills the message field at most, and
+never sends or starts anything. "Copy Link" in the menus gives the `https` address.
+
 ## Pictures
 `Cerea --pictures <folder>` writes every screen and state as PNG (light, dark, 1280x800 and minimum size, more
 contrast, larger text) and quits. They are what the window server shows of the app's own windows (no permission

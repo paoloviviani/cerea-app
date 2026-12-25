@@ -11,6 +11,20 @@ extension CodeCloudEnvironment {
     public var settled: Bool { canDelete && state != "starting" && state != "stopping" }
 }
 
+/// The way a cloud environment comes up, as the web interface shows it.
+public enum CloudStep: Int, CaseIterable, Sendable {
+    case creating, starting, pairing, ready
+}
+
+extension CodeCloudEnvironment {
+    /// Where it is on that way; nil when it is not on it.
+    public var step: CloudStep? {
+        guard creating == true || state == "creating" || state == "starting" else { return nil }
+        if computerId != nil { return .pairing }
+        return machine?.state == "running" ? .starting : .creating
+    }
+}
+
 /// The user's computers in the cloud. The feed says nothing about them, so the model asks again
 /// while one is on its way up.
 @MainActor

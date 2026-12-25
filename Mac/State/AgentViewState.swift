@@ -4,12 +4,39 @@ import Foundation
 // What the screens show of agent sessions: the contract's plain values as they are, and a session
 // with its messages as the chats' own view state, so that one renderer draws both.
 
+/// A session of a card in the chat on screen.
+struct ChatSessionState: Equatable {
+    var state: AgentChatSession.State
+    var asks: [BlockState] = []
+}
+
+/// The session cards of the chat on screen.
+struct SessionCards: Equatable {
+    /// The last message with a card of each session: that one carries its asks.
+    var latest: [AgentRef: String] = [:]
+    var deleted: Set<AgentRef> = []
+
+    init() {}
+    init(_ messages: [MessageState]) {
+        for message in messages {
+            for case .task(let task) in message.blocks {
+                guard let session = task.session else { continue }
+                let ref = AgentRef(computer: session.computer, agent: session.agent)
+                latest[ref] = message.id
+                if session.action == "deleted" { deleted.insert(ref) }
+            }
+        }
+    }
+}
+
 struct AgentsViewState: Equatable {
     var phase = AgentsState.Phase.hidden
     var computers: [AgentComputer] = []
     /// Newest first.
     var sessions: [AgentRow] = []
+    var subagents: [AgentSubRow] = []
     var chatMarks: [String: AgentRow.Mark] = [:]
+    var chatSessions: [AgentRef: ChatSessionState] = [:]
     var start: AgentStart? = nil
     /// Why the new session was not started, in words.
     var startProblem: String? = nil
@@ -22,18 +49,6 @@ struct AgentsViewState: Equatable {
     func computer(_ id: String) -> AgentComputer? { computers.first { $0.id == id } }
 
     func row(_ ref: AgentRef) -> AgentRow? { sessions.first { $0.id == ref } }
-
-    /// The session a card of a chat speaks of. The card names the session and not its computer, and
-    /// ids are unique only on one computer: one that the chat started comes first, and two that fit
-    /// equally well are not guessed between.
-    func session(ofCard id: String, chat: String?) -> AgentRef? {
-        let named = sessions.filter { $0.id.agent == id }
-        if let chat {
-            let own = named.filter { $0.chatID == chat }
-            if own.count == 1 { return own[0].id }
-        }
-        return named.count == 1 ? named[0].id : nil
-    }
 }
 
 /// What the menus and the sidebar need of a session on screen: it changes seldom, its words often.
@@ -68,6 +83,8 @@ struct SessionState: Equatable {
     var queued: [AgentQueued] = []
     var plan: [AgentPlanItem] = []
     var contextUsed: Double? = nil
+    var tokens: AgentTokens? = nil
+    var background: AgentBackground? = nil
     var permissions: AgentPermissions? = nil
     var models: [ModelState] = []
     var modelID: String? = nil
@@ -198,10 +215,17 @@ enum AgentSidebar {
     }
 
     /// The sessions the open "Computers" section shows, top to bottom.
-    static func tree(_ computers: [AgentComputer], _ all: [AgentRow], closed: Set<String>) -> [AgentRef] {
+    static func tree(_ computers: [AgentComputer], _ all: [AgentRow], closed: Set<String>,
+                     opened: Set<AgentRef>) -> [AgentRef] {
         computers.flatMap { computer -> [AgentRef] in
             guard !closed.contains(computer.id) else { return [] }
-            return computer.folders.flatMap { sessions(all, computer: computer.id, folder: $0.id).map(\.id) }
+            return computer.folders.flatMap { folder -> [AgentRef] in
+                // Sub-agents are not stepped over: the list's selection is their session.
+                AgentNesting.folder(folder.id, computer: computer.id, rows: all, subagents: [], showSubagents: false)
+                    .flatMap { node in
+                        [node.id] + AgentNesting.visible(node, all: opened.contains(node.id), current: nil).map(\.id)
+                    }
+            }
         }
     }
 

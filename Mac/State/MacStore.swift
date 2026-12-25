@@ -65,6 +65,8 @@ struct MacActions {
 
     var openLink: (URL) -> Void = { _ in }
     var openSystemNotifications: () -> Void = {}
+    /// One notification now, to see that they arrive.
+    var testNotification: () -> Void = {}
 
     var readLoginItem: () -> Void = {}
     var setStartAtLogin: (Bool) -> Void = { _ in }
@@ -108,8 +110,10 @@ final class MacStore {
         didSet {
             summarize()
             openNewArtifact()
+            watchSessionCards()
         }
     }
+    var sessionCards = SessionCards()
     var composer = ComposerState()
     @ObservationIgnored var chatActions = ChatActions()
     /// A helper's transcript read over the chat, and the chat whose background work is listed.
@@ -175,6 +179,7 @@ final class MacStore {
     var page: AppPage? = nil {
         didSet { if page != oldValue, page != nil { pageOpened() } }
     }
+    @ObservationIgnored var pendingLink: URL?
     /// What the pages work with; another one for each sign-in.
     var pages: PageContext? {
         didSet {
@@ -182,7 +187,11 @@ final class MacStore {
             page = nil
             resourceView.forget()
             computerAgentsForm = nil
-            MainActor.assumeIsolated { code.reset() }
+            MainActor.assumeIsolated {
+                code.reset()
+                // After what a sign-in sets up: a link that came before it.
+                if let url = pendingLink, pages != nil { Task { @MainActor in openLink(url) } }
+            }
         }
     }
     /// What is open and typed on the Resources pages.
@@ -228,6 +237,12 @@ final class MacStore {
         didSet { if persists, computersOpen != oldValue { AppDefaults.current.set(computersOpen, forKey: "computersOpen") } }
     }
     var closedComputers: Set<String> = []
+    /// Sessions whose nested rows are all shown.
+    var openSessionChildren: Set<AgentRef> = []
+    /// Sub-agents are listed under their sessions unless the user hides them.
+    var showSubagents = true {
+        didSet { if persists, showSubagents != oldValue { AppDefaults.current.set(!showSubagents, forKey: "hideSubagents") } }
+    }
     var renamingSession: SessionRename? = nil
     var confirmingSessionDelete: AgentRef? = nil
     /// The first message of the new-session sheet.
@@ -345,6 +360,7 @@ final class MacStore {
         }
         let last = AppDefaults.current.string(forKey: "selectedChat")
         computersOpen = AppDefaults.current.bool(forKey: "computersOpen")
+        showSubagents = !AppDefaults.current.bool(forKey: "hideSubagents")
         persists = true
         // A chat that was still being made when the app quit is not there.
         guard let last, !last.hasPrefix("new-") else { return }

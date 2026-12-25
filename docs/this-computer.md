@@ -26,6 +26,10 @@ chat.computer = computer                        // who is signed in, and the fee
   from the server's enroll.json so that galopin asks nothing; the browser is opened only on the
   server's identity provider. No coding agents until they are switched on, and no browser use. A sign-in cancelled, or an app
   quit, just as it finishes leaves no pairing: the credentials saved are set aside.
+- Before galopin is started, the sign-in provider's userinfo is asked with the new access token
+  (`SignedInAccount.swift`): an email that differs from the account's sets the credentials aside, and
+  a switch is undone. The credentials hold no identity, so where either address is unknown this
+  says nothing and the server's listing decides, as before.
 - The computer is found on the server by its machine id, which is never logged or shown.
 - A new pairing counts once the server lists its computer for the account signed in to the app (the
   browser may be signed in as someone else). Until then no folder is added or given write access,
@@ -51,6 +55,11 @@ chat.computer = computer                        // who is signed in, and the fee
   are set aside, and connecting pairs anew. The shared folders (with their write access) and
   connectors stay for the same account; shared folders stay off in chats until the user turns them
   on.
+- Connecting with shared folders already there (after a removal) holds `files.json` in
+  `before-switch/` until the server lists the new pairing for this account and it is online, so
+  another account signed in in the browser never sees them; a connection that fails, is cancelled
+  or is given up gets them back. `mcp.json` stays: galopin starts its connectors only when a chat
+  opens one.
 - The first folder added turns shared folders on in chats (`PATCH /connectors`, a recent sign-in).
   After the user used that switch, adding folders leaves it alone. Only a refusal of the server ends
   the attempt; offline or a server error, it is made again at the next look. When it needs a recent

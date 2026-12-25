@@ -21,6 +21,8 @@ public struct ComputerEnvironment: Sendable {
     public var supervision = GalopinSupervisor.Timing()
     /// Blocks: asks the server who it is.
     public var findServer: @Sendable (String) -> Pairing.Server? = { ServerProbe.find($0) }
+    /// Blocks: who the credentials in that file are signed in as; nil when it can't be told.
+    var signedInEmail: @Sendable (String) -> String? = { SignedInAccount.email(credentialsFile: $0) }
     /// Blocks: the processes of this computer.
     public var processes: @Sendable () -> [ProcessScan.Row] = { ComputerEnvironment.ps() }
     /// How long a sign-in to a connector is waited for.

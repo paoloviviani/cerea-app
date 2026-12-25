@@ -27,8 +27,12 @@ public struct AgentComputer: Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
     public var status: Status
-    /// A cloud environment. It is started and stopped in the web interface.
+    /// A cloud environment.
     public var cloud = false
+    /// How galopin is kept running there, when it says.
+    public var runMode: String?
+    /// Set when only its sign-in ran out: the command that renews it, run on that computer.
+    public var signInCommand: String?
     public var folders: [AgentFolder] = []
     /// Its folders or sessions could not be read; what is shown is the last heard.
     public var failed = false
@@ -115,6 +119,8 @@ public struct AgentRow: Identifiable, Equatable, Sendable {
     public var mark: Mark = .none
     /// The chat that started it: that chat's row carries the mark, and this has no row of its own.
     public var chatID: String? = nil
+    /// The session that started it, when one did.
+    public var startedBy: AgentRef? = nil
     public init(id: AgentRef, title: String, computer: String, folder: String, folderID: String,
                 updated: Date? = nil, mark: Mark = .none, chatID: String? = nil) {
         self.id = id; self.title = title; self.computer = computer; self.folder = folder
@@ -178,6 +184,24 @@ public struct AgentCommandConfirm: Identifiable, Equatable, Sendable {
     public var mayBeShortened: Bool { shell.count >= 10 || shell.contains { $0.utf8.count >= 200 } }
 }
 
+/// The engine's own count of what the session holds, by kind.
+public struct AgentTokens: Equatable, Sendable {
+    public var input: Int?
+    public var output: Int?
+    public var cacheRead: Int?
+    public var reasoning: Int?
+    public init(input: Int? = nil, output: Int? = nil, cacheRead: Int? = nil, reasoning: Int? = nil) {
+        self.input = input; self.output = output; self.cacheRead = cacheRead; self.reasoning = reasoning
+    }
+}
+
+/// Sub-agents still at work after the session's own turn ended.
+public struct AgentBackground: Equatable, Sendable {
+    public var running: Int
+    public var waiting: Int
+    public init(running: Int, waiting: Int = 0) { self.running = running; self.waiting = waiting }
+}
+
 /// A session on screen: in the window, or beside a chat.
 public struct AgentSession: Equatable, Sendable {
     public enum Turn: Equatable, Sendable {
@@ -225,6 +249,9 @@ public struct AgentSession: Equatable, Sendable {
     public var startedBy: AgentStarter? = nil
     public var usedTokens: Int? = nil
     public var maxTokens: Int? = nil
+    public var tokens: AgentTokens? = nil
+    /// Nil while the turn runs or nothing works on.
+    public var background: AgentBackground? = nil
     /// Nil until asked for.
     public var commands: [AgentSlash]? = nil
     public var attachments: [LiveAttachment] = []
@@ -298,7 +325,12 @@ public struct AgentStart: Equatable, Sendable {
     public var model: String?
     public var modes: [AgentChoice] = []
     public var mode: String?
+    /// Starts as the user's "Begin in"; Ask until that is read.
     public var permissions = AgentPermissions.ask
+    /// What the session is called; empty takes the first line of the first message.
+    public var title = ""
+    /// The user's default model is not offered here: the computer's own is taken.
+    public var defaultModelMissing = false
     public var loading = false
     public var starting = false
     public var problem: LiveProblem?
@@ -328,6 +360,19 @@ public struct AgentsNotice: Equatable, Sendable {
     public init(id: Int, what: What, problem: AgentsProblem) { self.id = id; self.what = what; self.problem = problem }
 }
 
+/// A session a chat started, as that chat's card shows it.
+public struct AgentChatSession: Equatable, Sendable {
+    public enum State: Equatable, Sendable {
+        case checking, offline, missing, needsYou, working, failed, idle
+        /// The server wants a recent sign-in before it says anything.
+        case signInAgain
+    }
+    public var state: State
+    /// Its approvals and questions, its sub-agents' too.
+    public var asks: [LiveAsk] = []
+    public init(state: State, asks: [LiveAsk] = []) { self.state = state; self.asks = asks }
+}
+
 public struct AgentsState: Equatable, Sendable {
     public enum Phase: Equatable, Sendable {
         /// The server or this user has no coding agents, or no computer: nothing is shown of them.
@@ -342,8 +387,11 @@ public struct AgentsState: Equatable, Sendable {
     public var computers: [AgentComputer] = []
     /// Newest first.
     public var sessions: [AgentRow] = []
+    public var subagents: [AgentSubRow] = []
     /// What each chat's own sessions are doing.
     public var chatMarks: [String: AgentRow.Mark] = [:]
+    /// The sessions of the cards on screen (`watch`).
+    public var chatSessions: [AgentRef: AgentChatSession] = [:]
     /// The session in the window; nil: a chat is there.
     public var open: AgentSession? = nil
     /// The session followed beside a chat.
@@ -363,6 +411,9 @@ public enum AgentPlace: Equatable, Sendable { case window, beside }
 @MainActor
 public protocol AgentsActions: AnyObject {
     func reload()
+    /// The sessions whose cards the chat on screen shows: their state and asks are kept, and `answer`
+    /// takes their asks without the session being followed.
+    func watch(_ refs: Set<AgentRef>)
     /// Nil closes the one in that place. A session is followed in one place at a time.
     func open(_ ref: AgentRef?, in place: AgentPlace)
     /// False when it was not taken: the draft stays. `/name …` runs a slash command of the engine.
@@ -386,6 +437,8 @@ public protocol AgentsActions: AnyObject {
     func compact(_ ref: AgentRef)
     /// Back to just before the user's message; nil takes the last undo back.
     func undo(_ message: String?, of ref: AgentRef)
+    /// Back to just before the user's message, which is then sent again.
+    func tryAgain(_ message: String, text: String, of ref: AgentRef)
     func loadCommands(_ ref: AgentRef)
     func setModel(_ id: String, of ref: AgentRef)
     func setEffort(_ effort: String?, of ref: AgentRef)

@@ -273,6 +273,21 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
             UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
     }
 
+    /// Asks for the permission first where that has not been done.
+    func test() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let sound = notificationSettings.sound, title = L("Cerea"), body = L("Notifications are working.")
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            if sound { content.sound = .default }
+            UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: "test", content: content, trigger: nil))
+        }
+    }
+
     /// What was said about the account that is left goes from the screen.
     func forgetNotifications() {
         guard Bundle.main.bundleIdentifier != nil else { return }

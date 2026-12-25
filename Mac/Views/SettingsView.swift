@@ -6,6 +6,7 @@ struct MacSettingsView: View {
     @AppStorage("appearance", store: AppDefaults.current) private var appearance = "system"
     @AppStorage("textSize", store: AppDefaults.current) private var textSize = TextSize.normal.rawValue
     @AppStorage("menuBarIcon", store: AppDefaults.current) private var menuBarIcon = true
+    @AppStorage("chatBackground", store: AppDefaults.current) private var background = ChatBackdrop.Choice.none.rawValue
 
     var body: some View {
         TabView(selection: $store.settingsTab) {
@@ -101,6 +102,11 @@ struct MacSettingsView: View {
                 Picker(L("Text size"), selection: $textSize) {
                     ForEach(TextSize.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
+                Picker(L("Background"), selection: $background) {
+                    Text(L("None")).tag(ChatBackdrop.Choice.none.rawValue)
+                    Text(L("Glow")).tag(ChatBackdrop.Choice.glow.rawValue)
+                    Text(L("Bold")).tag(ChatBackdrop.Choice.bold.rawValue)
+                }
                 Toggle(L("Show Cerea in the menu bar"), isOn: $menuBarIcon)
             } footer: {
                 Text(L("Contrast and motion follow System Settings, under Accessibility."))
@@ -136,8 +142,10 @@ struct MacSettingsView: View {
             }
             Section {
                 Toggle(L("Play a sound"), isOn: $store.notifications.sound)
+                Button(L("Send a Test Notification")) { store.actions.testNotification() }
+                    .disabled(store.notifications.blocked)
             }
-            if let context = store.pages { BrowserNotificationSections(context: context) }
+            if let context = store.pages { BrowserNotificationSections(store: store, context: context) }
         }
         .formStyle(.grouped)
         .frame(height: 560)

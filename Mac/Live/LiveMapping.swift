@@ -118,6 +118,7 @@ struct LiveMapping {
         case .markdown(let text): return .markdown(text)
         case .reasoning(let text, let running): return .reasoning(ReasoningState(text: text, running: running))
         case .tool(let tool): return .tool(self.tool(tool))
+        case .shown(let file): return .shown(file)
         case .images(let images):
             return .images(images.map { file in
                 files[file.id] = file
@@ -149,6 +150,7 @@ struct LiveMapping {
             out.result = task.result
             out.followUp = task.followUp
             out.automatic = task.automatic
+            out.session = task.session
             return .task(out)
         case .memory(let memory): return .memory(memory)
         case .artifact(let artifact): return .artifact(self.artifact(artifact))
@@ -214,7 +216,7 @@ struct LiveMapping {
     /// The card of an ask that is shown outside its chat.
     mutating func card(_ ask: LiveAsk) -> BlockState { self.ask(ask) }
 
-    private func ask(_ ask: LiveAsk) -> BlockState {
+    func ask(_ ask: LiveAsk) -> BlockState {
         let status: AskStatus = switch ask.status {
         case .open: .open
         case .sending: .sending

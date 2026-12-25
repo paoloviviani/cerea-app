@@ -42,16 +42,14 @@ struct ComposerView: View {
                 }
             }
             field
-            if place == nil {
-                if let problem = dictation.problem {
-                    Text(problem).textFont(11).foregroundStyle(Color.warn)
-                        .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
-                }
-                if dictation.busy { DictationBar(dictation: dictation) }
-                else if store.sampleDictating {
-                    DictationRow(levels: (0..<40).map { 0.15 + Double(($0 * 7) % 11) / 14 }, seconds: 12, cancel: {}, done: {})
-                } else { chatControls }
-            } else if let session {
+            if let problem = dictation.problem {
+                Text(problem).textFont(11).foregroundStyle(Color.warn)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+            }
+            if dictation.busy { DictationBar(dictation: dictation) }
+            else if store.sampleDictating {
+                DictationRow(levels: (0..<40).map { 0.15 + Double(($0 * 7) % 11) / 14 }, seconds: 12, cancel: {}, done: {})
+            } else if place == nil { chatControls } else if let session {
                 // The narrow panel has less room for names.
                 ViewThatFits(in: .horizontal) {
                     sessionControls(session, compact: false)
@@ -136,22 +134,33 @@ struct ComposerView: View {
             if state.choices.knowledgeOffered || !state.choices.knowledge.isEmpty { KnowledgeButton(store: store) }
             if !state.connectors.isEmpty { connectorMenu }
             Spacer(minLength: 8)
-            if state.choices.canTranscribe, store.chatActions.transcribe != nil {
-                IconButton(symbol: "mic", label: L("Start dictation"), size: 14) { dictate() }
-            }
+            micButton
             sendButton(stop: state.streaming, enabled: state.streaming || store.canSend)
+        }
+    }
+
+    /// Where the server writes recordings down: the same for a chat and a session.
+    @ViewBuilder private var micButton: some View {
+        if state.choices.canTranscribe, store.chatActions.transcribe != nil {
+            IconButton(symbol: "mic", label: L("Start dictation"), size: 14) { dictate() }
         }
     }
 
     private func dictate() {
         guard let transcribe = store.chatActions.transcribe else { return }
-        let key = key
+        let key = key, place = place
         dictation.start { file, type in
             guard let words = await transcribe(file, type, key), !words.isEmpty, !Task.isCancelled else { return }
             // Into the text it was spoken for, at the caret when that is still on screen. A new chat
             // may have got its id meanwhile.
             let chat = key.flatMap { was in store.renamedChats.first { $0.value == was }?.key } ?? key
-            let caret = store.selection == chat ? store.composerCaret : Int.max
+            // The caret is the window's box: the one beside a chat keeps none.
+            let shown = switch place {
+            case nil: store.selection == chat
+            case .window?: store.agentSession?.draftKey == chat
+            case .beside?: false
+            }
+            let caret = shown ? store.composerCaret : Int.max
             store.drafts[chat] = DictationText.insert(words, into: store.drafts[chat], at: caret).text
         }
     }
@@ -171,6 +180,7 @@ struct ComposerView: View {
             if let permissions = session.permissions { permissionsButton(permissions, ref: ref, compact: compact) }
             Spacer(minLength: 8)
             if let used = session.contextUsed { ContextButton(store: store, session: session, used: used) }
+            micButton
             if session.busy {
                 Button { store.agentsActions?.stop(ref) } label: {
                     Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold))

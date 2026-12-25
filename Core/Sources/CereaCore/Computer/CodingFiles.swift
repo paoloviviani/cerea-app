@@ -107,6 +107,19 @@ enum PairingBackup {
         try FileManager.default.removeItem(atPath: file)
     }
 
+    /// The same for a connection made anew, which has no copy of the pairing yet.
+    static func holdSharesForPairing(_ directory: String) throws {
+        guard FileManager.default.fileExists(atPath: directory + "/" + shares) else { return }
+        try StableCopy.ensurePrivateDirectory(folder(directory))
+        try holdShares(directory)
+    }
+
+    /// Puts them back and keeps no copy, which could later be put over newer ones.
+    static func releaseShares(_ directory: String) throws {
+        try returnShares(directory)
+        try? FileManager.default.removeItem(atPath: folder(directory) + "/" + shares)
+    }
+
     /// Puts them back, if they are held.
     static func returnShares(_ directory: String) throws {
         try restore(shares, in: directory)

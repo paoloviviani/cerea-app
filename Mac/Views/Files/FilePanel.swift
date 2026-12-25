@@ -34,6 +34,8 @@ struct FilePanel: View {
                 }
             case .attached(let file):
                 FilePane(store: store, attached: file).id("attached/" + file.id)
+            case .shown(let file, let ref, let workspace):
+                ShownFilePane(store: store, file: file, ref: ref, workspace: workspace).id("shown/" + file.callID)
             case .list:
                 ChatItemsList(store: store)
             }
@@ -89,6 +91,7 @@ struct FilePanel: View {
         case .loose(let card): return card.title
         case .file(let name, _): return (name as NSString).lastPathComponent
         case .attached(let file): return file.name
+        case .shown(let file, _, _): return file.name
         case .list: return L("In This Chat")
         }
     }
@@ -103,6 +106,7 @@ struct FilePanel: View {
         case .loose(let card): return ArtifactKind.normalize(card.kind).label
         case .file(let name, _): return ofFile(name)
         case .attached(let file): return ofFile(file.name)
+        case .shown(let file, _, _): return ofFile(file.fileName)
         case .list: return nil
         }
     }

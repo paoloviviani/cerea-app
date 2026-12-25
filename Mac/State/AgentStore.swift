@@ -25,7 +25,8 @@ extension MacStore {
     var sidebarOrder: [SidebarKey] {
         AgentSidebar.order(
             projects: sidebar.projects.map(\.id), open: openProjects, chats: sidebar.chats, sessions: knownSessions,
-            tree: computersOpen ? AgentSidebar.tree(agents.computers, knownSessions, closed: closedComputers) : [],
+            tree: computersOpen ? AgentSidebar.tree(agents.computers, knownSessions, closed: closedComputers,
+                                                    opened: openSessionChildren) : [],
             found: search.isEmpty ? nil : (found, foundSessions))
     }
 
@@ -98,6 +99,13 @@ extension MacStore {
         var text: String?
         agentsDo { text = $0.cancelCommand(command.id, of: ref) }
         if let text { drafts.giveBack(text, to: ref.draftKey) }
+    }
+
+    /// The engine keeps the state and asks of the sessions whose cards the chat shows.
+    func watchSessionCards() {
+        let cards = SessionCards(transcript.messages)
+        if cards != sessionCards { sessionCards = cards }
+        agentsDo { $0.watch(Set(cards.latest.keys)) }
     }
 
     func startSession(computer: String? = nil, folder: String? = nil) {

@@ -350,6 +350,11 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
         followScreen()
         let at = place(event)
         let screen = connection.screen
+        if event.modifierFlags.contains(.command), let link = screen.link(line: at.line, column: at.column) {
+            anchor = nil
+            ask(link)
+            return
+        }
         func made(_ from: Int, _ to: Int) -> TerminalSelection {
             TerminalSelection(from: TerminalSelection.Place(line: at.line, column: from),
                               to: TerminalSelection.Place(line: at.line, column: to), on: screen)
@@ -372,6 +377,21 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
         }
         anchor = made(at.column, at.column)
         needsDisplay = true
+    }
+
+    /// The whole address is shown before anything opens: a program chose what the terminal says.
+    private func ask(_ link: URL) {
+        let alert = NSAlert()
+        alert.messageText = L("Open this address in your browser?")
+        alert.informativeText = link.absoluteString
+        alert.addButton(withTitle: L("Open"))
+        alert.addButton(withTitle: L("Cancel"))
+        alert.addButton(withTitle: L("Copy"))
+        guard let window else { return }
+        alert.beginSheetModal(for: window) { answer in
+            if answer == .alertFirstButtonReturn { NSWorkspace.shared.open(link) }
+            else if answer == .alertThirdButtonReturn { copyToPasteboard(link.absoluteString) }
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {

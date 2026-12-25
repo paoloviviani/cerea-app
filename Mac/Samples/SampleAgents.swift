@@ -57,8 +57,24 @@ enum SampleAgents {
         out.phase = .ready
         out.computers = computers
         out.sessions = rows
+        out.subagents = [
+            AgentSubRow(id: sub, title: "Find where the total is computed", folderID: "w-app", parent: working),
+            AgentSubRow(id: AgentRef(computer: laptop, agent: "s-sub2"), title: "Write tests for expired codes",
+                        folderID: "w-app", parent: working, mark: .working),
+            AgentSubRow(id: AgentRef(computer: laptop, agent: "s-sub3"), title: "Check the server's list",
+                        folderID: "w-app", parent: working),
+        ]
         out.chatMarks = ["delegated": .working]
         return out
+    }
+
+    static var waitingCard: ChatSessionState {
+        ChatSessionState(state: .needsYou, asks: [.approval(ApprovalState(
+            id: "s-delegated/a1", title: "Run a command", askedBy: "bash", notes: [], facts: [], risks: [],
+            message: nil, arguments: "npm test -- upload", url: nil, picture: nil,
+            actions: [ActionState(id: "0", label: "Allow Once", help: nil, role: .primary),
+                      ActionState(id: "1", label: "Deny", help: nil, role: .deny)],
+            expires: nil, status: .open))])
     }
 
     static let models = [
@@ -122,6 +138,8 @@ enum SampleAgents {
                                         steps: [ToolCallState(id: "s1", name: "grep", state: .done, summary: "total(")],
                                         report: "Three places: the cart, the checkout and the receipt email.")),
                 tool("t2", "edit", "src/checkout.ts"),
+                .shown(PresentedFile(callID: "sh1", path: "docs/totals.md", kind: "markdown", title: "Where totals are shown",
+                                     note: "The three places, with what each one rounds.", size: 1840, revision: "1")),
                 tool("t3", "bash", "npm test", .running),
             ], streaming: true))
         case approval:

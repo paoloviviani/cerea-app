@@ -11,10 +11,10 @@ struct TaskView: View {
 
     init(task: TaskCardState) { self.task = task }
 
-    /// The session this card speaks of, when it is one and is known.
+    /// Inside a session: the session this card speaks of, when it is one and is known. A chat's
+    /// cards are `AgentSessionCard`.
     private var session: AgentRef? {
-        guard let store, !store.agents.hidden else { return nil }
-        guard let agent else { return store.agents.session(ofCard: task.id, chat: store.selection) }
+        guard let store, !store.agents.hidden, let agent else { return nil }
         let ref = AgentRef(computer: agent.ref.computer, agent: task.id)
         return store.agents.row(ref) == nil ? nil : ref
     }
@@ -108,18 +108,9 @@ struct TaskView: View {
     }
 
     @ViewBuilder private func sessionButtons(_ session: AgentRef, _ store: MacStore) -> some View {
-        Flow(spacing: 8) {
-            if let agent {
-                Button(L("Open Session")) { store.agentsActions?.open(session, in: agent.place) }
-                    .buttonStyle(AppButtonStyle())
-            } else {
-                if store.besideHead?.ref == session, store.panel == nil {
-                    Button(L("Close Panel")) { store.closeBeside() }.buttonStyle(AppButtonStyle())
-                } else {
-                    Button(L("Follow Here")) { store.follow(session) }.buttonStyle(AppButtonStyle())
-                }
-                Button(L("Open in Agents")) { store.openSession(session) }.buttonStyle(AppButtonStyle())
-            }
+        if let agent {
+            Button(L("Open Session")) { store.agentsActions?.open(session, in: agent.place) }
+                .buttonStyle(AppButtonStyle())
         }
     }
 }

@@ -6,6 +6,7 @@ struct NewSessionSheet: View {
     @Bindable var store: MacStore
     @State private var height: CGFloat = 20
     @State private var served = 0
+    @State private var addingFolder = false
     @Environment(\.textScale) private var scale
 
     var body: some View {
@@ -44,10 +45,23 @@ struct NewSessionSheet: View {
                     }
                 }
                 row(L("Folder")) {
-                    Picker(L("Folder"), selection: Binding(get: { start.folder ?? "" },
-                                                           set: { id in choose { $0.folder = id } })) {
-                        if start.folder == nil { Text(L("Choose a folder")).tag("") }
-                        ForEach(folders) { folder in Text(verbatim: folder.name + "  " + folder.path).tag(folder.id) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Picker(L("Folder"), selection: Binding(get: { start.folder ?? "" },
+                                                               set: { id in choose { $0.folder = id } })) {
+                            if !folders.contains(where: { $0.id == start.folder }) {
+                                Text(L("Choose a folder")).tag(start.folder ?? "")
+                            }
+                            ForEach(folders) { folder in Text(verbatim: folder.name + "  " + folder.path).tag(folder.id) }
+                        }
+                        if folders.isEmpty && !start.loading {
+                            Text(L("No folders on this computer yet. Add one to start a session."))
+                                .textFont(11).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if (store.pages?.revision ?? 0) >= 2, let computer = start.computer {
+                            Button(L("Add a Folder…")) { addingFolder = true }
+                                .buttonStyle(.link).textFont(11)
+                                .disabled(store.agents.computer(computer)?.status != .online || start.starting)
+                        }
                     }
                 }
                 if start.engines.count > 1 {
@@ -62,8 +76,20 @@ struct NewSessionSheet: View {
                 }
                 if !start.models.isEmpty {
                     row(L("Model")) {
-                        choices(L("Model"), start.models, start.model) { id in choose { $0.model = id } }
+                        VStack(alignment: .leading, spacing: 4) {
+                            choices(L("Model"), start.models, start.model) { id in choose { $0.model = id } }
+                            if start.defaultModelMissing {
+                                Text(L("Your default model is not available on this computer; it uses its own default."))
+                                    .textFont(11).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                     }
+                }
+                row(L("Title")) {
+                    TextField(L("Title (optional)"), text: Binding(get: { start.title },
+                                                                  set: { value in choose { $0.title = value } }))
+                        .textFieldStyle(.roundedBorder).textFont(13)
+                        .onSubmit { begin() }
                 }
                 row(L("Permissions")) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -99,6 +125,15 @@ struct NewSessionSheet: View {
         }
         .padding(20)
         .frame(width: (520 * min(scale, 1.3)).rounded())
+        .sheet(isPresented: $addingFolder) {
+            if let computer = start.computer {
+                AddFolderSheet(store: store, computer: computer, onAdded: { id in
+                    addingFolder = false
+                    choose { $0.folder = id }
+                }, onCancel: { addingFolder = false })
+                .environment(store)
+            }
+        }
     }
 
     private var message: some View {

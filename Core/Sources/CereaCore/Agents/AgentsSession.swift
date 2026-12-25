@@ -360,6 +360,17 @@ extension AgentsSpace {
         }
         out.usedTokens = view.fold.usage?.used.flatMap { Int(exactly: $0.rounded()) }
         out.maxTokens = view.fold.usage?.max.flatMap { Int(exactly: $0.rounded()) }
+        if let usage = view.fold.usage {
+            func count(_ value: Double?) -> Int? { value.flatMap { Int(exactly: $0.rounded()) } }
+            let tokens = AgentTokens(input: count(usage.input), output: count(usage.output),
+                                     cacheRead: count(usage.cacheRead), reasoning: count(usage.reasoning))
+            if tokens != AgentTokens() { out.tokens = tokens }
+        }
+        if out.turn == .idle {
+            let listed = view.subagents.filter { $0.status == "running" }.count
+            let running = max(record?.subagents?.running ?? 0, listed)
+            if running > 0 { out.background = AgentBackground(running: running, waiting: record?.subagents?.waiting ?? 0) }
+        }
         out.commands = view.commands.map { $0.map { AgentSlash(name: $0.name, detail: $0.description ?? "") } }
         out.attachments = view.attachments.map(\.shown)
         out.commandToConfirm = view.pending.first { $0.confirm != nil }.map { pending in
@@ -403,7 +414,7 @@ extension AgentsSpace {
 
     /// What is on the card and not in the chats' own: the ids of its actions, and what "always"
     /// would let through, whole.
-    private static func finish(_ card: inout LiveAsk, _ ask: AgentAsk) {
+    static func finish(_ card: inout LiveAsk, _ ask: AgentAsk) {
         for i in card.actions.indices where ask.card.actions.indices.contains(i) {
             card.actions[i].id = actionID(ask.card, i)
         }
@@ -477,6 +488,12 @@ extension AgentsSpace {
 
         let byID = Dictionary((asks[view.ref.computer] ?? []).map { (Self.askID($0), $0) }, uniquingKeysWith: { a, _ in a })
         var placed: Set<String> = []
+        var shown: [String: PresentedFile] = [:]
+        for wire in view.fold.messages {
+            for update in wire.message.updates {
+                if let file = PresentedFile.of(update) { shown[file.callID] = file }
+            }
+        }
         let subagents = Dictionary(view.subagents.compactMap { s in s.toolCallId.map { ($0, s) } },
                                    uniquingKeysWith: { a, _ in a })
         for i in out.indices {
@@ -486,7 +503,9 @@ extension AgentsSpace {
                 case .ask(var card):
                     if let ask = byID[card.id] { Self.finish(&card, ask); out[i].blocks[j] = .ask(card) }
                 case .tool(let tool):
-                    if let sub = subagents[tool.id] {
+                    if let file = shown[tool.id] {
+                        out[i].blocks[j] = .shown(file)
+                    } else if let sub = subagents[tool.id] {
                         placed.insert(sub.id)
                         out[i].blocks[j] = .subAgent(Self.block(sub, title: tool.summary))
                     }

@@ -179,11 +179,19 @@ extension ComputerEngine {
         }
         retire()
         await stopped()
+        var elsewhere = false
+        if case .ok = result, mine == epoch, asked == cancels {
+            elsewhere = await signedInElsewhere(directory + "/credentials.json")
+        }
         // Cancelled or signed out just as it finished counts as cancelled: nothing changes.
         let kept = mine == epoch && asked == cancels
         let saved = Pairing.check(credentialsFile: directory + "/credentials.json", server: server) == .ok
         var failure: String?
         if case .failed(let why) = result { failure = log.redact(why) } else if !saved { failure = "The connection was not saved." }
+        if failure == nil, elsewhere {
+            failure = "The browser is signed in as another account than this app. The connection is as it was before."
+            choices.accounts[account]?.askBrowser = true
+        }
         guard kept, failure == nil else {
             let back = restorePairing(account)
             guard mine == epoch else { return }
