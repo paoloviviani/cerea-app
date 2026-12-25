@@ -43,20 +43,30 @@ public struct ChatItems: Equatable, Sendable {
     private var made: [String: String] = [:]
     /// False while earlier messages of the branch are not loaded: versions may then be missing.
     public var whole = true
-    /// Identifiers that other branches of the chat hold too. The server counts an artifact's
-    /// versions over all branches, so its numbers are not these.
+    /// Identifiers that other branches of the chat hold too.
     public var elsewhere: Set<String> = []
+    /// The server counts an artifact's versions on the branch it is asked about. An older one counts
+    /// them over all branches, so for what other branches hold its numbers are not these.
+    public var countsByBranch = false
     public init() {}
 
     /// Whether the server can be asked for a version of this artifact by its number.
-    public func numbersMatch(_ identifier: String) -> Bool { whole && !elsewhere.contains(identifier) }
+    public func numbersMatch(_ identifier: String) -> Bool {
+        whole && (countsByBranch || !elsewhere.contains(identifier))
+    }
 
     /// The artifacts the messages off `path` write or hold edits of.
     public static func identifiers(in messages: some Sequence<Message>, outside path: Set<String>) -> Set<String> {
         var found: Set<String> = []
-        for message in messages where message.role.known == .assistant && !path.contains(message.id) {
-            for part in message.parts where part.type.known == .artifact { found.insert(part.identifier ?? part.id) }
-            for edit in message.artifactEdits { found.insert(edit.identifier) }
+        for message in messages where message.role.known == .assistant {
+            let off = !path.contains(message.id)
+            if off {
+                for part in message.parts where part.type.known == .artifact { found.insert(part.identifier ?? part.id) }
+            }
+            // An edit of another branch can be kept on an answer the two share.
+            for edit in message.artifactEdits where off || edit.branchId.map({ !path.contains($0) }) == true {
+                found.insert(edit.identifier)
+            }
         }
         return found
     }

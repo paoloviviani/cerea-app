@@ -98,6 +98,8 @@ public struct ArtifactHandEdit: Decodable, Hashable, Sendable, Identifiable {
     public var content: String
     public var beforeAssistant: Bool?
     public var at: String?
+    /// It counts only on a branch that contains this message.
+    public var branchId: String?
 }
 
 public struct Message: Decodable, Hashable, Sendable, Identifiable {

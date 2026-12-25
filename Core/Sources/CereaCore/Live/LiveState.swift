@@ -113,6 +113,8 @@ public struct LiveTranscript: Equatable, Sendable {
     public var chatID: String? = nil
     /// Artifacts and files of the branch.
     public var items = ChatItems()
+    /// The last message of the branch that the server has.
+    public var leaf: String? = nil
 }
 
 public struct LiveMessage: Identifiable, Equatable, Sendable {

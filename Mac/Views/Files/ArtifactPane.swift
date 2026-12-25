@@ -128,7 +128,8 @@ struct ArtifactPane: View {
     private func shareLink() {
         guard let chat = store.transcript.chat else { return }
         let target = ShareTarget(.artifact(conversation: chat, identifier: artifact.identifier,
-                                           version: version.number, latest: count), title: version.title)
+                                           version: version.number, latest: count, message: version.countedFrom,
+                                           latestMessage: artifact.latest.countedFrom), title: version.title)
         store.shareLink(target, subtitle: L("\(version.type.label), version \(version.number)"), excerpt: version.content)
     }
 
@@ -314,7 +315,8 @@ struct ArtifactPane: View {
         }
         #endif
         guard let context = store.pages else { return }
-        let editor = DocumentEditor(context, conversation: chat, identifier: artifact.identifier, version: latest)
+        let editor = DocumentEditor(context, conversation: chat, identifier: artifact.identifier, version: latest,
+                                    leaf: store.transcript.leaf)
         let actions = store.actions
         editor.changed = { actions.reread() }
         store.editor = editor

@@ -16,7 +16,7 @@ extension ChatItems {
 
     /// It could be edited but for another branch of the chat.
     public func heldElsewhere(_ identifier: String) -> Bool {
-        whole && elsewhere.contains(identifier) && editableVersion(identifier) != nil
+        whole && !numbersMatch(identifier) && editableVersion(identifier) != nil
     }
 
     private func editableVersion(_ identifier: String) -> ArtifactVersion? {

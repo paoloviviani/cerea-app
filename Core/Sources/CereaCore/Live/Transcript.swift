@@ -47,6 +47,9 @@ struct TranscriptBuilder {
         var items = ChatItems()
         var out: [LiveMessage] = []
         let shown = path.filter { $0.role.known != .system }
+        // Only those that an edit names: the whole path would change with every message.
+        let named = Set(shown.flatMap { $0.artifactEdits.compactMap(\.branchId) })
+        if !named.isEmpty { items.artifacts.branchPoints = named.intersection(path.map(\.id)) }
         let placed = placeAsks(shown)
         if let cache {
             let answers = answered.map { "\($0.0.id) \($0.1)" }

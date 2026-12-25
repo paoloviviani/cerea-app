@@ -88,6 +88,11 @@ final class Account {
     var thumbnailsAsked: Set<String> = []
     var thumbnailsFailed: [String: Int] = [:]
 
+    /// Whether the server counts an artifact's versions on a branch; nil until it was asked.
+    var countsByBranch: Bool?
+    var askingCountsByBranch = false
+    var countsByBranchFailures = 0
+
     private var feedTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?

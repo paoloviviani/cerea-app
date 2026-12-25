@@ -50,11 +50,13 @@ extension CereaClient {
 
     /// Only what is given changes. `expiryDays`: `.some(nil)` is no expiry.
     public func updateSharedLink(_ id: String, audience: String? = nil, expiryDays: Int?? = nil,
-                                 toLatest: Bool = false, rotate: Bool = false) async throws -> SharedLinkResult {
+                                 toLatest: Bool = false, latestMessage: String? = nil,
+                                 rotate: Bool = false) async throws -> SharedLinkResult {
         var body: [String: JSONValue] = [:]
         if let audience { body["audience"] = .string(audience) }
         if let expiryDays { body["expiryDays"] = expiryDays.map { .int($0) } ?? .null }
         if toLatest { body["toLatest"] = .bool(true) }
+        if toLatest, let latestMessage { body["messageId"] = .string(latestMessage) }
         if rotate { body["rotate"] = .bool(true) }
         return try await decode(Call(method: "PATCH", path: ["shares", id], body: try Self.json(body)))
     }

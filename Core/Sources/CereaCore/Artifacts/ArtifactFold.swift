@@ -16,6 +16,10 @@ public struct ArtifactVersion: Equatable, Sendable {
     /// Counts from 1.
     public var number: Int
     public var messageID: String
+    /// A hand edit that counts only on a branch containing this message.
+    public var branchID: String? = nil
+    /// The message the server counts this version from, to name it when it is shared or exported.
+    public var countedFrom: String { branchID ?? messageID }
     /// Replacements of an update whose old text was not found.
     public var failedPairs = 0
     /// A hand edit, not the assistant's.
@@ -100,6 +104,9 @@ public enum ArtifactText {
 public struct ArtifactFold: Equatable, Sendable {
     /// In the order they were first written.
     public private(set) var artifacts: [Artifact] = []
+    /// The messages of the branch shown that a hand edit counts from (`ArtifactHandEdit.branchId`):
+    /// an edit that counts from any other message is left out.
+    public var branchPoints: Set<String> = []
     public init() {}
 
     public func artifact(_ identifier: String) -> Artifact? { artifacts.first { $0.identifier == identifier } }
@@ -193,12 +200,13 @@ public struct ArtifactFold: Equatable, Sendable {
     /// A hand edit is a new version on the latest one's type and title. One of an artifact that
     /// is not there is ignored; the same edit is applied once.
     mutating func apply(_ edit: ArtifactHandEdit, on messageID: String) {
+        if let from = edit.branchId, !branchPoints.contains(from) { return }
         guard let i = index(edit.identifier), let base = artifacts[i].versions.last else { return }
         let key = messageID + ":edit:" + edit.id
         guard !artifacts[i].versions.contains(where: { $0.editID == key }) else { return }
         artifacts[i].versions.append(ArtifactVersion(
             type: base.type, title: base.title, language: base.language, content: edit.content, change: .edit,
-            number: artifacts[i].versions.count + 1, messageID: messageID, byUser: true,
+            number: artifacts[i].versions.count + 1, messageID: messageID, branchID: edit.branchId, byUser: true,
             beforeAssistant: edit.beforeAssistant == true, editID: key))
     }
 

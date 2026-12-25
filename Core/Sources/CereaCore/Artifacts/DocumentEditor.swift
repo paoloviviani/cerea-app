@@ -50,6 +50,8 @@ public final class DocumentEditor {
     /// when the document moved on from `start`, the version that session began on.
     @ObservationIgnored public private(set) var key = UUID().uuidString.lowercased()
     @ObservationIgnored private var start: Int
+    /// The last message of the branch shown when the session began.
+    @ObservationIgnored private var leaf: String? = nil
     @ObservationIgnored private var context: PageContext?
     @ObservationIgnored private var beating: Task<Void, Never>?
     @ObservationIgnored private var sending: Task<Bool, Never>?
@@ -58,7 +60,9 @@ public final class DocumentEditor {
     /// Called after a version was made: the chat is read again.
     @ObservationIgnored public var changed: () -> Void = {}
 
-    public init(_ context: PageContext, conversation: String, identifier: String, version: ArtifactVersion) {
+    public init(_ context: PageContext, conversation: String, identifier: String, version: ArtifactVersion,
+                leaf: String? = nil) {
+        self.leaf = leaf
         self.context = context; self.conversation = conversation; self.identifier = identifier
         kind = version.type; text = version.content; saved = version.content
         base = version.number; start = version.number; message = version.messageID
@@ -268,7 +272,7 @@ public final class DocumentEditor {
         do {
             let answer = try await client.saveDocument(conversation: conversation, identifier: identifier, key: key,
                                                        message: message, baseVersion: start, content: content,
-                                                       beforeAssistant: beforeAssistant)
+                                                       beforeAssistant: beforeAssistant, leaf: leaf)
             guard !context.closed else { state = before; return false }
             saved = content
             base = answer.version ?? base
