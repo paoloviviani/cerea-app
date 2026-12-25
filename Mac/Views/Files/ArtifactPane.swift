@@ -12,6 +12,7 @@ struct ArtifactPane: View {
     /// What changed since `against`, or since the version before, in place of the version.
     @State private var changes = false
     @State private var against: Int? = nil
+    @State private var page = SealedPageHandle()
     @AppStorage("codeWrap", store: AppDefaults.current) private var wrap = false
 
     private var version: ArtifactVersion { chosen.flatMap { artifact.version($0) } ?? artifact.latest }
@@ -61,6 +62,19 @@ struct ArtifactPane: View {
     private var linkable: Bool {
         linked && store.canShareLinks && store.transcript.chat != nil && !version.deleted && version.complete
             && store.transcript.items.numbersMatch(artifact.identifier)
+    }
+
+    /// A drawn page or deck, as it is on screen.
+    private var presentable: Bool {
+        version.complete && !version.deleted && !showsSource && !(changes && comparable) && version.type.isDrawn
+    }
+
+    private func present(on screen: NSScreen?) {
+        let kind = version.type, content = version.content, title = version.title, view = page.view
+        Task {
+            let at = kind == .slides ? await view?.slide() : nil
+            Presentation.start(store: store, kind: kind, content: content, title: title, on: screen, slide: at)
+        }
     }
 
     private func shareLink() {
@@ -150,6 +164,9 @@ struct ArtifactPane: View {
                 if linked, !version.deleted, version.complete {
                     ExportMenu(store: store, artifact: artifact, version: version)
                 }
+                if presentable {
+                    PresentButton(slides: version.type == .slides) { screen in present(on: screen) }
+                }
                 if editable {
                     Button(L("Edit")) { startEditing() }.controlSize(.small).padding(.leading, 4)
                 }
@@ -198,7 +215,8 @@ struct ArtifactPane: View {
                 DocumentPreview(store: store, markdown: version.content, streaming: !version.complete)
             case .table: TableGrid(csv: version.content)
             default:
-                SealedArtifactPane(store: store, kind: version.type, content: version.content, complete: version.complete)
+                SealedArtifactPane(store: store, kind: version.type, content: version.content, complete: version.complete,
+                                   handle: page)
                     // Another version is another page; one that grows keeps its place.
                     .id(LivePreview.isLive(version.type) ? "\(version.type.rawValue)/\(version.number)"
                         : "\(version.type.rawValue)/\(version.content.hashValue)")

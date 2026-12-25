@@ -204,6 +204,7 @@ extension SealedDocuments {
             minScale: 0.1, maxScale: 2, center: MD, hash: false, history: false, controls: false, progress: true,
             transition: "none", backgroundTransition: "none", mouseWheel: false, respondToHashChanges: false,
             scrollActivationWidth: null, view: null, help: false });
+          window.__deck = deck;
           var notes = document.querySelector(".cerea-notes"), count = document.getElementById("cerea-count"), open = false;
           function leaves() {
             var out = [];

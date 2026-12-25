@@ -109,6 +109,9 @@ struct FilePanel: View {
 
     private var header: some View {
         HStack(spacing: 4) {
+            if let before = store.panelBack.last {
+                IconButton(symbol: "chevron.backward", label: L("Back"), size: 12) { store.present(before) }
+            }
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: title).textFont(13, .semibold).lineLimit(1).truncationMode(.middle)
                     .accessibilityAddTraits(.isHeader)
@@ -145,7 +148,11 @@ struct FilePanel: View {
     }
 
     private func step(_ item: ChatItem, _ by: Int) {
-        if let next = items.item(item, moved: by) { store.open(next) }
+        guard let next = items.item(item, moved: by) else { return }
+        // Stepping through the chat's things is not a way to go back along.
+        let before = store.panelBack
+        store.open(next)
+        store.panelBack = before
     }
 
     /// An artifact drags out of its title as the file it would be saved as.

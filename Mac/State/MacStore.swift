@@ -132,6 +132,7 @@ final class MacStore {
     var panel: PanelContent? = nil {
         didSet {
             if panel == nil { artifactFills = false }
+            panelBack.note(from: oldValue, to: panel, same: { $0.shows(sameAs: $1) })
             // Also where the panel is taken away, as by another chat: the edit is saved.
             if panel != oldValue {
                 endEditing(saving: true)
@@ -139,6 +140,8 @@ final class MacStore {
             }
         }
     }
+    /// What the panel showed before, for its Back button.
+    var panelBack = BackStack<PanelContent>()
     /// The panel has the whole pane, not a side of it.
     var artifactFills = false
     /// The dialog for a public link, while it is up.

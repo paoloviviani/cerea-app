@@ -13,6 +13,8 @@ struct SealedArtifactPane: View {
     let kind: ArtifactKind
     let content: String
     var complete = true
+    /// For whoever needs to know which page is on screen, as to present it from where it stands.
+    var handle: SealedPageHandle? = nil
     @State private var logo: String? = nil
     @State private var logoKnown = false
     @State private var failed = false
@@ -58,7 +60,7 @@ struct SealedArtifactPane: View {
             } else {
                 ZStack {
                     if let wanted {
-                        SealedPage(html: page(wanted.content), complete: wanted.complete, diagram: kind == .mermaid,
+                        SealedPage(html: page(wanted.content), complete: wanted.complete, diagram: kind == .mermaid, handle: handle,
                                    open: store.actions.openLink, progress: { progress = $0 }) { failed = true }
                     }
                     if let problem {
@@ -86,6 +88,13 @@ struct SealedArtifactPane: View {
     }
 }
 
+@MainActor final class SealedPageHandle {
+    weak var view: SealedWebView?
+    /// The slide to open on, and whether the page is to take the keyboard.
+    var start: [Int]?
+    var takesKeyboard = false
+}
+
 private struct ScrollThroughKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
@@ -100,6 +109,7 @@ private struct SealedPage: NSViewRepresentable {
     let html: String
     let complete: Bool
     let diagram: Bool
+    let handle: SealedPageHandle?
     let open: (URL) -> Void
     let progress: @MainActor (SealedWebView.Progress) -> Void
     let failed: @MainActor () -> Void
@@ -201,6 +211,13 @@ private struct SealedPage: NSViewRepresentable {
         noteLatest(holder)
         view.progressChanged = progress
         progress(usable ? .loaded : view.progress == .stopped ? .stopped : .failed)
+        guard let handle, usable else { return }
+        handle.view = view
+        if handle.takesKeyboard { view.webView?.window?.makeFirstResponder(view.webView) }
+        if let start = handle.start {
+            handle.start = nil
+            await view.show(slide: start)
+        }
     }
 
     private func noteLatest(_ holder: Holder) {

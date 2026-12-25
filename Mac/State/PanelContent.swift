@@ -13,6 +13,15 @@ enum PanelContent: Equatable {
     case list
     /// A card that is not one of the open chat's items, as of a session.
     case loose(ArtifactState)
+
+    /// Two versions of one artifact or file are one thing.
+    func shows(sameAs other: PanelContent) -> Bool {
+        switch (self, other) {
+        case (.artifact(let a, _), .artifact(let b, _)): a == b
+        case (.file(let a, _), .file(let b, _)): a == b
+        default: self == other
+        }
+    }
 }
 
 @MainActor extension MacStore {

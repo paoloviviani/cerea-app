@@ -168,6 +168,30 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         }
     }
 
+    /// Where a deck stands, as its own numbers; nil for another page.
+    func slide() async -> [Int]? {
+        guard let webView else { return nil }
+        return await withCheckedContinuation { continuation in
+            webView.evaluateJavaScript("(function () { var at = window.__deck && window.__deck.getIndices(); return at ? [at.h, at.v || 0] : null })()") {
+                value, _ in continuation.resume(returning: value as? [Int])
+            }
+        }
+    }
+
+    /// Shows a deck's slide once the deck is set up.
+    func show(slide: [Int]) async {
+        guard slide.count == 2 else { return }
+        for _ in 0..<40 {
+            guard let webView else { return }
+            let script = "(function () { var d = window.__deck; if (!d || !d.isReady()) return false; d.slide(\(slide[0]), \(slide[1])); return true })()"
+            let done = await withCheckedContinuation { continuation in
+                webView.evaluateJavaScript(script) { value, _ in continuation.resume(returning: value as? Bool ?? false) }
+            }
+            if done { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     /// For a page that stands inside a document: turning the wheel over it moves the document.
     func letScrollThrough() { (webView as? PageView)?.letsScrollThrough = true }
 
