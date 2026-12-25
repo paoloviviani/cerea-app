@@ -766,6 +766,11 @@ final class AgentsSpace {
                                 branch: $0.branch, worktreeOf: $0.worktreeOf)
                 } ?? [])
             computer.abilities = Self.abilities(machine)
+            let detail = machine.agents?.detail
+            // An older galopin says `terminal` where the desktop app runs it.
+            computer.runMode = detail?.runMode == "terminal" && machine.galopin?.upgrade?.how == "desktop_app"
+                ? "desktop_app" : detail?.runMode
+            if machine.enrollAgain == nil, detail?.credential == "expired" { computer.signInCommand = "galopin auth login" }
             computer.failed = tree?.failed ?? false
             return computer
         }

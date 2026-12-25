@@ -29,6 +29,10 @@ public struct AgentComputer: Identifiable, Equatable, Sendable {
     public var status: Status
     /// A cloud environment.
     public var cloud = false
+    /// How galopin is kept running there, when it says.
+    public var runMode: String?
+    /// Set when only its sign-in ran out: the command that renews it, run on that computer.
+    public var signInCommand: String?
     public var folders: [AgentFolder] = []
     /// Its folders or sessions could not be read; what is shown is the last heard.
     public var failed = false

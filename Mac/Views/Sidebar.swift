@@ -744,6 +744,11 @@ private struct ComputersSection: View {
                 quiet(L("Confirm this computer in the web interface first."), button: L("Open on the Web")) {
                     store.actions.openAgentsOnTheWeb()
                 }
+            } else if computer.status == .expired, let command = computer.signInCommand {
+                quiet(L("Its sign-in has run out. On that computer, run: \(command)"), button: L("Copy Command")) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                }
             } else if computer.status == .expired {
                 quiet(L("This computer has to be connected again."), button: L("Open on the Web")) {
                     store.actions.openAgentsOnTheWeb()
