@@ -35,11 +35,11 @@ enum PanelContent: Equatable {
     /// Shows this in the panel. An edit is saved first; where that fails the user is asked.
     func present(_ content: PanelContent?) {
         guard content != panel else { return }
-        let editor = editor.flatMap { $0.dirty ? $0 : nil }
+        let document = editor.flatMap { $0.dirty ? $0 : nil }
         // While the field that is typed in is still there.
         fileEdit?.content.commit()
         let file = fileEdit.flatMap { $0.unsaved ? $0 : nil }
-        guard editor != nil || file != nil else {
+        guard document != nil || file != nil else {
             panel = content
             return
         }
@@ -47,9 +47,9 @@ enum PanelContent: Equatable {
         let chat = selection, session = openHead?.ref
         Task {
             var saved = true
-            if let editor { saved = await editor.save() }
+            if let document { saved = await document.save() }
             if let file { saved = await file.save() && saved }
-            guard editor == nil || self.editor === editor, file == nil || fileEdit === file,
+            guard document == nil || editor === document, file == nil || fileEdit === file,
                   selection == chat, openHead?.ref == session else { return }
             if saved {
                 panel = content

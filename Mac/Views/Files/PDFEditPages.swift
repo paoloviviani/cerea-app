@@ -185,16 +185,16 @@ final class PDFEditLayer: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         switch drag {
-        case .drawing(let page, var points):
+        case .drawing(let page, var points)?:
             guard let at = place(event, on: page) else { return }
             points.append(at.point)
             drag = .drawing(page, points)
-        case .selecting(let page, let start):
+        case .selecting(let page, let start)?:
             guard let at = place(event), let document = tools.view?.document else { return }
             let selection = document.selection(from: page, atCharacterIndex: max(page.characterIndex(at: start), 0),
                                                to: at.page, atCharacterIndex: max(at.page.characterIndex(at: at.point), 0))
             tools.view?.setCurrentSelection(selection, animate: false)
-        case .moving(let annotation, let from, let start, let resize):
+        case .moving(let annotation, let from, let start, let resize)?:
             guard let page = annotation.page, let at = place(event, on: page) else { return }
             let dx = at.point.x - start.x, dy = at.point.y - start.y
             if resize {
@@ -216,14 +216,14 @@ final class PDFEditLayer: NSView {
             needsDisplay = true
         }
         switch drag {
-        case .drawing(let page, let points):
+        case .drawing(let page, let points)?:
             marks.draw(points, on: page, color: tools.penInk.color, width: tools.penWidth)
-        case .selecting:
+        case .selecting?:
             if let selection = tools.view?.currentSelection, !(selection.string ?? "").isEmpty {
                 marks.highlight(selection, color: tools.highlight.color)
             }
             tools.view?.clearSelection()
-        case .moving(let annotation, let from, _, _):
+        case .moving(let annotation, let from, _, _)?:
             marks.moved(annotation, from: from)
         case nil: break
         }
@@ -258,7 +258,7 @@ final class PDFEditLayer: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let pages else { return }
-        if case .drawing(let page, let points) = drag, let first = points.first {
+        if case .drawing(let page, let points)? = drag, let first = points.first {
             let path = NSBezierPath()
             path.move(to: convert(pages.convert(first, from: page), from: pages))
             for point in points { path.line(to: convert(pages.convert(point, from: page), from: pages)) }
