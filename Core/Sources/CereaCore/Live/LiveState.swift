@@ -314,6 +314,15 @@ public struct LiveField: Identifiable, Equatable, Sendable {
     public var kind: Kind
     public var required = true
     public var initial: [String] = []
+    public var limits = AnswerLimits()
+}
+
+/// One value a form was answered with.
+public struct LiveReply: Equatable, Sendable {
+    public var label: String
+    public var text: String = ""
+    /// A yes or no, which the app words itself.
+    public var flag: Bool? = nil
 }
 
 /// What saying yes lets happen, or (not `warns`) only where the ask comes from.
@@ -341,6 +350,10 @@ public struct LiveAsk: Identifiable, Equatable, Sendable {
     public var actions: [LiveAction] = []
     public var expires: Date? = nil
     public var status: LiveAskStatus = .open
+    /// The model's own questions are asked one at a time.
+    public var stepped = false
+    /// What an answered form was filled in with.
+    public var replies: [LiveReply] = []
 }
 
 extension LiveAsk {

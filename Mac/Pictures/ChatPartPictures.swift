@@ -63,6 +63,12 @@ extension PictureRunner {
                        available: true, prompt: "A lighthouse at dusk",
                        revisedPrompt: "A white lighthouse on a rocky coast at dusk, warm light, calm sea"),
         ])])),
+        Shot(name: "267-questions-and-form", settle: 1.6, prepare: { store in
+            store.select("markdown")
+            var forms = Samples.forms
+            forms.chat = "markdown"
+            store.transcript = forms
+        }),
     ]
 }
 #endif

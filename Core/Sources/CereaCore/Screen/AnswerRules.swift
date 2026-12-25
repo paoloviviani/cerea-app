@@ -1,6 +1,36 @@
 import Foundation
 
 /// Whether a question's fields are filled in enough to send.
+/// What a form's field allows, as the server or the connector says.
+public struct AnswerLimits: Equatable, Sendable {
+    /// `email`, `uri`, `date` or `date-time`.
+    public var format: String?
+    public var number = false
+    public var integer = false
+    public var minimum: Double?
+    public var maximum: Double?
+    public var minLength: Int?
+    public var maxLength: Int?
+    public var minItems: Int?
+    public var maxItems: Int?
+    public init(format: String? = nil, number: Bool = false, integer: Bool = false, minimum: Double? = nil,
+                maximum: Double? = nil, minLength: Int? = nil, maxLength: Int? = nil,
+                minItems: Int? = nil, maxItems: Int? = nil) {
+        self.format = format; self.number = number; self.integer = integer
+        self.minimum = minimum; self.maximum = maximum
+        self.minLength = minLength; self.maxLength = maxLength
+        self.minItems = minItems; self.maxItems = maxItems
+    }
+}
+
+/// Why what was filled in cannot be sent.
+public enum AnswerProblem: Equatable, Sendable {
+    case notMail, notAddress, notDate, notNumber, notWhole
+    case below(Double), above(Double)
+    case tooShort(Int), tooLong(Int)
+    case tooFew(Int), tooMany(Int)
+}
+
 public enum AnswerRules {
     public static func isFilled(_ values: [String]) -> Bool {
         values.contains { !$0.allSatisfy(\.isWhitespace) }
@@ -18,5 +48,60 @@ public enum AnswerRules {
         guard let i = options.firstIndex(of: option) else { return nil }
         let next = i + (forward ? 1 : -1)
         return options.indices.contains(next) ? options[next] : nil
+    }
+
+    /// What is wrong with what was chosen or typed. An empty answer has nothing wrong with it:
+    /// whether one is needed is `complete`'s to say.
+    public static func problem(_ values: [String], _ limits: AnswerLimits) -> AnswerProblem? {
+        let filled = values.filter { !$0.allSatisfy(\.isWhitespace) }
+        guard let first = filled.first else { return nil }
+        if let most = limits.maxItems, filled.count > most { return .tooMany(most) }
+        if let least = limits.minItems, filled.count < least { return .tooFew(least) }
+        if limits.number {
+            guard let number = Double(first.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")),
+                  number.isFinite else { return .notNumber }
+            if limits.integer, number != number.rounded() { return .notWhole }
+            if let least = limits.minimum, number < least { return .below(least) }
+            if let most = limits.maximum, number > most { return .above(most) }
+            return nil
+        }
+        if let least = limits.minLength, first.count < least { return .tooShort(least) }
+        if let most = limits.maxLength, first.count > most { return .tooLong(most) }
+        switch limits.format {
+        case "email":
+            let parts = first.split(separator: "@", omittingEmptySubsequences: false)
+            guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty, !first.contains(where: \.isWhitespace)
+            else { return .notMail }
+        case "uri":
+            guard let url = URL(string: first), let scheme = url.scheme, !scheme.isEmpty,
+                  !first.contains(where: \.isWhitespace) else { return .notAddress }
+        case "date": if date(first, time: false) == nil { return .notDate }
+        case "date-time": if date(first, time: true) == nil { return .notDate }
+        default: break
+        }
+        return nil
+    }
+
+    private static func dayFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.isLenient = false
+        return formatter
+    }
+
+    /// A field's value as a date: `yyyy-MM-dd`, or with `time` an RFC 3339 moment.
+    public static func date(_ text: String, time: Bool) -> Date? {
+        if time { return parseDate(text) }
+        return text.count == 10 ? dayFormatter().date(from: text) : nil
+    }
+
+    /// A date as a field sends it.
+    public static func text(_ date: Date, time: Bool) -> String {
+        if !time { return dayFormatter().string(from: date) }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.string(from: date)
     }
 }

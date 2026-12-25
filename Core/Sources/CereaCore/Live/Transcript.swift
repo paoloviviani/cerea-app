@@ -401,6 +401,11 @@ struct TranscriptBuilder {
             if let card = done(ask.id) { blocks.append(.ask(card)) }
         }
         for ask in asks { blocks.append(.ask(live(ask))) }
+        for i in blocks.indices {
+            guard case .ask(var card) = blocks[i], case .answered = card.status else { continue }
+            card.replies = Self.replies(to: card.id, in: updates.compactMap(\.elicitation))
+            blocks[i] = .ask(card)
+        }
         hideAsking(&blocks)
         // Only the newest state says whether it still waits.
         if streaming, let turn = updates.last(where: { $0.turnState != nil })?.turnState, turn.state == "waiting",
@@ -572,6 +577,7 @@ struct TranscriptBuilder {
                        role: a.action.known == .accept ? (i == primary ? .primary : .allow) : .deny)
         }
         card.status = answering.contains(ask.id) ? .sending : .open
+        card.stepped = ask.kind.known == .question
         return card
     }
 
@@ -586,6 +592,9 @@ struct TranscriptBuilder {
         default: kind = .text
         }
         var field = LiveField(id: f.name, label: f.title ?? f.name, kind: kind)
+        field.limits = AnswerLimits(format: f.format, number: f.kind.known == .number, integer: f.integer == true,
+                                    minimum: f.minimum, maximum: f.maximum, minLength: f.minLength,
+                                    maxLength: f.maxLength, minItems: f.minItems, maxItems: f.maxItems)
         field.description = f.description
         field.required = f.required
         switch f.default {
@@ -596,7 +605,32 @@ struct TranscriptBuilder {
         case .array(let v)?: field.initial = v.compactMap(\.string)
         default: break
         }
+        if f.format == "date" { field.initial = field.initial.map { String($0.prefix(10)) } }
         return field
+    }
+
+    /// The values a form was answered with, in the order its fields were asked, under their titles
+    /// and with a choice's words in place of its value.
+    static func replies(to id: String, in updates: [ElicitationUpdate]) -> [LiveReply] {
+        let own = updates.filter { ($0.request?.elicitationId ?? $0.elicitationId) == id }
+        guard let content = own.compactMap(\.content).last else { return [] }
+        return (own.compactMap(\.request).first?.fields ?? []).compactMap { field in
+            guard let name = field["name"]?.string, let value = content[name] else { return nil }
+            var reply = LiveReply(label: field["title"]?.string ?? name)
+            let options = field["options"]?.array ?? []
+            func words(_ value: JSONValue) -> String {
+                switch value {
+                case .string(let text): options.first { $0["value"]?.string == text }?["label"]?.string ?? text
+                case .int(let number): String(number)
+                case .number(let number): String(number)
+                case .bool(let flag): String(flag)
+                default: pretty(value)
+                }
+            }
+            if case .bool(let flag) = value { reply.flag = flag }
+            else { reply.text = value.array.map { $0.map(words).joined(separator: ", ") } ?? words(value) }
+            return reply
+        }
     }
 
     /// What an answer sends: the action's own values and what was filled in, typed by field.

@@ -218,6 +218,9 @@ struct LiveMapping {
                         role: $0.role == .deny ? .deny : $0.role == .primary ? .primary : .allow)
         }
         let facts = ask.facts.compactMap { $0.count == 2 ? FactState(label: $0[0], value: $0[1]) : nil }
+            + ask.replies.map { reply in
+                FactState(label: reply.label, value: reply.flag.map { $0 ? L("Yes") : L("No") } ?? Self.shown(reply.text))
+            }
         let by = ask.source
         let risks = ask.risks.map { RiskState($0.label, warns: $0.warns) }
         if ask.fields.isEmpty {
@@ -240,7 +243,15 @@ struct LiveMapping {
         question.arguments = ask.arguments
         question.expires = ask.expires
         question.picture = ask.picture
+        question.stepped = ask.stepped
         return .question(question)
+    }
+
+    /// A moment as the form sent it, in the Mac's own words; other text as it is.
+    private static func shown(_ text: String) -> String {
+        guard text.count > 10, text.dropFirst(10).first == "T",
+              let date = AnswerRules.date(text, time: true) else { return text }
+        return date.formatted(date: .abbreviated, time: .shortened)
     }
 
     private func field(_ field: LiveField) -> FieldState {
@@ -252,8 +263,10 @@ struct LiveMapping {
             .choice(options: options.map { OptionState(value: $0.value, label: $0.label, help: $0.description) },
                     multiple: multiple, other: other)
         }
-        return FieldState(id: field.id, label: field.label, kind: kind, required: field.required,
-                          help: field.description, initial: field.initial)
+        var out = FieldState(id: field.id, label: field.label, kind: kind, required: field.required,
+                             help: field.description, initial: field.initial)
+        out.limits = field.limits
+        return out
     }
 
     // MARK: Composer

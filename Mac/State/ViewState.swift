@@ -341,6 +341,7 @@ struct FieldState: Identifiable, Equatable {
     var required = true
     var help: String? = nil
     var initial: [String] = []
+    var limits = AnswerLimits()
 }
 
 struct QuestionState: Identifiable, Equatable {
@@ -358,6 +359,7 @@ struct QuestionState: Identifiable, Equatable {
     var arguments: String? = nil
     var expires: Date? = nil
     var picture: Data? = nil
+    var stepped = false
 }
 
 // MARK: - Composer

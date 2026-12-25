@@ -88,6 +88,9 @@ struct SessionRename: Equatable {
 struct AnswerDraft: Equatable {
     var chosen: [String: Set<String>] = [:]
     var typed: [String: String] = [:]
+    /// Which question is in view when they are asked one at a time, and whether it is minimized.
+    var step = 0
+    var folded = false
 }
 
 /// The state of the window, observed by the views.
