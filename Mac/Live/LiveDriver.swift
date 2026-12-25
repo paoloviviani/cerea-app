@@ -54,8 +54,6 @@ final class LiveDriver {
         clearAgents()
         store.account = AccountState(name: "", server: "")
         store.notifications = system.notificationSettings
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        store.about.version = version ?? store.about.version
         store.starters = liveStarters()
         connect()
         MacDelegate.unsavedEdits = { [weak store] in store?.hasUnsavedEdits == true }

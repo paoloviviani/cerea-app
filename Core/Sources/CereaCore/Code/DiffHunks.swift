@@ -24,7 +24,7 @@ public enum DiffHunks {
         public var key: String
         public var added: Int
         public var removed: Int
-        /// The changed lines with up to three of context either side.
+        /// The changed lines with up to three unchanged ones either side. No line is in two hunks.
         public var lines: [Line]
         public var id: Int { index }
     }
@@ -101,16 +101,23 @@ public enum DiffHunks {
             case .removed: o += 1; lines[i].old = o
             }
         }
+        // Where the previous hunk's lines end.
+        var shown = 0
         return blocks(lines).enumerated().map { index, block in
             let slice = lines[block]
             let adds = slice.filter { $0.kind == .added }, dels = slice.filter { $0.kind == .removed }
             let before = lines[max(0, block.lowerBound - context)..<block.lowerBound]
-            let after = lines[block.upperBound..<min(lines.count, block.upperBound + context)]
+            // What is shown stops at another change, which its own hunk shows and reverts, and does not
+            // repeat what the hunk above showed. The key is made as the web makes it, from `before`.
+            var from = block.lowerBound, to = block.upperBound
+            while from > max(shown, block.lowerBound - context), lines[from - 1].kind == .same { from -= 1 }
+            while to < min(lines.count, block.upperBound + context), lines[to].kind == .same { to += 1 }
+            shown = to
             let newFirst = adds.first?.new ?? before.last?.new ?? 0
             let oldFirst = dels.first?.old ?? before.last?.old ?? 0
             let changed = slice.map { ($0.kind == .added ? "+" : "-") + $0.text }.joined(separator: "\n")
             return Hunk(index: index, key: hash("\(oldFirst):\(newFirst)\u{0}\(changed)"),
-                        added: adds.count, removed: dels.count, lines: Array(before) + Array(slice) + Array(after))
+                        added: adds.count, removed: dels.count, lines: Array(lines[from..<to]))
         }
     }
 

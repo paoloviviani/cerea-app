@@ -87,7 +87,7 @@ struct FilePanel: View {
         switch content {
         case .artifact(let identifier, let version):
             let artifact = items.artifact(identifier)
-            return (version.flatMap { artifact?.version($0) } ?? artifact?.latest)?.title ?? identifier
+            return (version.flatMap { artifact?.version($0) } ?? artifact?.latest)?.title ?? L("Artifact")
         case .loose(let card): return card.title
         case .file(let name, _): return (name as NSString).lastPathComponent
         case .attached(let file): return file.name

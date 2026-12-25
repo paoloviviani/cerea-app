@@ -95,6 +95,7 @@ struct PDFPane: View {
     @State private var wrong = false
     @State private var contents: [PDFEntry] = []
     @State private var contentsShown = false
+    @State private var link: ExternalLink? = nil
     @FocusState private var finding: Bool
 
     var body: some View {
@@ -109,6 +110,7 @@ struct PDFPane: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .modifier(LinkQuestion(link: $link, open: store.actions.openLink))
         .task {
             guard document == nil else { return }
             guard let opened = PDFDocument(url: url) else { return unreadable = true }
@@ -180,7 +182,7 @@ struct PDFPane: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            PDFHolder(document: document, state: state, open: store.actions.openLink) { finding = true }
+            PDFHolder(document: document, state: state, ask: { $link.ask($0, mail: true) }) { finding = true }
         }
     }
 
@@ -237,7 +239,8 @@ private struct PDFEntry: Identifiable {
 private struct PDFHolder: NSViewRepresentable {
     let document: PDFDocument
     let state: PDFState
-    let open: (URL) -> Void
+    /// A link of the document was clicked.
+    let ask: @MainActor (URL) -> Void
     /// ⌘F while the keyboard is in the pages.
     let find: () -> Void
 
@@ -257,14 +260,13 @@ private struct PDFHolder: NSViewRepresentable {
     }
 
     final class Holder: NSObject, PDFViewDelegate {
-        var open: (URL) -> Void = { _ in }
+        var ask: @MainActor (URL) -> Void = { _ in }
         var observer: NSObjectProtocol?
 
         /// A link of a document goes nowhere but to a browser or mail app, and only after the user
         /// has seen its address.
         func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
-            guard let address = PageLink.address(url, mail: true) else { return }
-            PageLinks.ask(address, over: sender.window, open: open)
+            ask(url)
         }
     }
 
@@ -273,7 +275,7 @@ private struct PDFHolder: NSViewRepresentable {
     func makeNSView(context: Context) -> PDFView {
         let view = PagesView()
         view.find = find
-        context.coordinator.open = open
+        context.coordinator.ask = ask
         view.delegate = context.coordinator
         view.displayMode = .singlePageContinuous
         view.document = document

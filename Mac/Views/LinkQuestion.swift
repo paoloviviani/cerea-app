@@ -6,9 +6,9 @@ import SwiftUI
 /// web interface.
 ///
 /// To use it: keep `@State private var link: ExternalLink?`, add
-/// `.modifier(LinkQuestion(link: $link, open: store.actions.openLink))`, and on a click set
-/// `link = ExternalLink(href)` (for a PDF, `ExternalLink(url: url, allowsMail: true)`). An address
-/// that must not be offered gives nil, and nothing is shown.
+/// `.modifier(LinkQuestion(link: $link, open: store.actions.openLink))`, and on a click call
+/// `$link.ask(url)` (for a PDF, `$link.ask(url, mail: true)`). An address that must not be offered
+/// shows nothing.
 struct LinkQuestion: ViewModifier {
     @Binding var link: ExternalLink?
     let open: (URL) -> Void
@@ -17,6 +17,14 @@ struct LinkQuestion: ViewModifier {
         content.sheet(item: $link) { asked in
             LinkQuestionSheet(link: asked, open: { open(asked.url); link = nil }, cancel: { link = nil })
         }
+    }
+}
+
+extension Binding where Value == ExternalLink? {
+    /// One question at a time, however often a page is clicked.
+    @MainActor func ask(_ url: URL, mail: Bool = false) {
+        guard wrappedValue == nil else { return }
+        wrappedValue = ExternalLink(url: url, allowsMail: mail)
     }
 }
 

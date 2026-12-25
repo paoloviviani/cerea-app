@@ -309,7 +309,7 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         if message.name == PageLink.messageName {
-            if let href = message.body as? String, let url = PageLink.address(href) { linkClicked?(url) }
+            if let href = message.body as? String, let url = ExternalLink(href)?.url { linkClicked?(url) }
             return
         }
         guard message.name == "mcp", message.frameInfo.isMainFrame, let bridge, let text = message.body as? String else { return }
