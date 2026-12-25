@@ -126,9 +126,11 @@ private struct ArtifactRows: View {
         if let agent = item.agent {
             if !store.agents.hidden { store.openSession(AgentRef(computer: agent.computerId, agent: agent.sessionId)) }
         } else if let chat = item.conversationId {
+            // A changed PDF asks first.
+            if chat != store.selection, !store.mayLeaveFile({ open(item) }) { return }
             store.select(chat)
             // After the chat: choosing another one empties the panel.
-            store.panel = item.kind == "file" ? .file(item.name, version: nil) : .artifact(item.identifier, version: nil)
+            store.present(item.kind == "file" ? .file(item.name, version: nil) : .artifact(item.identifier, version: nil))
         }
     }
 

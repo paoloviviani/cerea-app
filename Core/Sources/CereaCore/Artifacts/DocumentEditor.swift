@@ -337,18 +337,27 @@ public final class UnsavedEdits {
 
     public var hasUnsaved: Bool { kept.values.contains { $0.dirty } || keptFiles.values.contains { $0.unsaved } }
 
-    /// As `leave`, for a changed file.
-    @discardableResult
-    public func leave(_ edit: FileEdit) -> Task<Bool, Never> {
-        let place = key(edit.target.conversation, edit.target.name)
-        keptFiles[place] = edit
-        return Task {
+    /// A changed file that was taken off the screen without a question. It is not sent: only the
+    /// user saves a file.
+    public func keep(_ edit: FileEdit) {
+        keptFiles[key(edit.target.conversation, edit.target.name)] = edit
+    }
+
+    /// The changed files that are kept and not saved.
+    public var unsavedFiles: [FileEdit] { keptFiles.values.filter { $0.unsaved } }
+
+    /// Saves them, as the user said. True when none is left.
+    public func saveFiles() async -> Bool {
+        for (place, edit) in keptFiles {
             let saved = await edit.save()
-            guard keptFiles[place] === edit else { return true }
-            guard saved || edit.chatDeleted else { return false }
-            keptFiles[place] = nil
-            return true
+            if saved || edit.chatDeleted, keptFiles[place] === edit { keptFiles[place] = nil }
         }
+        return unsavedFiles.isEmpty
+    }
+
+    public func discardFiles() {
+        for edit in keptFiles.values { edit.discard() }
+        keptFiles = [:]
     }
 
     /// The kept change of this file, to go on with.
@@ -392,7 +401,7 @@ public final class UnsavedEdits {
         return editor
     }
 
-    /// True when nothing is left unsaved.
+    /// The documents. True when none is left unsaved. Changed files are only saved by `saveFiles`.
     public func saveAll() async -> Bool {
         for (place, editor) in kept {
             let saved = await editor.save()
@@ -400,18 +409,13 @@ public final class UnsavedEdits {
             kept[place] = nil
             _ = await editor.close(saving: false)
         }
-        for (place, edit) in keptFiles {
-            let saved = await edit.save()
-            if saved || edit.chatDeleted, keptFiles[place] === edit { keptFiles[place] = nil }
-        }
-        return !hasUnsaved
+        return !kept.values.contains { $0.dirty }
     }
 
     public func discardAll() {
         let all = kept.values
         kept = [:]
-        for edit in keptFiles.values { edit.discard() }
-        keptFiles = [:]
+        discardFiles()
         for editor in all { Task { _ = await editor.close(saving: false) } }
     }
 }

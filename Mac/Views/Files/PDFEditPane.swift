@@ -14,6 +14,7 @@ struct PDFEditPane: View {
     @State private var tools = PDFToolState()
     @State private var sheet: Sheet? = nil
     @State private var stopAsked = false
+    @State private var link: ExternalLink? = nil
 
     private enum Sheet: Identifiable {
         case comment(PDFSelection?, PDFAnnotation?)
@@ -39,12 +40,15 @@ struct PDFEditPane: View {
             options
             notes
             Divider()
-            PDFEditPages(marks: marks, tools: tools, locked: saving)
+            PDFEditPages(marks: marks, tools: tools, locked: saving, ask: { $link.ask($0, mail: true) })
         }
+        .modifier(LinkQuestion(link: $link, open: store.actions.openLink))
         .task {
             // Form fields say nothing when they change.
             while !Task.isCancelled {
                 edit.look()
+                let typing = marks.isTyping()
+                if tools.typing != typing { tools.typing = typing }
                 try? await Task.sleep(for: .milliseconds(400))
             }
         }
@@ -64,7 +68,11 @@ struct PDFEditPane: View {
                 for case let layer as PDFEditLayer in view.subviews { view.window?.invalidateCursorRects(for: layer) }
             }
         }
-        .sheet(item: $sheet, onDismiss: { tools.writing = nil }) { which in sheetBody(which) }
+        .sheet(item: $sheet, onDismiss: {
+            tools.writing = nil
+            // What was just placed can be moved with the arrows.
+            if tools.selected != nil { tools.focusPages() }
+        }) { which in sheetBody(which) }
         .confirmationDialog(L("This PDF has changes that are not saved. Discard them?"), isPresented: $stopAsked) {
             Button(L("Discard"), role: .destructive) { store.stopFileEdit() }
             Button(L("Cancel"), role: .cancel) {}
@@ -100,6 +108,10 @@ struct PDFEditPane: View {
                     marks.remove(selected)
                 }
                 .disabled(tools.selected == nil)
+                IconButton(symbol: "chevron.backward.circle", label: L("Previous Mark"), size: 12) { tools.step(-1) }
+                    .keyboardShortcut("[", modifiers: [.command, .option])
+                IconButton(symbol: "chevron.forward.circle", label: L("Next Mark"), size: 12) { tools.step(1) }
+                    .keyboardShortcut("]", modifiers: [.command, .option])
             }
             HStack(spacing: 6) {
                 Button(L("Stop editing")) {
@@ -110,7 +122,8 @@ struct PDFEditPane: View {
                 Button(saving ? L("Saving…") : L("Save")) { Task { await edit.save() } }
                     .buttonStyle(.borderedProminent).controlSize(.small)
                     .keyboardShortcut("s", modifiers: .command)
-                    .disabled(!edit.dirty || saving)
+                    // Also while a field is typed in, which counts once it is left.
+                    .disabled(!(edit.dirty || tools.typing) || saving)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
@@ -223,6 +236,7 @@ struct PDFEditPane: View {
         case .other(let words):
             words.isEmpty ? L("Not saved. Your changes are still here; try again.") : L("Not saved: \(words) Your changes are still here.")
         case .unwritable: L("Not saved. Your changes are still here; try again.")
+        case .wouldLose: L("Not saved: writing this PDF here would lose parts of it. Download it with your changes, or edit it in another app.")
         }
     }
 
@@ -259,14 +273,23 @@ struct PDFEditPane: View {
     private func place(_ picture: CGImage, widest: CGFloat, tallest: CGFloat) {
         guard let view = tools.view, let page = view.currentPage, picture.width > 0, picture.height > 0 else { return }
         let paper = page.bounds(for: .cropBox)
-        let scale = min(min(widest, paper.width / 2) / CGFloat(picture.width),
-                        min(tallest, paper.height / 2) / CGFloat(picture.height))
+        let seen = PageTurn(page.rotation).turned(paper.size)
+        let scale = min(min(widest, seen.width / 2) / CGFloat(picture.width),
+                        min(tallest, seen.height / 2) / CGFloat(picture.height))
         let centre = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: page)
         tools.tool = .select
         let stamp = marks.stamp(picture, size: CGSize(width: CGFloat(picture.width) * scale, height: CGFloat(picture.height) * scale),
                                 centre: centre, on: page)
-        // After the change of the tool has let go of the selection.
-        Task { @MainActor in tools.selected = stamp }
+        select(stamp)
+    }
+
+    /// What was just placed is chosen, and the pages have the keyboard.
+    private func select(_ annotation: PDFAnnotation) {
+        // After a change of the tool has let go of the selection.
+        Task { @MainActor in
+            tools.selected = annotation
+            tools.focusPages()
+        }
     }
 
     @ViewBuilder private func sheetBody(_ which: Sheet) -> some View {
@@ -297,7 +320,9 @@ struct PDFEditPane: View {
                 if let box = writing.box {
                     if text.isEmpty { marks.remove(box) } else { marks.reword(box, to: text) }
                 } else if !text.isEmpty {
-                    marks.write(text, at: writing.point, on: writing.page, color: tools.textInk.color, size: tools.textSize)
+                    let box = marks.write(text, at: writing.point, on: writing.page, color: tools.textInk.color,
+                                          size: tools.textSize)
+                    select(box)
                 }
             }
         case .signature:

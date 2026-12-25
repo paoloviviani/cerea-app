@@ -56,7 +56,14 @@ final class FileEditTests: APITestCase {
         var commits = 0
         var unwritable = false
         var written = 0
-        func commit() { commits += 1 }
+        var lossy = false
+        /// What is typed in a field and not yet the field's.
+        var typing: String?
+        func commit() {
+            commits += 1
+            if let typing { changes = typing; self.typing = nil }
+        }
+        func keeps(_ bytes: Data) -> Bool { !lossy }
         func bytes() -> Data? {
             written += 1
             return unwritable ? nil : Data("%PDF \(changes) \(written)".utf8)
@@ -153,29 +160,33 @@ final class FileEditTests: APITestCase {
         XCTAssertFalse(edit.unsaved)
     }
 
-    func testAChangeLeftBehindIsKeptUntilItIsSaved() async {
+    func testAChangeTakenFromTheScreenIsKeptAndNeverSentByItself() async {
         let edit = edit()
         let kept = UnsavedEdits()
         marks.changes = "a"
-        server.refuse = ("file_locked", 409)
-        let left = await kept.leave(edit).value
-        XCTAssertFalse(left)
+        kept.keep(edit)
         XCTAssertTrue(kept.hasUnsaved)
-        let still = await kept.saveAll()
-        XCTAssertFalse(still)
+        // Saving the documents does not send it.
+        let documents = await kept.saveAll()
+        XCTAssertTrue(documents)
+        XCTAssertEqual(server.uploads, [])
+        XCTAssertTrue(kept.unsavedFiles.first === edit)
         let taken = kept.takeFile(conversation: "c", name: "reports/a.pdf", context: context)
         XCTAssertTrue(taken === edit)
         XCTAssertFalse(kept.hasUnsaved)
 
-        _ = await kept.leave(edit).value
+        kept.keep(edit)
+        server.refuse = ("file_locked", 409)
+        let refused = await kept.saveFiles()
+        XCTAssertFalse(refused)
+        XCTAssertTrue(kept.hasUnsaved)
         server.refuse = nil
-        let saved = await kept.saveAll()
+        let saved = await kept.saveFiles()
         XCTAssertTrue(saved)
         XCTAssertNil(kept.takeFile(conversation: "c", name: "reports/a.pdf", context: context))
 
         marks.changes = "c"
-        server.refuse = ("file_locked", 409)
-        _ = await kept.leave(edit).value
+        kept.keep(edit)
         kept.discardAll()
         XCTAssertFalse(kept.hasUnsaved)
         XCTAssertFalse(edit.unsaved)
@@ -186,9 +197,120 @@ final class FileEditTests: APITestCase {
         let kept = UnsavedEdits()
         marks.changes = "a"
         server.refuse = ("not_found", 404)
-        let left = await kept.leave(edit).value
-        XCTAssertTrue(left)
+        kept.keep(edit)
+        let saved = await kept.saveFiles()
+        XCTAssertTrue(saved)
         XCTAssertFalse(kept.hasUnsaved)
+    }
+
+    func testLeavingAChangedFileAsksAndOnlySaveSends() async {
+        let edit = edit()
+        let question = LeaveQuestion()
+        var gone: [String] = []
+        XCTAssertTrue(question.ask(nil) { gone.append("x") })
+        XCTAssertTrue(question.ask(edit) { gone.append("x") })
+        // Still being typed: it counts.
+        marks.typing = "a"
+        XCTAssertFalse(question.ask(edit) { gone.append("first") })
+        XCTAssertTrue(question.asking)
+        XCTAssertFalse(question.ask(edit) { gone.append("second") })
+        question.cancel()
+        XCTAssertFalse(question.asking)
+        XCTAssertEqual(gone, [])
+        XCTAssertTrue(edit.unsaved)
+        XCTAssertEqual(server.uploads, [])
+
+        // A refused save stays.
+        server.refuse = ("file_locked", 409)
+        _ = question.ask(edit) { gone.append("third") }
+        let refused = await question.save().value
+        XCTAssertFalse(refused)
+        XCTAssertEqual(gone, [])
+        XCTAssertFalse(question.asking)
+
+        server.refuse = nil
+        _ = question.ask(edit) { gone.append("saved") }
+        let saved = await question.save().value
+        XCTAssertTrue(saved)
+        XCTAssertEqual(gone, ["saved"])
+
+        marks.changes = "b"
+        let sent = server.saves.count
+        _ = question.ask(edit) { gone.append("discarded") }
+        question.discard()
+        XCTAssertEqual(gone, ["saved", "discarded"])
+        XCTAssertFalse(edit.unsaved)
+        XCTAssertEqual(server.saves.count, sent)
+    }
+
+    func testAQuestionAboutAFileThatWasTakenAwayGoes() {
+        let edit = edit()
+        let question = LeaveQuestion()
+        marks.changes = "a"
+        _ = question.ask(edit) {}
+        question.forget(edit)
+        XCTAssertFalse(question.asking)
+    }
+
+    func testAFileThatWouldLoseSomethingIsNotSent() async {
+        let edit = edit()
+        marks.changes = "a"
+        marks.lossy = true
+        let saved = await edit.save()
+        XCTAssertFalse(saved)
+        XCTAssertEqual(edit.state, .failed(.wouldLose))
+        XCTAssertEqual(server.uploads, [])
+        XCTAssertEqual(server.saves.count, 0)
+    }
+
+    func testAClosedSignInIsSaidNotSwallowed() async {
+        let edit = edit()
+        marks.changes = "a"
+        context.close()
+        let saved = await edit.save()
+        XCTAssertFalse(saved)
+        XCTAssertEqual(edit.state, .failed(.signedOut))
+    }
+
+    func testTheFileSentIsKeptInTheAppsFolderOnlyWhileItIsSent() async {
+        let edit = edit()
+        let folder = URL(fileURLWithPath: dir).appendingPathComponent("downloads")
+        context.scratch = folder
+        let seen = Box<Int>()
+        let server = server
+        routes { request in
+            if request.method == "PATCH" {
+                seen.add((try? FileManager.default.contentsOfDirectory(atPath: folder.path).count) ?? 0)
+            }
+            return server.handle(request)
+        }
+        marks.changes = "a"
+        let saved = await edit.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(seen.all, [1])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
+    }
+
+    func testASavedAttachedFileIsFoundAmongTheChatsFiles() async throws {
+        let edit = edit()
+        func items(_ version: String) throws -> ChatItems {
+            var items = ChatItems()
+            let message = try JSONDecoder().decode(Message.self, from: Data("""
+            {"id":"m","role":"assistant","createdAt":"2026-12-25T10:00:00Z","updates":[{"type":"codeExecution","id":"u","afterPart":0,
+            "codeExecution":{"executionId":"r","files":[
+            {"name":"a.pdf","fileId":"f","versionId":"\(version)","uploaded":true}]}}]}
+            """.utf8))
+            items.apply(message)
+            return items
+        }
+        XCTAssertNil(edit.listed(in: try items("v1")))
+        marks.changes = "a"
+        _ = await edit.save()
+        XCTAssertNil(edit.listed(in: try items("v1")))
+        // Listed without the folder the attachment's name had.
+        XCTAssertEqual(edit.listed(in: try items("v2")), "a.pdf")
+        edit.listedAs("a.pdf")
+        XCTAssertEqual(edit.target.name, "a.pdf")
     }
 
     func testOnlyTheNewestKeptVersionIsEdited() throws {
@@ -214,6 +336,7 @@ final class FileEditTests: APITestCase {
         XCTAssertFalse(signed("/ByteRange [0 30 20 10]"))
         XCTAssertFalse(signed("/ByteRange [1 10 20 30]"))
         XCTAssertFalse(signed("no signature here /Byte"))
+        XCTAssertFalse(signed(""))
         XCTAssertTrue(signed("/ByteRange [] /ByteRange [0 1 2 3]"))
     }
 

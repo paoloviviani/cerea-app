@@ -77,8 +77,13 @@ struct FilePane: View {
         if let editing {
             PDFEditPane(store: store, edit: editing.edit, marks: editing.marks, newer: newerArrived)
                 .task(id: made.map { "\($0.latest.id)/\($0.latest.writes)" }) { await list() }
-                .onChange(of: store.transcript.messages.last?.id) { _, leaf in
+                // Also on appearing: a kept edit may be from another branch.
+                .onChange(of: store.transcript.messages.last?.id, initial: true) { _, leaf in
                     if let leaf { editing.edit.leaf = leaf }
+                }
+                // A saved attachment is a file of the chat once the chat lists it.
+                .onChange(of: editing.edit.listed(in: store.transcript.items)) { _, name in
+                    if let name { store.showSaved(name) }
                 }
         } else {
             reading
@@ -115,6 +120,13 @@ struct FilePane: View {
         readOnly = nil
         let name = fullName, panel = store.panel, client = context.client
         let leaf = store.transcript.messages.last?.id ?? ref.leaf ?? ""
+        // Changes of this file that were kept come back before anything is read again.
+        if let kept = store.unsavedEdits.takeFile(conversation: chat, name: name, context: context) {
+            kept.leaf = leaf
+            store.fileEdit = kept
+            starting = false
+            return
+        }
         Task {
             defer { starting = false }
             let listed = await context.attempt { try await client.file(conversation: chat, file: ref.fileID, leaf: leaf) }
@@ -128,11 +140,14 @@ struct FilePane: View {
             case .failure(.newer): return readOnly = L("This file has a newer version, so this one opens read-only.")
             case .failure(.gone): return readOnly = L("The chat no longer keeps this file.")
             }
-            guard let url = await store.actions.fetch(file), let data = try? Data(contentsOf: url),
-                  let document = PDFDocument(data: data) else { return readOnly = L("The file could not be loaded.") }
+            guard let url = await store.actions.fetch(file), let loaded = await PDFSignature.load(url),
+                  let document = PDFDocument(data: loaded.data) else { return readOnly = L("The file could not be loaded.") }
             if document.isEncrypted { return readOnly = L("Read only: this PDF is encrypted.") }
-            if PDFSignature.isSigned(data) {
+            if loaded.signed {
                 return readOnly = L("Read only: this PDF is digitally signed, and editing it would break the signature.")
+            }
+            if PDFMarks.isPureXFA(document) {
+                return readOnly = L("Read only: this PDF holds a kind of form that cannot be edited here.")
             }
             // The panel moved on meanwhile.
             guard store.panel == panel, store.transcript.chat == chat else { return }

@@ -10,16 +10,49 @@ import PDFKit
 /// appearance in the saved file.
 final class PictureStamp: PDFAnnotation {
     private var picture: CGImage? = nil
+    /// How its page is turned on screen: it is drawn upright as seen.
+    private var turn = PageTurn(0)
 
-    convenience init(picture: CGImage, bounds: CGRect) {
+    convenience init(picture: CGImage, bounds: CGRect, turn: PageTurn) {
         self.init(bounds: bounds, forType: .stamp, withProperties: nil)
         self.picture = picture
+        self.turn = turn
     }
 
     override func draw(with box: PDFDisplayBox, in context: CGContext) {
         guard let picture else { return super.draw(with: box, in: context) }
+        let size = turn.turned(bounds.size)
         context.saveGState()
-        context.draw(picture, in: bounds)
+        context.translateBy(x: bounds.midX, y: bounds.midY)
+        context.rotate(by: CGFloat(turn.degrees) * .pi / 180)
+        context.draw(picture, in: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height))
+        context.restoreGState()
+    }
+}
+
+/// A text box on a turned page, drawn upright as seen.
+final class TurnedText: PDFAnnotation {
+    private var turn = PageTurn(0)
+
+    convenience init(bounds: CGRect, turn: PageTurn) {
+        self.init(bounds: bounds, forType: .freeText, withProperties: nil)
+        self.turn = turn
+    }
+
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {
+        let size = turn.turned(bounds.size)
+        context.saveGState()
+        context.translateBy(x: bounds.midX, y: bounds.midY)
+        context.rotate(by: CGFloat(turn.degrees) * .pi / 180)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        let words = (contents ?? "") as NSString
+        words.draw(with: CGRect(x: -size.width / 2 + 5, y: -size.height / 2 + 4,
+                                width: max(size.width - 10, 1), height: max(size.height - 8, 1)),
+                   options: [.usesLineFragmentOrigin],
+                   attributes: [.font: font ?? NSFont.systemFont(ofSize: 12), .foregroundColor: fontColor ?? NSColor.black],
+                   context: nil)
+        NSGraphicsContext.restoreGraphicsState()
         context.restoreGState()
     }
 }
@@ -46,8 +79,12 @@ final class PDFMarks: FileEditContent {
     /// Those made here: only these can be moved.
     private var made: [PDFAnnotation] = []
     private var fields: [(key: String, field: PDFAnnotation, before: String)] = []
+    /// The pop-up windows of comments that were taken off with their marks.
+    private var popups: [ObjectIdentifier: PDFAnnotation] = [:]
     /// Ends what is still typed in a field of the view.
     var endTyping: @MainActor () -> Void = {}
+    /// Whether the user is typing in a field of the view.
+    var isTyping: @MainActor () -> Bool = { false }
     /// Called after each change, for the view to draw again.
     var redraw: @MainActor () -> Void = {}
 
@@ -77,6 +114,73 @@ final class PDFMarks: FileEditContent {
     func commit() { endTyping() }
     func bytes() -> Data? { document.dataRepresentation() }
 
+    /// The whole file is written anew: it is read again, and nothing may be missing.
+    func keeps(_ bytes: Data) -> Bool {
+        guard let written = PDFDocument(data: bytes) else { return false }
+        return Self.counts(document).allKept(in: Self.counts(written))
+    }
+
+    private static func form(_ document: PDFDocument) -> CGPDFDictionaryRef? {
+        guard let catalog = document.documentRef?.catalog else { return nil }
+        var form: CGPDFDictionaryRef? = nil
+        return CGPDFDictionaryGetDictionary(catalog, "AcroForm", &form) ? form : nil
+    }
+
+    static func counts(_ document: PDFDocument) -> PDFCounts {
+        var fields = 0, annotations = 0
+        for index in 0..<document.pageCount {
+            for annotation in document.page(at: index)?.annotations ?? [] where annotation.type != "Popup" {
+                annotations += 1
+                if annotation.type == "Widget" { fields += 1 }
+            }
+        }
+        return PDFCounts(pages: document.pageCount, fields: fields, annotations: annotations,
+                         hasForm: form(document) != nil)
+    }
+
+    static func isPureXFA(_ document: PDFDocument) -> Bool {
+        guard let catalog = document.documentRef?.catalog, let form = form(document) else { return false }
+        var xfa: CGPDFObjectRef? = nil
+        var rendering: CGPDFBoolean = 0
+        var list: CGPDFArrayRef? = nil
+        let hasXFA = CGPDFDictionaryGetObject(form, "XFA", &xfa)
+        _ = CGPDFDictionaryGetBoolean(catalog, "NeedsRendering", &rendering)
+        let fields = CGPDFDictionaryGetArray(form, "Fields", &list) ? list.map { CGPDFArrayGetCount($0) } ?? 0 : 0
+        return PDFForm.isPureXFA(hasXFA: hasXFA, needsRendering: rendering != 0, fields: fields)
+    }
+
+    /// The text from one point to another, also where no character is under them.
+    static func selection(in document: PDFDocument, from start: (page: PDFPage, point: CGPoint),
+                          to end: (page: PDFPage, point: CGPoint)) -> PDFSelection? {
+        document.selection(from: start.page, at: start.point, to: end.page, at: end.point)
+    }
+
+    private static func turn(_ page: PDFPage?) -> PageTurn { PageTurn(page?.rotation ?? 0) }
+
+    /// The marks as the pages are read.
+    var ordered: [PDFAnnotation] {
+        var found: [PDFAnnotation] = []
+        var places: [MarkOrder.Place] = []
+        for index in 0..<document.pageCount {
+            guard let page = document.page(at: index) else { continue }
+            for annotation in page.annotations where Self.isMark(annotation) {
+                found.append(annotation)
+                places.append(MarkOrder.Place(page: index, rect: annotation.bounds, turn: Self.turn(page)))
+            }
+        }
+        return MarkOrder.sorted(places).map { found[$0] }
+    }
+
+    func canMove(_ annotation: PDFAnnotation) -> Bool { isMine(annotation) && annotation.type != "Highlight" }
+
+    /// Moves a mark made here, by points as seen.
+    func nudge(_ annotation: PDFAnnotation, right: CGFloat, down: CGFloat) {
+        guard canMove(annotation), let page = annotation.page else { return }
+        let from = annotation.bounds, delta = Self.turn(page).offset(right: right, down: down)
+        annotation.bounds = from.offsetBy(dx: delta.x, dy: delta.y)
+        moved(annotation, from: from)
+    }
+
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
 
@@ -94,6 +198,22 @@ final class PDFMarks: FileEditContent {
         redraw()
     }
 
+    /// With the pop-up window of its comment.
+    private func putOn(_ annotation: PDFAnnotation, _ page: PDFPage) {
+        if !page.annotations.contains(where: { $0 === annotation }) { page.addAnnotation(annotation) }
+        if let popup = popups[ObjectIdentifier(annotation)], !page.annotations.contains(where: { $0 === popup }) {
+            page.addAnnotation(popup)
+        }
+    }
+
+    private func takeOff(_ annotation: PDFAnnotation, _ page: PDFPage) {
+        if let linked = annotation.popup { popups[ObjectIdentifier(annotation)] = linked as PDFAnnotation }
+        page.removeAnnotation(annotation)
+        if let popup = popups[ObjectIdentifier(annotation)], page.annotations.contains(where: { $0 === popup }) {
+            page.removeAnnotation(popup)
+        }
+    }
+
     private func add(_ annotations: [(PDFAnnotation, PDFPage)]) {
         for (annotation, page) in annotations {
             page.addAnnotation(annotation)
@@ -104,7 +224,7 @@ final class PDFMarks: FileEditContent {
 
     func remove(_ annotation: PDFAnnotation) {
         guard let page = annotation.page else { return }
-        page.removeAnnotation(annotation)
+        takeOff(annotation, page)
         record(.removed([(annotation, page)]))
     }
 
@@ -178,11 +298,15 @@ final class PDFMarks: FileEditContent {
         return CGSize(width: ceil(used.width) + 10, height: ceil(used.height) + 8)
     }
 
-    /// A text box whose top left is at `point`.
-    func write(_ text: String, at point: CGPoint, on page: PDFPage, color: NSColor, size: CGFloat) {
-        let box = Self.box(of: text, size: size)
-        let bounds = CGRect(x: point.x, y: point.y - box.height, width: box.width, height: box.height)
-        let annotation = PDFAnnotation(bounds: bounds, forType: .freeText, withProperties: nil)
+    /// A text box whose top left, as seen, is at `point`.
+    @discardableResult
+    func write(_ text: String, at point: CGPoint, on page: PDFPage, color: NSColor, size: CGFloat) -> PDFAnnotation {
+        let turn = Self.turn(page)
+        let bounds = turn.rect(topLeft: point, visual: Self.box(of: text, size: size))
+        let annotation = turn.degrees == 0 ? PDFAnnotation(bounds: bounds, forType: .freeText, withProperties: nil)
+            : TurnedText(bounds: bounds, turn: turn)
+        // For editors that lay the words out again.
+        if turn.degrees != 0 { annotation.setValue(turn.degrees, forAnnotationKey: PDFAnnotationKey(rawValue: "/Rotate")) }
         annotation.font = NSFont(name: "Helvetica", size: size) ?? NSFont.systemFont(ofSize: size)
         annotation.fontColor = color
         annotation.color = .clear
@@ -191,23 +315,25 @@ final class PDFMarks: FileEditContent {
         border.lineWidth = 0
         annotation.border = border
         add([(annotation, page)])
+        return annotation
     }
 
     /// A picture in the middle of `centre`, moved a little when another one is there already.
     func stamp(_ picture: CGImage, size: CGSize, centre: CGPoint, on page: PDFPage) -> PDFAnnotation {
         let paper = page.bounds(for: .cropBox)
+        let turn = Self.turn(page), step = turn.offset(right: 18, down: 18), size = turn.turned(size)
         var middle = centre
         for _ in 0..<6 where page.annotations.contains(where: {
             $0.type == "Stamp" && hypot($0.bounds.midX - middle.x, $0.bounds.midY - middle.y) < 16
         }) {
-            middle.x += 18
-            middle.y -= 18
+            middle.x += step.x
+            middle.y += step.y
         }
         var bounds = CGRect(x: middle.x - size.width / 2, y: middle.y - size.height / 2,
                             width: size.width, height: size.height)
         bounds.origin.x = min(max(bounds.minX, paper.minX), max(paper.maxX - size.width, paper.minX))
         bounds.origin.y = min(max(bounds.minY, paper.minY), max(paper.maxY - size.height, paper.minY))
-        let annotation = PictureStamp(picture: picture, bounds: bounds)
+        let annotation = PictureStamp(picture: picture, bounds: bounds, turn: turn)
         add([(annotation, page)])
         return annotation
     }
@@ -225,8 +351,8 @@ final class PDFMarks: FileEditContent {
         // A text box is as large as its words; one that was in the file keeps its place.
         if annotation.type == "FreeText", isMine(annotation) {
             let box = Self.box(of: words, size: annotation.font?.pointSize ?? 12)
-            let old = annotation.bounds
-            annotation.bounds = CGRect(x: old.minX, y: old.maxY - box.height, width: box.width, height: box.height)
+            let turn = Self.turn(annotation.page)
+            annotation.bounds = turn.rect(topLeft: turn.topLeft(of: annotation.bounds), visual: box)
         }
     }
 
@@ -252,7 +378,7 @@ final class PDFMarks: FileEditContent {
             let adding: Bool
             if case .added = kind { adding = forward } else { adding = !forward }
             for (annotation, page) in list {
-                if adding { page.addAnnotation(annotation) } else { page.removeAnnotation(annotation) }
+                if adding { putOn(annotation, page) } else { takeOff(annotation, page) }
             }
         case .moved(let annotation, let from, let to): annotation.bounds = forward ? to : from
         case .worded(let annotation, let from, let to): set(annotation, words: forward ? to : from)

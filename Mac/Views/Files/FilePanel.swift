@@ -63,12 +63,6 @@ struct FilePanel: View {
                     NSPasteboard.general.setString(text, forType: .string)
                 }
             }
-            if let edit = store.fileEdit {
-                Button(L("Download with my changes")) {
-                    guard let data = edit.copy() else { return }
-                    store.actions.saveData((edit.target.name as NSString).lastPathComponent, data)
-                }
-            }
             Button(L("Cancel"), role: .cancel) {}
         } message: {
             Text(L("They could not be saved."))

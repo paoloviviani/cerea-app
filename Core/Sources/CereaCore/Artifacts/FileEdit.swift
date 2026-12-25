@@ -12,6 +12,12 @@ public protocol FileEditContent: AnyObject {
     func commit()
     /// The whole file with the changes; nil when it cannot be written.
     func bytes() -> Data?
+    /// Whether `bytes`, read again, still hold all the file holds.
+    func keeps(_ bytes: Data) -> Bool
+}
+
+extension FileEditContent {
+    public func keeps(_ bytes: Data) -> Bool { true }
 }
 
 /// A change of one file of a chat while it is made. Saving makes a new version and never
@@ -33,6 +39,8 @@ public final class FileEdit {
 
     public enum Problem: Equatable, Sendable {
         case offline, signedOut, tooLarge, busy, full, baseMissing, unwritable
+        /// Writing the file would lose something in it, so nothing was sent.
+        case wouldLose
         /// The assistant is working on the file.
         case locked
         /// Refused; the server's words, when it has some.
@@ -55,6 +63,8 @@ public final class FileEdit {
     public private(set) var target: Target
     public private(set) var state = State.editing
     public private(set) var saved: Saved?
+    /// How often a save made a version.
+    public private(set) var versions = 0
     /// As of the last look. `unsaved` asks the content.
     public private(set) var dirty = false
     /// The end of the branch shown.
@@ -137,7 +147,10 @@ public final class FileEdit {
     }
 
     private func send(_ changes: String) async -> Bool {
-        guard let context, !context.closed else { return false }
+        guard let context, !context.closed else {
+            state = .failed(.signedOut)
+            return false
+        }
         state = .saving
         saved = nil
         if attempt?.changes != changes {
@@ -145,18 +158,27 @@ public final class FileEdit {
                 state = .failed(.unwritable)
                 return false
             }
+            guard content.keeps(bytes) else {
+                state = .failed(.wouldLose)
+                return false
+            }
             attempt = (changes, bytes, UUID().uuidString.lowercased())
         }
         guard let attempt else { return false }
         let client = context.client, target = target, leaf = leaf
-        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("cerea-edit-" + attempt.request)
+        // In the app's own downloads folder, which is emptied at sign-out and at the next start.
+        let folder = context.scratch.appendingPathComponent("edit-" + attempt.request)
         let name = (target.name as NSString).lastPathComponent
         let file = folder.appendingPathComponent(ChatEngine.fileName(name))
         defer { try? FileManager.default.removeItem(at: folder) }
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-            try attempt.bytes.write(to: file)
+            // Off the main actor: a PDF can be large.
+            let bytes = attempt.bytes
+            try await Task.detached {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
+                try bytes.write(to: file)
+            }.value
         } catch {
             state = .failed(.unwritable)
             return false
@@ -166,18 +188,20 @@ public final class FileEdit {
             let answer = try await client.createFileVersion(
                 conversation: target.conversation, file: target.fileID, upload: upload.id,
                 baseVersion: target.versionID, baseContentKey: target.contentKey, leaf: leaf, request: attempt.request)
-            guard !context.closed else { state = .editing; return false }
+            guard !context.closed else { state = .failed(.signedOut); return false }
             baseline = changes
             self.attempt = nil
             self.target.versionID = answer.version.id
             self.target.contentKey = answer.version.contentKey
+            self.target.fileID = answer.fileId
+            versions += 1
             saved = answer.unchanged == true ? .unchanged : .saved(superseded: answer.supersededVersionId != nil)
             state = .editing
             look()
             changed()
             return !unsaved
         } catch {
-            guard !context.closed else { state = .editing; return false }
+            guard !context.closed else { state = .failed(.signedOut); return false }
             state = .failed(await problem(error, context))
             if Self.saysGone(error) {
                 do { _ = try await client.conversation(target.conversation) } catch { chatDeleted = Self.saysGone(error) }
@@ -186,6 +210,18 @@ public final class FileEdit {
             return false
         }
     }
+
+    /// The name under which the chat lists the version a save made, once it does. An attached file
+    /// is then shown as that file, which may be named without the attachment's folder.
+    public func listed(in items: ChatItems) -> String? {
+        guard versions > 0 else { return nil }
+        return items.files.first { file in
+            file.versions.contains { $0.fileID == target.fileID && $0.versionID == target.versionID }
+        }?.name
+    }
+
+    /// The panel shows the file under this name from now on.
+    public func listedAs(_ name: String) { target.name = name }
 
     private func problem(_ error: any Error, _ context: PageContext) async -> Problem {
         if let error = error as? APIError {
@@ -235,7 +271,19 @@ public final class FileEdit {
 /// would break the signature.
 public enum PDFSignature {
     public static func isSigned(_ data: Data) -> Bool {
-        let bytes = [UInt8](data)
+        // In place: no copy of a large file.
+        data.withUnsafeBytes { isSigned($0) }
+    }
+
+    /// The file read and looked at off the main actor.
+    public static func load(_ url: URL) async -> (data: Data, signed: Bool)? {
+        await Task.detached {
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+            return (data: data, signed: isSigned(data))
+        }.value
+    }
+
+    private static func isSigned(_ bytes: UnsafeRawBufferPointer) -> Bool {
         let word = Array("/ByteRange".utf8)
         var seen = 0, at = 0
         while at + word.count <= bytes.count, seen < 1000 {
@@ -247,7 +295,7 @@ public enum PDFSignature {
         return false
     }
 
-    private static func filled(_ bytes: [UInt8], from: Int, limit: Int) -> Bool {
+    private static func filled(_ bytes: UnsafeRawBufferPointer, from: Int, limit: Int) -> Bool {
         var at = from
         let spaces: Set<UInt8> = [0x20, 0x09, 0x0a, 0x0c, 0x0d]
         func skip() -> Int {

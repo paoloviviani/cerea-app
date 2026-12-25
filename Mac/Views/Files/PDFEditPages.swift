@@ -19,6 +19,12 @@ final class PDFToolState {
     var writing: PDFWriting? = nil
     var hint: String? = nil
     @ObservationIgnored weak var view: PDFView? = nil
+    /// A field of the document is being typed in.
+    var typing = false
+    /// The pages take the keyboard.
+    @ObservationIgnored var focusPages: @MainActor () -> Void = {}
+    /// Chooses the next mark, or with -1 the one before.
+    @ObservationIgnored var step: @MainActor (Int) -> Void = { _ in }
 }
 
 struct PDFWriting: Identifiable {
@@ -36,9 +42,15 @@ struct PDFEditPages: NSViewRepresentable {
     let tools: PDFToolState
     /// While a save is out, nothing changes.
     let locked: Bool
+    /// A link of the document was clicked.
+    let ask: @MainActor (URL) -> Void
+
+    func makeCoordinator() -> PDFLinks { PDFLinks() }
 
     func makeNSView(context: Context) -> PDFView {
         let view = PDFView()
+        context.coordinator.ask = ask
+        view.delegate = context.coordinator
         view.displayMode = .singlePageContinuous
         view.document = marks.document
         view.autoScales = true
@@ -47,10 +59,16 @@ struct PDFEditPages: NSViewRepresentable {
         layer.autoresizingMask = [.width, .height]
         view.addSubview(layer)
         tools.view = view
-        marks.endTyping = { [weak view] in
-            guard let view, let window = view.window,
-                  (window.firstResponder as? NSView)?.isDescendant(of: view) == true else { return }
-            window.makeFirstResponder(view)
+        tools.focusPages = { [weak layer] in _ = layer?.window?.makeFirstResponder(layer) }
+        tools.step = { [weak layer] by in layer?.step(by) }
+        marks.isTyping = { [weak view] in
+            guard let view, let first = view.window?.firstResponder as? NSView, first !== view,
+                  first.isDescendant(of: view) else { return false }
+            return first is NSText || first is NSControl || first is NSTextInputClient
+        }
+        marks.endTyping = { [weak view, weak marks = marks] in
+            guard let view, marks?.isTyping() == true else { return }
+            view.window?.makeFirstResponder(view)
         }
         marks.redraw = { [weak view, weak layer, weak tools] in
             view?.layoutDocumentView()
@@ -131,9 +149,25 @@ final class PDFEditLayer: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let pages, bounds.contains(convert(point, from: superview)) else { return nil }
         if locked || tools.tool != .select { return self }
+        if onHandle(convert(point, from: superview)) != nil { return self }
         let inView = pages.convert(point, from: superview)
         guard let page = pages.page(for: inView, nearest: false) else { return nil }
         return mark(at: pages.convert(inView, to: page), on: page) == nil ? nil : self
+    }
+
+    /// The corner that resizes a picture, in this view.
+    private func handle(of annotation: PDFAnnotation, on page: PDFPage) -> CGPoint {
+        guard let pages else { return .zero }
+        let corner = PageTurn(page.rotation).bottomRight(of: annotation.bounds)
+        return convert(pages.convert(corner, from: page), from: pages)
+    }
+
+    /// The chosen picture, when `point` of this view is on its corner.
+    private func onHandle(_ point: CGPoint) -> PDFAnnotation? {
+        guard let selected = tools.selected, selected is PictureStamp, marks.canMove(selected),
+              let page = selected.page else { return nil }
+        let corner = handle(of: selected, on: page)
+        return hypot(point.x - corner.x, point.y - corner.y) < 10 ? selected : nil
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -169,15 +203,18 @@ final class PDFEditLayer: NSView {
                 tools.writing = PDFWriting(page: at.page, point: at.point)
             }
         case .select:
+            if let picture = onHandle(convert(event.locationInWindow, from: nil)), let page = picture.page,
+               let start = place(event, on: page) {
+                drag = .moving(picture, from: picture.bounds, start: start.point, resize: true)
+                return
+            }
             let hit = mark(at: at.point, on: at.page)
             tools.selected = hit
             guard let hit else { return }
             if event.clickCount == 2, hit.type == "FreeText" {
                 tools.writing = PDFWriting(page: at.page, point: at.point, box: hit)
-            } else if marks.isMine(hit), hit.type != "Highlight" {
-                let corner = CGPoint(x: hit.bounds.maxX, y: hit.bounds.minY)
-                let resize = hit is PictureStamp && hypot(at.point.x - corner.x, at.point.y - corner.y) < 12
-                drag = .moving(hit, from: hit.bounds, start: at.point, resize: resize)
+            } else if marks.canMove(hit) {
+                drag = .moving(hit, from: hit.bounds, start: at.point, resize: false)
             }
         }
         needsDisplay = true
@@ -191,16 +228,14 @@ final class PDFEditLayer: NSView {
             drag = .drawing(page, points)
         case .selecting(let page, let start)?:
             guard let at = place(event), let document = tools.view?.document else { return }
-            let selection = document.selection(from: page, atCharacterIndex: max(page.characterIndex(at: start), 0),
-                                               to: at.page, atCharacterIndex: max(at.page.characterIndex(at: at.point), 0))
+            let selection = PDFMarks.selection(in: document, from: (page, start), to: (at.page, at.point))
             tools.view?.setCurrentSelection(selection, animate: false)
         case .moving(let annotation, let from, let start, let resize)?:
             guard let page = annotation.page, let at = place(event, on: page) else { return }
             let dx = at.point.x - start.x, dy = at.point.y - start.y
             if resize {
-                // From the bottom right corner, keeping the shape.
-                let width = max(24, from.width + dx), height = width * from.height / max(from.width, 1)
-                annotation.bounds = CGRect(x: from.minX, y: from.maxY - height, width: width, height: height)
+                // From the bottom right corner as seen, keeping the shape.
+                annotation.bounds = PageTurn(page.rotation).resized(from, by: CGPoint(x: dx, y: dy))
             } else {
                 annotation.bounds = from.offsetBy(dx: dx, dy: dy)
             }
@@ -229,16 +264,115 @@ final class PDFEditLayer: NSView {
         }
     }
 
+    /// Tab goes through the marks, the arrows move the chosen one (with Shift, further), Delete
+    /// takes it off, Return changes the words of a text box, Escape lets go.
     override func keyDown(with event: NSEvent) {
-        // Delete and forward delete; Escape lets go of the chosen mark.
-        if !locked, let selected = tools.selected, event.keyCode == 51 || event.keyCode == 117 {
-            tools.selected = nil
-            marks.remove(selected)
-        } else if tools.selected != nil, event.keyCode == 53 {
+        guard !locked else { return super.keyDown(with: event) }
+        if event.keyCode == 48 {
+            // Past the last mark the keyboard goes on to what follows.
+            if !step(event.modifierFlags.contains(.shift) ? -1 : 1, wrapping: false) { super.keyDown(with: event) }
+            return
+        }
+        guard let selected = tools.selected, let page = selected.page else { return super.keyDown(with: event) }
+        let far: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+        switch event.keyCode {
+        case 51, 117: remove(selected)
+        case 53:
             tools.selected = nil
             needsDisplay = true
-        } else {
-            super.keyDown(with: event)
+        case 36 where selected.type == "FreeText":
+            tools.writing = PDFWriting(page: page, point: CGPoint(x: selected.bounds.midX, y: selected.bounds.midY),
+                                       box: selected)
+        case 123 where marks.canMove(selected): marks.nudge(selected, right: -far, down: 0)
+        case 124 where marks.canMove(selected): marks.nudge(selected, right: far, down: 0)
+        case 125 where marks.canMove(selected): marks.nudge(selected, right: 0, down: far)
+        case 126 where marks.canMove(selected): marks.nudge(selected, right: 0, down: -far)
+        default: super.keyDown(with: event)
+        }
+    }
+
+    private func remove(_ annotation: PDFAnnotation) {
+        tools.selected = nil
+        marks.remove(annotation)
+    }
+
+    func step(_ by: Int) {
+        guard !locked else { return }
+        tools.tool = .select
+        window?.makeFirstResponder(self)
+        // After the change of the tool has let go of the selection.
+        Task { @MainActor [weak self] in _ = self?.step(by, wrapping: true) }
+    }
+
+    private func step(_ by: Int, wrapping: Bool) -> Bool {
+        let all = marks.ordered
+        let current = all.firstIndex { $0 === tools.selected }
+        guard let next = MarkOrder.step(all.count, from: current, by: by, wrapping: wrapping) else { return false }
+        choose(all[next])
+        return true
+    }
+
+    private func choose(_ annotation: PDFAnnotation) {
+        guard let page = annotation.page else { return }
+        tools.selected = annotation
+        pages?.go(to: annotation.bounds.insetBy(dx: -40, dy: -40), on: page)
+        needsDisplay = true
+        NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: describe(annotation, on: page),
+                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    private func describe(_ annotation: PDFAnnotation, on page: PDFPage) -> String {
+        let kind = switch annotation.type ?? "" {
+        case "Highlight": L("Highlight")
+        case "FreeText": L("Text")
+        case "Ink": L("Drawing")
+        case "Stamp": L("Image")
+        default: L("Comment")
+        }
+        let number = String((pages?.document?.index(for: page) ?? 0) + 1)
+        let place = L("\(kind) on page \(number)")
+        guard let words = annotation.contents, !words.isEmpty else { return place }
+        return place + ": " + words
+    }
+
+    // MARK: VoiceOver
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+
+    override func accessibilityChildren() -> [Any]? {
+        guard let pages, let window else { return [] }
+        return marks.ordered.compactMap { annotation -> NSAccessibilityElement? in
+            guard let page = annotation.page else { return nil }
+            let box = convert(pages.convert(annotation.bounds, from: page), from: pages)
+            let element = NSAccessibilityElement()
+            element.setAccessibilityRole(.button)
+            element.setAccessibilityLabel(describe(annotation, on: page))
+            element.setAccessibilityParent(self)
+            element.setAccessibilityFrame(window.convertToScreen(convert(box, to: nil)))
+            var actions = [markAction(L("Choose")) { $0.choose(annotation) }]
+            if !locked {
+                actions.append(markAction(L("Delete")) { $0.remove(annotation) })
+                if marks.canMove(annotation) {
+                    actions.append(markAction(L("Move Left")) { $0.marks.nudge(annotation, right: -10, down: 0) })
+                    actions.append(markAction(L("Move Right")) { $0.marks.nudge(annotation, right: 10, down: 0) })
+                    actions.append(markAction(L("Move Up")) { $0.marks.nudge(annotation, right: 0, down: -10) })
+                    actions.append(markAction(L("Move Down")) { $0.marks.nudge(annotation, right: 0, down: 10) })
+                }
+            }
+            element.setAccessibilityCustomActions(actions)
+            return element
+        }
+    }
+
+    private func markAction(_ name: String, _ work: @escaping @MainActor (PDFEditLayer) -> Void) -> NSAccessibilityCustomAction {
+        NSAccessibilityCustomAction(name: name) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return false }
+                work(self)
+                return true
+            }
         }
     }
 
@@ -275,9 +409,10 @@ final class PDFEditLayer: NSView {
             outline.lineWidth = 1.5
             NSColor.controlAccentColor.setStroke()
             outline.stroke()
-            if selected is PictureStamp {
+            if selected is PictureStamp, marks.canMove(selected) {
                 NSColor.controlAccentColor.setFill()
-                NSBezierPath(ovalIn: CGRect(x: box.maxX - 4, y: (isFlipped ? box.maxY : box.minY) - 4, width: 8, height: 8)).fill()
+                let corner = handle(of: selected, on: page)
+                NSBezierPath(ovalIn: CGRect(x: corner.x - 4, y: corner.y - 4, width: 8, height: 8)).fill()
             }
         }
     }
