@@ -140,11 +140,18 @@ public final class DocumentEditor {
         }
     }
 
-    /// True when there is nothing left unsaved. A save under way is waited for first.
+    /// True when there is nothing left unsaved. A save under way is waited for first; who stops
+    /// waiting stops that save too.
     /// `beforeAssistant`: the last words before the assistant's turn.
     @discardableResult
     public func save(beforeAssistant: Bool = false) async -> Bool {
-        while let running = sending { _ = await running.value }
+        while let running = sending {
+            await withTaskCancellationHandler { _ = await running.value } onCancel: { running.cancel() }
+            if Task.isCancelled {
+                takePending()
+                return !dirty
+            }
+        }
         takePending()
         guard dirty else { return true }
         guard context != nil else { return false }

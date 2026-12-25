@@ -260,6 +260,25 @@ final class ArtifactEditTests: APITestCase {
         XCTAssertEqual(others.all, ["one", "left"])
     }
 
+    func testWhoStopsWaitingStopsTheSaveUnderWay() async {
+        let versions = Versions()
+        versions.slow = 3
+        let (editor, _) = editor(versions)
+        editor.text = "a"
+        let first = Task { await editor.save() }
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(editor.state, .saving)
+        let second = Task { await editor.save() }
+        try? await Task.sleep(for: .milliseconds(100))
+        let started = Date()
+        second.cancel()
+        let saved = await second.value
+        XCTAssertFalse(saved)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.5)
+        _ = await first.value
+        XCTAssertTrue(editor.dirty)
+    }
+
     func testWhatIsStillTypedCountsAndIsSaved() async {
         let versions = Versions()
         let (editor, _) = editor(versions)
