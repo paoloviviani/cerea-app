@@ -169,13 +169,24 @@ final class PDFMarks: FileEditContent {
         return all
     }
 
+    /// The character at a point, or the nearest one. PDFKit's own `characterIndex(at:)` and
+    /// `characterBounds(at:)` do not count the line breaks that `string` and `selection(for:)` do, so
+    /// they are off by one more character on every line: only the selections say where the text is.
     private static func character(at place: (page: PDFPage, point: CGPoint)) -> Int? {
-        let count = place.page.numberOfCharacters
-        guard count > 0 else { return nil }
-        let under = place.page.characterIndex(at: place.point)
-        if under >= 0, under < count { return under }
-        return TextUnderPoint.index(of: place.point, in: (0..<count).map { place.page.characterBounds(at: $0) },
-                                    turn: turn(place.page))
+        let page = place.page, turn = turn(page)
+        guard page.numberOfCharacters > 0,
+              let lines = page.selection(for: NSRange(location: 0, length: page.numberOfCharacters))?.selectionsByLine(),
+              let near = TextUnderPoint.index(of: place.point, in: lines.map { $0.bounds(for: page) }, turn: turn)
+        else { return nil }
+        let line = lines[near]
+        let characters = (0..<line.numberOfTextRanges(on: page)).flatMap { index -> [Int] in
+            let range = line.range(at: index, on: page)
+            return range.location == NSNotFound ? [] : Array(range.location..<range.location + range.length)
+        }
+        let bounds = characters.map {
+            page.selection(for: NSRange(location: $0, length: 1))?.bounds(for: page) ?? .zero
+        }
+        return TextUnderPoint.index(of: place.point, in: bounds, turn: turn).map { characters[$0] }
     }
 
     private static func turn(_ page: PDFPage?) -> PageTurn { PageTurn(page?.rotation ?? 0) }

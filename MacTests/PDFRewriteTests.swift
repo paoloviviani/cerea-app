@@ -172,8 +172,17 @@ final class PDFRewriteTests: XCTestCase {
         let selection = PDFMarks.selection(in: document, from: (page, CGPoint(x: second.minX + 1, y: second.midY)),
                                            to: (page, CGPoint(x: 390, y: second.midY)))
         let words = try XCTUnwrap(selection?.string)
-        XCTAssertTrue(words.contains("flat"), words)
-        XCTAssertFalse(words.contains("Demand"), words)
+        XCTAssertEqual(words.trimmingCharacters(in: .whitespacesAndNewlines), "Supply stays flat")
+    }
+
+    /// PDFKit's own places of characters are off by one from the second line on.
+    func testADragOnALaterLineTakesTheWordUnderIt() throws {
+        let document = try plain()
+        let page = try XCTUnwrap(document.page(at: 0))
+        let word = try XCTUnwrap(document.findString("stays", withOptions: []).first).bounds(for: page)
+        let selection = PDFMarks.selection(in: document, from: (page, CGPoint(x: word.minX + 1, y: word.midY)),
+                                           to: (page, CGPoint(x: word.maxX - 1, y: word.midY)))
+        XCTAssertEqual(selection?.string, "stays")
     }
 
     func testTakingAMarkOffTakesItsPopupAndUndoBringsBothBack() throws {
