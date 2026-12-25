@@ -1,3 +1,4 @@
+import AppKit
 import CereaCore
 import SwiftUI
 
