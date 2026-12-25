@@ -113,6 +113,8 @@ public struct LiveTranscript: Equatable, Sendable {
     public var chatID: String? = nil
     /// Artifacts and files of the branch.
     public var items = ChatItems()
+    /// The messages the user wrote on the branch, listed or not.
+    public var rail: [RailTick] = []
 }
 
 public struct LiveMessage: Identifiable, Equatable, Sendable {

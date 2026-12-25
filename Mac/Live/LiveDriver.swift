@@ -243,6 +243,12 @@ final class LiveDriver {
             self?.apply()
         }
         actions.selectModel = { engine.selectModel($0) }
+        actions.revealRail = { [weak self] id in
+            let found = engine.revealRail(id)
+            self?.apply()
+            return found
+        }
+        actions.railAnswer = { engine.railAnswer($0) }
         actions.selectLinkedModel = { [weak self] id in
             let taken = engine.selectModel(fromLink: id)
             self?.apply()

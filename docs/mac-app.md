@@ -68,6 +68,13 @@ separate target.
   (`Screen/WorkingRidge.swift` has the art, its timing and where it stands). With Reduce Motion it is still.
 - Dictation records on the Mac and the server writes it down; the recording is removed afterwards.
 
+## The rail of a long chat
+From three messages of the user on, a thin rail at the right edge has a mark for each (`Screen/MessageRail.swift`,
+`Views/Chat/MessageRailView.swift`). Pointing at a mark shows the message and the start of the answer, a click goes
+there, and the turn being read is marked. It takes the keyboard (arrows, Home, End, Return, Escape) and VoiceOver
+reads each mark as "Go to: …". As in the web interface it covers messages not listed yet: their pages are read
+for the rail (`Live/Rail.swift`, at most 3,000 messages) and listed when the user jumps to one. Sessions have none.
+
 ## Messages sent while a reply runs
 On a server of API revision 4 or newer (after Cerea 0.99.0) a message sent while a chat replies waits on the
 server (`Live/Waiting.swift`), shows above the box and can be edited or cancelled. It comes back to the box when
