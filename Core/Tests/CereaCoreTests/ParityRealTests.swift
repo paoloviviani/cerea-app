@@ -107,9 +107,19 @@ class ParityRealCase: XCTestCase {
         chat = ChatEngine(environment: live)
     }
 
+    private static var signIns = 0
+
+    /// The server allows a person 20 sign-ins a minute, and every test signs in: it is started anew,
+    /// which forgets the count, before there have been that many (one sign-in counts twice).
+    func pace() async throws {
+        Self.signIns += 1
+        if Self.signIns % 8 == 0 { try await ask("restart") }
+    }
+
     /// Signed in, as the app is after its first run.
     @discardableResult
     func signIn() async throws -> PageContext {
+        try await pace()
         launch()
         chat.submitServer(server)
         try await wait("signed in", 60) {
@@ -1044,6 +1054,7 @@ final class ParityRealJTests: ParityRealCase {
         guard let origin = ProcessInfo.processInfo.environment["CEREA_API_CHAT"] else {
             throw XCTSkip("the checkout has no build made with APP_BASE=/chat in build-chat/")
         }
+        try await pace()
         launch()
         chat.submitServer(origin)
         try await wait("signed in", 60) {
@@ -1072,6 +1083,7 @@ final class ParityRealITests: ParityRealCase {
             throw XCTSkip("run through scripts/real-server/run.mjs --parity --agent")
         }
         (self.computer, self.workspace, self.folder) = (computer, workspace, folder)
+        try await pace()
         launch()
         agents = AgentsEngine(environment: AgentsEnvironment(notify: { _ in }))
         chat.agents = agents
