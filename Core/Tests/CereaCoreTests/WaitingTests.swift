@@ -540,9 +540,11 @@ final class WaitingTests: EngineTestCase {
         queue.set { $0.loseDelete = 1; $0.failDelete = 0 }
         engine.editWaiting(id)
         await pacing.waitForSleeper { $0 <= 40 }
-        queue.set { $0.failDelete = 3 }
+        // It fails for as long as nobody has looked: the app asks again by itself.
+        queue.set { $0.failDelete = 10_000 }
         await advance(until: { state.notice?.problem == .offline && state.composer.waiting.first?.busy == false })
         XCTAssertEqual(taken, [])
+        queue.set { $0.failDelete = 0 }
         engine.editWaiting(id)
         await wait { !taken.isEmpty }
         XCTAssertEqual(taken.map(\.text), ["keep me"])

@@ -144,8 +144,11 @@ final class PDFRewriteTests: XCTestCase {
         XCTAssertGreaterThan(stamp.greenComponent, 0.7)
         XCTAssertLessThan(stamp.redComponent, 0.4)
         let mark = try XCTUnwrap(third.annotations.first { $0.type == "Highlight" })
-        let marked = try colour(third, at: CGPoint(x: mark.bounds.maxX - 1, y: mark.bounds.maxY - 1))
-        XCTAssertLessThan(marked.blueComponent, 0.9)
+        // Its corners are round and letters lie on it: somewhere along its middle it is yellow.
+        let along = try stride(from: mark.bounds.minX + 1, to: mark.bounds.maxX, by: 1).map {
+            try colour(third, at: CGPoint(x: $0, y: mark.bounds.midY))
+        }
+        XCTAssertTrue(along.contains { $0.redComponent > 0.7 && $0.blueComponent < 0.7 }, "\(mark.bounds) \(along.prefix(5))")
     }
 
     func testACropBoxThatDoesNotStartAtZero() throws {
