@@ -47,6 +47,8 @@ final class LiveDriver {
             LiveDriver.say(L("Put back into the message box"))
         }
         environment.keepUnsent = { store.drafts.kept = $0.isEmpty ? nil : $0 }
+        environment.savedUnsent = { store.drafts.saved(for: $0) }
+        environment.chatLost = { store.drafts.abandon($0) }
         environment.chatMade = { was, id in
             store.drafts.moved(was, to: id)
             store.renamedChats[id] = store.renamedChats[was] ?? was
@@ -72,9 +74,7 @@ final class LiveDriver {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
                                                queue: .main) { [engine] _ in
             MainActor.assumeIsolated {
-                for unsent in engine.unsentTexts() { store.drafts.giveBack(unsent.text, to: unsent.chatID) }
-                // In the boxes now, so not to be put there a second time.
-                store.drafts.kept = nil
+                store.drafts.leave(engine.unsentTexts())
             }
         }
         apply()

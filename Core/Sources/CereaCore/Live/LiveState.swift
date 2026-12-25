@@ -569,8 +569,13 @@ public struct UnsentText: Codable, Equatable, Sendable {
     public var text: String
     /// What was put back into that box before it: it goes after those words, else before all.
     public var after: String?
-    public init(chatID: String?, text: String, after: String? = nil) {
+    /// The waiting message the server may hold these words in: it is asked before they go into a box.
+    public var messageID: String?
+    /// The withdrawal asked for, to ask for the same one again.
+    public var take: String?
+    public init(chatID: String?, text: String, after: String? = nil, messageID: String? = nil, take: String? = nil) {
         self.chatID = chatID; self.text = text; self.after = after
+        self.messageID = messageID; self.take = take
     }
 }
 

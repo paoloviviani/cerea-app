@@ -74,6 +74,10 @@ final class Account {
     var draftAttachments: [PendingFile] = []
     /// The words last given to be saved.
     private var kept: [UnsentText] = []
+    /// What an earlier run saved with a message's id and the server has not said about yet. Nil: not read.
+    var left: [UnsentText]?
+    var settling: Task<Void, Never>?
+    var settlePause = Pause()
     /// Chats the user is deleting here: what waited in them goes with them.
     var deletingHere: Set<String> = []
 
@@ -126,6 +130,7 @@ final class Account {
         searchTask?.cancel()
         retryTask?.cancel()
         approvalRetry?.cancel()
+        settling?.cancel()
         for chat in chats.values { chat.cancel() }
         for attachment in draftAttachments { attachment.task?.cancel() }
     }
@@ -134,11 +139,12 @@ final class Account {
         feedTask?.cancel(); feedTask = nil
         loadTask?.cancel(); loadTask = nil
         for chat in chats.values { chat.stopFollowing() }
+        feed.connected = false
     }
 
     func changed() {
         if !closed {
-            let now = chats.sorted { $0.key < $1.key }.flatMap { keptTexts($0.value) }
+            let now = chats.sorted { $0.key < $1.key }.flatMap { waitingTexts($0.value) } + leftover()
             if now != kept { kept = now; engine.env.keepUnsent(now) }
         }
         engine.changed()
@@ -404,6 +410,7 @@ final class Account {
             pages.chatsRevision += 1
             if change.known == .deleted {
                 if let chat = chats[id] { abandonWaiting(chat) }
+                else if !deletingHere.contains(id) { engine.env.chatLost(id) }
                 rows.removeAll { $0.id == id }
                 searchResults?.removeAll { $0.id == id }
                 chats.removeValue(forKey: id)?.cancel()
@@ -422,10 +429,12 @@ final class Account {
             refreshList()
         case .disconnected:
             engine.feedLost = true
+            if let chat = openChat { pollWaiting(chat) }
         case .failed(let failure):
             if let error = failure.signIn { _ = engine.problem(error) }
             engine.feedLost = true
             feedTask = nil
+            if let chat = openChat { pollWaiting(chat) }
         case .scheduleRun(let run):
             pages.schedulesRevision += 1
             ran(run)

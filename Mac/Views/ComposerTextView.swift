@@ -49,6 +49,7 @@ struct ComposerTextView: NSViewRepresentable {
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticTextReplacementEnabled = false
         view.onResize = { [weak coordinator = context.coordinator] in coordinator?.measure() }
+        view.onUnmark = { [weak coordinator = context.coordinator] in coordinator?.typed() }
         context.coordinator.view = view
         context.coordinator.chat = chat
         scroll.documentView = view
@@ -79,12 +80,16 @@ struct ComposerTextView: NSViewRepresentable {
         }
         let other = coordinator.chat != chat
         coordinator.chat = chat
-        if view.string != text {
-            view.string = text
-            view.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
-            coordinator.undo.removeAllActions()
-        } else if other {
-            coordinator.undo.removeAllActions()
+        if other || view.string == text {
+            if view.string != text {
+                view.string = text
+                view.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+            }
+            if other { coordinator.undo.removeAllActions() }
+            coordinator.shown = text
+        } else if !view.hasMarkedText() {
+            // A word being composed is left alone: the change waits for it to end.
+            coordinator.put(text, into: view)
         }
         if uncovered, view.window?.firstResponder is TextView {
             // The user writes elsewhere by now: neither what was asked for meanwhile nor what it had.
@@ -115,6 +120,10 @@ struct ComposerTextView: NSViewRepresentable {
         var parent: ComposerTextView
         weak var view: TextView?
         var chat = ""
+        /// What the field and the draft last agreed on.
+        var shown = ""
+        /// The field is being changed from the draft, not by the user.
+        private var putting = false
         /// It had the keyboard when a panel covered it.
         var gaveUp = false
         /// The field's own, emptied whenever its text is replaced.
@@ -129,9 +138,48 @@ struct ComposerTextView: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
+            if !putting { typed() }
+        }
+
+        /// The user's text goes to the draft. Where the draft changed meanwhile (words put back into
+        /// it), both changes are kept, and nothing is written over it while a word is composed.
+        func typed() {
             guard let view else { return }
-            parent.text = view.string
+            let draft = parent.text
+            if draft == shown {
+                shown = view.string
+                parent.text = view.string
+            } else if !view.hasMarkedText() {
+                let both = TextChange.merged(base: shown, typed: view.string, other: draft)
+                // The field has the typing only, until it takes the rest.
+                shown = view.string
+                parent.text = both
+                if both != view.string { put(both, into: view) }
+            }
             measure()
+        }
+
+        /// Changes only the part that differs, so that the selection stays with its text and what
+        /// was typed can still be undone. An emptied field (sent) forgets it.
+        func put(_ text: String, into view: NSTextView) {
+            putting = true
+            defer { putting = false }
+            let old = view.string
+            let change = TextChange(from: old, to: text)
+            let selection = change.moved(view.selectedRange(), in: old)
+            if !text.isEmpty, view.shouldChangeText(in: change.range, replacementString: change.replacement) {
+                view.textStorage?.replaceCharacters(in: change.range, with: change.replacement)
+                if let font = view.font { view.textStorage?.addAttributes([.font: font, .foregroundColor: Palette.ink],
+                                                                           range: NSRange(location: 0, length: (text as NSString).length)) }
+                view.didChangeText()
+                view.setSelectedRange(selection)
+            } else {
+                // Emptied, or a field that takes no typing just now.
+                view.string = text
+                view.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+                undo.removeAllActions()
+            }
+            shown = text
         }
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -157,6 +205,7 @@ struct ComposerTextView: NSViewRepresentable {
         var onFiles: ([URL]) -> Void = { _ in }
         var onPicture: (Data, String) -> Void = { _, _ in }
         var onResize: () -> Void = {}
+        var onUnmark: () -> Void = {}
         weak var store: MacStore?
         var claims = true
         private var moves: NSKeyValueObservation?
@@ -194,6 +243,12 @@ struct ComposerTextView: NSViewRepresentable {
             let width = frame.width
             super.setFrameSize(newSize)
             if width != newSize.width { DispatchQueue.main.async { [weak self] in self?.onResize() } }
+        }
+
+        /// A composed word that ends without a change of text is told of too.
+        override func unmarkText() {
+            super.unmarkText()
+            DispatchQueue.main.async { [weak self] in self?.onUnmark() }
         }
 
         override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
