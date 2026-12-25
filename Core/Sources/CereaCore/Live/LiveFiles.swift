@@ -32,11 +32,12 @@ extension Account {
 
     /// Downloads one version to `destination`; false when it could not. One at a time for each
     /// version, so that two never write the same partial file.
-    func download(_ ref: FileVersionRef, to destination: URL, what: LiveNotice.What) async -> Bool {
+    func download(_ ref: FileVersionRef, to destination: URL, what: LiveNotice.What,
+                  mark: DownloadMark? = nil) async -> Bool {
         let previous = downloading[ref.versionID]
         let task = Task { () -> Bool in
             _ = await previous?.value
-            switch await self.attempt({ try await self.client.download(ref, to: destination) }) {
+            switch await self.attempt({ try await self.client.download(ref, to: destination, mark: mark) }) {
             case .success:
                 return true
             case .failure(let error):
@@ -76,8 +77,8 @@ extension ChatEngine {
     /// Saves the file where the user chose, marked in the same way.
     public func save(_ file: LiveFile, to destination: URL) async -> Bool {
         guard let account, let ref = file.ref else { return false }
-        guard await account.download(ref, to: destination, what: .download) else { return false }
-        return marked(destination, what: .download)
+        let quarantine = env.quarantine
+        return await account.download(ref, to: destination, what: .download, mark: { try await quarantine($0) })
     }
 
     /// Reads the open chat again, after something was saved into it.
@@ -118,13 +119,18 @@ extension ChatEngine {
 
     /// Writes what the app made (an artifact, an export) where the user chose, marked in the same way.
     public func write(_ data: Data, to destination: URL) -> Bool {
+        // Written and marked beside it first: what is there is replaced only by a marked file.
+        let part = destination.deletingLastPathComponent().appendingPathComponent(".cerea-" + UUID().uuidString + ".part")
         do {
-            try data.write(to: destination, options: .atomic)
+            try data.write(to: part)
+            try env.quarantine(part)
+            guard replaceFile(destination, with: part) else { throw CocoaError(.fileWriteUnknown) }
+            return true
         } catch {
+            try? FileManager.default.removeItem(at: part)
             show(.download, .other)
             return false
         }
-        return marked(destination, what: .download)
     }
 
     private func marked(_ file: URL, what: LiveNotice.What) -> Bool {

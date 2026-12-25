@@ -71,10 +71,9 @@ public final class SessionArtifactsModel {
     public func save(_ artifact: CodeAgentArtifact, to url: URL) async -> CodeProblem? {
         guard let version = artifact.latest, saving.insert(artifact.id).inserted else { return nil }
         defer { saving.remove(artifact.id) }
-        let client = context.client, id = artifact.id, context = context
+        let client = context.client, id = artifact.id, mark = context.marking
         switch await context.code({
-            try await client.downloadAgentArtifact(id: id, version: version.id, to: url)
-            try await context.mark(url)
+            try await client.downloadAgentArtifact(id: id, version: version.id, to: url, mark: mark)
         }) {
         case .failure(let failed): return failed
         default: return nil

@@ -8,8 +8,12 @@ import Glibc
 import FoundationNetworking
 #endif
 
+/// Marks a file that was downloaded, while it still has its temporary name: one that can't be marked
+/// never takes the place of what is there.
+public typealias DownloadMark = @Sendable (_ file: URL) async throws -> Void
+
 /// The system's rename: atomic, and it replaces what is there.
-private func replace(_ destination: URL, with file: URL) -> Bool {
+func replaceFile(_ destination: URL, with file: URL) -> Bool {
     rename(file.path, destination.path) == 0
 }
 
@@ -17,19 +21,20 @@ extension CereaClient {
     /// A file, or a folder as a zip, written to `destination` as it arrives. The server breaks the
     /// connection off when the file changes on the way: what arrived is removed.
     public func downloadWorkspaceFile(computer: String, workspace: String, path: String, zip: Bool,
-                                      to destination: URL,
+                                      to destination: URL, mark: DownloadMark? = nil,
                                       progress: (@Sendable (_ received: Int) -> Void)? = nil) async throws {
         try await download(downloadCall(computer: computer, workspace: workspace, path: path, zip: zip),
-                           to: destination, progress: progress)
+                           to: destination, mark: mark, progress: progress)
     }
 
     /// One version of a file a session showed.
-    public func downloadAgentArtifact(id: String, version: String, to destination: URL) async throws {
+    public func downloadAgentArtifact(id: String, version: String, to destination: URL,
+                                      mark: DownloadMark? = nil) async throws {
         try await download(Call(path: ["agents", "artifacts", id, "versions", version, "content"], timeout: 3600),
-                           to: destination, progress: nil)
+                           to: destination, mark: mark, progress: nil)
     }
 
-    private func download(_ call: Call, to destination: URL,
+    private func download(_ call: Call, to destination: URL, mark: DownloadMark?,
                           progress: (@Sendable (_ received: Int) -> Void)?) async throws {
         let transport = StreamTransport(trust: session.trust)
         defer { transport.invalidate() }
@@ -73,8 +78,9 @@ extension CereaClient {
             let length = response.value(forHTTPHeaderField: "Content-Length").flatMap { Int($0) }
             if let length, length != received { throw SignInError.unavailable(retryAfter: nil) }
             try handle.close()
+            try await mark?(part)
             // What is there is replaced only now, in one step.
-            guard replace(destination, with: part) else { throw CocoaError(.fileWriteUnknown) }
+            guard replaceFile(destination, with: part) else { throw CocoaError(.fileWriteUnknown) }
             done = true
             return
         }

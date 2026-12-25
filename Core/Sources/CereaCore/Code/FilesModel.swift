@@ -656,12 +656,10 @@ public final class CodeFilesModel {
 
     /// Nil when it is there.
     public func download(_ entry: CodeFileEntry, to destination: URL) async -> CodeProblem? {
-        let client = context.client, computer = computer, folder = folder, context = context
+        let client = context.client, computer = computer, folder = folder, mark = context.marking
         switch await context.code({
             try await client.downloadWorkspaceFile(computer: computer, workspace: folder, path: entry.path,
-                                                   zip: entry.isDirectory, to: destination)
-            // As every download: marked as from the internet, or not kept.
-            try await context.mark(destination)
+                                                   zip: entry.isDirectory, to: destination, mark: mark)
         }) {
         case .success: return nil
         case .failure(let problem): return problem
