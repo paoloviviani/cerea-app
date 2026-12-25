@@ -27,6 +27,8 @@ final class FakeWaiting: @unchecked Sendable {
     var stale: Set<String> = []
     /// New uploads refused as too many, this often.
     var tooMany = 0
+    /// Adds answered 429, naming this many seconds.
+    var busyAdd = 0
     /// Refusals of a withdrawal that say nothing about the message (a proxy's).
     var refuseDelete = 0
     /// A server of revision 5: the same `take` is answered the same.
@@ -129,6 +131,12 @@ final class FakeWaiting: @unchecked Sendable {
             return .json(json(["items": rows]))
         case "POST":
             posted.append(r.body)
+            if busyAdd > 0 {
+                busyAdd -= 1
+                var reply = problem(429, "rate_limited")
+                reply.headers.append("Retry-After: 120")
+                return reply
+            }
             if proxyAdd > 0 { proxyAdd -= 1; return proxied }
             if failAdd > 0 { failAdd -= 1; return problem(502, "internal") }
             if let refuseAdd { self.refuseAdd = nil; return problem(refuseAdd.status, refuseAdd.code) }
@@ -675,7 +683,6 @@ final class WaitingTests: EngineTestCase {
     func testWithoutTheFeedOnlyTheListIsRead() async throws {
         _ = await replying()
         engine.account?.stopStreams()
-        engine.account?.feed.connected = false
         await queued("waits")
         await pacing.waitForSleeper { $0 == 1.5 }
         await until { _ in true }
@@ -762,5 +769,268 @@ final class WaitingTests: EngineTestCase {
         await wait { saved.last == [UnsentText(chatID: "a", text: "save me")] }
         await advance(until: { saved.last == [] })
     }
+
+    // MARK: What an earlier run left
+
+    private var left: [UnsentText] = []
+
+    private func leaving(_ items: [UnsentText]) {
+        left = items
+        configure = { [unowned self] env in
+            env.takenBack = { [unowned self] in self.taken.append($0) }
+            env.keepUnsent = { [unowned self] in self.saved.append($0) }
+            env.savedUnsent = { [unowned self] _ in self.left }
+        }
+        engine.suspend()
+        make()
+    }
+
+    private func earlier(_ text: String, _ id: String, chat: String? = "a") -> UnsentText {
+        UnsentText(chatID: chat, text: text, messageID: id)
+    }
+
+    func testAtLaunchOneTheServerStillHasIsTakenBackFirst() async throws {
+        queue.add("m1", waitsFor: "a-a0", text: "still waiting")
+        leaving([earlier("still waiting", "m1")])
+        await signIn()
+        await wait { !taken.isEmpty }
+        XCTAssertEqual(queue.deletes, ["m1"])
+        XCTAssertEqual(taken.map(\.text), ["still waiting"])
+        await wait { saved.last == [] }
+    }
+
+    func testAtLaunchOneThatNeverArrivedGoesBackAndOneBeingSentIsDropped() async throws {
+        queue.send("m2")
+        leaving([earlier("never arrived", "m1"), earlier("sent", "m2"), earlier("its chat is gone", "m3", chat: "nope")])
+        await signIn()
+        await wait { saved.last == [] }
+        XCTAssertEqual(taken, [UnsentText(chatID: "a", text: "never arrived"),
+                               UnsentText(chatID: nil, text: "its chat is gone")])
+        XCTAssertEqual(queue.deletes, ["m1", "m2", "m3"])
+    }
+
+    func testAtLaunchTheWordsStayKeptUntilTheServerSays() async throws {
+        queue.set { $0.failDelete = 1 }
+        leaving([earlier("unknown", "m1")])
+        await signIn()
+        await wait { !queue.deletes.isEmpty }
+        XCTAssertEqual(taken, [])
+        XCTAssertEqual(engine.unsentTexts().map(\.messageID), ["m1"])
+        await advance(until: { !taken.isEmpty })
+        XCTAssertEqual(taken.map(\.text), ["unknown"])
+    }
+
+    func testARevision5ServerIsAskedForTheSameWithdrawalEveryTime() async throws {
+        serve(revision: 5)
+        queue.set { $0.keepsTakes = true }
+        _ = await replying()
+        await queued("mine")
+        queue.set { $0.loseDelete = 1 }
+        engine.editWaiting(queue.ids[0])
+        await advance(until: { !taken.isEmpty })
+        XCTAssertEqual(queue.takes.count, 2)
+        XCTAssertEqual(queue.takes[0], queue.takes[1])
+        XCTAssertNotNil(UUID(uuidString: queue.takes[0]))
+        XCTAssertEqual(taken.map(\.text), ["mine"])
+    }
+
+    func testAnOlderServerGetsNoTake() async throws {
+        _ = await replying()
+        await queued("mine")
+        engine.editWaiting(queue.ids[0])
+        await wait { !taken.isEmpty }
+        XCTAssertEqual(queue.takes, [])
+    }
+
+    // MARK: Refusals, waits and order
+
+    /// A proxy's 403: the entry stays, and nothing is asked again without a pause.
+    func testARefusedWithdrawalOfAHeldMessageDoesNotLoop() async throws {
+        await signIn()
+        queue.set { $0.refuseDelete = 100 }
+        queue.add("h", waitsFor: "a-a0", text: "held", state: "held")
+        engine.open("a")
+        await wait { !queue.deletes.isEmpty }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        engine.account?.refresh(engine.account!.openChat!)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(queue.deletes, ["h"])
+        XCTAssertLessThan(queue.listed, 5)
+        let notice = state.notice?.id
+        XCTAssertNotNil(notice)
+        queue.set { $0.refuseDelete = 1 }
+        await advance(until: { !taken.isEmpty })
+        XCTAssertEqual(taken.map(\.text), ["held"])
+        XCTAssertEqual(state.notice?.id, notice, "said once")
+    }
+
+    func testARefusedTakeBackOfAnUnconfirmedOneLeavesItUsableAndTheQueueGoesOn() async throws {
+        _ = await replying()
+        queue.set { $0.failAdd = 1 }
+        engine.send("first")
+        engine.send("second")
+        await until { $0.composer.waiting.first?.unconfirmed == true && $0.composer.waiting.first?.busy == false }
+        queue.set { $0.refuseDelete = 1 }
+        engine.editWaiting(state.composer.waiting[0].id)
+        await advance(until: { queue.texts == ["first", "second"] })
+        await until { $0.composer.waiting.allSatisfy { !$0.busy && !$0.unconfirmed } }
+        XCTAssertEqual(taken, [])
+    }
+
+    func testTheServersWaitIsKeptAndAnAnswerElsewhereDoesNotCutIt() async throws {
+        _ = await replying()
+        queue.set { $0.busyAdd = 1 }
+        engine.send("later")
+        await pacing.waitForSleeper { $0 == 120 }
+        engine.account?.load()
+        engine.setNetwork(up: false)
+        engine.setNetwork(up: true)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(queue.posts.count, 1)
+        await advance(until: { queue.posts.count == 2 })
+    }
+
+    func testALoadThatSucceedsDoesNotCutThePauseShort() async throws {
+        _ = await replying()
+        queue.set { $0.failAdd = 100 }
+        engine.send("later")
+        await pacing.waitForSleeper { $0 <= 40 }
+        for _ in 0..<3 {
+            engine.account?.retryWaiting()
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(queue.posts.count, 1)
+    }
+
+    func testWordsComeBackInTheOrderWrittenWhateverOrderTheyAreTakenIn() async throws {
+        _ = await replying()
+        await queued("first")
+        await queued("second")
+        let ids = queue.ids
+        engine.editWaiting(ids[1])
+        engine.editWaiting(ids[0])
+        await wait { taken.count == 2 }
+        XCTAssertEqual(queue.deletes, [ids[1], ids[0]], "one at a time, as asked")
+        var drafts = Drafts()
+        for item in taken { drafts.putBack(item.text, to: item.chatID, after: item.after) }
+        XCTAssertEqual(drafts["a"], "first\n\nsecond")
+    }
+
+    // MARK: The app ending
+
+    func testAMessageOnItsFirstWayIsKeptWithItsId() async throws {
+        keeping()
+        _ = await replying()
+        let gate = DispatchSemaphore(value: 0)
+        queue.set { $0.holdAdd = gate }
+        engine.send("on its way")
+        engine.send("behind it")
+        await wait { queue.held > 0 }
+        let kept = try XCTUnwrap(saved.last)
+        XCTAssertEqual(kept.map(\.text), ["on its way", "behind it"])
+        XCTAssertNotNil(kept[0].messageID)
+        XCTAssertNil(kept[1].messageID, "never asked of the server")
+        queue.set { $0.holdAdd = nil }
+        gate.signal()
+        await wait { saved.last == [] }
+    }
+
+    func testWhatStopAndSendHoldsIsKept() async throws {
+        keeping()
+        _ = await replying()
+        chats.stopsAfterReads = 3
+        XCTAssertTrue(engine.stopAndSend("instead"))
+        XCTAssertEqual(saved.last, [UnsentText(chatID: "a", text: "instead")])
+    }
+
+    func testAnAccountThatIsReplacedGivesBackItsWordsAndKeepsThoseTheServerMayHold() async throws {
+        var returned: [UnsentText] = []
+        configure = { [unowned self] env in
+            env.takenBack = { [unowned self] in self.taken.append($0) }
+            env.keepUnsent = { [unowned self] in self.saved.append($0) }
+            env.returnUnsent = { returned += $0 }
+        }
+        engine.suspend()
+        make()
+        _ = await replying()
+        queue.set { $0.failAdd = 100 }
+        engine.send("maybe there")
+        engine.send("only here")
+        await until { $0.composer.waiting.first?.unconfirmed == true }
+        engine.signInEnded()
+        XCTAssertEqual(returned.map(\.text), ["only here"])
+        XCTAssertEqual(saved.last?.map(\.text), ["maybe there"])
+    }
+
+    func testSigningInAgainOverAnOpenAccountKeepsItsWords() async throws {
+        var returned: [UnsentText] = []
+        configure = { [unowned self] env in
+            env.keepUnsent = { [unowned self] in self.saved.append($0) }
+            env.returnUnsent = { returned += $0 }
+        }
+        engine.suspend()
+        make()
+        _ = await replying()
+        queue.set { $0.failAdd = 100 }
+        engine.send("maybe there")
+        engine.send("only here")
+        await until { $0.composer.waiting.first?.unconfirmed == true }
+        let before = try XCTUnwrap(engine.account)
+        await engine.enter(try SignInSession(server: before.session.server, store: engine.tokens, now: { Date(timeIntervalSince1970: 2_000_000) }))
+        XCTAssertFalse(engine.account === before)
+        XCTAssertEqual(returned.map(\.text), ["only here"])
+        XCTAssertTrue(saved.contains { $0.map(\.text) == ["maybe there"] })
+    }
+
+    // MARK: Chats that are gone
+
+    func testAChatDeletedElsewhereTakesItsTypedDraftToTheNewChat() async throws {
+        var lost: [String] = []
+        configure = { env in env.chatLost = { lost.append($0) } }
+        engine.suspend()
+        make()
+        await signIn()
+        engine.open("a")
+        await until { $0.transcript.messages.count == 2 }
+        engine.account?.abandonWaiting(engine.account!.openChat!)
+        XCTAssertEqual(lost, ["a"])
+    }
+
+    func testNothingComesBackFromAChatTheUserDeleted() async throws {
+        _ = await replying()
+        await queued("goes with the chat")
+        let account = try XCTUnwrap(engine.account)
+        let chat = try XCTUnwrap(account.openChat)
+        let gate = DispatchSemaphore(value: 0)
+        fake.set { [chats, queue] in
+            $0.routes = { r in
+                if r.method == "DELETE", r.route.contains("waiting-messages") { gate.wait() }
+                return queue.handle(r) ?? chats.handle(r)
+            }
+        }
+        engine.cancelWaiting("none")
+        engine.editWaiting(queue.ids[0])
+        account.deletingHere.insert("a")
+        gate.signal()
+        await wait { queue.texts.isEmpty && chat.withdrawing.isEmpty }
+        XCTAssertEqual(taken, [])
+    }
+
+    // MARK: Without the event stream
+
+    func testAFailedReadDoesNotEndThePoll() async throws {
+        _ = await replying()
+        engine.account?.stopStreams()
+        XCTAssertEqual(engine.account?.feed.connected, false)
+        await queued("waits")
+        await pacing.waitForSleeper { $0 == 1.5 }
+        queue.set { $0.proxyList = 3 }
+        await advance(until: { queue.texts.count == 1 && queue.listed >= 1 })
+        let before = queue.listed
+        await advance(until: { queue.listed > before + 4 })
+        queue.remove()
+        await advance(until: { state.composer.waiting.isEmpty })
+    }
+
 }
 #endif

@@ -43,3 +43,27 @@ final class TextChangeTests: XCTestCase {
         XCTAssertEqual(TextChange.merged(base: "a", typed: "ab", other: "a"), "ab")
     }
 }
+
+final class DraftsLeftTests: XCTestCase {
+    func testWhatTheServerMayHoldStaysKeptAtLaunch() throws {
+        var drafts = Drafts()
+        drafts.claim("u")
+        drafts.kept = [UnsentText(chatID: "a", text: "only here"), UnsentText(chatID: "a", text: "maybe there", messageID: "m")]
+        var saved = try JSONDecoder().decode(Drafts.self, from: JSONEncoder().encode(drafts))
+        saved.recover()
+        XCTAssertEqual(saved["a"], "only here")
+        XCTAssertEqual(saved.saved(for: "u").map(\.text), ["maybe there"])
+        XCTAssertEqual(saved.saved(for: "v"), [])
+        saved.recover()
+        XCTAssertEqual(saved["a"], "only here", "not twice")
+    }
+
+    func testADeletedChatsDraftGoesToTheNewChat() {
+        var drafts = Drafts()
+        drafts[nil] = "new"
+        drafts["a"] = "typed"
+        drafts.abandon("a")
+        XCTAssertEqual(drafts[nil], "new\n\ntyped")
+        XCTAssertEqual(drafts["a"], "")
+    }
+}

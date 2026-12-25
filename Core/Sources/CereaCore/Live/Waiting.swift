@@ -704,7 +704,7 @@ extension Account {
     /// into the box; being sent, the server has them.
     func settle() {
         guard !closed, settling == nil, !leftover().isEmpty,
-              (settlePause.until ?? 0) <= pacing.uptime() else { return }
+              settlePause.until.map({ $0 <= pacing.uptime() }) ?? true else { return }
         settling = Task { [weak self] in
             guard let self else { return }
             var failure: (any Error)?
