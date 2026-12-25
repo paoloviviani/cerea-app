@@ -200,7 +200,7 @@ struct KnowledgeDetailView: View {
     private func detail(_ document: KnowledgeDocument) -> String? {
         if document.status == "failed" { return document.error }
         var parts: [String] = []
-        if let count = document.chunkCount, document.status == "ready" { parts.append(L("\(count) passages")) }
+        if let count = document.chunkCount, document.status == "ready" { parts.append(count == 1 ? L("1 passage") : L("\(count) passages")) }
         if let reader = document.documentReaderId {
             parts.append(document.readerFallback == true
                          ? L("Read with \(reader): the chosen reader was not available to you.")

@@ -69,7 +69,7 @@ struct SharedLinksSettingsView: View {
         if let made = day(link.createdAt) { parts.append(L("Created \(made)")) }
         if let ends = day(link.expiresAt) { parts.append(L("Expires \(ends)")) }
         else { parts.append(L("Never expires")) }
-        parts.append(L("\(link.views ?? 0) views"))
+        parts.append(link.views == 1 ? L("1 view") : L("\(link.views ?? 0) views"))
         return parts.joined(separator: " · ")
     }
 

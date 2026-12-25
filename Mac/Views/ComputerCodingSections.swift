@@ -14,7 +14,7 @@ struct ComputerCodingSections: View {
 
     var body: some View {
         agents
-        engines
+        if !coding.engines.isEmpty { engines }
         // Tools run through the pairing with coding agents.
         if computer.codingAgents { tools }
     }
@@ -47,7 +47,7 @@ struct ComputerCodingSections: View {
                 Toggle(isOn: Binding(get: { tool.byDefault }, set: { actions?.setToolDefault(tool.id, $0) })) {
                     Text(L("Always use Cerea")).textFont(11)
                 }
-                .toggleStyle(.switch).controlSize(.mini)
+                .toggleStyle(.switch).controlSize(.mini).fixedSize()
                 .accessibilityLabel(L("Always use Cerea for \(tool.name)"))
                 .disabled(computer.busy)
             }

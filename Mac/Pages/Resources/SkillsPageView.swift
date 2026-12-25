@@ -60,7 +60,7 @@ struct SkillsPageView: View {
     private func row(_ page: SkillsPageModel, _ skill: Skill) -> some View {
         var tags: [ResourceTag] = []
         if !skill.enabled { tags.append(ResourceTag(text: L("Off"))) }
-        if !skill.files.isEmpty { tags.append(ResourceTag(text: L("\(skill.files.count) files"))) }
+        if !skill.files.isEmpty { tags.append(ResourceTag(text: skill.files.count == 1 ? L("1 file") : L("\(skill.files.count) files"))) }
         return ResourceRow(title: skill.name, detail: skill.description ?? "", tags: tags,
                            open: { Task { await page.show(skill.id) } }) {
             if skill.own {

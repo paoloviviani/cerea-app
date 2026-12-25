@@ -8,6 +8,13 @@ struct DiffPick: Equatable {
     var to: Int
 }
 
+/// A row of a hunk. In a lazy stack a row's identity has to differ from those of the other hunks:
+/// numbered from 0 in each, later hunks came out with blank rows.
+private struct RowID: Hashable {
+    var hunk: Int
+    var row: Int
+}
+
 /// The hunks of one file, in one column or side by side. A click on a line's number picks it, with
 /// Shift it extends the pick. Code reads left to right whatever the text around it does.
 struct DiffView<Actions: View>: View {
@@ -27,7 +34,8 @@ struct DiffView<Actions: View>: View {
                 hunkHeader(hunk)
                 if sideBySide {
                     let rows = Self.paired(hunk.lines)
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    ForEach(rows.indices.map { RowID(hunk: hunk.index, row: $0) }, id: \.self) { id in
+                        let row = rows[id.row]
                         HStack(alignment: .top, spacing: 0) {
                             half(hunk, row.old, old: true, number: number)
                             Divider()
@@ -36,8 +44,8 @@ struct DiffView<Actions: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
-                    ForEach(Array(hunk.lines.enumerated()), id: \.offset) { index, line in
-                        lineRow(hunk, index, line, number: number)
+                    ForEach(hunk.lines.indices.map { RowID(hunk: hunk.index, row: $0) }, id: \.self) { id in
+                        lineRow(hunk, id.row, hunk.lines[id.row], number: number)
                     }
                 }
             }

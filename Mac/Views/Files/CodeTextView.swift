@@ -224,6 +224,9 @@ private final class LineNumbers: NSRulerView {
         super.init(scrollView: view.enclosingScrollView, orientation: .verticalRuler)
         clientView = view
         ruleThickness = 34
+        // Since macOS 14 a view draws outside itself unless told not to: the ruler's edge ran up over
+        // what is above the text.
+        clipsToBounds = true
         NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSView.frameDidChangeNotification, object: view)
     }
 
