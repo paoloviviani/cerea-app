@@ -75,7 +75,7 @@ extension Account {
         Task { [weak self] in
             guard let self else { return }
             switch await attempt({ try await self.client.changeSettings(patch) }) {
-            case .success(let found): settings = found
+            case .success(let found): (settings, settingsSaves) = (found, settingsSaves + 1)
             case .failure(let error): engine.show(.setting, engine.problem(error))
             case nil: return
             }

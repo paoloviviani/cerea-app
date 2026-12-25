@@ -557,6 +557,30 @@ final class SignInFixTests: LiveFixCase {
 
 @MainActor
 final class ChatFixTests: LiveFixCase {
+    func testASettingSavedWhileTheSettingsAreReadStays() async throws {
+        await signIn()
+        await eventually { self.engine.account?.settings != nil }
+        let gate = DispatchSemaphore(value: 0)
+        let reads = Counter()
+        fake.set { [chats] server in
+            server.routes = { request in
+                guard request.method == "GET", request.path.hasSuffix("/settings") else { return chats.handle(request) }
+                guard reads.next() > 1 else {
+                    gate.wait()
+                    return .json("{}")
+                }
+                return .json(#"{"toolApprovalPolicy":"always-allow"}"#)
+            }
+        }
+        engine.rereadChoices()
+        await eventually { reads.value == 1 }
+        engine.adopt(try JSONDecoder().decode(Settings.self, from: Data(#"{"toolApprovalPolicy":"always-allow"}"#.utf8)))
+        gate.signal()
+        await eventually { reads.value == 2 }
+        await roundTrip()
+        XCTAssertEqual(engine.account?.settings?.toolApprovalPolicy?.known, .alwaysAllow)
+    }
+
     private func withPicture() {
         chats.add("p", title: "Pictures", turns: [])
         chats.put(.init(id: "p-u", parent: nil, role: "user", text: "look", status: nil,
