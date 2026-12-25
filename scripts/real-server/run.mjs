@@ -5,13 +5,18 @@
 //     node --experimental-strip-types --no-warnings run.mjs [--agent] /path/to/cerea-app [swift test filter]
 //
 // With --agent the test user also has a confirmed computer that runs coding agents (agent.mjs).
+// With --parity, a checkout that also holds a build made with APP_BASE=/chat (as build-chat/) is served
+// a second time from it, for signing in with an address that leaves /chat out.
+// With --parity a document service runs too:
+// the checkout's real one when CEREA_DOCUMENTS_PYTHON names a Python that has it installed, else its
+// stand-in (tests/mock-documents.ts), whose files are not real Office files.
 //
 // The app under test sits behind a small TCP proxy, so that a test can cut every open connection.
 // A second server runs behind a TLS proxy with a self-signed certificate, which `swap` replaces.
 // A control address lets the Swift test seed data and start a reply through the web's own routes.
 // The model sits behind a proxy too: the mock can't answer with what a tool returned, `echo` can.
 // Only processes started here are stopped.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createServer as tlsServer } from "node:tls";
 import { execFileSync, spawn } from "node:child_process";
@@ -28,7 +33,9 @@ import { AGENT_MODEL, startAgentComputer } from "./agent.mjs";
 
 const args = process.argv.slice(2);
 const withAgent = args.includes("--agent");
-const [appRepo, filter = "APIReal"] = args.filter((arg) => arg !== "--agent");
+const withParity = args.includes("--parity");
+const [appRepo, filter = "APIReal"] = args.filter((arg) => !["--agent", "--parity"].includes(arg));
+const documentsPython = process.env.CEREA_DOCUMENTS_PYTHON;
 if (!appRepo) throw new Error("say where the cerea-app checkout is");
 
 const APP_PORT = 5322;
@@ -69,6 +76,7 @@ const proxy = tcpServer((client) => {
 // The HTTPS way in: its own server process, as its public address is another.
 const TLS_PORT = 5443;
 const TLS_APP_PORT = 5324;
+const CHAT_APP_PORT = 5326;
 const tlsOrigin = `https://127.0.0.1:${TLS_PORT}`;
 const certificates = mkdtempSync(`${tmpdir()}/cerea-tls-`);
 const certificate = (name) => {
@@ -314,6 +322,14 @@ const actions = {
 		if (!set.matchedCount) await db.collection("settings").insertOne({ userId: user._id, toolApprovalPolicy: "manual" });
 		return {};
 	},
+	/** Another user of this server, who can be shared with. */
+	async otherUser({ email }) {
+		await db.collection("users").insertOne({
+			_id: new ObjectId(), hfUserId: `other-${randomUUID()}`, name: "Friend", username: "friend", email,
+			avatarUrl: "", createdAt: new Date(), updatedAt: new Date(),
+		});
+		return {};
+	},
 	/** The reply after a tool call is what the tool returned. */
 	echo({ on }) {
 		echoing = on;
@@ -410,14 +426,32 @@ try {
 	}
 	start(process.execPath, [...node, "tests/mock-openai.ts"]);
 	await until(`${MOCK_OPENAI_ORIGIN}/__control/health`);
+	if (withParity) {
+		if (documentsPython) {
+			const at = new URL(env.CHAT_DOCUMENTS_URL);
+			start(documentsPython, ["-m", "cerea_documents"], {
+				...process.env,
+				CEREA_DOCUMENTS_HOST: at.hostname, CEREA_DOCUMENTS_PORT: at.port,
+				CEREA_DOCUMENTS_SECRET: env.CHAT_DOCUMENTS_SECRET, CEREA_DOCUMENTS_LOG_LEVEL: "WARNING",
+			});
+		} else {
+			start(process.execPath, [...node, "tests/mock-documents.ts"]);
+		}
+		// The documents service answers only with the secret; any answer means it listens.
+		const end = Date.now() + 60_000;
+		while (!(await fetch(env.CHAT_DOCUMENTS_URL).then(() => true, () => false))) {
+			if (Date.now() > end) throw new Error("no document service: " + output.join("").slice(-2000));
+			await new Promise((r) => setTimeout(r, 200));
+		}
+	}
 	oidc = await startMockOidc(0, { browser: { sub: "core-1", name: "Core Tester", email: "core@example.org" } });
 	const database = `api-real-${Date.now()}`;
 	// The port the database took: another one when the usual port is still busy.
 	const mongo = output.join("").match(/\[e2e-db\] listening on (mongodb:\/\/\S+?)\/?\s/)?.[1] ?? E2E_MONGO_URL;
 	mongoClient = await new MongoClient(mongo, { directConnection: true }).connect();
 	db = mongoClient.db(database);
-	const server = (port, publicOrigin) =>
-		start(process.execPath, ["server.js"], {
+	const server = (port, publicOrigin, entry = "server.js") =>
+		start(process.execPath, [entry], {
 			...process.env, ...env,
 			HOST: "127.0.0.1", PORT: String(port), PUBLIC_ORIGIN: publicOrigin, ORIGIN: publicOrigin,
 			MONGODB_URL: mongo, MONGODB_DB_NAME: database,
@@ -434,6 +468,14 @@ try {
 	await new Promise((r) => model.listen(MODEL_PORT, "127.0.0.1", r));
 	serve = () => (app = server(APP_PORT, origin));
 	serve();
+	let chatOrigin = "";
+	if (withParity && existsSync("build-chat/handler.js")) {
+		// Beside server.js, so that it finds the same modules; taken away when the run ends.
+		writeFileSync("server-chat.js", readFileSync("server.js", "utf8").replaceAll("./build/", "./build-chat/"));
+		server(CHAT_APP_PORT, `http://127.0.0.1:${CHAT_APP_PORT}`, "server-chat.js");
+		await until(`http://127.0.0.1:${CHAT_APP_PORT}/chat/healthcheck`);
+		chatOrigin = `http://127.0.0.1:${CHAT_APP_PORT}`;
+	}
 	if (process.env.CEREA_TLS) {
 		server(TLS_APP_PORT, tlsOrigin);
 		await listenSecure("first");
@@ -482,6 +524,7 @@ try {
 				...process.env,
 				CEREA_API_SERVER: origin,
 				CEREA_API_CONTROL: "http://127.0.0.1:5323",
+				...(withParity ? { CEREA_API_DOCUMENTS: documentsPython ? "real" : "stand-in", ...(chatOrigin ? { CEREA_API_CHAT: chatOrigin } : {}) } : {}),
 				CEREA_SIGNIN_BROWSER: new URL("./drive.mjs", import.meta.url).pathname,
 				...(computer
 					? {
@@ -499,6 +542,7 @@ try {
 } catch (error) {
 	console.error(String(error), output.join("").slice(-3000));
 } finally {
+	rmSync("server-chat.js", { force: true });
 	// The computer first, while the server it talks to is still up.
 	await stopAgent?.();
 	// What the server and its helpers said, for a failed walk.

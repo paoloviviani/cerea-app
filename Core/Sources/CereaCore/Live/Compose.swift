@@ -81,7 +81,7 @@ extension Account {
     }
 
     var defaultModel: String? {
-        let known = Set(models.map(\.id) + customModels.map { "custom:" + $0.id })
+        let known = Set(models.map(\.id) + customModels.map(\.id))
         // One of the user's own that is not read yet, or could not be, is still the one chosen.
         if let chosen = draftModel, known.contains(chosen)
             || (chosen.hasPrefix("custom:") ? !customModelsRead : models.isEmpty) { return chosen }
@@ -92,7 +92,7 @@ extension Account {
 
     func efforts(of model: String?) -> [String] {
         guard let model else { return [] }
-        let base = customModels.first { "custom:" + $0.id == model }?.baseModelId ?? model
+        let base = customModels.first { $0.id == model }?.baseModelId ?? model
         return models.first { $0.id == base }?.abilities?.reasoningEfforts ?? []
     }
 

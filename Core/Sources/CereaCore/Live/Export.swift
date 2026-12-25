@@ -10,7 +10,7 @@ extension ChatEngine {
         let id = chat.id, title = chat.conversation?.title ?? ""
         let model = chat.conversation.map { conversation in
             account.models.first { $0.id == conversation.model }?.name
-                ?? account.customModels.first { "custom:" + $0.id == conversation.model }?.name ?? conversation.model
+                ?? account.customModels.first { $0.id == conversation.model }?.name ?? conversation.model
         }
         let client = account.client
         // Through the account: an answer that comes after a sign-out is nobody's.

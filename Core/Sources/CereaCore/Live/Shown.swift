@@ -52,7 +52,7 @@ extension Account {
         builder.conversationID = chat.id
         builder.cache = chat.built
         builder.replying = streaming
-        builder.modelNames = Dictionary((models.map { ($0.id, $0.name) } + customModels.map { ("custom:" + $0.id, $0.name) }),
+        builder.modelNames = Dictionary((models.map { ($0.id, $0.name) } + customModels.map { ($0.id, $0.name) }),
                                         uniquingKeysWith: { a, _ in a })
         builder.approvals = approvals.filter { $0.conversationId == chat.id }
         builder.answering = answering
@@ -83,7 +83,7 @@ extension Account {
         out.models = models.filter { $0.unlisted != true || $0.id == modelID }.map {
             LiveModel(id: $0.id, name: $0.name, detail: $0.description ?? "", efforts: $0.abilities?.reasoningEfforts ?? [])
         } + customModels.map {
-            LiveModel(id: "custom:" + $0.id, name: $0.name, detail: $0.description ?? "", efforts: efforts(of: "custom:" + $0.id))
+            LiveModel(id: $0.id, name: $0.name, detail: $0.description ?? "", efforts: efforts(of: $0.id))
         }
         out.modelID = modelID
         out.effort = effort

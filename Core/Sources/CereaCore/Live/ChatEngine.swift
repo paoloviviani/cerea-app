@@ -614,7 +614,9 @@ public final class ChatEngine {
         case .file_withheld: return .fileWithheld
         case .already_answered, .no_longer_waiting: return .alreadyAnswered
         default:
-            if [502, 503, 504].contains(error.status) { return .offline }
+            // A proxy's answer has no words: that is no connection. Where the server says what failed
+            // (its document service, its knowledge store), its words are shown.
+            if [502, 503, 504].contains(error.status), error.detail.isEmpty { return .offline }
             return error.detail.isEmpty ? .other : .server(error.detail)
         }
     }
