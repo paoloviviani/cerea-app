@@ -22,6 +22,7 @@ struct SealedArtifactPane: View {
     /// What is to be on screen, and whether that is all of it.
     @State private var wanted: Wanted? = nil
     @State private var drawnAt: Date? = nil
+    @State private var link: ExternalLink? = nil
 
     fileprivate struct Wanted: Equatable { var content: String; var complete: Bool }
 
@@ -61,7 +62,7 @@ struct SealedArtifactPane: View {
                 ZStack {
                     if let wanted {
                         SealedPage(html: page(wanted.content), complete: wanted.complete, diagram: kind == .mermaid, handle: handle,
-                                   open: store.actions.openLink, progress: { progress = $0 }) { failed = true }
+                                   ask: { $link.ask($0) }, progress: { progress = $0 }) { failed = true }
                     }
                     if let problem {
                         PanelMessage(text: problem, symbol: "exclamationmark.triangle").background(Color.page)
@@ -71,6 +72,7 @@ struct SealedArtifactPane: View {
                 }
             }
         }
+        .modifier(LinkQuestion(link: $link, open: store.actions.openLink))
         .task {
             guard kind == .slides else { return }
             logo = await store.slideLogo(for: content)
@@ -110,7 +112,8 @@ private struct SealedPage: NSViewRepresentable {
     let complete: Bool
     let diagram: Bool
     let handle: SealedPageHandle?
-    let open: (URL) -> Void
+    /// A link of the page was clicked.
+    let ask: @MainActor (URL) -> Void
     let progress: @MainActor (SealedWebView.Progress) -> Void
     let failed: @MainActor () -> Void
 
@@ -167,9 +170,9 @@ private struct SealedPage: NSViewRepresentable {
             return failed()
         }
         guard !holder.closed, let container = holder.container else { return view.close() }
-        let open = open
+        let ask = ask
         if holder.scrollThrough { view.letScrollThrough() }
-        view.linkClicked = { [weak view] url in PageLinks.ask(url, over: view?.webView?.window, open: open) }
+        view.linkClicked = ask
         view.webView.frame = container.bounds
         view.webView.autoresizingMask = [.width, .height]
         // Behind what is shown, so that it is laid out and drawn before it is seen.
