@@ -490,6 +490,19 @@ final class MacStore {
         if !actions.send(text) { drafts[chat] = text }
     }
 
+    /// A way to start a chat. A whole question is sent at once and leaves what is attached; where it
+    /// can't be, and for a beginning, it goes into the empty box.
+    func start(_ starter: StarterState) {
+        if starter.send && canSendStarter && actions.sendBare(starter.prompt) {
+            toBottom += 1
+        } else {
+            drafts.offer(starter.prompt, for: nil)
+            focusComposer += 1
+        }
+    }
+
+    private var canSendStarter: Bool { connection == .online && !composer.streaming && !composer.modelGone && !composer.noModels }
+
     func stopAndSend() {
         let text = drafts[selection].trimmingCharacters(in: .whitespacesAndNewlines)
         guard canSend else { return }

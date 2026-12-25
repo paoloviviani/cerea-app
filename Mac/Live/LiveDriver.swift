@@ -445,6 +445,8 @@ final class LiveDriver {
     private func liveStarters() -> [StarterState] {
         [StarterState(id: "doc", title: L("Draft a document"), symbol: "doc.text", prompt: L("Draft a short document about ")),
          StarterState(id: "file", title: L("Analyse a file"), symbol: "doc.text.magnifyingglass", prompt: L("Analyse the attached file and ")),
-         StarterState(id: "plan", title: L("Plan something"), symbol: "checklist", prompt: L("Help me plan "))]
+         StarterState(id: "plan", title: L("Plan something"), symbol: "checklist", prompt: L("Help me plan ")),
+         StarterState(id: "about", title: L("Ask about Cerea"), symbol: "sparkles",
+                      prompt: L("What can you do in Cerea, and what should I try first?"), send: true)]
     }
 }

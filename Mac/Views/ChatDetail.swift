@@ -126,10 +126,7 @@ private struct NewChatView: View {
                     .accessibilityAddTraits(.isHeader)
                 Flow(spacing: 4, alignment: .center) {
                     ForEach(store.starters) { s in
-                        Button {
-                            store.drafts.offer(s.prompt, for: nil)
-                            store.focusComposer += 1
-                        } label: {
+                        Button { store.start(s) } label: {
                             Label(s.title, systemImage: s.symbol).textFont(13).padding(.horizontal, 10).padding(.vertical, 6)
                         }
                         .buttonStyle(QuietButtonStyle(round: true))

@@ -131,7 +131,8 @@ struct LiveMapping {
         case .files(let list):
             return .files(list.map { file in
                 files[file.id] = file
-                return FileState(id: file.id, name: file.name, detail: detail(file), available: file.ref != nil)
+                return FileState(id: file.id, name: file.name, detail: detail(file), available: file.ref != nil,
+                                 note: note(file), noteWarns: file.unread != nil || file.readerFallback)
             })
         case .subAgent(let agent):
             var out = SubAgentState(id: agent.id, title: agent.title, state: run(agent.state),
@@ -202,12 +203,19 @@ struct LiveMapping {
         if file.withheld { return L("Withheld") }
         var parts = [file.ref == nil ? L("Not available") : file.size.map { Self.bytes($0) } ?? file.mime]
         if let pages = file.pages, pages > 0 { parts.append(pages == 1 ? L("1 page read") : L("\(String(pages)) pages read")) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Of a document: which reader read it, and why it could not be read, each on a line of its own.
+    private func note(_ file: LiveFile) -> String? {
+        if file.withheld { return nil }
+        var lines: [String] = []
         if let reader = file.reader {
-            parts.append(file.readerFallback ? L("Read with \(reader): the chosen document reader was not available to you.")
+            lines.append(file.readerFallback ? L("Read with \(reader): the chosen document reader was not available to you.")
                          : L("Read with \(reader)"))
         }
-        if let reason = file.unread { parts.append(reason.isEmpty ? L("Its text could not be read") : L("Not read: \(reason)")) }
-        return parts.joined(separator: " · ")
+        if let reason = file.unread { lines.append(reason.isEmpty ? L("Its text could not be read") : L("Not read: \(reason)")) }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     static func bytes(_ count: Int) -> String {

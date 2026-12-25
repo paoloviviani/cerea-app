@@ -186,7 +186,9 @@ extension Samples {
     static var failed: TranscriptState {
         TranscriptState(messages: [
             user("f-u", "Summarise the vendor contract in five points.", extra: [
-                .files([FileState(id: "f1", name: "vendor-contract.pdf", detail: "PDF · 1.2 MB")]),
+                .files([FileState(id: "f1", name: "vendor-contract.pdf", detail: "1.2 MB · 14 pages read", available: true,
+                                  note: "Read with Page Reader Large: the chosen document reader was not available to you.",
+                                  noteWarns: true)]),
             ]),
             reply("f-a", [
                 .reasoning(ReasoningState(text: "Reading the contract.", seconds: 2)),

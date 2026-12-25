@@ -277,6 +277,9 @@ struct FileChip: View {
     var symbol = "doc.text"
     var thumbnail: Data? = nil
     var problem: String? = nil
+    /// More about the file, read whole.
+    var note: String? = nil
+    var noteWarns = false
     var remove: (() -> Void)? = nil
     var save: (() -> Void)? = nil
     /// What the thumbnail is kept by.
@@ -305,6 +308,11 @@ struct FileChip: View {
                         .frame(width: 190 * scale, alignment: .leading)
                 } else {
                     Text(verbatim: detail).textFont(10).foregroundStyle(Color.inkFaint).lineLimit(1)
+                }
+                if let note {
+                    Text(verbatim: note).textFont(10).foregroundStyle(noteWarns ? Color.warn : Color.inkFaint)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 190 * scale, alignment: .leading)
                 }
             }
             .frame(maxWidth: 190 * scale, alignment: .leading)
@@ -337,7 +345,8 @@ struct FilesView: View {
         Flow(spacing: 8, alignment: alignment) {
             ForEach(files) { file in
                 if file.available {
-                    FileChip(name: file.name, detail: file.detail, save: { actions.saveFile(file.id) })
+                    FileChip(name: file.name, detail: file.detail, note: file.note, noteWarns: file.noteWarns,
+                             save: { actions.saveFile(file.id) })
                         .contentShape(Rectangle())
                         .onTapGesture { actions.openFile(file.id) }
                         .contextMenu { FileMenu(id: file.id, actions: actions) }
@@ -346,7 +355,7 @@ struct FilesView: View {
                         .accessibilityAction { actions.openFile(file.id) }
                         .accessibilityAction(named: L("Save File…")) { actions.saveFile(file.id) }
                 } else {
-                    FileChip(name: file.name, detail: file.detail)
+                    FileChip(name: file.name, detail: file.detail, note: file.note, noteWarns: file.noteWarns)
                 }
             }
         }

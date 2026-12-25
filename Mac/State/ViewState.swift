@@ -250,6 +250,10 @@ struct FileState: Identifiable, Equatable {
     var detail: String
     /// It can be opened and saved.
     var available = false
+    /// Which reader read it, or why it was not read: shown whole, on as many lines as it takes.
+    var note: String? = nil
+    /// The note says something went otherwise than asked.
+    var noteWarns = false
 }
 
 struct SubAgentState: Identifiable, Equatable {
@@ -431,6 +435,8 @@ struct StarterState: Identifiable, Equatable {
     var title: String
     var symbol: String
     var prompt: String
+    /// A whole question, sent at once; otherwise a beginning for the user to finish.
+    var send = false
 }
 
 // MARK: - Settings
