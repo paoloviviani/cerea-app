@@ -16,6 +16,8 @@ final class PendingFile {
     var ready = false
     var cancelled = false
     var failed: LiveProblem?
+    /// Refused because too many uploads wait.
+    var refusedFull = false
     var thumbnail: Data?
     var task: Task<Void, Never>?
     /// The upload this one is made to replace, let go once it is ready.
@@ -63,6 +65,7 @@ final class PendingFile {
                 changed()
             } catch {
                 guard !closed(), !Task.isCancelled else { return }
+                attachment.refusedFull = (error as? APIError)?.code.known == .too_many_uploads
                 attachment.failed = problem(error)
                 changed()
             }
@@ -201,8 +204,22 @@ extension Account {
     }
 
     func upload(_ attachment: PendingFile) {
+        freeHalfMade(attachment)
+        attachment.failed = nil
+        attachment.refusedFull = false
         attachment.upload(client: client, pacing: pacing, closed: { [weak self] in self?.closed ?? true },
                           changed: { [weak self, weak attachment] in
+                              if let attachment, attachment.failed != nil {
+                                  self?.freeHalfMade(attachment)
+                                  // The one it is to replace makes room.
+                                  if attachment.refusedFull, let old = attachment.replaces, let self {
+                                      attachment.replaces = nil
+                                      Task { [weak self] in
+                                          try? await self?.client.cancelUpload(old)
+                                          if let self, !closed, !attachment.cancelled { upload(attachment) }
+                                      }
+                                  }
+                              }
                               if let attachment, attachment.ready, let old = attachment.replaces {
                                   attachment.replaces = nil
                                   Task { [client = self?.client] in try? await client?.cancelUpload(old) }
@@ -210,6 +227,13 @@ extension Account {
                               self?.changed()
                           },
                           problem: { [weak self] in self?.engine.problem($0) ?? .other })
+    }
+
+    /// An upload that did not get through is not left on the server, where it counts.
+    private func freeHalfMade(_ attachment: PendingFile) {
+        guard let half = attachment.uploadID, !attachment.ready else { return }
+        attachment.uploadID = nil
+        Task { [client] in try? await client.cancelUpload(half) }
     }
 
     func removeAttachment(_ id: String) {
@@ -255,7 +279,7 @@ extension Account {
             // What it would follow is not known yet.
             guard open.loaded else { return false }
             chat = open
-            if !bare { chat.attachments = []; chat.returned = nil }
+            if !bare { chat.attachments = []; chat.returned = [] }
         } else {
             if !bare { draftAttachments = [] }
             chat = Chat(id: "new-" + UUID().uuidString, isNew: true)
@@ -681,7 +705,7 @@ extension Account {
 
     /// What was written and has not arrived, oldest first. Nil id: the new chat.
     func unsentTexts() -> [UnsentText] {
-        let queued = chats.values.flatMap { waitingTexts($0) }
+        let queued = chats.sorted { $0.key < $1.key }.flatMap { waitingTexts($0.value) } + leftover()
         return chats.values.flatMap { chat in chat.pending.values.map { (chat, $0) } }
             .filter { $0.1.message.mode != .retry && !$0.1.message.text.isEmpty }
             .sorted { $0.1.order < $1.1.order }

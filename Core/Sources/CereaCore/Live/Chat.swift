@@ -44,12 +44,18 @@ final class Chat {
     var addingRun = 0
     /// Messages being taken back, by id.
     var withdrawing: [String: Withdrawal] = [:]
+    /// Ends when what has been asked to be taken back has been.
+    var takingChain: Task<Void, Never>?
+    /// The ids of the queued messages in the order written.
+    var written: [String] = []
+    /// Files being read from the server for the box.
+    var fetching = 0
     /// The files of the messages added from here, to put back into the box.
     var waitingFiles: [String: [PendingFile]] = [:]
     /// Replies that Stop was pressed for here.
     var stopping: Set<String> = []
-    /// What was put back into the box since it was last sent from.
-    var returned: String?
+    /// What was put back into the box since it was last sent from, in the order written.
+    var returned: [(id: String, text: String)] = []
     /// "Stop and send": what goes once the reply has stopped.
     var stopSending: AddingMessage?
     /// Stop was pressed here: what the server holds back comes to this box at once.
@@ -72,6 +78,18 @@ final class Chat {
     var creating = false
     /// When it was last on screen, for letting old ones go.
     var used = 0
+
+    /// Where a queued message stands among them.
+    func place(_ id: String) -> Int { written.firstIndex(of: id) ?? written.count }
+
+    /// The server's list, oldest first: what is not known here yet goes where it stands in it.
+    func note(_ ids: [String]) {
+        var at = 0
+        for id in ids {
+            if let known = written.firstIndex(of: id) { at = known + 1 }
+            else { written.insert(id, at: at); at += 1 }
+        }
+    }
 
     init(id: String, isNew: Bool = false) {
         self.id = id
@@ -99,7 +117,7 @@ final class Chat {
     }
 
     /// Nothing of the user's would be lost with it.
-    var forgettable: Bool { !isNew && adding.isEmpty && withdrawing.isEmpty && stopSending == nil && !takingHeld && pending.isEmpty && attachments.isEmpty && followers.isEmpty && changing == nil }
+    var forgettable: Bool { !isNew && adding.isEmpty && withdrawing.isEmpty && stopSending == nil && !takingHeld && fetching == 0 && pending.isEmpty && attachments.isEmpty && followers.isEmpty && changing == nil }
 
     /// The branch shown, oldest first.
     var path: [Message] { (leaf ?? tree.defaultLeaf()).map { tree.path(to: $0).messages } ?? [] }

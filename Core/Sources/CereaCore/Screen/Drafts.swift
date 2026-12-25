@@ -57,10 +57,28 @@ public struct Drafts: Codable, Equatable, Sendable {
         for chat in byChat.keys.filter({ $0.hasPrefix("new-") }).sorted() {
             giveBack(byChat.removeValue(forKey: chat) ?? "", to: nil)
         }
-        for unsent in kept ?? [] {
-            giveBack(unsent.text, to: unsent.chatID?.hasPrefix("new-") == true ? nil : unsent.chatID)
+        leave(kept ?? [])
+    }
+
+    /// The app ends or starts: words go back into their boxes, but those the server may hold stay
+    /// kept, for it to be asked about once signed in.
+    public mutating func leave(_ unsent: [UnsentText]) {
+        for item in unsent where item.messageID == nil {
+            giveBack(item.text, to: item.chatID?.hasPrefix("new-") == true ? nil : item.chatID)
         }
-        kept = nil
+        let named = unsent.filter { $0.messageID != nil }
+        kept = named.isEmpty ? nil : named
+    }
+
+    /// What is kept of `account`'s with a message's id.
+    public func saved(for account: String) -> [UnsentText] {
+        guard self.account == nil || self.account == account else { return [] }
+        return (kept ?? []).filter { $0.messageID != nil }
+    }
+
+    /// The chat was deleted elsewhere: what was typed for it goes to the new chat's box.
+    public mutating func abandon(_ chat: String) {
+        giveBack(byChat.removeValue(forKey: chat) ?? "", to: nil)
     }
 
     /// A new chat got its id: what was typed there goes with it.
