@@ -37,11 +37,15 @@ separate target.
   FileEdit.swift`, `Shared/PDFMarks.swift`): PDFKit annotations of the kinds the web's editor writes, saved as a new
   version of the file. A signed or encrypted PDF, or a form that only exists as XFA, is only read, and so is the PDF
   shown before "Edit", its form fields included. The file is written whole: it is read again before it is sent, and
-  nothing is sent when pages, fields or annotations would be missing.
+  nothing is sent when pages, fields or annotations would be missing. A form without any field may be left out.
 - As in the web interface, a PDF is only saved when the user says so. Opening another file, closing the panel,
-  changing chat, quitting and signing out with unsaved marks ask Save / Discard / Cancel (`LeaveQuestion`). Where the
-  panel is taken away without a chance to ask (the engine moves to another chat), the edit is kept in `UnsavedEdits`,
-  shown again when the file is opened, and never sent by itself.
+  changing chat, opening a link into the app or a found message, quitting and signing out with unsaved marks ask
+  Save / Discard / Cancel (`LeaveQuestion`), before anything moves. What was to follow "Save" is dropped when the user
+  does something else while the file is saved. Where the panel is taken away without a chance to ask (the engine
+  moves to another chat), the edit is kept in `UnsavedEdits`, shown again when the file is opened, and never sent by
+  itself.
+- A tool's page keeps running near the visible part of its chat, while it asks something or a call of it runs, and
+  among the few seen last (`McpAppKeeper`). One the user clicked or typed in is closed only when many more run.
 - On a turned page (`/Rotate`), stamps, pictures, signatures and text are put upright as seen (`PageTurn`). Marks can
   be reached without the mouse: Tab, or the previous and next buttons, choose one; the arrows move it; Delete takes it
   off. VoiceOver lists them with the same actions.
