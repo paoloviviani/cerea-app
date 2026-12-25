@@ -23,6 +23,17 @@ final class FakeWaiting: @unchecked Sendable {
     var proxyList = 0
     var failDelete = 0
     var failUpload = false
+    /// Uploads that are no longer ready.
+    var stale: Set<String> = []
+    /// New uploads refused as too many, this often.
+    var tooMany = 0
+    /// Refusals of a withdrawal that say nothing about the message (a proxy's).
+    var refuseDelete = 0
+    /// A server of revision 5: the same `take` is answered the same.
+    var keepsTakes = false
+    private var taken: [String: [String: Any]] = [:]
+    private var asked: [String] = []
+    var takes: [String] { locked { asked } }
     /// An add waits here before it is answered.
     var holdAdd: DispatchSemaphore?
     var held = 0
@@ -77,6 +88,7 @@ final class FakeWaiting: @unchecked Sendable {
         let tus = ["Tus-Resumable: 1.0.0"]
         switch r.method {
         case "POST":
+            if locked({ let full = tooMany > 0; if full { tooMany -= 1 }; return full }) { return problem(409, "too_many_uploads") }
             let id = locked { uploaded += 1; return "up\(uploaded)" }
             return .init(status: 201, headers: tus + ["Location: /chat/api/v3/uploads/\(id)"])
         case "PATCH" where locked({ failUpload }): return problem(400, "invalid_request")
@@ -85,7 +97,8 @@ final class FakeWaiting: @unchecked Sendable {
             locked { cancelled.append(path[1]) }
             return .init(status: 204, headers: tus)
         default:
-            return .json(json(["id": path[1], "name": "note.txt", "type": "text/plain", "size": 4, "offset": 4, "state": "ready"]))
+            let state = locked { stale.contains(path[1]) } ? "failed" : "ready"
+            return .json(json(["id": path[1], "name": "note.txt", "type": "text/plain", "size": 4, "offset": 4, "state": state]))
         }
     }
 
@@ -134,12 +147,17 @@ final class FakeWaiting: @unchecked Sendable {
         case "DELETE":
             let id = path[3]
             withdrawn.append(id)
+            let take = r.query["take"]
+            if let take { asked.append(take) }
+            if refuseDelete > 0 { refuseDelete -= 1; return problem(403, "forbidden") }
+            if keepsTakes, let take, let row = self.taken[take] { return .json(json(row)) }
             if proxyDelete > 0 { proxyDelete -= 1; return proxied }
             if failDelete > 0 { failDelete -= 1; return problem(502, "internal") }
             if done[id] == "sent" { return problem(409, "conflict") }
             guard let i = rows.firstIndex(where: { $0["id"] as? String == id }) else { return problem(404, "not_found") }
             let row = rows.remove(at: i)
             done[id] = "withdrawn"
+            if let take { self.taken[take] = row }
             if loseDelete > 0 { loseDelete -= 1; return cut }
             return .json(json(row))
         default: return nil
@@ -295,8 +313,8 @@ final class WaitingTests: EngineTestCase {
         await until { $0.composer.waiting.map(\.text) == ["second"] && $0.composer.attachments.first?.sent == nil && !$0.composer.attachments.isEmpty }
         XCTAssertEqual(taken.map(\.text), ["first"])
         XCTAssertEqual(engine.state.composer.attachments.map(\.name), ["note.txt"])
-        // Uploaded anew: the old one is let go.
-        await wait { queue.cancelled.contains("up1") }
+        XCTAssertEqual(engine.account?.openChat?.attachments.first?.uploadID, "up1", "still ready there: used again")
+        XCTAssertEqual(queue.cancelled, [])
         engine.cancelWaiting(engine.state.composer.waiting[0].id)
         await until { $0.composer.waiting.isEmpty }
         XCTAssertEqual(taken.map(\.text), ["first"], "cancelled words are dropped")
@@ -614,14 +632,14 @@ final class WaitingTests: EngineTestCase {
         _ = await replying()
         _ = try await attach()
         await queued("with a file")
-        queue.set { $0.failUpload = true }
+        queue.set { $0.failUpload = true; $0.stale = ["up1"] }
         engine.editWaiting(queue.ids[0])
         await until { $0.composer.attachments.first?.failed != nil }
-        try await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertEqual(queue.cancelled, [])
+        await wait { queue.cancelled == ["up2"] }
+        XCTAssertEqual(queue.cancelled, ["up2"], "the half-made one is freed, the old one kept")
     }
 
-    func testAFileWhoseOwnCopyIsGoneIsReadFromTheServer() async throws {
+    func testAFileWhoseUploadIsStillReadyIsNotSentAgain() async throws {
         _ = await replying()
         let file = try await attach()
         await queued("with a file")
@@ -629,18 +647,29 @@ final class WaitingTests: EngineTestCase {
         engine.editWaiting(queue.ids[0])
         await until { $0.composer.attachments.first?.sent == nil && $0.composer.attachments.first?.failed == nil
             && !$0.composer.attachments.isEmpty }
-        XCTAssertEqual(engine.state.composer.attachments.map(\.name), ["note.txt"])
-        await wait { queue.cancelled.contains("up1") }
+        XCTAssertEqual(engine.account?.openChat?.attachments.first?.uploadID, "up1")
+        XCTAssertFalse(fake.requests.contains { $0.route.hasSuffix("/content") })
+        XCTAssertEqual(queue.cancelled, [])
     }
 
-    func testARefusedMessagesFileIsUploadedAnew() async throws {
+    func testARefusedMessagesFileIsUploadedAnewOnlyWhenItsUploadIsGone() async throws {
         _ = await replying()
         _ = try await attach()
-        queue.set { $0.refuseAdd = (409, "limit_reached") }
+        queue.set { $0.refuseAdd = (409, "limit_reached"); $0.stale = ["up1"] }
         engine.send("too many")
         await until { $0.composer.waiting.isEmpty && $0.composer.attachments.first?.sent == nil && !$0.composer.attachments.isEmpty }
         await wait { queue.cancelled.contains("up1") }
         XCTAssertEqual(engine.account?.openChat?.attachments.first?.uploadID, "up2")
+    }
+
+    func testTooManyUploadsLetTheOldOneGo() async throws {
+        _ = await replying()
+        _ = try await attach()
+        queue.set { $0.refuseAdd = (409, "limit_reached"); $0.stale = ["up1"]; $0.tooMany = 1 }
+        engine.send("too many")
+        await until { $0.composer.waiting.isEmpty && $0.composer.attachments.first?.sent == nil
+            && $0.composer.attachments.first?.failed == nil && !$0.composer.attachments.isEmpty }
+        XCTAssertEqual(queue.cancelled, ["up1"])
     }
 
     func testWithoutTheFeedOnlyTheListIsRead() async throws {

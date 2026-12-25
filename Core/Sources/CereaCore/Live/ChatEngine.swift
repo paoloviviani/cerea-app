@@ -30,6 +30,10 @@ public struct LiveEnvironment {
     public var keepUnsent: @MainActor ([UnsentText]) -> Void = { _ in }
     /// A new chat got its id on the server.
     public var chatMade: @MainActor (_ was: String, _ id: String) -> Void = { _, _ in }
+    /// A chat was deleted elsewhere: what is typed for it goes to the new chat's box.
+    public var chatLost: @MainActor (_ id: String) -> Void = { _ in }
+    /// What `keepUnsent` last saved for this account, with a message's id.
+    public var savedUnsent: @MainActor (_ account: String) -> [UnsentText] = { _ in [] }
     /// The account was left: what the system still shows of it goes.
     public var forgetAccount: @MainActor () -> Void = {}
     var thumbnailBytes = 32 * 1024 * 1024
@@ -200,6 +204,7 @@ public final class ChatEngine {
         }
         changingServer = false
         if account?.session !== session {
+            if account != nil { handOver() }
             account?.close()
             account = Account(session: session, engine: self)
         }
@@ -547,11 +552,23 @@ public final class ChatEngine {
         env.forgetAccount()
     }
 
-    private func dropAccount() {
+    /// The words of an account that is closed go back to their boxes. Those the server may hold are
+    /// kept with their ids instead, for the next sign-in to ask about; they are returned.
+    @discardableResult
+    private func handOver() -> [UnsentText] {
+        let unsent = unsentTexts()
+        let loose = unsent.filter { $0.messageID == nil }
+        let named = unsent.filter { $0.messageID != nil }
+        if !loose.isEmpty { env.returnUnsent(loose) }
+        env.keepUnsent(named)
+        return named
+    }
+
+    private func dropAccount(keeping: [UnsentText] = []) {
         endRenewal(false)
         account?.close()
         account = nil
-        env.keepUnsent([])
+        env.keepUnsent(keeping)
         tellComputer()
         tellAgents()
         accountInfo = LiveAccount()
@@ -564,9 +581,7 @@ public final class ChatEngine {
     func signInEnded() {
         guard let account else { return }
         let address = accountInfo.server
-        let unsent = unsentTexts()
-        if !unsent.isEmpty { env.returnUnsent(unsent) }
-        dropAccount()
+        dropAccount(keeping: handOver())
         env.preferences.set(nil, forKey: Key.signedIn)
         phase = .setup(LiveSetup(address: address, problem: .signInEnded))
         changed()
@@ -646,7 +661,10 @@ public final class ChatEngine {
     public func setActive(_ active: Bool) {
         appActive = active
         agents?.setActive(active)
-        if active { account?.refreshShown() }
+        if active {
+            account?.refreshShown()
+            account?.nudgeWaiting()
+        }
     }
 
     public func setNetwork(up: Bool) {
@@ -654,6 +672,7 @@ public final class ChatEngine {
         networkUp = up
         // Asleep, the wake reconnects.
         if up, !suspended {
+            account?.nudgeWaiting()
             retryNow()
             agents?.reload()
         }
@@ -664,6 +683,7 @@ public final class ChatEngine {
     public func networkChanged() {
         guard !suspended else { return }
         account?.stopStreams()
+        account?.nudgeWaiting()
         retryNow()
         agents?.networkChanged()
     }
@@ -678,6 +698,7 @@ public final class ChatEngine {
     public func resume() {
         guard suspended else { return }
         suspended = false
+        account?.nudgeWaiting()
         retryNow()
         agents?.resume()
     }
