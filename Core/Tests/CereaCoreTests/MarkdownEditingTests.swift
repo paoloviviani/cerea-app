@@ -115,3 +115,16 @@ final class MarkdownEditingTests: XCTestCase {
         XCTAssertNil(MarkdownTable.at(5, in: "```\n| a |\n|---|\n```"))
     }
 }
+
+final class DocumentPartsTests: XCTestCase {
+    func testPicturesAndDiagramsAreSetApartButNotInsideCode() {
+        let hash = String(repeating: "a", count: 64)
+        let text = "# T\n\n![a [chart]](cerea-file:\(hash))\n\n```mermaid\ngraph TD\n```\n\n```\n![x](cerea-file:\(hash))\n```mermaid\n```\n![no](https://e.org/x.png)\nEnd"
+        XCTAssertEqual(DocumentPart.split(text), [
+            .text("# T\n"), .picture(alt: "a [chart]", sha256: hash), .diagram("graph TD"),
+            .text("\n```\n![x](cerea-file:\(hash))\n```mermaid\n```\n![no](https://e.org/x.png)\nEnd"),
+        ])
+        XCTAssertEqual(DocumentPart.split("```mermaid\ngraph TD"), [.text("```mermaid\ngraph TD")])
+        XCTAssertNil(RasterPicture.type(of: Data("<svg/>".utf8)))
+    }
+}

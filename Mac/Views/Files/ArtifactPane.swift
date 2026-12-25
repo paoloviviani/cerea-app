@@ -195,12 +195,7 @@ struct ArtifactPane: View {
         } else {
             switch version.type {
             case .markdown:
-                ScrollView {
-                    MarkdownText(text: version.content, streaming: !version.complete)
-                        .frame(maxWidth: Metrics.column, alignment: .leading)
-                        .padding(20)
-                        .frame(maxWidth: .infinity)
-                }
+                DocumentPreview(store: store, markdown: version.content, streaming: !version.complete)
             case .table: TableGrid(csv: version.content)
             default:
                 SealedArtifactPane(store: store, kind: version.type, content: version.content, complete: version.complete)

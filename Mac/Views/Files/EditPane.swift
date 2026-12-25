@@ -91,14 +91,9 @@ struct EditPane: View {
         if editor.kind == .table {
             TableGrid(csv: editor.text, edit: locked ? nil : { editor.text = $0 }, typing: { editor.pending = $0 })
         } else if preview {
-            ScrollView {
-                MarkdownText(text: editor.text).frame(maxWidth: Metrics.column, alignment: .leading)
-                    .padding(20).frame(maxWidth: .infinity)
-            }
+            DocumentPreview(store: store, markdown: editor.text)
         } else {
-            // Not SwiftUI's TextEditor, which makes curly quotes and long dashes of what is typed.
-            CodeTextView(text: editor.text, language: "markdown", wrap: true,
-                         edit: locked ? nil : { editor.text = $0 })
+            MarkdownEditorView(store: store, editor: editor, locked: locked)
         }
     }
 

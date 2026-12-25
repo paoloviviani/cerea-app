@@ -133,6 +133,12 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
 
     /// The app's own shortcuts come first: a page that has the keyboard could keep them from the menu.
     private final class PageView: WKWebView {
+        var letsScrollThrough = false
+
+        override func scrollWheel(with event: NSEvent) {
+            if letsScrollThrough { nextResponder?.scrollWheel(with: event) } else { super.scrollWheel(with: event) }
+        }
+
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             if event.modifierFlags.contains(.command), (window?.firstResponder as? NSView)?.isDescendant(of: self) == true,
                NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
@@ -161,6 +167,9 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
             webView.evaluateJavaScript("window.__drawn") { value, _ in continuation.resume(returning: value as? Bool) }
         }
     }
+
+    /// For a page that stands inside a document: turning the wheel over it moves the document.
+    func letScrollThrough() { (webView as? PageView)?.letsScrollThrough = true }
 
     func load() {
         #if DEBUG

@@ -86,6 +86,16 @@ struct SealedArtifactPane: View {
     }
 }
 
+private struct ScrollThroughKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// A page drawn inside a scrolling document.
+    var pageLetsScrollThrough: Bool {
+        get { self[ScrollThroughKey.self] }
+        set { self[ScrollThroughKey.self] = newValue }
+    }
+}
+
 private struct SealedPage: NSViewRepresentable {
     let html: String
     let complete: Bool
@@ -100,6 +110,7 @@ private struct SealedPage: NSViewRepresentable {
     /// The page on screen and the one that is being loaded to take its place.
     @MainActor final class Holder {
         let session = SealedWebView.Session()
+        var scrollThrough = false
         weak var container: NSView?
         var shown: SealedWebView?
         var shownHTML: String?
@@ -113,6 +124,7 @@ private struct SealedPage: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
         context.coordinator.container = container
+        context.coordinator.scrollThrough = context.environment.pageLetsScrollThrough
         want(context.coordinator)
         return container
     }
@@ -146,6 +158,7 @@ private struct SealedPage: NSViewRepresentable {
         }
         guard !holder.closed, let container = holder.container else { return view.close() }
         let open = open
+        if holder.scrollThrough { view.letScrollThrough() }
         view.linkClicked = { [weak view] url in PageLinks.ask(url, over: view?.webView?.window, open: open) }
         view.webView.frame = container.bounds
         view.webView.autoresizingMask = [.width, .height]
