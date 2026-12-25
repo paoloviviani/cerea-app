@@ -220,9 +220,11 @@ private struct PDFHolder: NSViewRepresentable {
         var open: (URL) -> Void = { _ in }
         var observer: NSObjectProtocol?
 
-        /// Links of a document go nowhere but to a browser or mail app.
+        /// A link of a document goes nowhere but to a browser or mail app, and only after the user
+        /// has seen its address.
         func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
-            if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") { open(url) }
+            guard let address = PageLink.address(url, mail: true) else { return }
+            PageLinks.ask(address, over: sender.window, open: open)
         }
     }
 

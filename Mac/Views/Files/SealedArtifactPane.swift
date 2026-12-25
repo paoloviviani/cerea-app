@@ -47,7 +47,7 @@ struct SealedArtifactPane: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ZStack {
-                    SealedPage(html: page, progress: { progress = $0 }) { failed = true }
+                    SealedPage(html: page, open: store.actions.openLink, progress: { progress = $0 }) { failed = true }
                     if let problem {
                         PanelMessage(text: problem, symbol: "exclamationmark.triangle").background(Color.page)
                     } else if progress == .loading {
@@ -66,6 +66,7 @@ struct SealedArtifactPane: View {
 
 private struct SealedPage: NSViewRepresentable {
     let html: String
+    let open: (URL) -> Void
     let progress: @MainActor (SealedWebView.Progress) -> Void
     let failed: @MainActor () -> Void
 
@@ -97,6 +98,8 @@ private struct SealedPage: NSViewRepresentable {
             guard !holder.closed, !holder.expired else { return view.close() }
             holder.sealed = view
             view.progressChanged = progress
+            let open = open
+            view.linkClicked = { [weak view] url in PageLinks.ask(url, over: view?.webView?.window, open: open) }
             view.webView.frame = container.bounds
             view.webView.autoresizingMask = [.width, .height]
             container.addSubview(view.webView)

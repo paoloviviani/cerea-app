@@ -17,6 +17,8 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     /// The page itself has arrived; what it loads may still be missing.
     private(set) var committed = false
     var progressChanged: (@MainActor (Progress) -> Void)?
+    /// A web link the user clicked. Nothing has been opened or loaded: the app asks.
+    var linkClicked: (@MainActor (URL) -> Void)?
     private var first: WKNavigation?
     #if DEBUG
     /// For the end-to-end walk, which asks the page about itself.
@@ -78,6 +80,11 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
             configuration.userContentController.addUserScript(
                 WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
+        // Its own world: the page can neither call the handler nor see the script.
+        let links = WKContentWorld.world(name: "CereaLinks")
+        configuration.userContentController.add(view, contentWorld: links, name: PageLink.messageName)
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: PageLink.watchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: links))
         guard let hosts = policy.networkHostAllowList else {
             throw SetupFailure(description: "the policy's hosts cannot be listed")
         }
@@ -254,6 +261,10 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     // MARK: The bridge
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == PageLink.messageName {
+            if let href = message.body as? String, let url = PageLink.address(href) { linkClicked?(url) }
+            return
+        }
         guard message.name == "mcp", message.frameInfo.isMainFrame, let bridge, let text = message.body as? String else { return }
         switch bridge.handle(text) {
         case .reply(let reply):
