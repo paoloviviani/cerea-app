@@ -68,6 +68,10 @@ targets:
         CFBundleDisplayName: Cerea
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Links that open the app at a chat or a page.
+        CFBundleURLTypes:
+          - CFBundleURLName: org.cerea.app.link
+            CFBundleURLSchemes: [cerea]
         # Chats dragged inside the app.
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: org.cerea.app.chats

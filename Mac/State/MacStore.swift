@@ -168,6 +168,7 @@ final class MacStore {
     var page: AppPage? = nil {
         didSet { if page != oldValue, page != nil { pageOpened() } }
     }
+    @ObservationIgnored var pendingLink: URL?
     /// What the pages work with; another one for each sign-in.
     var pages: PageContext? {
         didSet {
@@ -175,7 +176,11 @@ final class MacStore {
             page = nil
             resourceView.forget()
             computerAgentsForm = nil
-            MainActor.assumeIsolated { code.reset() }
+            MainActor.assumeIsolated {
+                code.reset()
+                // After what a sign-in sets up: a link that came before it.
+                if let url = pendingLink, pages != nil { Task { @MainActor in openLink(url) } }
+            }
         }
     }
     /// What is open and typed on the Resources pages.

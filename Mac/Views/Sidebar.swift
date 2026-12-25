@@ -237,6 +237,7 @@ private struct ProjectFolderRow: View {
             if store.can(.project(project.id)) {
                 Button(L("Open Project")) { store.showProject(project.id) }
                 Button(L("New Chat in Project")) { store.newChat(inProject: project.id) }
+                Button(L("Copy Link")) { store.copyLink(.project(project.id)) }
             }
         }
         .overlay {
@@ -584,6 +585,7 @@ private struct SessionListRow: View {
             Button(L("Schedule this…")) { store.scheduleSession(row) }
         }
         if store.pages != nil {
+            Button(L("Copy Link")) { store.copyLink(.session(computer: row.id.computer, agent: row.id.agent)) }
             Button(L("Permissions…")) {
                 store.openSession(row.id)
                 store.code.sheet = .permissions(row.id)
