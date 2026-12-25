@@ -41,10 +41,6 @@ struct ChatSettingsView: View {
                                   field: "webSearch")
                 }
                 approvals(settings, current, automatic: context.has("toolApprovalAuto"))
-                AccountToggle(store: settings, title: L("Show hidden values in the turn details"),
-                              help: L("The values are fetched for that reply only and are kept with the chat."),
-                              isOn: current.showRedactionValues ?? false,
-                              change: SettingsStore.Change.showRedactionValues, field: "showRedactionValues")
                 reader(settings, current)
             }
             LocationSection(store: settings, current: current)
