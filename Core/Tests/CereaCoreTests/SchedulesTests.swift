@@ -170,6 +170,11 @@ final class SchedulesTests: APITestCase {
         XCTAssertFalse(editor.unsaved)
         editor.draft.prompt = "Sum up the week"
         XCTAssertTrue(editor.unsaved)
+        editor.draft.prompt = ""
+        XCTAssertFalse(editor.unsaved)
+        // Any field counts, not only the words.
+        editor.draft.enabled = false
+        XCTAssertTrue(editor.unsaved)
     }
 
     func testTheUsersChoiceOfPermissionSurvivesTheFormComingBack() async {
@@ -180,6 +185,7 @@ final class SchedulesTests: APITestCase {
         XCTAssertEqual(editor.draft.chatPermission, .allow)
         XCTAssertEqual(editor.draft.permission, .allow)
         XCTAssertEqual(editor.draft.computer, "d1")
+        XCTAssertFalse(editor.unsaved, "what loading filled in")
         editor.draft.chatPermission = .ask
         editor.draft.permission = .deny
         editor.draft.agentModel = ""

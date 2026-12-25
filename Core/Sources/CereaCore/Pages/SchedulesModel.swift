@@ -273,15 +273,20 @@ public final class ScheduleEditorModel {
     init(_ context: PageContext, draft: ScheduleDraft, editing: Schedule?, chooseKind: Bool) {
         self.context = context
         self.draft = draft
-        initial = draft
+        baseline = draft
         self.editing = editing
         self.chooseKind = chooseKind && context.has("schedules") && context.has("agentSchedules")
     }
 
-    @ObservationIgnored private let initial: ScheduleDraft
-    /// What the user wrote would be lost by leaving. What loading fills in does not count.
-    public var unsaved: Bool {
-        draft.name != initial.name || draft.prompt != initial.prompt || draft.recurrence != initial.recurrence
+    /// What the user wrote or chose would be lost by leaving. What loading fills in does not count.
+    public var unsaved: Bool { draft != baseline }
+    /// The form as it was opened, with what loading filled in since.
+    private var baseline: ScheduleDraft
+
+    /// A value the user did not choose: part of the form as it stands, so leaving it loses nothing.
+    private func prefill(_ change: (inout ScheduleDraft) -> Void) {
+        apply { change(&draft) }
+        change(&baseline)
     }
 
     public var grantMissing: Bool { access.map { $0.required && !$0.granted } ?? false }
@@ -296,10 +301,8 @@ public final class ScheduleEditorModel {
             if case .success(let settings)? = await context.attempt({ try await client.settings() }) {
                 mayAllow = settings.toolApprovalPolicy?.known == .alwaysAllow
                 // A new one starts at the user's own policy, and is never looser than it.
-                apply {
-                    if editing == nil && mayAllow && !chatDefaulted && !chatPermissionTouched { draft.chatPermission = .allow }
-                    if !mayAllow { draft.chatPermission = .ask }
-                }
+                if editing == nil && mayAllow && !chatDefaulted && !chatPermissionTouched { prefill { $0.chatPermission = .allow } }
+                if !mayAllow { prefill { $0.chatPermission = .ask } }
                 chatDefaulted = true
             }
             if case .success(let found)? = await context.attempt({
@@ -336,19 +339,20 @@ public final class ScheduleEditorModel {
             if !agentDefaulted, case .success(let approval)? = await context.attempt({ try await client.autoApproval() }),
                !agentDefaulted {
                 agentDefaulted = true
-                apply {
-                    if !permissionTouched {
-                        switch approval.settings.sessionStartStep {
-                        case "deny": draft.permission = .deny
-                        case "ask": draft.permission = .ask
-                        case "auto", "allow": draft.permission = .allow
-                        default: break
-                        }
+                if !permissionTouched {
+                    switch approval.settings.sessionStartStep {
+                    case "deny": prefill { $0.permission = .deny }
+                    case "ask": prefill { $0.permission = .ask }
+                    case "auto", "allow": prefill { $0.permission = .allow }
+                    default: break
                     }
                 }
                 if !agentModelTouched && draft.agentModel.isEmpty { wantedModel = approval.settings.sessionStartModel }
             }
-            if !computerTouched && draft.computer.isEmpty && computers.count == 1 { apply { draft.computer = computers[0].id } }
+            if !computerTouched && draft.computer.isEmpty && computers.count == 1 {
+                let only = computers[0].id
+                prefill { $0.computer = only }
+            }
         }
         if !draft.computer.isEmpty { await readComputer() }
     }
@@ -412,10 +416,11 @@ public final class ScheduleEditorModel {
             self.modes = modes.map { Choice(id: $0.id, name: $0.label) }
             agentModels = models.map { Choice(id: $0.id, name: $0.label) }
             if draft.mode.isEmpty && editing == nil {
-                draft.mode = modes.first { $0.id == "plan" }?.id ?? modes.first?.id ?? ""
+                let mode = modes.first { $0.id == "plan" }?.id ?? modes.first?.id ?? ""
+                prefill { $0.mode = mode }
             }
             if let wantedModel, !agentModelTouched, draft.agentModel.isEmpty, models.contains(where: { $0.id == wantedModel }) {
-                apply { draft.agentModel = wantedModel }
+                prefill { $0.agentModel = wantedModel }
                 self.wantedModel = nil
             }
         case .failure(let failure): computerProblem = failure
