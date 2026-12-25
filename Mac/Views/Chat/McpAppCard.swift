@@ -125,22 +125,39 @@ private struct McpAppBody: View {
         if session.phase == .closed {
             note(L("The view tried to reach outside its own area and was closed."))
         } else if away {
-            Color.clear.frame(height: session.height)
+            Color.clear.frame(height: CGFloat(session.height))
         } else if let web = view.web {
-            McpAppWeb(web: web, scrollsThrough: !full && session.measured,
-                      escape: full ? { store.apps.setFullScreen(id, false, byUser: true) } : nil)
-                .frame(maxWidth: .infinity, maxHeight: full ? .infinity : nil)
-                .frame(height: full ? nil : session.height)
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { session.setSize(width: $0.width, height: $0.height) }
-                .accessibilityLabel(L("\(server) view"))
+            webArea(web)
         } else {
             note(L("Loading the view…"))
         }
     }
 
+    private var escape: (@MainActor () -> Void)? {
+        guard full else { return nil }
+        let store = store
+        let id = id
+        return { store.apps.setFullScreen(id, false, byUser: true) }
+    }
+
+    private var pageHeight: CGFloat? { full ? nil : CGFloat(session.height) }
+    private var pageMaxHeight: CGFloat? { full ? CGFloat.infinity : nil }
+
+    private func webArea(_ web: SealedWebView) -> some View {
+        let through: Bool = !full && session.measured
+        let area = McpAppWeb(web: web, scrollsThrough: through, escape: escape)
+            .frame(maxWidth: .infinity, maxHeight: pageMaxHeight)
+            .frame(height: pageHeight)
+        return area
+            .onGeometryChange(for: CGSize.self, of: { (proxy: GeometryProxy) -> CGSize in proxy.size }, action: { (size: CGSize) in
+                session.setSize(width: Double(size.width), height: Double(size.height))
+            })
+            .accessibilityLabel(L("\(server) view"))
+    }
+
     private func note(_ text: String) -> some View {
         Text(text).textFont(12).foregroundStyle(Color.inkFaint).multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, maxHeight: full ? .infinity : nil).padding(.vertical, 24).padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, maxHeight: pageMaxHeight).padding(.vertical, 24).padding(.horizontal, 12)
     }
 
     private var problems: some View {

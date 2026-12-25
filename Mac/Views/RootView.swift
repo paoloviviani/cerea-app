@@ -16,8 +16,6 @@ struct MacRootView: View {
             }
         }
         .environment(store)
-        // Signed out, or another account: no page of the last one stays.
-        .onChange(of: store.account.server) { store.apps.closeAll() }
         .environment(\.textScale, (TextSize(rawValue: textSize) ?? .normal).scale)
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
         .tint(.brand)

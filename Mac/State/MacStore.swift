@@ -121,7 +121,13 @@ final class MacStore {
     var composer = ComposerState()
     @ObservationIgnored var chatActions = ChatActions()
     /// The tools' pages of the chat on screen.
-    let apps = McpAppViews()
+    @MainActor var apps: McpAppViews {
+        if let madeApps { return madeApps }
+        let made = McpAppViews()
+        madeApps = made
+        return made
+    }
+    @ObservationIgnored private var madeApps: McpAppViews?
     /// A helper's transcript read over the chat, and the chat whose background work is listed.
     var shownWork: ShownWork?
     var shownBackground: String?
@@ -197,6 +203,8 @@ final class MacStore {
             resourceView.forget()
             computerAgentsForm = nil
             MainActor.assumeIsolated {
+                // Another sign-in, also on the same server: no page of the last one stays.
+                madeApps?.closeAll()
                 code.reset()
                 // After what a sign-in sets up: a link that came before it.
                 if let url = pendingLink, pages != nil { Task { @MainActor in openLink(url) } }
@@ -278,7 +286,7 @@ final class MacStore {
                 autoOpen = AutoOpen()
                 hint = nil
                 revealedProject = nil
-                apps.closeAll()
+                MainActor.assumeIsolated { madeApps?.closeAll() }
                 revealSelection()
                 if persists { AppDefaults.current.set(selection, forKey: "selectedChat") }
             }
