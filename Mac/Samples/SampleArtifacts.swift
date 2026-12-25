@@ -23,6 +23,8 @@ enum SampleArtifacts {
     | Area | Before | After |
     | --- | --- | --- |
     | Dashboard | 9 s | 1.8 s |
+    | Export | One request at a time, and a long one held up all the others | Several at once, each with its own progress |
+    | Search | Titles only | Titles, messages and the text of attached documents, in every project you can open |
     """
 
     private static let script = """

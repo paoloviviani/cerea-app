@@ -40,7 +40,7 @@ private struct MainWindow: View {
             if let page = store.page, let pages = store.pages { PageHost(store: store, page: page, context: pages) }
             else {
             SidePanel(shown: panelShown, fills: store.panel != nil && store.artifactFills,
-                      wide: store.panel != nil || (store.openHead != nil && store.code.tab == .files || store.code.tab == .terminal)) {
+                      wide: store.panel != nil || store.openHead != nil) {
                 Group {
                     if store.openHead != nil { AgentSessionView(store: store, place: .window) }
                     else { ChatDetail(store: store) }

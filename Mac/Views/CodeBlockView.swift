@@ -161,13 +161,11 @@ struct TableView: View {
         let columns = rows.map(\.count).max() ?? 0
         let rightToLeft = TextDirection.isRightToLeft(rows.first?.joined() ?? "")
         SidewaysScroll(behind: .page, fades: !rightToLeft) {
-            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+            TableLayout(columns: columns) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    if index > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
-                    GridRow {
-                        ForEach(0..<columns, id: \.self) { column in
-                            cell(column < row.count ? row[column] : "", head: index == 0, at: "\(index).\(column)")
-                        }
+                    ForEach(0..<columns, id: \.self) { column in
+                        cell(column < row.count ? row[column] : "", head: index == 0, at: "\(index).\(column)")
+                            .overlay(alignment: .top) { if index > 0 { Divider() } }
                     }
                 }
             }

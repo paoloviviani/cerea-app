@@ -417,11 +417,15 @@ private struct ChatRow: View {
                 if let projectBadge, !over {
                     HStack(spacing: 2) {
                         Image(systemName: "folder").textFont(9)
-                        Text(verbatim: projectBadge).textFont(11).lineLimit(1).truncationMode(.tail)
+                        // Beside a mark there is no room for a name that can be read.
+                        if chat.mark == .none && sessions == .none {
+                            Capped(cap: 70 * scale) {
+                                Text(verbatim: projectBadge).textFont(11).lineLimit(1).truncationMode(.tail)
+                            }
+                        }
                     }
                     .foregroundStyle(selected ? Color.inkMuted : Color.inkFaint)
-                    .frame(maxWidth: 90, alignment: .trailing).fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(-1)
+                    .help(projectBadge)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(L("Project: \(projectBadge)"))
                 }

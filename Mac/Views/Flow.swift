@@ -63,3 +63,52 @@ struct Capped: Layout {
         subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
+
+/// The cells of a table, row by row: each column as wide as its widest cell, each row as high as its
+/// highest. Not a `Grid`: with cells that fill their row it shares the height out evenly, so that a
+/// row of one line gets more than it needs and the last one is cut.
+struct TableLayout: Layout {
+    let columns: Int
+
+    struct Sizes {
+        var widths: [CGFloat] = []
+        var heights: [CGFloat] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Sizes? { nil }
+    func updateCache(_ cache: inout Sizes?, subviews: Subviews) { cache = nil }
+
+    private func sizes(_ subviews: Subviews, _ cache: inout Sizes?) -> Sizes {
+        if let cache { return cache }
+        guard columns > 0 else { return Sizes() }
+        var out = Sizes(widths: Array(repeating: 0, count: columns),
+                        heights: Array(repeating: 0, count: (subviews.count + columns - 1) / columns))
+        for (index, cell) in subviews.enumerated() {
+            let size = cell.sizeThatFits(.unspecified)
+            out.widths[index % columns] = max(out.widths[index % columns], size.width)
+            out.heights[index / columns] = max(out.heights[index / columns], size.height)
+        }
+        cache = out
+        return out
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Sizes?) -> CGSize {
+        let sizes = sizes(subviews, &cache)
+        return CGSize(width: sizes.widths.reduce(0, +), height: sizes.heights.reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Sizes?) {
+        let sizes = sizes(subviews, &cache)
+        var y = bounds.minY
+        for (row, height) in sizes.heights.enumerated() {
+            var x = bounds.minX
+            for (column, width) in sizes.widths.enumerated() {
+                let index = row * columns + column
+                guard index < subviews.count else { return }
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: width, height: height))
+                x += width
+            }
+            y += height
+        }
+    }
+}
