@@ -370,17 +370,17 @@ struct MadeFilesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(files) { file in
-                MadeFileCard(file: file, open: { actions.openFile(file.id) }, save: { actions.saveFile(file.id) })
+                MadeFileCard(file: file) { actions.openFile(file.id) }
                     .contextMenu { if file.available { FileMenu(id: file.id, actions: actions) } }
             }
         }
     }
 }
 
+/// A click anywhere opens the file in the panel, which saves it too.
 struct MadeFileCard: View {
     let file: FileState
     let open: () -> Void
-    let save: () -> Void
 
     private var ending: String { (file.name as NSString).pathExtension }
     private var kind: String? { ending.isEmpty ? nil : UTType(filenameExtension: ending)?.localizedDescription }
@@ -397,26 +397,30 @@ struct MadeFileCard: View {
         }
     }
 
+    private var detail: String { [kind, file.detail].compactMap { $0 }.joined(separator: " · ") }
+
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).textFont(15).foregroundStyle(Color.inkMuted).frame(width: 20)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: (file.name as NSString).lastPathComponent)
-                    .textFont(13, .medium).lineLimit(1).truncationMode(.middle)
-                Text(verbatim: [kind, file.detail].compactMap { $0 }.joined(separator: " · "))
-                    .textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1)
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).textFont(15).foregroundStyle(Color.inkMuted).frame(width: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: (file.name as NSString).lastPathComponent)
+                        .textFont(13, .medium).lineLimit(1).truncationMode(.middle)
+                    Text(verbatim: detail).textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if file.available { Image(systemName: "sidebar.right").textFont(12).foregroundStyle(Color.inkFaint) }
             }
-            Spacer(minLength: 8)
-            if file.available {
-                IconButton(symbol: "arrow.down.circle", label: L("Save \(file.name)"), size: 14, action: save)
-                Button(L("Open"), action: open).accessibilityLabel(L("Open \(file.name)"))
-            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain)
+        .disabled(!file.available)
         .card(radius: Radius.md)
         .help(file.name)
-        .accessibilityElement(children: .contain)
+        .accessibilityLabel(file.available ? L("Open \(file.name)") : file.name)
+        .accessibilityValue(detail)
     }
 }
 
