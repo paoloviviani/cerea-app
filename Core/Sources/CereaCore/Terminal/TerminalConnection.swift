@@ -43,13 +43,15 @@ public final class TerminalConnection {
     @ObservationIgnored private let pause: @Sendable (Double) async -> Void
     @ObservationIgnored private let now: @Sendable () -> Double
     /// After a reset the output is replayed, with the questions programs asked long ago: they are
-    /// not answered. Holds when the last of it came; nil once it is over.
+    /// not answered. True until it is over.
+    @ObservationIgnored private var replaying = false
+    /// When the last of the replay came; nil until its first output, however long that takes.
     @ObservationIgnored private var replayed: Double?
     /// A terminal this app has just made: nothing in its first replay was asked before, so the
     /// programs there are waiting for the answers (a shell asks some before its first prompt).
     @ObservationIgnored private var fresh: Bool
     /// Output that pauses this long is not the replay any more.
-    static let replayQuiet = 0.5
+    static let replayQuiet = 2.0
 
     /// An acknowledgement goes about this often; without them the output stops.
     static let ackEvery: UInt64 = 64 * 1024
@@ -224,12 +226,13 @@ public final class TerminalConnection {
         guard !payload.isEmpty else { return }
         screen.feed(payload)
         version += 1
-        if let last = replayed {
+        if replaying {
             let at = now()
-            replayed = at - last > Self.replayQuiet ? nil : at
+            if let last = replayed, at - last > Self.replayQuiet { replaying = false }
+            replayed = at
         }
         let replies = screen.takeReplies()
-        if !replies.isEmpty, replayed == nil { write(replies) }
+        if !replies.isEmpty, !replaying { write(replies) }
         if let next, next >= acknowledged + Self.ackEvery {
             acknowledged = next
             outbox?.yield(.bytes(TerminalFrame.make(kind: 3, offset: next, payload: [])))
@@ -244,7 +247,8 @@ public final class TerminalConnection {
             screen.reset()
             if let prelude = event.prelude.flatMap({ Data(base64Encoded: $0) }) { screen.feed(prelude) }
             _ = screen.takeReplies()
-            replayed = fresh ? nil : now()
+            replaying = !fresh
+            replayed = nil
             fresh = false
             next = nil
             gap = false
@@ -273,7 +277,7 @@ public final class TerminalConnection {
     /// What the user typed. Dropped while there is no connection.
     public func type(_ bytes: [UInt8]) {
         guard state == .live || state == .connecting, !bytes.isEmpty else { return }
-        replayed = nil
+        replaying = false
         write(bytes)
     }
 
