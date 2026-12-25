@@ -52,10 +52,43 @@ final class GalopinUpgradeEngineTests: AgentsEngineCase {
         await until("the upgrade's end") { $0.computers.first?.galopin?.run?.state == .done }
         XCTAssertEqual(engine.state.computers.first?.galopin?.outdated, false)
     }
+
+    func testWaitingForAComputerReadsOnlyTheComputers() async throws {
+        serve(); make()
+        await until { $0.computers.first?.folders.isEmpty == false }
+        let sessions = agents.calls("GET /agents").count
+        agents.edit { $0.computers.append(FakeAgents.computer("c2", "Server")) }
+        engine.readComputers()
+        for _ in 0..<1000 where agents.calls("GET /agents").count == sessions {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        // Those of the new one are read, not those already held.
+        XCTAssertEqual(agents.calls("GET /agents").dropFirst(sessions).map { $0.query["computerId"] }, ["c2"])
+    }
+
+    func testAReadThatFailsDoesNotEndTheFollowing() async throws {
+        agents.computers = [computer("running", version: "0.90.0")]
+        serve(); make()
+        await until { $0.computers.first?.galopin?.run?.state == .running }
+        agents.edit {
+            $0.fail["GET /computers"] = .init(status: 500, code: "internal")
+            $0.computers = [computer("done", version: "1.0.0")]
+        }
+        await until("the upgrade's end") { $0.computers.first?.galopin?.run?.state == .done }
+    }
 }
 
 @MainActor
 final class GalopinUpgradeModelTests: CodeModelCase {
+    func testAnUpgradeWhoseAnswerWasLostIsReadAgain() async {
+        server.on("POST /computers/upgrade", Scripted.problem(504, "computer_did_not_answer"))
+        let model = GalopinUpgradeModel(context, computer: "c1")
+        let read = await model.start()
+        XCTAssertTrue(read)
+        XCTAssertTrue(model.unconfirmed)
+        XCTAssertNil(model.problem)
+    }
+
     func testStartingAndItsRefusals() async throws {
         server.on("POST /computers/upgrade", Scripted.json(["upgrade": ["state": "running", "targetVersion": "1.0.0",
                                                                         "startedAt": "2026-12-24T09:00:00.000Z"],

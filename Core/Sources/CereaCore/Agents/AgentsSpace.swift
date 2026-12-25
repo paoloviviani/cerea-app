@@ -55,6 +55,8 @@ final class ComputerTree {
 @MainActor
 final class AgentsSpace {
     var client: CereaClient
+    /// The next read of the computers reads all their sessions too.
+    var sessionsWanted = false
     /// Waits to read the computers again while an upgrade runs.
     var upgradeWait: Task<Void, Never>?
     var key: String
@@ -316,12 +318,15 @@ final class AgentsSpace {
     }
 
     /// The computers, and then the sessions of each that is online, all at once: none waits for
-    /// another.
-    func refreshMachines() {
+    /// another. Without `sessions`, only of those not read yet.
+    func refreshMachines(sessions: Bool = true) {
         guard !closed else { return }
+        if sessions { sessionsWanted = true }
         machineReads.run(pacing, every: 2) { [weak self] in
             guard let self, !closed, !engine.suspended else { return false }
             let lapse = lapses
+            let all = sessionsWanted
+            sessionsWanted = false
             switch await attempt({ try await self.allMachines() }) {
             case .success(let found):
                 machines = found.filter { $0.agents?.used == true && $0.kind != "browser" }
@@ -330,7 +335,7 @@ final class AgentsSpace {
                     trees[id] = nil
                     asks[id] = nil
                 }
-                for machine in machines where Self.status(machine) == .online {
+                for machine in machines where Self.status(machine) == .online && (all || trees[machine.id] == nil) {
                     refreshTree(machine.id)
                 }
                 for ref in [openRef, besideRef].compactMap({ $0 }) {
@@ -346,12 +351,15 @@ final class AgentsSpace {
                 if lapsed, lapse == lapses { signedInAgain() }
                 followUpgrades()
             case .failure(let error):
+                if all { sessionsWanted = true }
                 switch (error as? APIError)?.code.known {
                 case .forbidden?, .not_found?:
                     machines = []; trees = [:]; asks = [:]
                     phase = .hidden
                 default:
                     if phase == .loading, !lapsed { phase = .failed }
+                    // One known to run is followed on: its end has no other news.
+                    followUpgrades()
                 }
             case nil: return false
             }

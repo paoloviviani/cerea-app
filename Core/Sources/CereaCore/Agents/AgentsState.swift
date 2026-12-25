@@ -419,6 +419,8 @@ public enum AgentPlace: Equatable, Sendable { case window, beside }
 @MainActor
 public protocol AgentsActions: AnyObject {
     func reload()
+    /// The computers alone, for a screen that waits for one to check in.
+    func readComputers()
     /// The sessions whose cards the chat on screen shows: their state and asks are kept, and `answer`
     /// takes their asks without the session being followed.
     func watch(_ refs: Set<AgentRef>)

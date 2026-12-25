@@ -27,7 +27,7 @@ public final class GalopinUpgradeModel {
 
     public init(_ context: PageContext, computer: String) { self.context = context; self.computer = computer }
 
-    /// True when the server took it.
+    /// True when the computers are to be read: the server took it, or may have.
     public func start() async -> Bool {
         guard !busy else { return false }
         busy = true
@@ -39,7 +39,13 @@ public final class GalopinUpgradeModel {
         case .success(let doubt):
             unconfirmed = doubt
             return true
-        case .failure(let found): problem = found
+        case .failure(let found):
+            // Lost on the way: it may have started, so the computers are read all the same.
+            if found == .offline || found == .unsure {
+                unconfirmed = true
+                return true
+            }
+            problem = found
         case nil: break
         }
         return false

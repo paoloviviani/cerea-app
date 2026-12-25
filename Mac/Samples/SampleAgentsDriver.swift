@@ -14,6 +14,8 @@ extension SampleDriver: AgentsActions {
         edit(&store.agents.sessions[i])
     }
 
+    func readComputers() {}
+
     func reload() {
         let notice = store.agents.notice
         store.agentSession = nil
