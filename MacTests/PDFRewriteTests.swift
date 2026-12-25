@@ -169,11 +169,39 @@ final class PDFRewriteTests: XCTestCase {
         let document = try plain()
         let page = try XCTUnwrap(document.page(at: 0))
         let second = try XCTUnwrap(document.findString("Supply", withOptions: []).first).bounds(for: page)
-        let selection = PDFMarks.selection(in: document, from: (page, CGPoint(x: second.minX + 1, y: second.midY)),
-                                           to: (page, CGPoint(x: 390, y: second.midY)))
+        let selection = PDFTextDrag(in: document, from: page, CGPoint(x: second.minX + 1, y: second.midY))
+            .selection(to: CGPoint(x: 390, y: second.midY), on: page)
         let words = try XCTUnwrap(selection?.string)
-        XCTAssertTrue(words.contains("flat"), words)
-        XCTAssertFalse(words.contains("Demand"), words)
+        XCTAssertEqual(words.trimmingCharacters(in: .whitespacesAndNewlines), "Supply stays flat")
+    }
+
+    /// PDFKit's own places of characters are off by one from the second line on.
+    func testADragOnALaterLineTakesTheWordUnderIt() throws {
+        let document = try plain()
+        let page = try XCTUnwrap(document.page(at: 0))
+        let word = try XCTUnwrap(document.findString("stays", withOptions: []).first).bounds(for: page)
+        let selection = PDFTextDrag(in: document, from: page, CGPoint(x: word.minX + 1, y: word.midY))
+            .selection(to: CGPoint(x: word.maxX - 1, y: word.midY), on: page)
+        XCTAssertEqual(selection?.string, "stays")
+    }
+
+    func testADragOverBlankPaperTakesNothing() throws {
+        let document = try plain()
+        let page = try XCTUnwrap(document.page(at: 0))
+        XCTAssertNil(PDFTextDrag(in: document, from: page, CGPoint(x: 50, y: 100)).selection(to: CGPoint(x: 90, y: 80), on: page))
+        let through = PDFTextDrag(in: document, from: page, CGPoint(x: 40, y: 390)).selection(to: CGPoint(x: 390, y: 200), on: page)
+        XCTAssertEqual(through?.string?.contains("Demand"), true)
+        XCTAssertEqual(through?.string?.contains("flat"), true)
+    }
+
+    func testADragOntoAPageWithoutTextKeepsWhatCameBefore() throws {
+        let document = try plain()
+        document.insert(PDFPage(), at: 1)
+        let page = try XCTUnwrap(document.page(at: 0)), empty = try XCTUnwrap(document.page(at: 1))
+        let second = try XCTUnwrap(document.findString("Supply", withOptions: []).first).bounds(for: page)
+        let selection = PDFTextDrag(in: document, from: page, CGPoint(x: second.minX + 1, y: second.midY))
+            .selection(to: CGPoint(x: 50, y: 50), on: empty)
+        XCTAssertEqual(selection?.string?.trimmingCharacters(in: .whitespacesAndNewlines), "Supply stays flat")
     }
 
     func testTakingAMarkOffTakesItsPopupAndUndoBringsBothBack() throws {

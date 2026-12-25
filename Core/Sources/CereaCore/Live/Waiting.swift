@@ -111,7 +111,19 @@ extension Account {
     func waitingLines(_ chat: Chat) -> [LiveWaiting] {
         // The reply asks for an approval or an answer: nothing is read before that.
         let paused = approvals.contains { $0.conversationId == chat.id }
-        var lines = unsent(chat).map { row in
+        // One whose taking back was cut off is no longer listed by the server, but its words are not
+        // back either: it stays on screen until they are, unless the thread has them.
+        let there = Set(chat.waiting.map(\.id))
+        let lost = chat.withdrawing.values.filter { $0.lost && !there.contains($0.row.id) }.map(\.row).filter { row in
+            !chat.path.contains { message in
+                guard message.role.known == .user, message.parentId == row.waitsFor else { return false }
+                let content = message.parts.filter { $0.type.known == .text }.compactMap(\.text).joined()
+                return ("\n\n" + content + "\n\n").contains("\n\n" + (row.text ?? "") + "\n\n")
+            }
+        }
+        var rows = unsent(chat) + lost
+        if !lost.isEmpty { rows.sort { chat.place($0.id) < chat.place($1.id) } }
+        var lines = rows.map { row in
             LiveWaiting(id: row.id, text: row.text ?? "", files: row.uploads.count + row.files.count,
                         busy: row.state?.known == .sending || chat.withdrawing[row.id]?.asking == true || isLeft(row.id))
         }

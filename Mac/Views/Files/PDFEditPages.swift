@@ -98,7 +98,7 @@ final class PDFEditLayer: NSView {
 
     private enum Drag {
         case drawing(PDFPage, [CGPoint])
-        case selecting(PDFPage, CGPoint)
+        case selecting(PDFTextDrag, from: CGPoint)
         case moving(PDFAnnotation, from: CGRect, start: CGPoint, resize: Bool)
     }
     private var drag: Drag? = nil
@@ -197,7 +197,8 @@ final class PDFEditLayer: NSView {
             drag = .drawing(at.page, [at.point])
         case .highlight:
             tools.view?.clearSelection()
-            drag = .selecting(at.page, at.point)
+            guard let document = tools.view?.document else { return }
+            drag = .selecting(PDFTextDrag(in: document, from: at.page, at.point), from: event.locationInWindow)
         case .text:
             if let box = mark(at: at.point, on: at.page), box.type == "FreeText" {
                 tools.writing = PDFWriting(page: at.page, point: at.point, box: box)
@@ -228,10 +229,12 @@ final class PDFEditLayer: NSView {
             guard let at = place(event, on: page) else { return }
             points.append(at.point)
             drag = .drawing(page, points)
-        case .selecting(let page, let start)?:
-            guard let at = place(event), let document = tools.view?.document else { return }
-            let selection = PDFMarks.selection(in: document, from: (page, start), to: (at.page, at.point))
-            tools.view?.setCurrentSelection(selection, animate: false)
+        case .selecting(let text, let from)?:
+            let to = event.locationInWindow
+            // A click with an unsteady hand marks nothing.
+            guard tools.view?.currentSelection != nil || hypot(to.x - from.x, to.y - from.y) > 3,
+                  let at = place(event) else { return }
+            tools.view?.setCurrentSelection(text.selection(to: at.point, on: at.page), animate: false)
         case .moving(let annotation, let from, let start, let resize)?:
             guard let page = annotation.page, let at = place(event, on: page) else { return }
             let dx = at.point.x - start.x, dy = at.point.y - start.y

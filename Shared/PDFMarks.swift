@@ -149,35 +149,6 @@ final class PDFMarks: FileEditContent {
         return PDFForm.isPureXFA(hasXFA: hasXFA, needsRendering: rendering != 0, fields: fields)
     }
 
-    /// The text from one point to another, also where no character is under them.
-    static func selection(in document: PDFDocument, from start: (page: PDFPage, point: CGPoint),
-                          to end: (page: PDFPage, point: CGPoint)) -> PDFSelection? {
-        guard let first = character(at: start), let last = character(at: end) else { return nil }
-        let from = document.index(for: start.page), to = document.index(for: end.page)
-        if from == to {
-            let low = min(first, last), high = max(first, last)
-            return start.page.selection(for: NSRange(location: low, length: high - low + 1))
-        }
-        let (top, bottom) = from < to ? ((start.page, first), (end.page, last)) : ((end.page, last), (start.page, first))
-        let all = PDFSelection(document: document)
-        for index in min(from, to)...max(from, to) {
-            guard let page = document.page(at: index), page.numberOfCharacters > 0 else { continue }
-            let low = page === top.0 ? top.1 : 0
-            let high = page === bottom.0 ? bottom.1 : page.numberOfCharacters - 1
-            if let part = page.selection(for: NSRange(location: low, length: max(high - low + 1, 1))) { all.add(part) }
-        }
-        return all
-    }
-
-    private static func character(at place: (page: PDFPage, point: CGPoint)) -> Int? {
-        let count = place.page.numberOfCharacters
-        guard count > 0 else { return nil }
-        let under = place.page.characterIndex(at: place.point)
-        if under >= 0, under < count { return under }
-        return TextUnderPoint.index(of: place.point, in: (0..<count).map { place.page.characterBounds(at: $0) },
-                                    turn: turn(place.page))
-    }
-
     private static func turn(_ page: PDFPage?) -> PageTurn { PageTurn(page?.rotation ?? 0) }
 
     /// The marks as the pages are read.
@@ -407,5 +378,86 @@ final class PDFMarks: FileEditContent {
         case .worded(let annotation, let from, let to): set(annotation, words: forward ? to : from)
         }
         redraw()
+    }
+}
+
+/// The text that one drag takes, from where it began. What was measured of the pages is kept until it ends.
+@MainActor
+final class PDFTextDrag {
+    private struct Place {
+        var page: PDFPage
+        var character: Int
+        var line: Int
+        /// Well above or below any line: on blank paper.
+        var blank: Bool
+    }
+
+    private struct Page {
+        var lines: [PDFSelection]
+        var bounds: [CGRect]
+        var characters: [Int: (indices: [Int], bounds: [CGRect])] = [:]
+    }
+
+    private let document: PDFDocument
+    private let page: PDFPage
+    private let point: CGPoint
+    private var pages: [ObjectIdentifier: Page] = [:]
+    private lazy var start = place(point, on: page)
+
+    init(in document: PDFDocument, from page: PDFPage, _ point: CGPoint) {
+        self.document = document
+        self.page = page
+        self.point = point
+    }
+
+    /// The text up to a point, also where no character is under it. A page without text ends it at
+    /// the nearest text before.
+    func selection(to point: CGPoint, on other: PDFPage) -> PDFSelection? {
+        let from = document.index(for: page), to = document.index(for: other)
+        guard from != NSNotFound, to != NSNotFound else { return nil }
+        let end = place(point, on: other)
+        if from == to {
+            guard let start, let end, !(start.blank && end.blank && start.line == end.line) else { return nil }
+            let low = min(start.character, end.character), high = max(start.character, end.character)
+            return page.selection(for: NSRange(location: low, length: high - low + 1))
+        }
+        let (top, bottom) = from < to ? (start, end) : (end, start)
+        let all = PDFSelection(document: document)
+        for index in min(from, to)...max(from, to) {
+            guard let page = document.page(at: index), page.numberOfCharacters > 0 else { continue }
+            let low = page === top?.page ? top!.character : 0
+            let high = page === bottom?.page ? bottom!.character : page.numberOfCharacters - 1
+            if let part = page.selection(for: NSRange(location: low, length: max(high - low + 1, 1))) { all.add(part) }
+        }
+        return all
+    }
+
+    /// PDFKit's own `characterIndex(at:)` and `characterBounds(at:)` do not count the line breaks that
+    /// `string` and `selection(for:)` do, so they are off by one more character on every line: only the
+    /// selections say where the text is.
+    private func place(_ point: CGPoint, on page: PDFPage) -> Place? {
+        let turn = PageTurn(page.rotation), id = ObjectIdentifier(page)
+        var read = pages[id] ?? {
+            let all = page.numberOfCharacters > 0
+                ? page.selection(for: NSRange(location: 0, length: page.numberOfCharacters)) : nil
+            let lines = all?.selectionsByLine() ?? []
+            return Page(lines: lines, bounds: lines.map { $0.bounds(for: page) })
+        }()
+        defer { pages[id] = read }
+        guard let line = TextUnderPoint.line(at: point, in: read.bounds, turn: turn) else { return nil }
+        let characters = read.characters[line] ?? {
+            let text = read.lines[line]
+            let indices = (0..<text.numberOfTextRanges(on: page)).flatMap { index -> [Int] in
+                let range = text.range(at: index, on: page)
+                return range.location == NSNotFound ? [] : Array(range.location..<range.location + range.length)
+            }
+            return (indices, indices.map {
+                page.selection(for: NSRange(location: $0, length: 1))?.bounds(for: page) ?? .zero
+            })
+        }()
+        read.characters[line] = characters
+        guard let found = TextUnderPoint.character(at: point, in: characters.bounds, turn: turn) else { return nil }
+        return Place(page: page, character: characters.indices[found], line: line,
+                     blank: TextUnderPoint.height(of: point, from: read.bounds[line], turn: turn) > 12)
     }
 }

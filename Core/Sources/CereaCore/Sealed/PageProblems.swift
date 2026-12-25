@@ -111,8 +111,11 @@ public struct PageProblems: Equatable, Sendable {
         } catch (e) {}
       }
       var told = false;
+      var later = window.setTimeout.bind(window);
+      // The event of an error told here comes at once, or not at all (a listener of "error" that fails).
       function tell(e) {
         told = true;
+        later(function () { told = false; }, 0);
         pass(typeof e === "string" ? e : (e && e.message) || "Script error", e && e.stack);
       }
       var guarded = new WeakMap();
@@ -120,7 +123,7 @@ public struct PageProblems: Equatable, Sendable {
         if (typeof f !== "function") return f;
         var g = guarded.get(f);
         if (!g) {
-          g = function () { try { return f.apply(this, arguments); } catch (e) { if (!told) tell(e); throw e; } };
+          g = function () { try { return f.apply(this, arguments); } catch (e) { tell(e); throw e; } };
           guarded.set(f, g);
         }
         return g;
