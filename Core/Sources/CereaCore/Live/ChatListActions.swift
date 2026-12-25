@@ -117,6 +117,8 @@ extension Account {
             searchResults?.removeAll { $0.id == id }
             chats[id]?.newTitle = ""
             chats[id]?.conversation?.projectId = nil
+            // The open chat is still shown, and says that it is archived.
+            chats[id]?.conversation?.archivedAt = Date().ISO8601Format()
         case .unarchive:
             chats[id]?.conversation?.archivedAt = nil
         case .move(let project):

@@ -66,9 +66,7 @@ struct MarkdownText: View {
                     .padding(.top, index == 0 ? 0 : 8)
                     .accessibilityAddTraits(.isHeader)
                     .directed(by: s)
-            case .code(let language, let code):
-                if !open, CodeFence(language).preview(of: code) == .mermaid { MermaidBlock(code: code).foldPlace("\(index)") }
-                else { CodeBlockView(language: language, code: code, plain: open).findPlace("\(index)") }
+            case .code(let language, let code): CodeBlockView(language: language, code: code, plain: open).findPlace("\(index)")
             case .math(let source): MathBlockView(source: source, size: size)
             case .table(let rows): TableView(rows: rows, size: size).findPlace("\(index)")
             case .rule: Divider().padding(.vertical, 4)
@@ -145,6 +143,10 @@ enum InlineMarkdown {
         made[key] = out
         return out
     }
+
+    /// The words as shown, without keeping them: a search over a long chat would push out what
+    /// the screen needs.
+    @MainActor static func characters(_ s: String) -> String { String(parse(s, codeSize: 13).characters) }
 
     private static func parse(_ s: String, codeSize: CGFloat) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,

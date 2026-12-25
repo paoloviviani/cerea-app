@@ -42,7 +42,7 @@ extension PictureRunner {
             store.select("markdown")
             store.present(.list)
         }),
-        Shot(name: "265-code-file-and-diagram", settle: 6, prepare: reply([.markdown("""
+        Shot(name: "265-code-file-and-diagram", settle: 1.6, prepare: reply([.markdown("""
         ```markdown title=report.md
         # Weekly report
 

@@ -55,19 +55,27 @@ struct TranscriptView: View {
         return FindMarks(query: store.find.state.query, place: store.find.state.hit?.place,
                          ordinal: store.find.state.hit?.ordinal ?? 0)
     }
+    /// Enough is typed to read older messages for it.
+    private var searchesHistory: Bool { store.find.text.count >= FindPacing.lettersForHistory }
     /// The first message while older ones are still to be searched.
-    private var unsearched: String? { finding && !store.find.text.isEmpty ? asksEarlier : nil }
+    private var unsearched: String? { finding && searchesHistory ? asksEarlier : nil }
+
+    /// The chat beside is not searched. A session's folds are kept under its key.
+    private func search() {
+        guard place != .beside else { return }
+        store.find.update(state.messages, prefix: place == nil ? "" : session?.draftKey ?? "")
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             if finding {
-                FindBar(store: store, reading: !store.find.text.isEmpty && state.hasEarlier && !state.earlierFailed,
+                FindBar(store: store, reading: searchesHistory && state.hasEarlier && !state.earlierFailed,
                         failed: state.earlierFailed, retry: { loadEarlier() })
             }
             transcript
         }
-        .onChange(of: store.find.text, initial: true) { _, _ in store.find.update(state.messages) }
-        .onChange(of: state.messages) { _, messages in store.find.update(messages) }
+        .onChange(of: store.find.text, initial: true) { _, _ in search() }
+        .onChange(of: state.messages) { _, _ in search() }
         .onChange(of: unsearched, initial: true) { _, first in if first != nil { loadEarlier() } }
     }
 

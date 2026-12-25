@@ -96,7 +96,7 @@ private struct MainWindow: View {
                             presenting: store.confirmingDelete) { id in
             Button(L("Delete"), role: .destructive) { store.actions.delete(id) }
         } message: { id in
-            Text(L("“\(store.sidebar.chats.first { $0.id == id }?.title ?? "")” will be deleted on all your devices."))
+            Text(L("“\(store.row(of: id)?.title ?? "")” will be deleted on all your devices."))
         }
         .confirmationDialog(L("Delete this session?"),
                             isPresented: Binding(get: { store.confirmingSessionDelete != nil },

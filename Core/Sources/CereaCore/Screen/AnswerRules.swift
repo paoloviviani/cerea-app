@@ -32,6 +32,33 @@ public enum AnswerProblem: Equatable, Sendable {
 }
 
 public enum AnswerRules {
+    /// The most "Something else" takes, in the units the server counts (UTF-16).
+    public static let maxOtherLength = 200
+
+    /// As much of `text` as fits in `length` UTF-16 units, no character cut in two.
+    public static func limited(_ text: String, to length: Int = maxOtherLength) -> String {
+        guard text.utf16.count > length else { return text }
+        var used = 0
+        return String(text.prefix { used += $0.utf16.count; return used <= length })
+    }
+
+    /// The number typed in a field, by the user's way of writing one. A grouped form such as "1,000"
+    /// is no number: what it means depends on who reads it. A point is read as the decimal mark
+    /// everywhere, as servers write it, unless it groups thousands there.
+    public static func number(_ text: String, locale: Locale = .current) -> Double? {
+        var out = text.trimmingCharacters(in: .whitespaces)
+        let decimal = locale.decimalSeparator ?? "."
+        if let group = locale.groupingSeparator, !group.isEmpty, group != decimal {
+            let grouped = "^[+-]?[1-9][0-9]{0,2}(\(NSRegularExpression.escapedPattern(for: group))[0-9]{3})+"
+                + "(\(NSRegularExpression.escapedPattern(for: decimal))[0-9]*)?$"
+            if out.range(of: grouped, options: .regularExpression) != nil { return nil }
+        }
+        out = out.replacingOccurrences(of: decimal, with: ".")
+        let plain = #"^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$"#
+        guard out.range(of: plain, options: .regularExpression) != nil, let value = Double(out), value.isFinite else { return nil }
+        return value
+    }
+
     public static func isFilled(_ values: [String]) -> Bool {
         values.contains { !$0.allSatisfy(\.isWhitespace) }
     }
@@ -52,14 +79,13 @@ public enum AnswerRules {
 
     /// What is wrong with what was chosen or typed. An empty answer has nothing wrong with it:
     /// whether one is needed is `complete`'s to say.
-    public static func problem(_ values: [String], _ limits: AnswerLimits) -> AnswerProblem? {
+    public static func problem(_ values: [String], _ limits: AnswerLimits, locale: Locale = .current) -> AnswerProblem? {
         let filled = values.filter { !$0.allSatisfy(\.isWhitespace) }
         guard let first = filled.first else { return nil }
         if let most = limits.maxItems, filled.count > most { return .tooMany(most) }
         if let least = limits.minItems, filled.count < least { return .tooFew(least) }
         if limits.number {
-            guard let number = Double(first.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")),
-                  number.isFinite else { return .notNumber }
+            guard let number = number(first, locale: locale) else { return .notNumber }
             if limits.integer, number != number.rounded() { return .notWhole }
             if let least = limits.minimum, number < least { return .below(least) }
             if let most = limits.maximum, number > most { return .above(most) }

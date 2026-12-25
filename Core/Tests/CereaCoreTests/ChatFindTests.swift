@@ -56,4 +56,30 @@ final class ChatFindTests: XCTestCase {
         find.update(query: "teap", segments: segments)
         XCTAssertEqual(find.current, 1)
     }
+
+    func testASessionsFoldsCarryItsKey() {
+        XCTAssertEqual(ChatFind.foldKey(prefix: "", place: "m/i"), "/m/i")
+        XCTAssertEqual(ChatFind.foldKey(prefix: "agent/c/a", place: "m/i"), "/agent/c/a/m/i")
+    }
+
+    func testOnlyWhatChangedIsReadAgain() async {
+        let scanner = FindScanner()
+        let first = [segment("a", "tea")], second = [segment("b", "tea")]
+        var hits = await scanner.hits(query: "tea", messages: [first, second])
+        XCTAssertEqual(hits.map(\.message), ["a", "b"])
+        hits = await scanner.hits(query: "tea", messages: [first, [segment("b", "tea, more tea")]])
+        XCTAssertEqual(hits.map(\.message), ["a", "b", "b"])
+        var reads = await scanner.reads
+        XCTAssertEqual(reads, 3)
+        hits = await scanner.hits(query: "more", messages: [first, [segment("b", "tea, more tea")]])
+        XCTAssertEqual(hits.count, 1)
+        reads = await scanner.reads
+        XCTAssertEqual(reads, 5)
+    }
+
+    func testTypingAndStreamingWait() {
+        XCTAssertEqual(FindPacing.delay(typed: true, streaming: true), 0.2)
+        XCTAssertEqual(FindPacing.delay(typed: false, streaming: true), 0.5)
+        XCTAssertEqual(FindPacing.delay(typed: false, streaming: false), 0)
+    }
 }

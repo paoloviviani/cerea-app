@@ -71,6 +71,10 @@ struct SidebarState: Equatable {
     var phase: ListPhase = .loaded
     var projects: [ProjectState] = []
     var chats: [ChatRowState] = []
+    /// The chat on screen when the engine knows it, listed or not.
+    var open: ChatRowState? = nil
+    /// Chats that wait for the user, listed or not; nil where only the listed ones are known.
+    var waiting: Int? = nil
     /// Older chats not listed yet.
     var hasMore = false
     var moreFailed = false

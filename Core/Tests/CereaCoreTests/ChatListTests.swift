@@ -131,3 +131,40 @@ private final class Flag: @unchecked Sendable {
     func set() { lock.lock(); defer { lock.unlock() }; value = true }
 }
 #endif
+
+@MainActor
+final class OpenChatRowTests: EngineTestCase {
+    func testAChatThatIsNotListedStillHasARow() async throws {
+        chats.archived.insert("b")
+        await signIn()
+        await until { $0.sidebar.chats.map(\.id) == ["a"] }
+        engine.open("b")
+        await until { $0.sidebar.open?.id == "b" }
+        XCTAssertEqual(engine.state.sidebar.open?.title, "Bananas")
+        XCTAssertEqual(engine.state.sidebar.open?.archived, true)
+        engine.open("a")
+        await until { $0.sidebar.open?.id == "a" }
+        XCTAssertEqual(engine.state.sidebar.open?.archived, false)
+    }
+
+    func testArchivingTheOpenChatKeepsItsRowAndSaysSo() async throws {
+        await signIn()
+        engine.open("a")
+        await until { $0.sidebar.open?.id == "a" && $0.transcript.phase == .ready }
+        let failed = await engine.act(.archive, on: ["a"])
+        XCTAssertEqual(failed, [])
+        XCTAssertFalse(engine.state.sidebar.chats.contains { $0.id == "a" })
+        XCTAssertEqual(engine.state.sidebar.open?.id, "a")
+        XCTAssertEqual(engine.state.sidebar.open?.archived, true)
+    }
+
+    func testWaitingCountsChatsThatAreNotListed() async throws {
+        chats.approvals = ["a", "elsewhere"].map {
+            ["id": "ask-" + $0, "conversationId": $0, "messageId": "m", "kind": "form", "title": "?",
+             "createdAt": "2026-12-22T10:00:00.000Z", "notes": [], "facts": [], "risks": [], "fields": [], "actions": []]
+        }
+        await signIn()
+        await until { $0.sidebar.waiting == 2 }
+        XCTAssertEqual(engine.state.sidebar.chats.filter { $0.mark == .waiting }.map(\.id), ["a"])
+    }
+}

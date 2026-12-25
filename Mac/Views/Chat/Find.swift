@@ -13,6 +13,15 @@ final class TranscriptFind {
     /// Raised when another occurrence is to be scrolled to.
     private(set) var jumps = 0
     @ObservationIgnored private var cache: [String: (message: MessageState, segments: [FindSegment])] = [:]
+    @ObservationIgnored private var scanner = FindScanner()
+    /// What is to be searched: the messages shown, and what their folds' keys begin with.
+    @ObservationIgnored private var messages: [MessageState] = []
+    @ObservationIgnored private var prefix = ""
+    /// The words the run that is due or under way is for.
+    @ObservationIgnored private var asked = ""
+    @ObservationIgnored private var due: Task<Void, Never>?
+    /// Raised for each change of the messages: a run that took an older one is followed by another.
+    @ObservationIgnored private var changes = 0
 
     func open() {
         shown = true
@@ -23,19 +32,38 @@ final class TranscriptFind {
         shown = false
         text = ""
         state = ChatFind()
+        due?.cancel()
+        due = nil
+        asked = ""
+        messages = []
         cache = [:]
+        scanner = FindScanner()
     }
 
     /// The words or the messages changed.
-    @MainActor func update(_ messages: [MessageState]) {
+    @MainActor func update(_ messages: [MessageState], prefix: String) {
         guard shown else { return }
-        let before = state.hit, words = state.query
-        state.update(query: text, segments: text.isEmpty ? [] : messages.flatMap { segments(of: $0) })
-        guard let hit = state.hit else { return }
-        if words != text || before.map({ !$0.same(as: hit) }) ?? true { jumps += 1 }
+        if prefix != self.prefix { cache = [:] }
+        self.messages = messages
+        self.prefix = prefix
+        changes += 1
+        if text.isEmpty {
+            due?.cancel()
+            due = nil
+            asked = ""
+            if state != ChatFind() { state = ChatFind() }
+        } else if text != asked {
+            // Each key starts the wait again.
+            run(after: FindPacing.delay(typed: true, streaming: false))
+        } else if due == nil {
+            // One that is due takes the newest messages when it starts.
+            run(after: FindPacing.delay(typed: false, streaming: messages.last?.streaming == true))
+        }
     }
 
-    func step(_ by: Int) {
+    @MainActor func step(_ by: Int) {
+        // Return before the wait is over: search now, which shows the last occurrence.
+        if state.query != text, !text.isEmpty { return run(after: 0) }
         state.step(by)
         if state.hit != nil { jumps += 1 }
     }
@@ -47,9 +75,45 @@ final class TranscriptFind {
         return L("\(current + 1) of \(state.hits.count)")
     }
 
+    @MainActor private func run(after delay: Double) {
+        due?.cancel()
+        asked = text
+        due = Task { @MainActor [weak self] in
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard !Task.isCancelled, let self else { return }
+            let taken = changes, words = asked
+            var pieces: [[FindSegment]] = []
+            for (index, message) in messages.enumerated() {
+                // A long history is read a few messages at a time, so that the window stays usable.
+                if index % 10 == 9 {
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                }
+                pieces.append(segments(of: message))
+            }
+            let hits = await scanner.hits(query: words, messages: pieces)
+            guard !Task.isCancelled else { return }
+            show(words, hits)
+            due = nil
+            if changes != taken {
+                run(after: FindPacing.delay(typed: false, streaming: messages.last?.streaming == true))
+            }
+        }
+    }
+
+    @MainActor private func show(_ words: String, _ hits: [FindHit]) {
+        let before = state.hit, last = state.query
+        var next = state
+        next.update(query: words, hits: hits)
+        // Only a change redraws the rows.
+        if next != state { state = next }
+        guard let hit = state.hit else { return }
+        if last != words || before.map({ !$0.same(as: hit) }) ?? true { jumps += 1 }
+    }
+
     @MainActor private func segments(of message: MessageState) -> [FindSegment] {
         if let held = cache[message.id], held.message == message { return held.segments }
-        let segments = FindText.segments(of: message)
+        let segments = FindText.segments(of: message, prefix: prefix)
         cache[message.id] = (message, segments)
         return segments
     }
@@ -63,7 +127,7 @@ extension MacStore {
 /// The text of a message as its views show it, piece by piece.
 @MainActor
 private enum FindText {
-    static func segments(of message: MessageState) -> [FindSegment] {
+    static func segments(of message: MessageState, prefix: String) -> [FindSegment] {
         var out: [FindSegment] = []
         if message.role == .user {
             if !message.text.isEmpty {
@@ -76,13 +140,13 @@ private enum FindText {
             let place = message.id + "/" + item.id
             var opens: [String] = []
             if let run { opens.append(message.id + "/" + run) }
-            // Where the folds of the block are kept (see `Fold`).
-            let folds = "/" + place
+            // Where the folds of the block are kept (see `Fold`). Those of runs have no prefix.
+            let folds = ChatFind.foldKey(prefix: prefix, place: place)
             switch block {
             case .markdown(let text):
-                markdown(text, message.id, place, opens, into: &out)
+                markdown(text, message.id, place, opens, growing: message.streaming, into: &out)
             case .reasoning(let thought):
-                markdown(thought.text, message.id, place, opens + [folds + "/fold"], into: &out)
+                markdown(thought.text, message.id, place, opens + [folds + "/fold"], growing: message.streaming, into: &out)
             case .tool(let tool):
                 guard tool.step?.words != .loadTools else { continue }
                 if let arguments = tool.arguments {
@@ -94,7 +158,9 @@ private enum FindText {
                                            opens: opens + [folds + "/fold", folds + "/result/all"]))
                 }
             case .compaction(_, let summary):
-                if let summary { markdown(summary, message.id, place, opens + [folds + "/summary"], into: &out) }
+                if let summary {
+                    markdown(summary, message.id, place, opens + [folds + "/summary"], growing: message.streaming, into: &out)
+                }
             default:
                 break
             }
@@ -103,12 +169,12 @@ private enum FindText {
     }
 
     private static func markdown(_ text: String, _ message: String, _ place: String, _ opens: [String],
-                                 into out: inout [FindSegment]) {
+                                 growing: Bool, into out: inout [FindSegment]) {
         func add(_ part: String, _ shown: String) {
             out.append(FindSegment(message: message, place: place + "/" + part, text: shown, opens: opens))
         }
-        func inline(_ s: String) -> String { String(InlineMarkdown.attributed(s, codeSize: 13).characters) }
-        for (index, group) in MarkdownCache.groups(text, growing: false).enumerated() {
+        func inline(_ s: String) -> String { InlineMarkdown.characters(s) }
+        for (index, group) in MarkdownCache.groups(text, growing: growing).enumerated() {
             switch group {
             case .list(let items):
                 for (i, item) in items.enumerated() { add("\(index)/\(i)", inline(MarkdownText.listText(item).text)) }
@@ -117,9 +183,7 @@ private enum FindText {
             case .block(let block):
                 switch block {
                 case .paragraph(let s), .heading(_, let s): add("\(index)", inline(s))
-                case .code(let language, let code):
-                    // A diagram is drawn, so its source is not on screen.
-                    if CodeFence(language).preview(of: code) != .mermaid { add("\(index)", code) }
+                case .code(_, let code): add("\(index)", code)
                 case .table(let rows):
                     for (r, row) in rows.enumerated() {
                         for (c, cell) in row.enumerated() { add("\(index)/\(r).\(c)", inline(cell)) }

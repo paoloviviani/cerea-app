@@ -13,7 +13,28 @@ final class AnswerLimitsTests: XCTestCase {
         XCTAssertEqual(problem("11", whole), .above(10))
         XCTAssertEqual(problem("2.5", whole), .notWhole)
         XCTAssertEqual(problem("seven", whole), .notNumber)
-        XCTAssertNil(problem("2,5", AnswerLimits(number: true)))
+        XCTAssertNil(AnswerRules.problem(["2,5"], AnswerLimits(number: true), locale: Locale(identifier: "de_DE")))
+    }
+
+    func testAGroupedNumberIsNotGuessedAt() {
+        let english = Locale(identifier: "en_US"), german = Locale(identifier: "de_DE")
+        for typed in ["1,000", "12,345.6", "1,5", "1 000", "inf", "0x1A", ""] {
+            XCTAssertNil(AnswerRules.number(typed, locale: english), typed)
+        }
+        for typed in ["1.000", "12.345,6", "1,000.5"] { XCTAssertNil(AnswerRules.number(typed, locale: german), typed) }
+        XCTAssertEqual(AnswerRules.number(" 1000.5 ", locale: english), 1000.5)
+        XCTAssertEqual(AnswerRules.number("-.5", locale: english), -0.5)
+        XCTAssertEqual(AnswerRules.number("1,000", locale: german), 1)
+        XCTAssertEqual(AnswerRules.number("1000,5", locale: german), 1000.5)
+        XCTAssertEqual(AnswerRules.number("2.5", locale: german), 2.5)
+        XCTAssertEqual(AnswerRules.number("0.125", locale: german), 0.125)
+        XCTAssertEqual(AnswerRules.problem(["1,000"], AnswerLimits(number: true), locale: english), .notNumber)
+    }
+
+    func testSomethingElseIsCutAtWhatTheServerTakes() {
+        XCTAssertEqual(AnswerRules.limited(String(repeating: "a", count: 201)).count, 200)
+        XCTAssertEqual(AnswerRules.limited("ab👩c", to: 3), "ab")
+        XCTAssertEqual(AnswerRules.limited("ab👩c", to: 4), "ab👩")
     }
 
     func testTextAndFormats() {

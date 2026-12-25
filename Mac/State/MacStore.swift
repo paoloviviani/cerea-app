@@ -185,6 +185,7 @@ final class MacStore {
         didSet {
             guard pages !== oldValue else { return }
             page = nil
+            waitingShown = false
             resourceView.forget()
             computerAgentsForm = nil
             MainActor.assumeIsolated {
@@ -339,7 +340,12 @@ final class MacStore {
     @ObservationIgnored var actions = MacActions()
     @ObservationIgnored var persists = false
 
-    var selectedRow: ChatRowState? { sidebar.chats.first { $0.id == selection } }
+    var selectedRow: ChatRowState? { selection.flatMap(row(of:)) }
+
+    /// A chat's row: the listed one, or the open chat's when it is archived or not loaded in the list.
+    func row(of id: String) -> ChatRowState? {
+        sidebar.chats.first { $0.id == id } ?? (sidebar.open?.id == id ? sidebar.open : nil)
+    }
 
     private func summarize() {
         let reply = transcript.messages.last { $0.role == .assistant }

@@ -611,7 +611,7 @@ struct TranscriptBuilder {
         card.url = ask.url
         card.picture = ask.picture.flatMap { Data(base64Encoded: $0.base64) }
         card.expires = parseDate(ask.expiresAt)
-        card.fields = ask.fields.map(Self.field)
+        card.fields = ask.fields.map { Self.field($0) }
         let accepts = ask.actions.indices.filter { ask.actions[$0].action.known == .accept }
         // The narrowest yes stands out.
         let primary = accepts.first { ask.actions[$0].content?["scope"]?.string == "once" } ?? accepts.last
@@ -624,7 +624,7 @@ struct TranscriptBuilder {
         return card
     }
 
-    static func field(_ f: ApprovalField) -> LiveField {
+    static func field(_ f: ApprovalField, locale: Locale = .current) -> LiveField {
         let kind: LiveField.Kind
         switch f.kind.known {
         case .boolean: kind = .toggle
@@ -644,7 +644,8 @@ struct TranscriptBuilder {
         case .string(let v)?: field.initial = [v]
         case .bool(let v)?: field.initial = [v ? "true" : "false"]
         case .int(let v)?: field.initial = [String(v)]
-        case .number(let v)?: field.initial = [String(v)]
+        // As the user writes a number, so that it reads back as the same one.
+        case .number(let v)?: field.initial = [String(v).replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".")]
         case .array(let v)?: field.initial = v.compactMap(\.string)
         default: break
         }
@@ -677,7 +678,8 @@ struct TranscriptBuilder {
     }
 
     /// What an answer sends: the action's own values and what was filled in, typed by field.
-    static func answer(_ ask: Approval, action index: Int, values: [String: [String]]) -> (action: String, content: [String: JSONValue]?)? {
+    static func answer(_ ask: Approval, action index: Int, values: [String: [String]],
+                       locale: Locale = .current) -> (action: String, content: [String: JSONValue]?)? {
         guard ask.actions.indices.contains(index) else { return nil }
         let action = ask.actions[index]
         var content = action.content ?? [:]
@@ -690,7 +692,7 @@ struct TranscriptBuilder {
                 case .number:
                     let trimmed = first.trimmingCharacters(in: .whitespaces)
                     if let n = Int(trimmed) { content[f.name] = .int(n) }
-                    else if let d = Double(trimmed.replacingOccurrences(of: ",", with: ".")) { content[f.name] = .number(d) }
+                    else if let d = AnswerRules.number(trimmed, locale: locale) { content[f.name] = .number(d) }
                     else { content[f.name] = .string(first) }
                 case .select where f.multiple == true: content[f.name] = .array(list.map(JSONValue.string))
                 default: content[f.name] = .string(first)
