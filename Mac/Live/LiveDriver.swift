@@ -320,6 +320,7 @@ final class LiveDriver {
             system.chooseSave(ChatEngine.fileName(name)) { [weak self] url in _ = self?.engine.write(data, to: url) }
         }
         actions.fetch = { [weak self] file in await self?.engine.fetch(file) }
+        actions.officePreview = { [weak self] in await self?.store.pages?.officePreview($0) }
         actions.copyData = { [weak self] name, data in self?.engine.copy(named: name, of: data) }
         actions.copyFile = { [weak self] name, url in self?.engine.copy(of: url, named: name) }
         actions.reread = { [weak self] in self?.engine.reread() }

@@ -13,6 +13,11 @@ struct FilePane: View {
     var chosen: String? = nil
 
     @State private var listed: ConversationFile? = nil
+    /// The list of versions was asked for, so the shown content has its name, where it has one.
+    @State private var listTried = false
+    /// The server's PDF of an Office file, with what it was asked for.
+    @State private var previewed: OfficePreview.Answered? = nil
+    @State private var previewTries = 0
     @State private var url: URL? = nil
     /// Counts the fetches: a file fetched again has the same address and is drawn anew.
     @State private var fetches = 0
@@ -40,9 +45,20 @@ struct FilePane: View {
     }
 
     /// Another for each content: a reply that writes a file again keeps the version's id.
-    private var contentKey: String {
+    private var contentName: String {
         let listedKey = listed?.versions.first { $0.id == version?.versionID }?.contentKey ?? ""
-        return "\(file?.ref?.versionID ?? "")/\(version?.writes ?? 0)/\(listedKey)/\(tries)"
+        return "\(version?.writes ?? 0)/\(listedKey)"
+    }
+
+    private var contentKey: String { "\(file?.ref?.versionID ?? "")/\(contentName)/\(tries)" }
+
+    private var office: Bool { OfficePreview.makes(name) }
+
+    /// Nil when no PDF is to be asked for, or not yet.
+    private var previewRequest: OfficePreview.Request? {
+        guard office, store.offersPreviews, let file, !file.withheld, let ref = file.ref,
+              made == nil || listTried else { return nil }
+        return OfficePreview.Request(ref: ref, content: contentName, tries: tries + previewTries)
     }
 
     private var name: String { ((made?.name ?? attached?.name ?? "") as NSString).lastPathComponent }
@@ -108,6 +124,7 @@ struct FilePane: View {
         }
         .task(id: made.map { "\($0.latest.id)/\($0.latest.writes)" }) { await list() }
         .task(id: contentKey) { await fetch() }
+        .task(id: previewRequest) { await preparePreview() }
         .onChange(of: contentKey) { _, _ in readOnly = nil }
     }
 
@@ -235,15 +252,53 @@ struct FilePane: View {
             PanelMessage(text: L("This file was held back and can't be opened."), symbol: "hand.raised")
         } else if file?.ref == nil {
             PanelMessage(text: L("The chat no longer keeps this file."), symbol: "doc.badge.ellipsis")
-        } else if let url {
+        } else if office {
+            officeContent
+        } else {
+            original
+        }
+    }
+
+    /// The file itself, drawn by its kind.
+    @ViewBuilder private var original: some View {
+        if let url {
             FileView(store: store, url: url, name: name, preview: preview).id(fetches)
         } else if loading {
-            ProgressView(L("Opening…")).controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            opening
         } else {
             PanelMessage(text: L("The file could not be loaded."), symbol: "exclamationmark.triangle") {
                 Button(L("Try Again")) { tries += 1 }
             }
         }
+    }
+
+    private var opening: some View {
+        ProgressView(L("Opening…")).controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The server's PDF, only read. Save, Share and the rest stay with the file itself.
+    @ViewBuilder private var officeContent: some View {
+        switch OfficePreview.shown(offered: store.offersPreviews, wanted: previewRequest, answered: previewed) {
+        case .opening:
+            opening
+        case .pdf(let pdf):
+            PDFPane(store: store, url: pdf).id(pdf)
+        case .simplified(let again):
+            VStack(spacing: 0) {
+                if url != nil { SimplifiedPreviewNote(tryAgain: again ? { previewTries += 1 } : nil) }
+                original.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        case .withheld:
+            PanelMessage(text: L("This file was held back and can't be opened."), symbol: "hand.raised")
+        case .gone:
+            PanelMessage(text: L("The chat no longer keeps this file."), symbol: "doc.badge.ellipsis")
+        }
+    }
+
+    private func preparePreview() async {
+        guard let request = previewRequest, previewed?.request != request || previewed?.answer == .failed,
+              let answer = await store.actions.officePreview(request), !Task.isCancelled else { return }
+        previewed = OfficePreview.Answered(request, answer)
     }
 
     private func show(_ index: Int) {
@@ -253,6 +308,7 @@ struct FilePane: View {
 
     /// All versions the server has, also ones the messages shown do not name.
     private func list() async {
+        defer { if !Task.isCancelled { listTried = true } }
         guard let made, store.documentCalls, let context = store.pages, let chat = store.transcript.chat,
               let id = made.latest.fileID else { return }
         let client = context.client

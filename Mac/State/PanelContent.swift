@@ -37,6 +37,9 @@ enum PanelContent: Equatable {
 
     func offers(_ feature: String) -> Bool { documentCalls && (samplePanel || pages?.has(feature) == true) }
 
+    /// The server draws Office files as PDF.
+    var offersPreviews: Bool { samplePanel || pages?.has("serverPreviews") == true }
+
     /// Shows this in the panel. A changed file asks first; the edit of a document is saved, and
     /// where that fails the user is asked.
     func present(_ content: PanelContent?) {

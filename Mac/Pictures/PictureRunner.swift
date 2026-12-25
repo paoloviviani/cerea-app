@@ -329,6 +329,8 @@ enum PictureRunner {
         Shot(name: "109-earlier-version", prepare: panel(.artifact("notes", version: 1))),
         Shot(name: "110-in-this-chat", prepare: panel(.list)),
         Shot(name: "111-pdf", settle: 2, prepare: file("forecast.pdf")),
+        Shot(name: "365-word-server-preview", settle: 2, prepare: file("brief.docx")),
+        Shot(name: "366-word-simplified", settle: 3, prepare: file("budget.docx")),
         Shot(name: "112-picture", settle: 2, prepare: file("timeline.png")),
         Shot(name: "113-csv-file", settle: 2, prepare: file("orders.csv")),
         Shot(name: "114-edit-document", prepare: edit("notes")),
