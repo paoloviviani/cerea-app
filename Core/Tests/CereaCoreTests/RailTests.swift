@@ -93,6 +93,55 @@ final class RailEngineTests: EngineTestCase {
         }
     }
 
+    private func pages() -> Int { chats.logged.filter { $0 == "GET /conversations/a/messages" }.count }
+
+    /// The waits of the background reading are held until the test moves the time.
+    private func held() async {
+        pacing = TestPacing(holds: { $0 == 1.5 || $0 == 0.5 || $0 > 40 })
+        engine.suspend()
+        make()
+        paged()
+        await signIn()
+        engine.open("a")
+        await until { $0.transcript.messages.count == 100 }
+    }
+
+    func testTheRestIsReadALittleLaterAndNotWhileTheAppIsAway() async throws {
+        await held()
+        await pacing.waitForSleeper { $0 == 1.5 }
+        XCTAssertEqual(engine.state.transcript.rail.count, 50)
+        let before = pages()
+        engine.setActive(false)
+        pacing.advance(2)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(pages(), before)
+        engine.setActive(true)
+        await pacing.waitForSleeper { $0 == 1.5 }
+        pacing.advance(2)
+        await pacing.waitForSleeper { $0 == 0.5 }
+        pacing.advance(1)
+        await until { $0.transcript.rail.count == 120 }
+    }
+
+    func testALeftChatKeepsItsMarksAndReadsAMessageWhenOneIsClicked() async throws {
+        await held()
+        await pacing.waitForSleeper { $0 == 1.5 }
+        pacing.advance(2)
+        await pacing.waitForSleeper { $0 == 0.5 }
+        pacing.advance(1)
+        await until { $0.transcript.rail.count == 120 }
+        engine.open("b")
+        await until { $0.transcript.messages.count == 2 }
+        engine.open("a")
+        await until { $0.transcript.rail.count == 120 }
+        // The messages were let go: the answer is not there until they are read again.
+        XCTAssertEqual(engine.railAnswer("m0"), "")
+        // A click does not wait for the time.
+        XCTAssertTrue(engine.revealRail("m4"))
+        await until { $0.transcript.messages.count == 240 }
+        XCTAssertEqual(engine.state.transcript.rail.count, 120)
+    }
+
     func testEveryMessageOfTheUserHasAMarkAndAJumpListsIt() async throws {
         paged()
         await signIn()

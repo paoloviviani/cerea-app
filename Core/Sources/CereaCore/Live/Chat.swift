@@ -33,7 +33,12 @@ final class Chat {
     var beyond = MessageTree()
     var beyondCursor: String?
     var railPagesRead = 0
-    var readingRail = false
+    /// Reads those pages in the background while the chat is open.
+    var railTask: Task<Void, Never>?
+    /// What is left of them once the chat is left: the marks, not the messages. Oldest first.
+    var railKept: [RailKept] = []
+    /// A mark clicked whose message is not read yet: listed as soon as it is.
+    var railWanted: String?
     /// A page did not come: tried again when the chat is opened again.
     var railFailed = false
     /// Raised when the chat is read anew: a page on its way for the rail is dropped.
@@ -41,12 +46,24 @@ final class Chat {
     var ticks: [String: RailTick] = [:]
 
     func forgetRail() {
+        dropRailPages()
+        railKept = []
+        railFailed = false
+    }
+
+    /// Lets go of what was read for the rail; the reading stops.
+    func dropRailPages() {
+        stopReadingRail()
         beyond = MessageTree()
         beyondCursor = nil
         railPagesRead = 0
-        readingRail = false
-        railFailed = false
+        railWanted = nil
         railEpoch += 1
+    }
+
+    func stopReadingRail() {
+        railTask?.cancel()
+        railTask = nil
     }
 
     /// Sends not accepted yet, by reply id.
@@ -123,6 +140,7 @@ final class Chat {
 
     func cancel() {
         stopFollowing()
+        stopReadingRail()
         for send in pending.values { send.task?.cancel() }
         addingTask?.cancel()
         waitingPoll?.cancel()
@@ -181,7 +199,10 @@ extension Account {
             if let chat = id.flatMap({ chats[$0] }), chat.failed { chat.failed = false; refresh(chat) }
             return
         }
-        if let previous = openID.flatMap({ chats[$0] }) { previous.stopFollowing() }
+        if let previous = openID.flatMap({ chats[$0] }) {
+            previous.stopFollowing()
+            leaveRail(previous)
+        }
         openID = id
         if let id {
             let chat = chats[id] ?? Chat(id: id)

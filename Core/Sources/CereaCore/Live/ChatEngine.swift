@@ -662,6 +662,8 @@ public final class ChatEngine {
         appActive = active
         agents?.setActive(active)
         if active {
+            // What stopped while the user was away goes on.
+            account?.changed()
             account?.refreshShown()
             account?.nudgeWaiting()
         }
