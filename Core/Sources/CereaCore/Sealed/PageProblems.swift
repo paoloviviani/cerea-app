@@ -95,7 +95,10 @@ public struct PageProblems: Equatable, Sendable {
     private static let event = "cereapageproblem"
 
     /// Run at document start in the page: hands each uncaught error and unhandled rejection to the
-    /// watch script, as one string.
+    /// watch script, as one string. WebKit tells a page of its own opaque origin "Script error." and
+    /// nothing more, so what runs later (timers, event listeners, promises, React's reports) is
+    /// caught here first, told, and thrown on. Only code that runs as the page is read stays without
+    /// details.
     public static let pageScript = """
     (function(){
       var left = 1200;
@@ -107,10 +110,45 @@ public struct PageProblems: Equatable, Sendable {
           window.dispatchEvent(new ErrorEvent("\(event)", { message: report }));
         } catch (e) {}
       }
-      window.addEventListener("error", function (e) {
+      var told = false;
+      function tell(e) {
+        told = true;
+        pass(typeof e === "string" ? e : (e && e.message) || "Script error", e && e.stack);
+      }
+      var guarded = new WeakMap();
+      function guard(f) {
+        if (typeof f !== "function") return f;
+        var g = guarded.get(f);
+        if (!g) {
+          g = function () { try { return f.apply(this, arguments); } catch (e) { if (!told) tell(e); throw e; } };
+          guarded.set(f, g);
+        }
+        return g;
+      }
+      ["setTimeout", "setInterval", "requestAnimationFrame", "queueMicrotask"].forEach(function (name) {
+        var own = window[name];
+        if (typeof own !== "function") return;
+        window[name] = function (f) {
+          var args = Array.prototype.slice.call(arguments);
+          args[0] = guard(f);
+          return own.apply(window, args);
+        };
+      });
+      var target = window.EventTarget.prototype, add = target.addEventListener, remove = target.removeEventListener;
+      target.addEventListener = function (type, f, options) { return add.call(this || window, type, guard(f), options); };
+      target.removeEventListener = function (type, f, options) { return remove.call(this || window, type, guard(f), options); };
+      if (typeof window.reportError === "function") {
+        var report = window.reportError;
+        window.reportError = function (e) { tell(e); return report.call(window, e); };
+      }
+      add.call(window, "error", function (e) {
+        if (told) { told = false; return; }
+        if (e && !e.error && /^Script error\\.?$/.test(e.message || "")) {
+          return pass("A script of the page stopped with an error. The browser gives no details.");
+        }
         pass((e && e.message) || "Script error", e && e.error && e.error.stack);
       });
-      window.addEventListener("unhandledrejection", function (e) {
+      add.call(window, "unhandledrejection", function (e) {
         var r = e && e.reason;
         pass(typeof r === "string" ? r : (r && r.message) || "Unhandled promise rejection", r && r.stack);
       });

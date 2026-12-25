@@ -152,7 +152,30 @@ final class PDFMarks: FileEditContent {
     /// The text from one point to another, also where no character is under them.
     static func selection(in document: PDFDocument, from start: (page: PDFPage, point: CGPoint),
                           to end: (page: PDFPage, point: CGPoint)) -> PDFSelection? {
-        document.selection(from: start.page, at: start.point, to: end.page, at: end.point)
+        guard let first = character(at: start), let last = character(at: end) else { return nil }
+        let from = document.index(for: start.page), to = document.index(for: end.page)
+        if from == to {
+            let low = min(first, last), high = max(first, last)
+            return start.page.selection(for: NSRange(location: low, length: high - low + 1))
+        }
+        let (top, bottom) = from < to ? ((start.page, first), (end.page, last)) : ((end.page, last), (start.page, first))
+        let all = PDFSelection(document: document)
+        for index in min(from, to)...max(from, to) {
+            guard let page = document.page(at: index), page.numberOfCharacters > 0 else { continue }
+            let low = page === top.0 ? top.1 : 0
+            let high = page === bottom.0 ? bottom.1 : page.numberOfCharacters - 1
+            if let part = page.selection(for: NSRange(location: low, length: max(high - low + 1, 1))) { all.add(part) }
+        }
+        return all
+    }
+
+    private static func character(at place: (page: PDFPage, point: CGPoint)) -> Int? {
+        let count = place.page.numberOfCharacters
+        guard count > 0 else { return nil }
+        let under = place.page.characterIndex(at: place.point)
+        if under >= 0, under < count { return under }
+        return TextUnderPoint.index(of: place.point, in: (0..<count).map { place.page.characterBounds(at: $0) },
+                                    turn: turn(place.page))
     }
 
     private static func turn(_ page: PDFPage?) -> PageTurn { PageTurn(page?.rotation ?? 0) }
