@@ -158,6 +158,8 @@ public enum LiveBlock: Equatable, Sendable {
     case markdown(String)
     case reasoning(text: String, running: Bool)
     case tool(LiveTool)
+    /// A tool's page, under its row.
+    case app(LiveApp)
     case images([LiveFile])
     case files([LiveFile])
     case subAgent(LiveSubAgent)
@@ -208,6 +210,8 @@ public struct LiveTool: Identifiable, Equatable, Sendable {
     public var writingBytes: Int? = nil
     /// A helper's step the user or a rule refused.
     public var refused = false
+    /// The page its result came with.
+    public var app: LiveApp? = nil
 }
 
 public struct LiveProgress: Equatable, Sendable {

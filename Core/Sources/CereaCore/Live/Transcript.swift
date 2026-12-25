@@ -35,6 +35,8 @@ struct TranscriptBuilder {
     /// Thumbnails by the id of the file shown.
     var thumbnail: (String) -> Data? = { _ in nil }
     var conversationID = ""
+    /// Tools' pages are shown.
+    var apps = false
     /// A reply of the chat is being written: nothing can be tried again meanwhile.
     var replying = false
     var cache: TranscriptCache?
@@ -213,7 +215,7 @@ struct TranscriptBuilder {
 
         // Gathered first: a tool's call, progress and result are separate updates.
         for update in updates {
-            if let tool = update.tool { merge(tool, subtype: update.subtype, into: &tools, called: &called) }
+            if let tool = update.tool { merge(tool, subtype: update.subtype, message: message.id, into: &tools, called: &called) }
             if let run = update.codeExecution {
                 merge(run, into: &tools)
                 if let call = run.toolUuid { runCalls.insert(call) }
@@ -243,6 +245,7 @@ struct TranscriptBuilder {
                       !runCalls.contains(uuid) || update.subtype == "error",
                       placed.insert(uuid).inserted, let tool = finished(uuid) else { return }
                 blocks.append(.tool(tool))
+                pages(of: tool, into: &blocks)
                 // One the reply also lists as made by it has its own card.
                 let own = tool.pictures.filter { picture in !made.contains { $0.versionId == picture.ref?.versionID } }
                 if !own.isEmpty { blocks.append(.images(own)) }
@@ -254,6 +257,7 @@ struct TranscriptBuilder {
                     if let call { tool.nested += (children[call] ?? []).compactMap { finished($0) } }
                     tool.step = ToolStep(words: .runCode)
                     blocks.append(.tool(tool))
+                    pages(of: tool, into: &blocks)
                 }
                 var last: [(file: ProducedFile, turn: Int)] = []
                 for file in run.files where !file.name.isEmpty {
@@ -489,7 +493,13 @@ struct TranscriptBuilder {
     }
 
     /// `called`: by call, the name of one of Cerea's own tools; its words come from its input.
-    private func merge(_ update: ToolUpdate, subtype: String?, into tools: inout [String: LiveTool],
+    /// The pages of a call and of the calls made inside it, shown whether or not the rows are open.
+    private func pages(of tool: LiveTool, into blocks: inout [LiveBlock]) {
+        if let app = tool.app { blocks.append(.app(app)) }
+        for nested in tool.nested { pages(of: nested, into: &blocks) }
+    }
+
+    private func merge(_ update: ToolUpdate, subtype: String?, message: String, into tools: inout [String: LiveTool],
                        called: inout [String: String]) {
         var tool = tools[update.uuid] ?? LiveTool(id: update.uuid, name: "", state: .running)
         if update.truncated == true { tool.truncated = true }
@@ -510,6 +520,11 @@ struct TranscriptBuilder {
         if let result = update.result {
             tool.state = result.status == "success" ? .done : .failed
             tool.result = result.message ?? result.outputs.flatMap(Self.text)
+            // In a chat of the user's only: a session's calls have no stored page.
+            if apps, !conversationID.isEmpty {
+                tool.app = LiveApp(conversationID: conversationID, messageID: message, update: update,
+                                   parameters: update.call?.parameters)
+            }
             tool.pictures = Self.pictures(result.outputs ?? []).map { found in
                 file(id: found.version, name: found.name, mime: found.mime, size: found.size, fileID: found.file,
                      versionID: found.version, gone: false, withheld: false)

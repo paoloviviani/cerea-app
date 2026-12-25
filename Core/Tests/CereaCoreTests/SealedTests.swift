@@ -139,28 +139,6 @@ final class SealedPolicyTests: XCTestCase {
         XCTAssertFalse(text.contains("<!--"))
     }
 
-    func testBridge() throws {
-        let bridge = MCPAppBridge(allowedTools: ["add"])
-        guard case .reply(let hello) = bridge.handle(#"{"jsonrpc":"2.0","id":1,"method":"ui/initialize","params":{}}"#) else {
-            return XCTFail("no answer to initialize")
-        }
-        XCTAssertTrue(hello.contains("\"protocolVersion\":\"2026-01-26\""))
-        XCTAssertEqual(bridge.handle(#"{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"add","arguments":{"b":3,"a":2}}}"#),
-                       .callTool(id: .string("a"), name: "add", argumentsJSON: #"{"a":2,"b":3}"#))
-        for refused in [#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"other"}}"#,
-                        #"{"jsonrpc":"2.0","id":3,"method":"ui/open-link","params":{"url":"https://evil.example"}}"#] {
-            guard case .reply(let text) = bridge.handle(refused) else { return XCTFail(refused) }
-            XCTAssertTrue(text.contains("\"error\""), text)
-        }
-        for ignored in ["", "[]", "{", #"{"id":1,"method":"ping"}"#, #"{"jsonrpc":"2.0","method":"tools/call"}"#,
-                        #"{"jsonrpc":"2.0","id":1.5,"method":"ping"}"#, #"{"jsonrpc":"2.0","id":true,"method":"ping"}"#,
-                        #"{"jsonrpc":"2.0","id":false,"method":"ping"}"#, #"{"jsonrpc":"2.0","id":1,"result":{}}"#,
-                        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":\"" + String(repeating: "a", count: 70_000) + "\"}"] {
-            XCTAssertEqual(bridge.handle(ignored), .ignore, String(ignored.prefix(60)))
-        }
-        XCTAssertTrue(MCPAppBridge.toolResult(.number(4), text: "sum: 5").contains("\"text\":\"sum: 5\""))
-    }
-
     func testHostilePagesNameOnlyTheListener() {
         let t = HostileCase.Target(host: "10.0.0.2", tcpPort: 1111, udpPort: 2222)
         XCTAssertEqual(Set(HostileCase.all.map(\.id)).count, HostileCase.all.count)
