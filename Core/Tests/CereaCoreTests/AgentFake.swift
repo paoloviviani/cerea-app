@@ -159,6 +159,7 @@ final class FakeAgents: @unchecked Sendable {
 class AgentsEngineCase: APITestCase {
     let agents = FakeAgents()
     var engine: AgentsEngine!
+    var returned: [UnsentText] = []
     /// What the session stream sends after a connection opens.
     let stream = Box<String>()
     var notified: [LiveNotification] = []
@@ -194,6 +195,7 @@ class AgentsEngineCase: APITestCase {
         var environment = AgentsEnvironment(notify: { [weak self] in self?.notified.append($0) })
         environment.pacing = TestPacing(holds: { $0 >= from }).pacing
         environment.preferences = preferences
+        environment.returnUnsent = { [weak self] in self?.returned += $0 }
         engine = AgentsEngine(environment: environment)
         engine.setAccount(AgentsAccount(client: client, key: "server\nada"))
         engine.setActive(true)

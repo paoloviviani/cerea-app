@@ -25,7 +25,15 @@ public final class ReviewModel {
     /// What each file should hold now, as far as this review knows. Nil inside: no such file.
     @ObservationIgnored private var disk: [String: String?] = [:]
     @ObservationIgnored private var stored: [String: CodeReviewMark]?
-    @ObservationIgnored private var known: [String: [DiffHunks.Hunk]] = [:]
+    /// The differences of each file, cut off the main actor when the changes are read.
+    private var known: [String: Cut] = [:]
+    @ObservationIgnored private var loads = 0
+
+    private struct Cut: Sendable {
+        var old: String
+        var new: String
+        var hunks: [DiffHunks.Hunk]
+    }
 
     public init(_ context: PageContext, ref: AgentRef, folder: String, turn: String) {
         self.context = context; self.ref = ref; self.folder = folder; self.turn = turn
@@ -33,6 +41,8 @@ public final class ReviewModel {
 
     /// Takes the changes as they were just read, with the marks of this turn.
     public func load(_ files: [AgentFileChange]) async {
+        loads += 1
+        let number = loads
         if stored == nil {
             let client = context.client, ref = ref, turn = turn
             switch await context.code({ try await client.reviewMarks(ref, turn: turn) }) {
@@ -42,12 +52,30 @@ public final class ReviewModel {
             case nil: return
             }
         }
-        absorb(files)
+        let before = known
+        let cut = await Task.detached { Self.cut(files, reusing: before) }.value
+        // A newer reading has taken over.
+        guard number == loads else { return }
+        absorb(files, cut)
     }
 
-    private func absorb(_ next: [AgentFileChange]) {
+    private nonisolated static func cut(_ files: [AgentFileChange], reusing: [String: Cut]) -> [String: Cut] {
+        var out: [String: Cut] = [:]
+        for file in files {
+            if let kept = reusing[file.path], kept.old.utf8.elementsEqual(file.oldText.utf8),
+               kept.new.utf8.elementsEqual(file.newText.utf8) {
+                out[file.path] = kept
+            } else {
+                let hunks = file.hidden == nil ? DiffHunks.hunks(old: file.oldText, new: file.newText) : []
+                out[file.path] = Cut(old: file.oldText, new: file.newText, hunks: hunks)
+            }
+        }
+        return out
+    }
+
+    private func absorb(_ next: [AgentFileChange], _ cut: [String: Cut]) {
         files = next
-        known = [:]
+        known = cut
         var marks: [String: CodeReviewMark] = [:]
         var disk: [String: String?] = [:]
         for file in next {
@@ -75,11 +103,14 @@ public final class ReviewModel {
         problems = [:]
     }
 
+    /// Empty until `load` has cut this file: see `ready`.
     public func hunks(_ file: AgentFileChange) -> [DiffHunks.Hunk] {
-        if let hunks = known[file.path] { return hunks }
-        let hunks = file.hidden == nil ? DiffHunks.hunks(old: file.oldText, new: file.newText) : []
-        known[file.path] = hunks
-        return hunks
+        ready(file) ? known[file.path]?.hunks ?? [] : []
+    }
+
+    public func ready(_ file: AgentFileChange) -> Bool {
+        guard let cut = known[file.path] else { return false }
+        return cut.old.utf8.elementsEqual(file.oldText.utf8) && cut.new.utf8.elementsEqual(file.newText.utf8)
     }
 
     public func reverted(_ file: AgentFileChange) -> Set<Int> {

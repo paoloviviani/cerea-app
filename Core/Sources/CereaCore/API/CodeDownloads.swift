@@ -1,7 +1,17 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+
+/// The system's rename: atomic, and it replaces what is there.
+private func replace(_ destination: URL, with file: URL) -> Bool {
+    rename(file.path, destination.path) == 0
+}
 
 extension CereaClient {
     /// A file, or a folder as a zip, written to `destination` as it arrives. The server breaks the
@@ -44,9 +54,10 @@ extension CereaClient {
                 }
                 throw problem
             }
-            let part = destination.appendingPathExtension("part")
+            // A name of its own: nothing of the user's beside the destination is touched.
+            let part = destination.deletingLastPathComponent()
+                .appendingPathComponent(".cerea-" + UUID().uuidString + ".part")
             let files = FileManager.default
-            try? files.removeItem(at: part)
             guard files.createFile(atPath: part.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
             var done = false
             defer { if !done { try? files.removeItem(at: part) } }
@@ -62,8 +73,8 @@ extension CereaClient {
             let length = response.value(forHTTPHeaderField: "Content-Length").flatMap { Int($0) }
             if let length, length != received { throw SignInError.unavailable(retryAfter: nil) }
             try handle.close()
-            try? files.removeItem(at: destination)
-            try files.moveItem(at: part, to: destination)
+            // What is there is replaced only now, in one step.
+            guard replace(destination, with: part) else { throw CocoaError(.fileWriteUnknown) }
             done = true
             return
         }

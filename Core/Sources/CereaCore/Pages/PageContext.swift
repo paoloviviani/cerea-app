@@ -24,9 +24,22 @@ public final class PageContext {
     /// See `KeptModels.swift`. Each holds the context: emptied when the account is left.
     @ObservationIgnored private var models: [String: AnyObject] = [:]
     @ObservationIgnored private var downloads: [String: Task<Void, Never>] = [:]
+    /// Marks a file as from the internet.
+    @ObservationIgnored var quarantine: @MainActor (URL) throws -> Void
 
     init(client: CereaClient, engine: ChatEngine?) {
         self.client = client; self.engine = engine
+        quarantine = engine?.env.quarantine ?? { _ in }
+    }
+
+    /// Marks a file saved where the user chose; one that cannot be marked is not kept.
+    func mark(_ file: URL) throws {
+        do {
+            try quarantine(file)
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
     }
 
     func close() { closed = true; keptSettings = nil; models = [:] }

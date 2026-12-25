@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import CereaCore
 
@@ -149,6 +150,70 @@ final class TerminalScreenTests: XCTestCase {
         }
         XCTAssertEqual(s.lines.count, s.rows)
         XCTAssertTrue(s.lines.allSatisfy { $0.cells.count == s.columns })
+    }
+
+    func testTextFromPastTheLastLineIsEmpty() {
+        var s = screen(10, 6, "a\r\nb\r\nc")
+        s.resize(columns: 10, rows: 2)
+        XCTAssertEqual(s.text(from: (s.lineCount + 3, 0), to: (s.lineCount + 5, 2)), "")
+        XCTAssertEqual(s.text(from: (s.lineCount - 1, 0), to: (s.lineCount + 5, 2)), "c")
+    }
+
+    private func selection(_ screen: TerminalScreen, _ from: Int, _ to: Int) -> TerminalSelection {
+        TerminalSelection(from: .init(line: from, column: 0), to: .init(line: to, column: 3), on: screen)
+    }
+
+    func testASelectionGoesWhenTheScreenShrinksItsHistoryIsClearedOrItIsReset() {
+        var s = screen(10, 3, "1\r\n2\r\n3\r\n4\r\n5")
+        for change in ["\u{1b}[3J", "\u{1b}c"] {
+            var picked = selection(s, 3, 4)
+            var after = s
+            after.feed(Array(change.utf8))
+            XCTAssertFalse(picked.follow(after), change)
+        }
+        var picked = selection(s, 3, 4)
+        s.feed(Array("\u{1b}[H".utf8))
+        s.resize(columns: 10, rows: 1)
+        XCTAssertFalse(picked.follow(s))
+    }
+
+    func testASelectionStaysOnItsTextWhenTheHistoryDropsLines() {
+        var s = screen(10, 2, "")
+        for i in 0..<(TerminalScreen.historyLimit + 2) { s.feed(Array("line\(i)\r\n".utf8)) }
+        var picked = TerminalSelection(from: .init(line: 3, column: 0), to: .init(line: 3, column: 9), on: s)
+        let text = picked.text(on: s)
+        s.feed(Array("a\r\nb\r\n".utf8))
+        XCTAssertTrue(picked.follow(s))
+        XCTAssertEqual(picked.start.line, 1)
+        XCTAssertEqual(picked.text(on: s), text)
+        s.feed(Array("c\r\nd\r\n".utf8))
+        XCTAssertFalse(picked.follow(s))
+    }
+
+    func testShrinkingUnderAFullScreenProgramKeepsTheShellsLastLines() {
+        var s = screen(10, 6, "1\r\n2\r\n3\r\n4\r\n$ \u{1b}[?1049h")
+        s.resize(columns: 10, rows: 3)
+        s.feed(Array("\u{1b}[?1049l".utf8))
+        XCTAssertEqual(shown(s), ["3", "4", "$"])
+        XCTAssertEqual(s.text(from: (0, 0), to: (1, 9)), "1\n2")
+        XCTAssertEqual([s.row, s.column], [2, 2])
+    }
+
+    func testHostileOutputIsCutShort() {
+        var s = TerminalScreen(columns: 1000, rows: 500)
+        let started = Date()
+        for piece in ["x\u{1b}[65535b", "\u{1b}[65535I", "\u{1b}[65535Z", "\u{1b}[65535S", "\u{1b}[65535T",
+                      "\u{1b}[2J", "\u{1b}c", "\u{1b}[?1049h\u{1b}[?1049l", "\u{1b}#8"] {
+            s.feed(Array(String(repeating: piece, count: 3000).utf8))
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 30)
+        s.feed(Array("\u{1b}c\u{1b}[2Jstill here".utf8))
+        XCTAssertEqual(shown(s)[0], "still here")
+    }
+
+    func testOneRepeatFillsNoMoreThanALine() {
+        let s = screen(5, 4, "x\u{1b}[65535b")
+        XCTAssertEqual(shown(s), ["xxxxx", "x", "", ""])
     }
 
     func testKeys() {

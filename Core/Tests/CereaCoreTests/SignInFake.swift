@@ -50,6 +50,8 @@ final class FakeCerea: @unchecked Sendable {
         var body = Data()
         /// Writes the body itself and the connection closes when it returns.
         var stream: (@Sendable (FakeStream) -> Void)?
+        /// Held back this long, so that a test can act while the request is on its way.
+        var delay: TimeInterval = 0
 
         static func json(_ text: String, status: Int = 200, headers: [String] = []) -> Reply {
             Reply(status: status, headers: headers + ["Content-Type: application/json"], body: Data(text.utf8))
@@ -326,6 +328,7 @@ final class FakeCerea: @unchecked Sendable {
 
     /// Whether the connection stays open for another request.
     private func respond(_ client: Int32, _ r: Request, _ reply: Reply) -> Bool {
+        if reply.delay > 0 { Thread.sleep(forTimeInterval: reply.delay) }
         var head = "HTTP/1.1 \(reply.status) X\r\n" + reply.headers.map { $0 + "\r\n" }.joined()
         if reply.stream == nil, !reply.headers.contains(where: { $0.hasPrefix("Content-Length:") }) {
             head += "Content-Length: \(reply.body.count)\r\n"

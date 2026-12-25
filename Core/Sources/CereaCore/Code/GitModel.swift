@@ -15,6 +15,8 @@ public final class GitModel {
     /// What the last commit made, or what its hooks printed.
     public private(set) var committed: CodeCommit?
     public private(set) var diffs: [String: Result<CodeGitDiff, CodeProblem>] = [:]
+    /// The differences of each diff, cut once when it arrives: a screen draws again at every key.
+    public private(set) var hunks: [String: [DiffHunks.Hunk]] = [:]
     public var message = ""
 
     @ObservationIgnored private let context: PageContext
@@ -35,6 +37,7 @@ public final class GitModel {
             state = found
             phase = .ready
             diffs = [:]
+            hunks = [:]
         case .failure(let failed): if state == nil { phase = .failed(failed) } else { problem = failed }
         case nil: return
         }
@@ -47,6 +50,11 @@ public final class GitModel {
         guard let result = await context.code({
             try await client.gitDiff(computer: computer, workspace: folder, path: path, staged: staged)
         }) else { return }
+        var cut: [DiffHunks.Hunk] = []
+        if case .success(let found) = result, found.binary != true, found.large != true {
+            cut = await Task.detached { DiffHunks.hunks(old: found.before ?? "", new: found.after ?? "") }.value
+        }
+        hunks[Self.diffKey(path, staged: staged)] = cut
         diffs[Self.diffKey(path, staged: staged)] = result
     }
 

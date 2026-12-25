@@ -111,6 +111,12 @@ extension CereaClient {
         return answer.entry
     }
 
+    /// A raster picture, to be shown; the server hands over up to 8 MiB.
+    public func workspaceImage(computer: String, workspace: String, path: String) async throws -> Data {
+        try await perform(Call(path: ["workspaces", "files", "download"], query: Self.of(computer, workspace)
+                               + [("path", path), ("as", "image")], timeout: 300)).0
+    }
+
     public func deleteFile(computer: String, workspace: String, path: String, baseRevision: String) async throws {
         try await drop(["workspaces", "files", "content"], Self.of(computer, workspace)
                        + [("path", path), ("baseRevision", baseRevision)])

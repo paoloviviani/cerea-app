@@ -8,13 +8,12 @@ extension AgentsSpace {
         out.neverReview = machine.agents?.neverReview == true
         guard let detail = machine.agents?.detail else { return out }
         out.roots = detail.web?.workspaceRoots ?? []
-        if let can = detail.capabilities {
-            func has(_ name: String) -> Bool { can[name]?.bool != false }
-            out.files = has("files"); out.write = has("fileWrite"); out.search = has("fileSearch")
-            out.upload = has("fileUpload"); out.download = has("fileDownload")
-            out.folderDownload = has("folderDownload"); out.delete = has("fileDelete")
-            out.git = has("git"); out.terminal = has("terminal")
-        }
+        // What a computer does not name, it can't do.
+        func has(_ name: String) -> Bool { detail.capabilities?[name]?.bool == true }
+        out.files = has("files"); out.write = has("fileWrite"); out.search = has("fileSearch")
+        out.upload = has("fileUpload"); out.download = has("fileDownload")
+        out.folderDownload = has("folderDownload"); out.delete = has("fileDelete")
+        out.git = has("git"); out.terminal = has("terminal")
         if let policy = detail.policy {
             if policy["files"]?.string == "off" { out.files = false; out.search = false; out.upload = false; out.download = false }
             if policy["fileWrite"]?.string == "denied" { out.write = false; out.upload = false; out.delete = false }
@@ -53,11 +52,15 @@ extension AgentsSpace {
               view.attachments.allSatisfy({ $0.ready && $0.failed == nil }),
               !text.allSatisfy(\.isWhitespace) else { return false }
         let client = client
+        let unsent = UnsentText(chatID: ref.draftKey, text: text)
         Task { [weak self] in
             guard let self else { return }
             switch await attempt({ try await client.stopAgent(ref) }) {
-            case .success: _ = send(text, to: ref)
-            case .failure(let error): show(.stop, error: error)
+            case .success: if !send(text, to: ref) { engine.env.returnUnsent([unsent]) }
+            case .failure(let error):
+                // The words go back to the message box they came from.
+                engine.env.returnUnsent([unsent])
+                show(.stop, error: error)
             case nil: return
             }
         }

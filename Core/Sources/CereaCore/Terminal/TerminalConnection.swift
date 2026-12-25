@@ -10,6 +10,8 @@ public final class TerminalConnection {
     public enum State: Equatable, Sendable {
         case idle, connecting, live, computerOffline
         case exited(Int)
+        /// The computer no longer has it, as after its program there restarted.
+        case gone
         case failed(Failure)
     }
     public enum Failure: Equatable, Sendable {
@@ -39,23 +41,39 @@ public final class TerminalConnection {
     @ObservationIgnored private var next: UInt64?
     @ObservationIgnored private var acknowledged: UInt64 = 0
     @ObservationIgnored private let pause: @Sendable (Double) async -> Void
+    @ObservationIgnored private let now: @Sendable () -> Double
+    /// After a reset the output is replayed, with the questions programs asked long ago: they are
+    /// not answered. Holds when the last of it came; nil once it is over.
+    @ObservationIgnored private var replayed: Double?
+    /// Output that pauses this long is not the replay any more.
+    static let replayQuiet = 0.5
 
     /// An acknowledgement goes about this often; without them the output stops.
     static let ackEvery: UInt64 = 64 * 1024
 
     public init(_ context: PageContext, computer: String, terminal: String, columns: Int = 80, rows: Int = 24,
                 dialer: (any TerminalDialer)? = nil,
-                pause: (@Sendable (Double) async -> Void)? = nil) {
+                pause: (@Sendable (Double) async -> Void)? = nil,
+                now: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) {
         self.context = context
         self.computer = computer
         self.terminal = terminal
         self.dialer = dialer ?? SystemTerminalDialer(trust: context.client.session.trust)
         self.pause = pause ?? { seconds in try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+        self.now = now
         screen = TerminalScreen(columns: columns, rows: rows)
     }
 
+    /// There is no shell to follow any more.
+    private var over: Bool {
+        switch state {
+        case .exited, .gone: true
+        default: false
+        }
+    }
+
     public func connect() {
-        if case .exited = state { return }
+        if over { return }
         guard run == nil else { return }
         state = .connecting
         run = Task { [weak self] in await self?.follow() }
@@ -65,7 +83,7 @@ public final class TerminalConnection {
         run?.cancel()
         run = nil
         drop()
-        if case .exited = state { return }
+        if over { return }
         state = .idle
     }
 
@@ -95,7 +113,7 @@ public final class TerminalConnection {
                 switch problem {
                 case .computerOffline: state = .computerOffline; ending = .again(wait: true)
                 case .offline, .unsure: state = .connecting; ending = .again(wait: true)
-                case .notFound: state = .exited(0); ending = .stop
+                case .notFound: state = .gone; ending = .stop
                 case .signIn: state = .failed(.signIn); ending = .stop
                 default: state = .failed(.problem(problem)); ending = .stop
                 }
@@ -105,6 +123,7 @@ public final class TerminalConnection {
                     ending = .stop
                     break
                 }
+                state = .connecting
                 let socket = await dialer.open(url)
                 if Task.isCancelled { socket.close(); return }
                 start(socket)
@@ -130,12 +149,19 @@ public final class TerminalConnection {
         let (stream, continuation) = AsyncStream<TerminalMessage>.makeStream()
         outbox = continuation
         // One writer, so that what is typed arrives in its order.
-        writer = Task {
+        writer = Task { [weak self] in
             for await message in stream {
                 do { try await socket.send(message) } catch { return }
+                self?.opened()
             }
         }
-        sendSize(claim: false)
+        // As the web does when its socket opens: this view is the one in use.
+        sendSize(claim: true)
+    }
+
+    /// Something went out, so the socket is open. A shell that is idle says nothing of its own.
+    private func opened() {
+        if !Task.isCancelled, state == .connecting { state = .live }
     }
 
     private func read(_ socket: any TerminalSocket, attempts: Int) async -> (Ending, heard: Bool) {
@@ -194,8 +220,12 @@ public final class TerminalConnection {
         guard !payload.isEmpty else { return }
         screen.feed(payload)
         version += 1
+        if let last = replayed {
+            let at = now()
+            replayed = at - last > Self.replayQuiet ? nil : at
+        }
         let replies = screen.takeReplies()
-        if !replies.isEmpty { write(replies) }
+        if !replies.isEmpty, replayed == nil { write(replies) }
         if let next, next >= acknowledged + Self.ackEvery {
             acknowledged = next
             outbox?.yield(.bytes(TerminalFrame.make(kind: 3, offset: next, payload: [])))
@@ -210,6 +240,7 @@ public final class TerminalConnection {
             screen.reset()
             if let prelude = event.prelude.flatMap({ Data(base64Encoded: $0) }) { screen.feed(prelude) }
             _ = screen.takeReplies()
+            replayed = now()
             next = nil
             gap = false
             version += 1
@@ -237,6 +268,7 @@ public final class TerminalConnection {
     /// What the user typed. Dropped while there is no connection.
     public func type(_ bytes: [UInt8]) {
         guard state == .live || state == .connecting, !bytes.isEmpty else { return }
+        replayed = nil
         write(bytes)
     }
 

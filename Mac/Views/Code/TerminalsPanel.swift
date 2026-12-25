@@ -124,6 +124,14 @@ private struct TerminalPane: View {
                 Button(L("Remove"), action: remove).buttonStyle(AppButtonStyle())
             }
             .padding(8).background(Color.sunken)
+        case .gone:
+            HStack {
+                Text(L("This terminal is gone. The computer may have restarted the program that ran it."))
+                    .textFont(12).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button(L("Remove"), action: remove).buttonStyle(AppButtonStyle())
+            }
+            .padding(8).background(Color.sunken)
         case .failed(let why):
             HStack {
                 Text(words(why)).textFont(12).fixedSize(horizontal: false, vertical: true)

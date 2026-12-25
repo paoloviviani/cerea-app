@@ -32,7 +32,9 @@ public enum CodeProblem: Error, Equatable, Sendable {
         case "computer_offline": return .computerOffline
         case "computer_did_not_answer": return .unsure
         case "not_supported_by_computer": return .notSupported
-        case "not_found": return .notFound
+        case "not_found":
+            // Also how a server answers for what it has switched off; it says so in words.
+            return error.detail.contains("not turned on") ? .server(error.detail) : .notFound
         case "file_changed": return .fileChanged
         case "worktree_has_changes": return .worktreeHasChanges
         case "commit_failed":

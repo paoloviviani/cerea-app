@@ -166,24 +166,39 @@ private struct WorkspaceFilesView: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     let done = String(upload.done), total = String(upload.total)
-                    Text(upload.finished ? L("Uploaded \(done) of \(total)") : L("Uploading \(done) of \(total)"))
+                    Text(!upload.finished ? L("Uploading \(done) of \(total)")
+                         : upload.stopped ? L("Stopped after \(done) of \(total)") : L("Uploaded \(done) of \(total)"))
                         .textFont(11)
-                    if !upload.finished {
+                    if upload.tooMany {
+                        let limit = String(CodeFilesModel.uploadFiles)
+                        Text(L("Nothing was sent: one upload takes \(limit) files at most.")).textFont(10)
+                            .foregroundStyle(Color.danger).fixedSize(horizontal: false, vertical: true)
+                    } else if !upload.finished {
                         ProgressView(value: upload.fraction)
                         Text(verbatim: upload.current).textFont(10).foregroundStyle(Color.inkFaint).lineLimit(1)
                             .truncationMode(.head)
                     } else if !upload.failed.isEmpty {
-                        let names = upload.failed.joined(separator: ", ")
-                        Text(L("Not sent: \(names)")).textFont(10).foregroundStyle(Color.danger).lineLimit(3)
-                            .textSelection(.enabled)
+                        let names = upload.failed.prefix(20)
+                            .map { PlainText.visible($0.path) + " (" + reason($0.reason) + ")" }.joined(separator: "\n")
+                        Text(L("Not sent: \(names)")).textFont(10).foregroundStyle(Color.danger).lineLimit(6)
+                            .textSelection(.enabled).help(names)
                     }
                 }
                 Spacer(minLength: 0)
                 if upload.finished {
                     IconButton(symbol: "xmark", label: L("Dismiss"), size: 9) { model.dismissUpload(upload.id) }
+                } else {
+                    IconButton(symbol: "stop.circle", label: L("Stop Uploading"), size: 11) { model.cancelUpload(upload.id) }
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
+        }
+    }
+
+    private func reason(_ reason: CodeUpload.Reason) -> String {
+        switch reason {
+        case .tooLarge: L("too large: 200 MB at most")
+        case .problem(let problem): LiveMapping.words(problem)
         }
     }
 
@@ -495,7 +510,7 @@ private struct FileEditor: View {
                 PlaceholderView(symbol: "photo", title: L("This picture can't be shown"))
             }
         case .other:
-            PlaceholderView(symbol: "doc", title: L("Not a text file"),
+            PlaceholderView(symbol: "doc", title: L("No preview"),
                             detail: L("Download it to open it on this Mac."))
         case .text:
             if comparing, file.dirty || file.theirs != nil {

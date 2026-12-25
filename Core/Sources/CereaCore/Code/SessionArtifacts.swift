@@ -37,6 +37,12 @@ public final class SessionArtifactsModel {
     @ObservationIgnored private let context: PageContext
     @ObservationIgnored public let ref: AgentRef
 
+    /// The largest file read into the app to be looked at.
+    public static let previewLimit = 8 << 20
+    public static func canPreview(_ artifact: CodeAgentArtifact) -> Bool {
+        (artifact.latest?.size ?? 0) <= previewLimit
+    }
+
     public init(_ context: PageContext, ref: AgentRef) { self.context = context; self.ref = ref }
 
     public func load() async {
@@ -65,8 +71,11 @@ public final class SessionArtifactsModel {
     public func save(_ artifact: CodeAgentArtifact, to url: URL) async -> CodeProblem? {
         guard let version = artifact.latest, saving.insert(artifact.id).inserted else { return nil }
         defer { saving.remove(artifact.id) }
-        let client = context.client, id = artifact.id
-        switch await context.code({ try await client.downloadAgentArtifact(id: id, version: version.id, to: url) }) {
+        let client = context.client, id = artifact.id, context = context
+        switch await context.code({
+            try await client.downloadAgentArtifact(id: id, version: version.id, to: url)
+            try await context.mark(url)
+        }) {
         case .failure(let failed): return failed
         default: return nil
         }

@@ -41,7 +41,9 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
     private var drawn = -1
     private var font: NSFont
     private var cell = CGSize(width: 7, height: 14)
-    private var selection: (start: (line: Int, column: Int), end: (line: Int, column: Int))?
+    private var selection: TerminalSelection?
+    /// Where the mouse went down; a drag selects from there.
+    private var anchor: TerminalSelection?
     /// What an input method is composing.
     private var marked = ""
 
@@ -73,6 +75,7 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
         if next !== connection {
             connection = next
             selection = nil
+            anchor = nil
             changed = true
         }
         if font.pointSize != size {
@@ -102,6 +105,7 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
     }
 
     private func layoutLines() {
+        followScreen()
         let follow = atEnd
         let room = enclosingScrollView?.contentView.bounds.height ?? 0
         let height = max(CGFloat(connection.screen.lineCount) * cell.height + 2 * inset, room)
@@ -109,6 +113,12 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
         if follow { scrollToEnd() }
         needsDisplay = true
         NSAccessibility.post(element: self, notification: .valueChanged)
+    }
+
+    /// The selection stays on its text, and goes where the text is gone.
+    private func followScreen() {
+        if selection?.follow(connection.screen) == false { selection = nil }
+        if anchor?.follow(connection.screen) == false { anchor = nil }
     }
 
     private func scrollToEnd() {
@@ -174,25 +184,17 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
         NSPoint(x: inset + CGFloat(column) * cell.width, y: inset + CGFloat(line) * cell.height)
     }
 
-    private func selected(_ line: Int) -> Range<Int>? {
-        guard let selection else { return nil }
-        var a = selection.start, b = selection.end
-        if (b.line, b.column) < (a.line, a.column) { swap(&a, &b) }
-        guard line >= a.line, line <= b.line else { return nil }
-        let from = line == a.line ? a.column : 0, to = line == b.line ? b.column + 1 : connection.screen.columns
-        return from < to ? from..<to : nil
-    }
-
     override func draw(_ dirty: NSRect) {
         NSColor.textBackgroundColor.setFill()
         dirty.fill()
+        followScreen()
         let screen = connection.screen
         let first = max(Int((dirty.minY - inset) / cell.height), 0)
         let limit = min(Int((dirty.maxY - inset) / cell.height) + 1, screen.lineCount)
         guard first < limit else { return }
         for index in first..<limit {
             draw(screen.line(index), at: index)
-            if let range = selected(index) {
+            if let range = selection?.columns(of: index, width: screen.columns) {
                 NSColor.selectedTextBackgroundColor.withAlphaComponent(0.5).setFill()
                 NSRect(origin: point(column: range.lowerBound, line: index),
                        size: NSSize(width: CGFloat(range.count) * cell.width, height: cell.height)).fill(using: .sourceOver)
@@ -298,6 +300,7 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
 
     private func send(_ bytes: [UInt8]) {
         selection = nil
+        anchor = nil
         connection.type(bytes)
         scrollToEnd()
         needsDisplay = true
@@ -334,44 +337,60 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
 
     // MARK: Selection and the pasteboard
 
-    private func place(_ event: NSEvent) -> (line: Int, column: Int) {
+    private func place(_ event: NSEvent) -> TerminalSelection.Place {
         let at = convert(event.locationInWindow, from: nil)
         let screen = connection.screen
         let line = min(max(Int((at.y - inset) / cell.height), 0), screen.lineCount - 1)
         let column = min(max(Int((at.x - inset) / cell.width), 0), screen.columns - 1)
-        return (line, column)
+        return TerminalSelection.Place(line: line, column: column)
     }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        followScreen()
         let at = place(event)
+        let screen = connection.screen
+        func made(_ from: Int, _ to: Int) -> TerminalSelection {
+            TerminalSelection(from: TerminalSelection.Place(line: at.line, column: from),
+                              to: TerminalSelection.Place(line: at.line, column: to), on: screen)
+        }
         if event.clickCount == 3 {
-            selection = ((at.line, 0), (at.line, connection.screen.columns - 1))
+            selection = made(0, screen.columns - 1)
         } else if event.clickCount == 2 {
-            let cells = connection.screen.line(at.line).cells
+            let cells = screen.line(at.line).cells
             func word(_ i: Int) -> Bool { i >= 0 && i < cells.count && (cells[i].width == 0 || cells[i].text != " ") }
             var from = at.column, to = at.column
             while word(from - 1) { from -= 1 }
             while word(to + 1) { to += 1 }
-            selection = ((at.line, from), (at.line, to))
-        } else if event.modifierFlags.contains(.shift), let now = selection {
-            selection = (now.start, at)
+            selection = made(from, to)
+        } else if event.modifierFlags.contains(.shift), var now = selection ?? anchor {
+            now.end = at
+            selection = now
         } else {
-            selection = (at, (at.line, at.column - 1))
+            // A click selects nothing.
+            selection = nil
         }
+        anchor = made(at.column, at.column)
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let now = selection else { return }
-        selection = (now.start, place(event))
+        followScreen()
+        let at = place(event)
+        if var now = selection {
+            now.end = at
+            selection = now
+        } else if var from = anchor, from.start != at {
+            from.end = at
+            selection = from
+        }
         autoscroll(with: event)
         needsDisplay = true
     }
 
     private var selectedText: String {
-        guard let selection, selection.start != selection.end || selected(selection.start.line) != nil else { return "" }
-        return connection.screen.text(from: selection.start, to: selection.end)
+        followScreen()
+        return selection?.text(on: connection.screen) ?? ""
     }
 
     @objc func copy(_ sender: Any?) {
@@ -386,7 +405,10 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
     }
 
     override func selectAll(_ sender: Any?) {
-        selection = ((0, 0), (connection.screen.lineCount - 1, connection.screen.columns - 1))
+        let screen = connection.screen
+        selection = TerminalSelection(from: TerminalSelection.Place(line: 0, column: 0),
+                                      to: TerminalSelection.Place(line: screen.lineCount - 1, column: screen.columns - 1),
+                                      on: screen)
         needsDisplay = true
     }
 

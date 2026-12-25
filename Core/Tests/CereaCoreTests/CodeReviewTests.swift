@@ -98,9 +98,22 @@ final class CodeReviewTests: CodeModelCase {
     // MARK: git
 
     private let state: [String: Any] = ["branch": "main", "changes": [
-        ["path": "new.c", "origPath": "old.c", "staged": "R"],
-        ["path": "m.c", "unstaged": "M"],
+        ["path": "new.c", "origPath": "old.c", "staged": "renamed"],
+        ["path": "m.c", "unstaged": "modified"],
     ]]
+
+    func testTheServersWordsReadAsGitsLetters() {
+        XCTAssertEqual(["added", "modified", "deleted", "renamed", "copied", "type_changed", "untracked", "new_one"]
+            .map(CodeGitState.letter), ["A", "M", "D", "R", "C", "T", "?", "M"])
+        XCTAssertEqual(CodeGitState.letter(nil), "")
+    }
+
+    func testADiffIsCutWhenItArrives() async {
+        server.on("GET /workspaces/git/diff", json: ["path": "m.c", "before": "a\n", "after": "b\n"])
+        let model = GitModel(context, computer: "pc", folder: "w")
+        await model.diff("m.c", staged: false)
+        XCTAssertEqual(model.hunks[GitModel.diffKey("m.c", staged: false)]?.map(\.added), [1])
+    }
 
     func testUnstagingARenameSendsBothNames() async {
         server.on("GET /workspaces/git", json: state)

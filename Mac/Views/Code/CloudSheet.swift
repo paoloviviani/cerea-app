@@ -82,7 +82,7 @@ struct CloudSheet: View {
 
     private func row(_ model: CloudModel, _ environment: CodeCloudEnvironment) -> some View {
         let busy = model.busy[environment.id]
-        let settled = environment.creating != true && environment.state != "starting" && environment.state != "stopping"
+        let settled = environment.settled
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "cloud").foregroundStyle(Color.inkMuted).accessibilityHidden(true)
@@ -92,8 +92,8 @@ struct CloudSheet: View {
                 }
                 Spacer(minLength: 4)
                 if busy != nil || !settled { ProgressView().controlSize(.small) }
-                if environment.state == "ready" {
-                    Button(L("Stop")) { Task { await model.stop(environment.id) } }.disabled(busy != nil || !settled)
+                if environment.canStop {
+                    Button(L("Stop")) { Task { await model.stop(environment.id) } }.disabled(busy != nil)
                 } else if settled {
                     Button(L("Start")) { Task { await model.start(environment.id) } }
                         .disabled(busy != nil || environment.note != nil)
@@ -105,6 +105,7 @@ struct CloudSheet: View {
                             .disabled(environment.note != nil)
                     }
                     Button(L("Delete…"), role: .destructive) { deleting = environment }
+                        .disabled(!environment.canDelete)
                 } label: {
                     Image(systemName: "ellipsis")
                 }

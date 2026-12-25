@@ -68,6 +68,14 @@ public struct TerminalScreen: Sendable {
     public private(set) var bracketedPaste = false
     public private(set) var applicationCursor = false
     public private(set) var applicationKeypad = false
+    /// Lines that have left the history, so that a place counted before still finds its line.
+    public private(set) var droppedLines = 0
+    /// Another number after a reset: what was on screen is gone.
+    public private(set) var resets = 0
+    /// The most cells one `feed` may rewrite for commands that rewrite many, on top of its share
+    /// for each byte. Ordinary output stays far below; a flood of such commands stops there.
+    static let workBase = 4_000_000, workPerByte = 16
+    private var budget = 0
 
     private var style = Style()
     private var top = 0
@@ -125,7 +133,10 @@ public struct TerminalScreen: Sendable {
         var a = start, b = end
         if (b.line, b.column) < (a.line, a.column) { swap(&a, &b) }
         var out = ""
-        for index in max(a.line, 0)...max(min(b.line, lineCount - 1), 0) where index < lineCount {
+        // A place may be past the end: the screen got smaller, or its history was cleared.
+        let firstLine = max(a.line, 0), lastLine = min(b.line, lineCount - 1)
+        guard firstLine <= lastLine else { return "" }
+        for index in firstLine...lastLine {
             let line = line(index)
             let first = index == a.line ? max(a.column, 0) : 0
             let limit = index == b.line ? min(b.column + 1, line.cells.count) : line.cells.count
@@ -135,7 +146,7 @@ public struct TerminalScreen: Sendable {
                 while part.hasSuffix(" ") { part.removeLast() }
             }
             out += part
-            if index < b.line && !goesOn { out += "\n" }
+            if index < lastLine && !goesOn { out += "\n" }
         }
         return out
     }
@@ -204,7 +215,18 @@ public struct TerminalScreen: Sendable {
         }
         for i in lines.indices { fit(&lines[i]) }
         if var kept = primary {
-            if kept.lines.count > rows { kept.lines.removeLast(kept.lines.count - rows) }
+            // As above, for the shell under a full-screen program: empty lines under its cursor
+            // go first, then lines leave at the top, into the history.
+            var spare = kept.lines.count - rows
+            while spare > 0, kept.lines.count - 1 > kept.saved.row,
+                  kept.lines[kept.lines.count - 1].cells.allSatisfy({ $0.text == " " }) {
+                kept.lines.removeLast(); spare -= 1
+            }
+            while spare > 0 {
+                remember(kept.lines.removeFirst())
+                kept.saved.row = max(kept.saved.row - 1, 0)
+                spare -= 1
+            }
             while kept.lines.count < rows { kept.lines.append(blankLine()) }
             for i in kept.lines.indices { fit(&kept.lines[i]) }
             primary = kept
@@ -218,12 +240,16 @@ public struct TerminalScreen: Sendable {
 
     /// Everything as at the start; the history goes too.
     public mutating func reset() {
+        let count = resets &+ 1, left = budget
         self = TerminalScreen(columns: columns, rows: rows)
+        resets = count
+        budget = left
     }
 
     // MARK: Writing
 
     public mutating func feed<Bytes: Sequence>(_ bytes: Bytes) where Bytes.Element == UInt8 {
+        budget = Self.workBase + Self.workPerByte * bytes.underestimatedCount
         for byte in bytes { read(byte) }
     }
 
@@ -306,7 +332,7 @@ public struct TerminalScreen: Sendable {
         case 0x45: column = 0; feedLine() // E
         case 0x48: tabs.insert(column) // H
         case 0x4d: reverseLine() // M
-        case 0x63: reset() // c
+        case 0x63: if afford(rows * columns) { reset() } // c
         case 0x3d: applicationKeypad = true
         case 0x3e: applicationKeypad = false
         default: break
@@ -316,7 +342,7 @@ public struct TerminalScreen: Sendable {
     private mutating func designate(_ byte: UInt8) {
         if intermediate == 0x28 { graphics[0] = byte == 0x30 }
         else if intermediate == 0x29 { graphics[1] = byte == 0x30 }
-        else if intermediate == 0x23 && byte == 0x38 {
+        else if intermediate == 0x23 && byte == 0x38 && afford(rows * columns) {
             let cell = Cell(text: "E", width: 1, style: Style())
             lines = lines.map { _ in Line(cells: Array(repeating: cell, count: columns)) }
             column = 0; row = 0
@@ -370,8 +396,18 @@ public struct TerminalScreen: Sendable {
         case 0x47, 0x60: column = min(n, columns) - 1; pending = false // G `
         case 0x48, 0x66: place(row: n - 1, column: value(1, 1) - 1) // H f
         case 0x64: place(row: n - 1, column: column) // d
-        case 0x49: for _ in 0..<min(n, columns) { control(0x09) } // I
-        case 0x5a: for _ in 0..<min(n, columns) { column = tabs.filter { $0 < column }.max() ?? 0 } // Z
+        case 0x49: // I
+            for _ in 0..<min(n, columns) {
+                let before = column
+                control(0x09)
+                if column == before { break }
+            }
+        case 0x5a: // Z
+            for _ in 0..<min(n, columns) {
+                let before = column
+                column = tabs.filter { $0 < column }.max() ?? 0
+                if column == before { break }
+            }
         case 0x4a: erase(screen: value(0, 0)) // J
         case 0x4b: erase(line: value(0, 0)) // K
         case 0x4c: if row >= top && row <= bottom { scrollDown(from: row, n); column = 0 } // L
@@ -392,7 +428,8 @@ public struct TerminalScreen: Sendable {
         case 0x53: scrollUp(from: top, n, keep: true) // S
         case 0x54: scrollDown(from: top, n) // T
         case 0x62: // b
-            if let last { for _ in 0..<min(n, columns * rows) { print(last) } }
+            // A line's worth at most: no program needs a screenful from one command.
+            if let last { let count = min(n, columns); if afford(count) { for _ in 0..<count { print(last) } } }
         case 0x63: if value(0, 0) == 0 { report("\u{1b}[?1;2c") } // c
         case 0x67: // g
             if value(0, 0) == 0 { tabs.remove(column) } else if value(0, 0) == 3 { tabs = [] }
@@ -437,7 +474,7 @@ public struct TerminalScreen: Sendable {
     }
 
     private mutating func switchScreen(_ on: Bool) {
-        guard on != alternate else { return }
+        guard on != alternate, afford(rows * columns) else { return }
         alternate = on
         if on {
             primary = (lines, saved)
@@ -537,12 +574,21 @@ public struct TerminalScreen: Sendable {
 
     private mutating func remember(_ line: Line) {
         past.append(line)
-        if historyCount > Self.historyLimit { pastStart += 1 }
+        if historyCount > Self.historyLimit { pastStart += 1; droppedLines += 1 }
         // Dropped in batches: one at a time would move the whole history at every line.
         if pastStart > 1000 { past.removeFirst(pastStart); pastStart = 0 }
     }
 
+    /// Takes `cells` from the work left in this `feed`; false when there is not enough.
+    private mutating func afford(_ cells: Int) -> Bool {
+        guard budget >= cells else { return false }
+        budget -= cells
+        return true
+    }
+
     private mutating func scrollUp(from first: Int, _ count: Int, keep: Bool) {
+        // One line is what ordinary output asks for, and is never refused.
+        if count > 1, !afford(min(count, bottom - first + 1) * columns) { return }
         for _ in 0..<min(count, bottom - first + 1) {
             let gone = lines.remove(at: first)
             if keep && first == 0 && !alternate { remember(gone) }
@@ -552,6 +598,7 @@ public struct TerminalScreen: Sendable {
     }
 
     private mutating func scrollDown(from first: Int, _ count: Int) {
+        if count > 1, !afford(min(count, bottom - first + 1) * columns) { return }
         for _ in 0..<min(count, bottom - first + 1) {
             lines.remove(at: bottom)
             lines.insert(blankLine(), at: first)
@@ -614,6 +661,7 @@ public struct TerminalScreen: Sendable {
     }
 
     private mutating func erase(screen mode: Int) {
+        if mode < 3, !afford(rows * columns) { return }
         switch mode {
         case 0:
             erase(line: 0)
@@ -624,6 +672,7 @@ public struct TerminalScreen: Sendable {
         case 2:
             for i in 0..<rows { lines[i] = blankLine() }
         case 3:
+            droppedLines += historyCount
             past = []; pastStart = 0
         default: return
         }
