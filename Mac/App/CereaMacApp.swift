@@ -262,6 +262,7 @@ struct MacCommands: Commands {
             Divider()
         }
         CommandMenu(L("Chat")) {
+            Button(L("Needs You…")) { show { store.waitingShown = true } }.disabled(!signedIn)
             Button(L("Write a Message")) {
                 show {
                     store.page = nil

@@ -211,6 +211,9 @@ struct LiveMapping {
 
     // MARK: Asks
 
+    /// The card of an ask that is shown outside its chat.
+    mutating func card(_ ask: LiveAsk) -> BlockState { self.ask(ask) }
+
     private func ask(_ ask: LiveAsk) -> BlockState {
         let status: AskStatus = switch ask.status {
         case .open: .open

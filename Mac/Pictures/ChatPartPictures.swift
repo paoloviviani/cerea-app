@@ -75,6 +75,23 @@ extension PictureRunner {
             store.transcript.messages[0].origin = "schedule"
             store.composer.modelGone = true
         }),
+        Shot(name: "269-needs-you", settle: 1.6, sheet: true, prepare: { store in
+            store.select("markdown")
+            var ask = LiveAsk(id: "w1", title: "Delete the old report?")
+            ask.facts = [["File", "report-2025.md"]]
+            ask.actions = [LiveAction(id: "0", label: "Deny", role: .deny),
+                           LiveAction(id: "1", label: "Allow Once", role: .primary)]
+            var other = ask
+            other.id = "w2"
+            other.title = "Run the test suite?"
+            other.facts = [["Command", "swift test"]]
+            store.sampleWaiting = [
+                WaitingItem(id: "w1", place: .chat("markdown"), title: "Tidy up the shared folder", computer: nil, card: ask),
+                WaitingItem(id: "w2", place: .session(AgentRef(computer: "d", agent: "s")), title: "Upgrade the payment library",
+                            computer: "build-box", card: other),
+            ]
+            store.waitingShown = true
+        }),
     ]
 }
 #endif

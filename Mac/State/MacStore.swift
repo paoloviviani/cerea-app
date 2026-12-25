@@ -115,6 +115,9 @@ final class MacStore {
     /// A helper's transcript read over the chat, and the chat whose background work is listed.
     var shownWork: ShownWork?
     var shownBackground: String?
+    /// The list of everything that waits for the user; the samples fill it themselves.
+    var waitingShown = false
+    var sampleWaiting: [WaitingItem]?
     /// Where the caret of the chat's message field is (UTF-16), for spoken words.
     @ObservationIgnored var composerCaret = Int.max
     /// For the pictures: what the transcript sheet shows without a server.
