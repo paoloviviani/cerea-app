@@ -53,6 +53,10 @@ public final class ComputerEngine: ComputerActions {
     var listed: [Connector] = []
     var codingAgents = false
     var coding = ComputerCoding()
+    /// How the account is called in words for the user.
+    var accountName = ""
+    /// The user said the browser is signed in to this account.
+    var browserChecked = false
     /// The engine install under way, apart from the connection so that it can be stopped alone.
     var engineInstall: GalopinClient?
     /// Since when galopin has run a pairing made again that the server does not show yet.
@@ -213,7 +217,7 @@ public final class ComputerEngine: ComputerActions {
         epoch += 1
         retire()
         endInstall(); engineInstall = nil
-        coding = ComputerCoding(); unprovenSince = nil; leftovers = nil
+        coding = ComputerCoding(); accountName = ""; browserChecked = false; unprovenSince = nil; leftovers = nil
         tail = nil
         refreshQueued = false
         serverRead?.cancel(); serverRead = nil
@@ -465,6 +469,7 @@ public final class ComputerEngine: ComputerActions {
             guard mine == epoch else { return }
             allowed = discovery.revision >= Self.revision && me.features["localConnectors"] == true
             coding.allowed = me.features["agents"] == true
+            accountName = me.user.flatMap { $0.email ?? $0.username ?? $0.name } ?? ""
             if owner.isEmpty {
                 // As `ChatEngine` makes the key, for when it does not have one yet.
                 let user = me.user.flatMap { $0.id ?? $0.username ?? $0.email } ?? ""

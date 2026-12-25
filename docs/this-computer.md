@@ -75,8 +75,13 @@ chat.computer = computer                        // who is signed in, and the fee
   switching off and on.
 - Only the app's own pairing is switched: one taken over from another program is left as it is.
 - While a pairing made again is not proven, no folder is added or given write access and it is not
-  switched again. Switching off holds `files.json` in `before-switch/` until then, so the new pairing
-  shares nothing that may be another account's.
+  switched again. In both directions `files.json` is held in `before-switch/` until then, so the new
+  pairing shares no folder that may reach another account.
+- A change the server does not list for this account is undone (the browser was signed in as someone
+  else). That account's computer stays on the server under the same machine id, so a second attempt
+  with the browser still signed in there would need no confirmation. Before the next change the
+  user says that the browser is signed in as the account used in the app. A new machine id is not
+  used: the right account would get a second computer, without its connector switches.
 - "Always use Cerea" commands are removed once a switch off is proven, and when a pairing is let go.
 - Terminals off also refuses slash commands that run shell (`--no-command-shell`).
 - Coding agents are not switched on while an engine is being installed.

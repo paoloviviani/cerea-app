@@ -177,8 +177,37 @@ extension ComputerEngineTests {
         try await look(e)
         uptime.advance(ComputerEngine.missSpacing + 1)
         e.computerFeed()
-        await until("put back") { !e.state.codingAgents && e.state.phase == online && e.state.problem != nil }
+        await until("put back") { !e.state.codingAgents && e.state.phase == online && e.state.problem != nil && !e.state.busy }
         XCTAssertEqual(read(credentialsFile), before)
+        // A browser still signed in as the other account would need no confirmation now.
+        XCTAssertEqual(e.state.coding.signInFirst, "Ada")
+        let enrolled = enrolls.count
+        e.enableAgents(options)
+        XCTAssertNil(e.state.coding.switching)
+        XCTAssertEqual(e.state.problem, .agents("Sign in to Cerea in your browser as Ada first."))
+        XCTAssertEqual(enrolls.count, enrolled)
+        XCTAssertEqual(ComputerChoices.read(support).accounts["s\nu1"]?.askBrowser, true)
+        e.confirmBrowserSignIn()
+        XCTAssertNil(e.state.coding.signInFirst)
+        row(pending: true, used: true)
+        e.enableAgents(options)
+        await until("on") { e.state.codingAgents && e.state.coding.switching == nil && !e.state.busy }
+        await until("proven") { ComputerChoices.read(support).accounts["s\nu1"]?.proving == nil }
+        XCTAssertEqual(ComputerChoices.read(support).accounts["s\nu1"]?.askBrowser, false)
+    }
+
+    func testAPairingSwitchedOnSharesNoFolderUntilItIsProven() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        try write(shared, to: shares)
+        row(pending: false, used: false)
+        e.enableAgents(options)
+        await until("on") { e.state.codingAgents && e.state.coding.switching == nil && !e.state.busy }
+        XCTAssertFalse(exists(shares), "the new pairing may be another account's")
+        row(pending: true, used: true)
+        try await look(e)
+        await until("proven") { exists(shares) }
+        XCTAssertEqual(read(shares), shared)
     }
 
     func testAConnectionOfAnotherAppIsNotMadeAgain() async throws {

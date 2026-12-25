@@ -107,6 +107,9 @@ struct ComputerChoices: Codable, Equatable {
         var switching: String?
         /// Made again and not yet shown by the server for this account.
         var proving: String?
+        /// A pairing made again was not this account's: the user is asked about the browser before
+        /// the next one.
+        var askBrowser = false
         var server: Server
 
         init(directory: String, takenOver: Bool = false, server: Server) {
@@ -126,6 +129,7 @@ struct ComputerChoices: Codable, Equatable {
             unverified = try c.decodeIfPresent(Bool.self, forKey: .unverified) ?? false
             switching = try c.decodeIfPresent(String.self, forKey: .switching)
             proving = try c.decodeIfPresent(String.self, forKey: .proving)
+            askBrowser = try c.decodeIfPresent(Bool.self, forKey: .askBrowser) ?? false
             server = try c.decodeIfPresent(Server.self, forKey: .server)
                 ?? Server(Pairing.Server(address: "", origin: "", identityProvider: ""))
         }

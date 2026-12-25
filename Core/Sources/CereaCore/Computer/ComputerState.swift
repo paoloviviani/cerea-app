@@ -152,6 +152,8 @@ public protocol ComputerActions: AnyObject {
     func enableAgents(_ options: ComputerCoding.Options)
     /// Connects again for folders and connectors only.
     func disableAgents()
+    /// The user says the browser is signed in to the account signed in here (`coding.signInFirst`).
+    func confirmBrowserSignIn()
     /// Stops switching coding agents; the connection stays as it was.
     func cancelAgents()
     func installEngine(_ id: String)

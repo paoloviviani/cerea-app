@@ -8,8 +8,23 @@ extension ComputerEngine {
         var out = coding
         out.changeable = connected.map { !$0.takenOver } ?? false
         out.shimDirectory = shimsDirectory
+        out.signInFirst = browserCheck
         out.confirmationURL = account.map { $0.client.session.server.appendingPathComponent("code") }
         return out
+    }
+
+    /// The account the browser must be signed in to before the pairing is made again: the last
+    /// attempt was not this account's, and one signed in there may need no confirmation again.
+    var browserCheck: String? {
+        guard record?.askBrowser == true, !browserChecked else { return nil }
+        return accountName.isEmpty ? "the account you use here" : accountName
+    }
+
+    public func confirmBrowserSignIn() {
+        guard record?.askBrowser == true else { return }
+        browserChecked = true
+        problem = nil
+        changed()
     }
 
     var shimsDirectory: String { env.supportDirectory + "/shims/galopin-shims" }
@@ -64,6 +79,12 @@ extension ComputerEngine {
             problem = .agents("An engine is being installed. Turn coding agents on when it is done.")
             return changed()
         }
+        if let name = browserCheck {
+            problem = .agents("Sign in to Cerea in your browser as \(name) first.")
+            return changed()
+        }
+        // Said once for one attempt.
+        browserChecked = false
         problem = nil
         coding.switching = options.map { .installing(engine: $0.engine, line: "") } ?? .finishing
         let asked = cancels
@@ -125,13 +146,10 @@ extension ComputerEngine {
             try PairingBackup.save(directory)
             choices.accounts[account]?.switching = options == nil ? "off" : "on"
             try choices.write(env.supportDirectory)
-            if let options {
-                try AgentPolicy.align(directory: directory, with: options)
-            } else {
-                // The browser may sign in as someone else: the new pairing shares no folder until
-                // the server has shown whose it is.
-                try PairingBackup.holdShares(directory)
-            }
+            if let options { try AgentPolicy.align(directory: directory, with: options) }
+            // The browser may sign in as someone else: the new pairing shares no folder until the
+            // server has shown whose it is.
+            try PairingBackup.holdShares(directory)
         } catch {
             restorePairing(account)
             problem = .agents("The connection's files could not be written.")
@@ -262,7 +280,7 @@ extension ComputerEngine {
                 problem = .agents("The shared folders could not be put back.")
                 return
             }
-            update { $0.proving = nil }
+            update { $0.proving = nil; $0.askBrowser = false }
             PairingBackup.discard(record.directory)
             unprovenSince = nil
             if proving == "off" {
@@ -288,7 +306,8 @@ extension ComputerEngine {
         run = .off
         await stopped()
         guard mine == epoch, connected?.directory == record.directory else { return }
-        update { $0.proving = nil; $0.switching = proving }
+        browserChecked = false
+        update { $0.proving = nil; $0.switching = proving; $0.askBrowser = true }
         restorePairing(owner)
         problem = .agents("Your server doesn't list this change for your account. The connection is as it was before.")
         readPairing()
