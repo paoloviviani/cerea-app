@@ -1322,6 +1322,20 @@ final class AgentsCardTests: AgentsEngineCase {
         XCTAssertEqual(agents.calls("POST /agents/approvals").count, 1)
     }
 
+    func testAnAnswerFromTheCardStaysOnItWhileTheSessionIsHeld() async throws {
+        agents.edit { $0.asks["c1"] = [FakeAgents.ask("a1", agent: "s1", root: "s1")] }
+        serve(); make()
+        await openSession()
+        engine.open(nil, in: .window)
+        engine.watch([ref])
+        await until { $0.chatSessions[self.ref]?.asks.count == 1 }
+        let ask = try XCTUnwrap(shown?.asks.first)
+        let allow = try XCTUnwrap(ask.actions.first { $0.role != .deny })
+        agents.edit { $0.asks["c1"] = [] }
+        engine.answer(ask.id, action: allow.id, values: [:], of: ref)
+        await until { $0.chatSessions[self.ref]?.asks.first.map { if case .answered = $0.status { true } else { false } } == true }
+    }
+
     func testOneThatIsNotOnItsComputerIsSaidSoAndAnOfflineComputerIsOffline() async throws {
         serve(); make()
         let lost = AgentRef(computer: "c1", agent: "nothing")
@@ -1363,6 +1377,45 @@ final class AgentsTurnTests: AgentsEngineCase {
         await until { $0.notice != nil }
         try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertTrue(sends.isEmpty)
+    }
+
+    func testTryingAgainLeavesTheFilesOfTheMessageBoxWhereTheyAre() async throws {
+        reverting(204)
+        serve(); make()
+        await openSession()
+        try await attachNotes()
+        engine.tryAgain("u1", text: "Once more", of: ref)
+        await wait("sent after the revert") { sends.count == 1 }
+        XCTAssertEqual((sends[0].body["uploads"] as? [String]) ?? [], [])
+        XCTAssertEqual(engine.state.open?.attachments.count, 1)
+        XCTAssertTrue(returned.isEmpty)
+    }
+
+    func testAWordlessTurnIsNotTakenBack() async throws {
+        reverting(204)
+        serve(); make()
+        await openSession()
+        engine.tryAgain("u1", text: "  ", of: ref)
+        await until { $0.notice != nil }
+        XCTAssertTrue(agents.calls("POST /agents/revert").isEmpty)
+    }
+
+    func testTheWordsAreKeptWhileTheTurnIsTakenBack() async throws {
+        agents.edit { fake in
+            fake.other = { route, _, _ in
+                guard route == "POST /agents/revert" else { return nil }
+                var reply = FakeCerea.Reply(status: 204)
+                reply.delay = 0.3
+                return reply
+            }
+        }
+        serve(); make()
+        await openSession()
+        engine.tryAgain("u1", text: "Once more", of: ref)
+        await wait("asked") { !agents.calls("POST /agents/revert").isEmpty }
+        XCTAssertEqual(engine.unsentTexts().map(\.text), ["Once more"])
+        // Once it went, it is the session's message and no longer kept apart.
+        await wait("sent") { sends.count == 1 }
     }
 
     func testTokensAreKeptByKind() async throws {
