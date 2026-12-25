@@ -25,5 +25,6 @@ final class TerminalLinkTests: XCTestCase {
         XCTAssertNil(screen("file:///etc/passwd").link(line: 0, column: 3))
         XCTAssertNil(screen("javascript:alert(1)").link(line: 0, column: 3))
         XCTAssertNil(screen("http:// nothing").link(line: 0, column: 3))
+        XCTAssertNil(screen("https://known.org@else.org/a").link(line: 0, column: 3))
     }
 }

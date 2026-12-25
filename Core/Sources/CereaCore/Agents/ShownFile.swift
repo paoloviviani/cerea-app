@@ -40,16 +40,6 @@ extension CereaClient {
                               body: try Self.json(["baseVersionId": .string(base), "content": .string(content),
                                                    "editSession": .string(session)]), timeout: 300))
     }
-
-    /// A public link to one version of a file an agent showed. Its address is answered only now.
-    func shareAgentArtifact(id: String, version: String, audience: String, days: Int?) async throws -> URL? {
-        struct Answer: Decodable { var url: String? }
-        let answer: Answer = try await decode(Call(method: "POST", path: ["shares"], body: try Self.json([
-            "kind": .string("agent"), "artifactId": .string(id), "versionId": .string(version),
-            "audience": .string(audience), "expiryDays": days.map(JSONValue.int) ?? .null,
-        ])))
-        return answer.url.flatMap { URL(string: $0, relativeTo: session.server)?.absoluteURL }
-    }
 }
 
 @MainActor
@@ -80,10 +70,6 @@ public final class ShownFileModel {
     public private(set) var saveProblem: CodeProblem?
     /// The computer has the edit, but the server could not keep it.
     public private(set) var savedUnrecorded = false
-
-    public private(set) var sharing = false
-    public private(set) var link: URL?
-    public private(set) var shareProblem: CodeProblem?
 
     @ObservationIgnored private var context: PageContext
     @ObservationIgnored public let ref: AgentRef
@@ -120,6 +106,10 @@ public final class ShownFileModel {
         guard file.isText, let data, data.count <= PresentedFile.textLimit else { return nil }
         return String(data: data, encoding: .utf8)
     }
+
+    /// The bytes are here and can't be shown: a text kind that is too large to read as text, or is
+    /// not text at all.
+    public var unshowable: Bool { phase == .ready && file.isText && data != nil && text == nil }
 
     /// Markdown and tables are what is edited by hand, as on the web: the newest copy, its text
     /// whole, and a computer that takes writes.
@@ -372,26 +362,5 @@ public final class ShownFileModel {
 
     /// Only what the server holds a copy of can be shared.
     public var canShare: Bool { linksOn && copy != nil && version != nil && draft == nil }
-
-    public func share(audience: String, days: Int?) async {
-        guard !sharing, let id = copy?.id, let shown = version else { return }
-        sharing = true
-        defer { sharing = false }
-        shareProblem = nil
-        link = nil
-        let client = context.client
-        switch await context.code({
-            try await client.shareAgentArtifact(id: id, version: shown.id, audience: audience, days: days)
-        }) {
-        case .success(let url): link = url
-        case .failure(let failed): shareProblem = failed
-        case nil: return
-        }
-    }
-
-    public func closeShare() {
-        link = nil
-        shareProblem = nil
-    }
 }
 #endif

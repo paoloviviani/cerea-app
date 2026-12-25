@@ -30,7 +30,7 @@ struct EditPane: View {
                 }
                     .disabled(!editor.dirty || saving || locked || editor.state == .conflict)
                     .keyboardShortcut("s", modifiers: .command)
-                Button(L("Done")) { done() }.disabled(saving || editor.state == .conflict)
+                Button(L("Done")) { done() }.disabled(saving || editor.state == .conflict || editor.adding > 0)
                 Button(L("Cancel")) { if editor.dirty { confirmCancel = true } else { store.endEditing(saving: false) } }
                 Text(saving ? L("Saving…") : editor.dirty ? L("Not saved") : L("Saved"))
                     .textFont(11).foregroundStyle(Color.inkFaint).fixedSize().frame(height: 22)

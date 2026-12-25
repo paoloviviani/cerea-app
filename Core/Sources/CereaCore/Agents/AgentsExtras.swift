@@ -76,27 +76,49 @@ extension AgentsSpace {
         }
     }
 
+    /// Takes a turn back and sends its words again, alone: the files in the message box are for the
+    /// next message.
     func tryAgain(_ message: String, text: String, of ref: AgentRef) {
-        takeBack(message, of: ref) { [weak self] in _ = self?.send(text, to: ref) }
+        // Nothing is taken back when the words could not go again.
+        guard writable(ref) != nil, !text.allSatisfy(\.isWhitespace) else { return show(.send, .other) }
+        // Held until it goes: a sign-in that ends meanwhile hands it back.
+        let id = UUID(), unsent = UnsentText(chatID: ref.draftKey, text: text)
+        retrying[id] = unsent
+        takeBack(message, of: ref) { [weak self] taken in
+            // Nil: it was handed back with the rest, or the account is gone.
+            guard let self, retrying.removeValue(forKey: id) != nil else { return }
+            switch taken {
+            case .success:
+                if !send(text, to: ref, attaching: false) {
+                    engine.env.returnUnsent([unsent])
+                    show(.send, .other)
+                }
+            // The turn may be gone all the same.
+            case .failure(let error): if Self.unsure(error) { engine.env.returnUnsent([unsent]) }
+            }
+        }
     }
 
     func undo(_ message: String?, of ref: AgentRef) {
-        takeBack(message, of: ref, then: {})
+        takeBack(message, of: ref, then: { _ in })
     }
 
-    /// `then` runs only when the history was taken back.
-    private func takeBack(_ message: String?, of ref: AgentRef, then: @escaping @MainActor () -> Void) {
+    /// `then` runs once the history was read anew, with how the taking back went.
+    private func takeBack(_ message: String?, of ref: AgentRef,
+                          then: @escaping @MainActor (Result<Void, any Error>) -> Void) {
         guard !lapsed, let view = views[ref] else { return }
         let client = client
         Task { [weak self, weak view] in
             guard let self, let view else { return }
             let done = await attempt { try await client.revertAgent(ref, message: message) }
-            var taken = false
+            let taken: Result<Void, any Error>
             switch done {
             case .success:
                 view.undone = message != nil
-                taken = true
-            case .failure(let error): show(.undo, error: error)
+                taken = .success(())
+            case .failure(let error):
+                show(.undo, error: error)
+                taken = .failure(error)
             case nil: return
             }
             // The history is another one now: it is read anew. A refused revert may also have
@@ -106,7 +128,7 @@ extension AgentsSpace {
             follow(view)
             if ref == changesRef { readChanges() }
             changed()
-            if taken { then() }
+            then(taken)
         }
     }
 

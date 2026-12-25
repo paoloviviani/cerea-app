@@ -10,7 +10,6 @@ struct MarkdownEditorView: View {
     @Bindable var editor: DocumentEditor
     let locked: Bool
     @State private var control = MarkdownEditorControl()
-    @State private var table: TableDraft? = nil
 
     /// Pictures need the calls of a newer server.
     private var pictures: Bool { store.documentCalls && !store.samplePanel }
@@ -23,18 +22,59 @@ struct MarkdownEditorView: View {
                     Button(L("Dismiss")) { control.problem = nil }.controlSize(.small)
                 }
             }
+            if let problem = editor.pictureProblem {
+                PanelNote(text: words(problem), symbol: "exclamationmark.triangle") {
+                    Button(L("Dismiss")) { editor.pictureProblem = nil }.controlSize(.small)
+                }
+            }
             Divider()
             MarkdownSourceView(text: editor.text, control: control, edit: locked ? nil : { editor.text = $0 },
-                               picture: pictures ? { insertPicture($0) } : nil)
+                               picture: pictures ? { editor.insertPicture(file: $0, name: $0.lastPathComponent,
+                                                                          temporary: $1) } : nil)
                 .overlay(alignment: .topLeading) { slashMenu }
                 .clipped()
         }
-        .sheet(item: $table) { draft in
-            TableSheet(draft: draft) { cells, from in
-                control.replaceTable(draft.table, with: cells, from: from)
-                table = nil
-            } cancel: { table = nil }
+        // Closed by its own buttons only: a view that goes away must not drop what is typed there.
+        .sheet(item: Binding(get: { editor.grid }, set: { _ in })) { grid in
+            TableSheet(editor: editor, grid: grid) {
+                applyTable(grid)
+            } cancel: { editor.closeTable() }
         }
+        .onChange(of: editor.arrived.count, initial: true) { insertArrived() }
+        .onChange(of: locked) { insertArrived() }
+    }
+
+    /// False when the table is not there as it was: the grid stays.
+    private func applyTable(_ grid: TableEditing) -> Bool {
+        switch grid.outcome(in: editor.text) {
+        case .gone: return false
+        case .unchanged: break
+        // In the text view where it shows this text, so that it can be undone there.
+        case .change(let change):
+            if control.view?.string != editor.text || !control.apply(change) {
+                editor.text = change.applied(to: editor.text)
+            }
+        }
+        editor.closeTable()
+        return true
+    }
+
+    /// Where the cursor is, once the text can be typed in.
+    private func insertArrived() {
+        // A turn later: the text view has then been told whether it can be typed in.
+        Task { @MainActor in
+            guard !locked, !editor.arrived.isEmpty, let view = control.view, view.isEditable else { return }
+            guard view.string == editor.text else { return editor.takePictures() }
+            for picture in editor.takeArrived() {
+                control.run(.picture(alt: picture.alt, reference: picture.reference))
+            }
+        }
+    }
+
+    private func words(_ problem: LiveProblem) -> String {
+        problem == .unsupportedFile ? L("Only pictures can be added here.")
+            : problem == .tooLarge ? L("This picture is too large. Pictures can be up to 30 MB.")
+            : L("The picture could not be added.")
     }
 
     private var toolbar: some View {
@@ -59,7 +99,7 @@ struct MarkdownEditorView: View {
             tool("link", L("Link"), .link)
             if control.table != nil {
                 Button(L("Edit Table…")) {
-                    if let found = control.table { table = TableDraft(table: found) }
+                    if let found = control.table { editor.editTable(found) }
                 }
                 .controlSize(.small)
             } else {
@@ -67,7 +107,7 @@ struct MarkdownEditorView: View {
             }
             if pictures {
                 IconButton(symbol: "photo", label: L("Insert Picture…"), size: 12) { choosePicture() }
-                    .disabled(control.adding)
+                    .disabled(editor.adding > 0)
             }
             Menu {
                 Button(L("Code Block")) { control.run(.codeBlock) }
@@ -79,7 +119,7 @@ struct MarkdownEditorView: View {
                 Image(systemName: "plus").textFont(12)
             }
             .menuStyle(.borderlessButton).fixedSize().frame(height: 24).accessibilityLabel(L("Insert"))
-            if control.adding { ProgressView().controlSize(.small).accessibilityLabel(L("Adding the picture")) }
+            if editor.adding > 0 { ProgressView().controlSize(.small).accessibilityLabel(L("Adding the picture")) }
         }
         .padding(.horizontal, 12).padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -121,26 +161,7 @@ struct MarkdownEditorView: View {
         panel.allowedContentTypes = [.png, .jpeg, .gif, .webP]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        insertPicture(url)
-    }
-
-    private func insertPicture(_ url: URL) {
-        control.adding = true
-        control.problem = nil
-        let name = url.lastPathComponent
-        Task {
-            let result = await editor.addPicture(file: url, name: name)
-            control.adding = false
-            switch result {
-            case .success(let reference):
-                control.run(.picture(alt: (name as NSString).deletingPathExtension, reference: reference))
-            case .failure(let problem):
-                control.problem = problem == .unsupportedFile ? L("Only pictures can be added here.")
-                    : problem == .tooLarge ? L("This picture is too large. Pictures can be up to 30 MB.")
-                    : L("The picture could not be added.")
-            case nil: break
-            }
-        }
+        editor.insertPicture(file: url, name: url.lastPathComponent)
     }
 }
 
@@ -182,7 +203,6 @@ final class MarkdownEditorControl {
     var slash: Slash? = nil { didSet { if slash?.query != oldValue?.query { slashIndex = 0 } } }
     var slashIndex = 0
     var table: MarkdownTable? = nil
-    var adding = false
     var problem: String? = nil
     @ObservationIgnored weak var view: NSTextView?
     /// A menu closed with Escape stays closed for that `/`.
@@ -206,28 +226,19 @@ final class MarkdownEditorControl {
         self.slash = nil
     }
 
-    func replaceTable(_ old: MarkdownTable, with cells: [[String]], from: [Int?]) {
-        guard let view, let new = old.rewritten(cells, from: from) else { return }
-        // The text may have moved on meanwhile: only the same table is replaced.
-        guard MarkdownTable.at(old.location, in: view.string) == old else {
-            problem = L("The table changed meanwhile. Open it again.")
-            return
-        }
-        apply(MarkdownEditing.Change(location: old.location, length: old.length, replacement: new,
-                                     selectionLocation: old.location, selectionLength: 0))
-    }
-
-    /// One edit of the text view, so that it can be undone.
-    private func apply(_ change: MarkdownEditing.Change) {
-        guard let view, view.isEditable else { return }
+    /// One edit of the text view, so that it can be undone. False when the view did not take it.
+    @discardableResult
+    func apply(_ change: MarkdownEditing.Change) -> Bool {
+        guard let view, view.isEditable else { return false }
         let range = NSRange(location: change.location, length: change.length)
-        guard view.shouldChangeText(in: range, replacementString: change.replacement) else { return }
+        guard view.shouldChangeText(in: range, replacementString: change.replacement) else { return false }
         view.textStorage?.replaceCharacters(in: range, with: NSAttributedString(string: change.replacement,
                                                                                 attributes: view.typingAttributes))
         view.didChangeText()
         view.setSelectedRange(NSRange(location: change.selectionLocation, length: change.selectionLength))
         view.scrollRangeToVisible(view.selectedRange())
         view.window?.makeFirstResponder(view)
+        return true
     }
 
     /// Where the cursor stands, for the menu and the table button.
@@ -270,8 +281,8 @@ private struct MarkdownSourceView: NSViewRepresentable {
     let control: MarkdownEditorControl
     /// Nil: read only.
     let edit: ((String) -> Void)?
-    /// A picture pasted or dropped; nil where none can be added.
-    let picture: ((URL) -> Void)?
+    /// A picture pasted or dropped, and whether the app made its file; nil where none can be added.
+    let picture: ((URL, Bool) -> Void)?
     @Environment(\.textScale) private var scale
 
     final class Holder: NSObject, NSTextViewDelegate {
@@ -360,7 +371,7 @@ private struct MarkdownSourceView: NSViewRepresentable {
 /// ⌘B, ⌘I, ⌘F and ⌘G while the keyboard is here; pictures pasted and dropped.
 private final class SourceTextView: NSTextView {
     var control: MarkdownEditorControl?
-    var picture: ((URL) -> Void)?
+    var picture: ((URL, Bool) -> Void)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
@@ -397,7 +408,7 @@ private final class SourceTextView: NSTextView {
         guard isEditable, let picture else { return false }
         if let url = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first,
            let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) {
-            picture(url)
+            picture(url, false)
             return true
         }
         // Words come first: a copy from a page holds both.
@@ -416,7 +427,7 @@ private final class SourceTextView: NSTextView {
         } catch {
             return false
         }
-        picture(url)
+        picture(url, true)
         return true
     }
 }

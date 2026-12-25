@@ -104,6 +104,27 @@ final class MarkdownEditingTests: XCTestCase {
         XCTAssertEqual(table.rewritten(cells, from: [1]), "| N |\n| --: |\n| 2 |\n| 3 |")
     }
 
+    func testNoSlashMenuInCodeWithWindowsLineEnds() {
+        let fenced = "```\r\n/a"
+        XCTAssertNil(MarkdownEditing.slashQuery(in: fenced, location: (fenced as NSString).length))
+        let closed = "```\r\nx\r\n```\r\n/a"
+        XCTAssertEqual(MarkdownEditing.slashQuery(in: closed, location: (closed as NSString).length)?.query, "a")
+    }
+
+    @MainActor func testCellsBeyondTheHeaderStayInTheGrid() throws {
+        let text = "| a |\n|---|\n| 1 | extra |"
+        let grid = TableEditing(try XCTUnwrap(MarkdownTable.at(0, in: text)))
+        XCTAssertEqual(grid.cells, [["a", ""], ["1", "extra"]])
+        XCTAssertFalse(grid.changed)
+        XCTAssertEqual(grid.outcome(in: text), .unchanged)
+        XCTAssertEqual(grid.markdown, text)
+        grid.rows[1].cells[grid.columns[0].id] = "2"
+        guard case .change(let change) = grid.outcome(in: text) else { return XCTFail() }
+        XCTAssertEqual(change.applied(to: text), "| a |  |\n| --- | --- |\n| 2 | extra |")
+        XCTAssertEqual(grid.outcome(in: "another text"), .gone)
+        XCTAssertTrue(grid.markdown.contains("extra"))
+    }
+
     func testWindowsLineEndsAndWhatIsNoTable() throws {
         let text = "| a |\r\n|---|\r\n| 1 |\r\n\r\nx"
         let table = try XCTUnwrap(MarkdownTable.at(2, in: text))

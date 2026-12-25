@@ -108,6 +108,8 @@ extension MacStore {
                 Task { @MainActor in
                     if !(await left.value) {
                         hint = L("Your edits couldn't be saved. They are kept until you open the document again.")
+                    } else if editor.pictureProblem != nil {
+                        hint = L("A picture could not be added to the document.")
                     }
                 }
             } else {

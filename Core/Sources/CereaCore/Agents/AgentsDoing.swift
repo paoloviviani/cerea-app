@@ -98,16 +98,24 @@ extension AgentsSpace {
         }
     }
 
-    func send(_ text: String, to ref: AgentRef) -> Bool {
+    /// The view a message can be written into: nil where none can.
+    func writable(_ ref: AgentRef) -> SessionView? {
         guard !closed, !lapsed, let view = views[ref], !view.gone, view.parent == nil,
-              (record(ref) ?? view.record)?.parentId == nil,
-              view.attachments.allSatisfy({ $0.ready && $0.failed == nil }),
+              (record(ref) ?? view.record)?.parentId == nil else { return nil }
+        return view
+    }
+
+    /// `attaching` false: without the files of the message box, which stay there.
+    func send(_ text: String, to ref: AgentRef, attaching: Bool = true) -> Bool {
+        guard let view = writable(ref),
+              !attaching || view.attachments.allSatisfy({ $0.ready && $0.failed == nil }),
               // The server takes no message of files alone.
               !text.allSatisfy(\.isWhitespace) else { return false }
-        let files = view.attachments.map { LiveFile(id: $0.id, name: $0.name, mime: $0.type, size: $0.size) }
+        let attached = attaching ? view.attachments : []
+        let files = attached.map { LiveFile(id: $0.id, name: $0.name, mime: $0.type, size: $0.size) }
         var pending = AgentPendingSend(id: UUID().uuidString.lowercased(), text: text, files: files,
-                                       uploads: view.attachments.compactMap(\.uploadID))
-        pending.attached = view.attachments
+                                       uploads: attached.compactMap(\.uploadID))
+        pending.attached = attached
         // One written while permissions are being set, or after a message that was held for them,
         // waits for them too.
         let held = view.pending.last { $0.needs != nil && (!$0.posted || $0.problem != nil) }
@@ -123,10 +131,10 @@ extension AgentsSpace {
             pending.doubtful = view.permissions.choice == nil && inherited != nil && held?.doubtful == true
         }
         // Sent: the files the app made for this are no longer needed, their uploads are.
-        for attachment in view.attachments where attachment.temporary {
+        for attachment in attached where attachment.temporary {
             try? FileManager.default.removeItem(at: attachment.file)
         }
-        view.attachments = []
+        if attaching { view.attachments = [] }
         view.pending.append(pending)
         deliver(pending.id, in: view)
         changed()
@@ -428,7 +436,8 @@ extension AgentsSpace {
                 let answer: LiveAnswer = send.action != "accept" ? (send.action == "decline" ? .denied : .cancelled)
                     : ask.card.fields.isEmpty ? .allowed : .answered
                 view?.answered.append((card, answer))
-                if view == nil { cardAnswered[ref, default: []].append((card, answer)) }
+                // Also where the session's view is held: the card shows only what is kept for it.
+                if watched.contains(ref) { cardAnswered[ref, default: []].append((card, answer)) }
                 gone()
             case .failure(let error):
                 switch (error as? APIError)?.code.known {

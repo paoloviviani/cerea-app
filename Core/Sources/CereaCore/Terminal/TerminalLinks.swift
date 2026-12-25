@@ -42,8 +42,7 @@ extension TerminalScreen {
                 word.removeLast()
             } else { break }
         }
-        guard let url = URL(string: word), let host = url.host, !host.isEmpty,
-              ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
-        return url
+        // The rules of every link the app asks about: no other scheme, no name or password in it.
+        return ExternalLink(word)?.url
     }
 }

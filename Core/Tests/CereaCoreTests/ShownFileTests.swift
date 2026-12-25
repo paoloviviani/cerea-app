@@ -132,8 +132,6 @@ final class ShownFileTests: APITestCase {
                     if state.refuseEdit { return .json(#"{"code":"file_changed","detail":"Moved on."}"#, status: 409) }
                     state.versions += 1
                     return .json(#"{"saved":true,"artifact":\#(listed())}"#)
-                case ("POST", "/shares"):
-                    return .json(#"{"share":{},"url":"/s/abc"}"#, status: 201)
                 default: return nil
                 }
             }
@@ -165,8 +163,26 @@ final class ShownFileTests: APITestCase {
         XCTAssertEqual(model.text, "changed")
         XCTAssertEqual(model.versions.count, 2)
         XCTAssertTrue(state.with { state.bodies.last?.contains(#""baseVersionId":"v0""#) == true })
-        await model.share(audience: "signed_in", days: 7)
-        XCTAssertEqual(model.link?.path, "/s/abc")
+        XCTAssertTrue(model.canShare)
+        XCTAssertFalse(model.unshowable)
+    }
+
+    func testBytesThatAreNoTextAreSaidNotToBeShowable() async {
+        let state = state
+        state.uncopyable = true
+        let model = model()
+        routes { r in
+            switch (r.method, r.route) {
+            case ("GET", "/agents/artifacts"): return .json(#"{"items":[],"computerName":"Desk"}"#)
+            case ("POST", "/agents/artifacts"): return .json(#"{"copied":false,"reason":"cap"}"#)
+            default:
+                return .json(#"{"path":"notes.md","kind":"text","size":2,"eof":true,"encoding":"base64","content":"//4="}"#)
+            }
+        }
+        await model.load()
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertNil(model.text)
+        XCTAssertTrue(model.unshowable)
     }
 
     func testAFileTheServerDoesNotKeepIsReadFromTheComputer() async {

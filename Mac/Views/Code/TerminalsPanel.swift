@@ -26,7 +26,7 @@ struct TerminalsPanel: View {
                 Divider()
                 if let problem = model.problem { CodeProblemLine(problem: problem).padding(8) }
                 if let terminal = model.terminals.first(where: { $0.id == model.current }) {
-                    TerminalPane(connection: model.connection(terminal.id), remove: { Task { await model.end(terminal.id) } })
+                    TerminalPane(store: store, connection: model.connection(terminal.id), remove: { Task { await model.end(terminal.id) } })
                         .id(terminal.id)
                 } else {
                     PlaceholderView(symbol: "terminal", title: L("No terminal"),
@@ -96,8 +96,10 @@ struct TerminalsPanel: View {
 }
 
 private struct TerminalPane: View {
+    let store: MacStore
     let connection: TerminalConnection
     let remove: () -> Void
+    @State private var link: ExternalLink? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -105,8 +107,9 @@ private struct TerminalPane: View {
             if connection.gap {
                 line(L("Some output was missed. The screen can be off until the program draws again."))
             }
-            TerminalView(connection: connection, version: connection.version)
+            TerminalView(connection: connection, version: connection.version, ask: { $link.ask($0) })
         }
+        .modifier(LinkQuestion(link: $link, open: store.actions.openLink))
         .onAppear { connection.connect() }
         .onDisappear { connection.close() }
     }

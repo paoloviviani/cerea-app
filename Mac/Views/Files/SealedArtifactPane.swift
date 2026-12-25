@@ -127,6 +127,10 @@ private struct SealedPage: NSViewRepresentable {
         weak var container: NSView?
         var shown: SealedWebView?
         var shownHTML: String?
+        /// A page whose script never ended: not tried again.
+        var givenUp: String?
+        /// The page that is being loaded: it goes with the pane too.
+        var loading: SealedWebView?
         var next: (html: String, complete: Bool)?
         var busy = false
         var closed = false
@@ -145,7 +149,7 @@ private struct SealedPage: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) { want(context.coordinator) }
 
     private func want(_ holder: Holder) {
-        if html == holder.shownHTML {
+        if html == holder.shownHTML || html == holder.givenUp {
             holder.next = nil
             return
         }
@@ -156,7 +160,7 @@ private struct SealedPage: NSViewRepresentable {
             // One load at a time, then the newest of what arrived meanwhile.
             while !holder.closed, let next = holder.next {
                 holder.next = nil
-                if next.html != holder.shownHTML { await draw(next.html, complete: next.complete, holder) }
+                if next.html != holder.shownHTML, next.html != holder.givenUp { await draw(next.html, complete: next.complete, holder) }
             }
             holder.busy = false
         }
@@ -170,6 +174,8 @@ private struct SealedPage: NSViewRepresentable {
             return failed()
         }
         guard !holder.closed, let container = holder.container else { return view.close() }
+        holder.loading = view
+        defer { holder.loading = nil }
         let ask = ask
         if holder.scrollThrough { view.letScrollThrough() }
         view.linkClicked = ask
@@ -182,17 +188,32 @@ private struct SealedPage: NSViewRepresentable {
             container.addSubview(view.webView)
         }
         view.load()
-        let timedOut = { -started.timeIntervalSinceNow > 20 }
+        let limit = Double(Self.limit.components.seconds)
+        let left = { limit + started.timeIntervalSinceNow }
+        let timedOut = { left() <= 0 }
         while !holder.closed, view.progress == .loading, !timedOut() { try? await Task.sleep(for: .milliseconds(50)) }
         var drawn: Bool? = nil
+        var silent = false
         if diagram, !holder.closed {
             while !holder.closed, view.progress != .stopped, !timedOut() {
-                drawn = await view.drawn()
+                guard case .answered(let answer) = await view.drawn(within: left()) else {
+                    silent = true
+                    break
+                }
+                drawn = answer
                 if drawn != nil { break }
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
         guard !holder.closed else { return view.close() }
+        // Its script never ended: the page is given up, and the last picture stays.
+        if silent {
+            holder.givenUp = html
+            view.close()
+            noteLatest(holder)
+            if complete { progress(.failed) }
+            return
+        }
         // Its own content is there; a library that never came must not hide it.
         let usable = view.progress == .loaded || (view.progress == .loading && view.committed)
         // Half a diagram that can't be drawn yet: the last picture stays.
@@ -231,6 +252,8 @@ private struct SealedPage: NSViewRepresentable {
 
     static func dismantleNSView(_ view: NSView, coordinator: Holder) {
         coordinator.closed = true
+        coordinator.loading?.close()
+        coordinator.loading = nil
         coordinator.shown?.close()
         coordinator.shown = nil
     }

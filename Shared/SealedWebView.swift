@@ -160,11 +160,29 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         }
     }
 
+    /// What a page answered about itself; `silent`: not in time, as one whose script never ends.
+    enum Drawing: Equatable { case answered(Bool?), silent }
+
     /// Whether a diagram's page could draw it: nil while it is at it, or for a page that doesn't say.
-    func drawn() async -> Bool? {
-        guard let webView else { return nil }
+    func drawn(within limit: TimeInterval) async -> Drawing {
+        guard let webView else { return .answered(nil) }
         return await withCheckedContinuation { continuation in
-            webView.evaluateJavaScript("window.__drawn") { value, _ in continuation.resume(returning: value as? Bool) }
+            let once = Once(continuation)
+            webView.evaluateJavaScript("window.__drawn") { value, _ in once.answer(.answered(value as? Bool)) }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(max(limit, 0.5)))
+                once.answer(.silent)
+            }
+        }
+    }
+
+    /// The first of the two that comes.
+    @MainActor private final class Once {
+        private var waiting: CheckedContinuation<Drawing, Never>?
+        init(_ waiting: CheckedContinuation<Drawing, Never>) { self.waiting = waiting }
+        func answer(_ drawing: Drawing) {
+            waiting?.resume(returning: drawing)
+            waiting = nil
         }
     }
 

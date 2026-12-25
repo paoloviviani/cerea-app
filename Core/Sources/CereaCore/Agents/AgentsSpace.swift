@@ -99,6 +99,8 @@ final class AgentsSpace {
     /// Of those, the ones a whole list of their computer's sessions has been read for since.
     var looked: Set<AgentRef> = []
     var cardAnswering: Set<String> = []
+    /// Words of a turn that is being taken back to be tried again.
+    var retrying: [UUID: UnsentText] = [:]
     var cardAnswered: [AgentRef: [(Approval, LiveAnswer)]] = [:]
 
     var views: [AgentRef: SessionView] = [:]
@@ -157,6 +159,7 @@ final class AgentsSpace {
         views.values.flatMap { view in view.pending.filter { !view.has($0.id) }.map { (view.ref, $0) } }
             .sorted { $0.1.date < $1.1.date }
             .map { UnsentText(chatID: $0.0.draftKey, text: $0.1.text) }
+            + retrying.values
     }
 
     // MARK: Problems
