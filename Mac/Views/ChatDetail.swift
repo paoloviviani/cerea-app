@@ -41,7 +41,7 @@ struct ChatDetail: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.page)
+        .background(ChatBackdrop())
         .overlay { if dropping || store.dropTargeted { DropTarget() } }
         .dropDestination(for: URL.self) { urls, _ in
             store.attach(urls)

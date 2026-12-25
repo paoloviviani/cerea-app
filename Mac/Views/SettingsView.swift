@@ -6,6 +6,7 @@ struct MacSettingsView: View {
     @AppStorage("appearance", store: AppDefaults.current) private var appearance = "system"
     @AppStorage("textSize", store: AppDefaults.current) private var textSize = TextSize.normal.rawValue
     @AppStorage("menuBarIcon", store: AppDefaults.current) private var menuBarIcon = true
+    @AppStorage("chatBackground", store: AppDefaults.current) private var background = ChatBackdrop.Choice.none.rawValue
 
     var body: some View {
         TabView(selection: $store.settingsTab) {
@@ -100,6 +101,11 @@ struct MacSettingsView: View {
                 .pickerStyle(.segmented)
                 Picker(L("Text size"), selection: $textSize) {
                     ForEach(TextSize.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                }
+                Picker(L("Background"), selection: $background) {
+                    Text(L("None")).tag(ChatBackdrop.Choice.none.rawValue)
+                    Text(L("Glow")).tag(ChatBackdrop.Choice.glow.rawValue)
+                    Text(L("Bold")).tag(ChatBackdrop.Choice.bold.rawValue)
                 }
                 Toggle(L("Show Cerea in the menu bar"), isOn: $menuBarIcon)
             } footer: {

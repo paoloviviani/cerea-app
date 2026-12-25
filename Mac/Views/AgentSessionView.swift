@@ -75,7 +75,7 @@ struct AgentSessionView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.page)
+        .background(ChatBackdrop())
         .overlay { if dropping { dropTarget } }
         .dropDestination(for: URL.self) { urls, _ in
             guard !session.readOnly else { return false }
