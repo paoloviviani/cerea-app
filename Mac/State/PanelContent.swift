@@ -160,8 +160,8 @@ extension MacStore {
 
     @MainActor private func resumeFileEdit() {
         let name: String? = switch panel {
-        case .file(let name, nil): name
-        case .attached(let file): file.name
+        case .file(let name, nil)?: name
+        case .attached(let file)?: file.name
         default: nil
         }
         guard fileEdit == nil, let name, let chat = transcript.chat, let context = pages else { return }

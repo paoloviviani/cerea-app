@@ -191,10 +191,10 @@ struct PDFEditPane: View {
                       symbol: "clock.arrow.circlepath")
         }
         switch edit.saved {
-        case .saved(let superseded):
+        case .saved(let superseded)?:
             PanelNote(text: superseded ? L("Saved as a new version. The newer version is also kept.") : L("Saved as a new version."),
                       symbol: "checkmark.circle")
-        case .unchanged: PanelNote(text: L("There is nothing new to save."), symbol: "info.circle")
+        case .unchanged?: PanelNote(text: L("There is nothing new to save."), symbol: "info.circle")
         case nil: EmptyView()
         }
         if case .failed(let problem) = edit.state {

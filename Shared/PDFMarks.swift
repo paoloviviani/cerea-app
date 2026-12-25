@@ -47,9 +47,9 @@ final class PDFMarks: FileEditContent {
     private var made: [PDFAnnotation] = []
     private var fields: [(key: String, field: PDFAnnotation, before: String)] = []
     /// Ends what is still typed in a field of the view.
-    var endTyping: () -> Void = {}
+    var endTyping: @MainActor () -> Void = {}
     /// Called after each change, for the view to draw again.
-    var redraw: () -> Void = {}
+    var redraw: @MainActor () -> Void = {}
 
     init(_ document: PDFDocument) {
         self.document = document

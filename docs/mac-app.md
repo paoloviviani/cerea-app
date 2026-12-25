@@ -32,6 +32,14 @@ separate target.
 - Documents and tables can be edited where the server offers it: saving makes a new version, and the editor gives way
   while the assistant writes. An edit that can't be saved when the panel moves on is kept until the document is opened
   again (`UnsavedEdits`); quitting and signing out save it first, and ask when that fails.
+- The newest version of a PDF can be filled in and marked where the server takes new versions (`Core/…/Artifacts/
+  FileEdit.swift`, `Shared/PDFMarks.swift`): PDFKit annotations of the kinds the web's editor writes, saved as a new
+  version of the file. A signed or encrypted PDF is only read, and so is the PDF shown before "Edit", its form
+  fields included. Unsaved marks count as unsaved edits do below.
+- The uncaught errors of a drawn page are counted and can be sent with a request to fix it (`Sealed/PageProblems.swift`).
+  The page only hands over text, which is bounded and shown to the user before it is sent; nothing sends it by itself.
+- "Annotate" takes a picture of the part of a drawn page that is on screen, for marks and notes
+  (`Artifacts/ImageMarks.swift`); the picture is attached to the message and the notes join the typed text.
 - What another branch of the chat holds too (`ChatItems.numbersMatch`) has no server exports by version number and no
   Edit: the server counts versions over all branches and refuses the save. The panel says the text can be copied.
 - A page from the assistant may load script libraries from the same three public sites as in the web interface
