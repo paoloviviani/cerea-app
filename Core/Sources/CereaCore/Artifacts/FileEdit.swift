@@ -121,6 +121,11 @@ public final class FileEdit {
         attempt = nil
     }
 
+    /// Waits for a save under way; it starts none.
+    public func finishSaving() async {
+        while let running = sending { _ = await running.value }
+    }
+
     /// True when there is nothing left unsaved. A save under way is waited for first.
     @discardableResult
     public func save() async -> Bool {

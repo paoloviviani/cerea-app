@@ -23,6 +23,8 @@ struct MacActions {
     var rename: (String, String) -> Void = { _, _ in }
     var move: (String, String?) -> Void = { _, _ in }   // to a project, or out of one
     var delete: (String) -> Void = { _ in }
+    /// The chat is deleted or being deleted.
+    var chatDeleted: (String) -> Bool = { _ in false }
     var reload: () -> Void = {}
     var loadMoreChats: () -> Void = {}
     var regenerateTitle: (String) -> Void = { _ in }

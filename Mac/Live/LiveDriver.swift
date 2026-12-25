@@ -159,6 +159,16 @@ final class LiveDriver {
         }
     }
 
+    private func reveal(_ message: String, in chat: String) {
+        // The search for the message waits for the question about a changed file.
+        if chat != store.selection,
+           !store.mayLeaveFile({ [weak self] in self?.reveal(message, in: chat) }) { return }
+        store.select(chat)
+        Task { @MainActor [weak self, engine] in
+            if await engine.reveal(message, in: chat), self?.store.selection == chat { self?.store.scrollTarget = message }
+        }
+    }
+
     private func connect() {
         var actions = MacActions()
         let engine = engine
@@ -195,12 +205,8 @@ final class LiveDriver {
         actions.reload = { engine.reload() }
         actions.loadMoreChats = { engine.loadMoreChats() }
         actions.regenerateTitle = { engine.regenerateTitle($0) }
-        actions.reveal = { [weak self] chat, message in
-            self?.store.select(chat)
-            Task { @MainActor in
-                if await engine.reveal(message, in: chat), self?.store.selection == chat { self?.store.scrollTarget = message }
-            }
-        }
+        actions.reveal = { [weak self] chat, message in self?.reveal(message, in: chat) }
+        actions.chatDeleted = { engine.isDeleted($0) }
         actions.act = { [weak self] action, ids, done in
             Task { @MainActor in
                 let failed = await engine.act(action, on: ids)

@@ -719,8 +719,11 @@ final class ChatEngineTests: EngineTestCase {
     func testDeleteTheOpenChat() async throws {
         await signIn()
         engine.open("a")
+        XCTAssertFalse(engine.isDeleted("a"))
         engine.delete("a")
         XCTAssertNil(engine.state.openID)
+        XCTAssertTrue(engine.isDeleted("a"))
+        XCTAssertFalse(engine.isDeleted("b"))
         await until { $0.sidebar.chats.map(\.id) == ["b"] }
         while !chats.logged.contains("DELETE /conversations/a") { try await Task.sleep(nanoseconds: 5_000_000) }
     }

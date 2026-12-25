@@ -8,6 +8,10 @@ extension ChatEngine {
     public func rename(_ id: String, _ title: String) { account?.rename(id, title) }
     public func move(_ id: String, to project: String?) { account?.move(id, project) }
     public func delete(_ id: String) { account?.delete(id) }
+    /// The chat is deleted or being deleted.
+    public func isDeleted(_ id: String) -> Bool {
+        account.map { $0.deletingHere.contains(id) || $0.gone.contains(id) } ?? false
+    }
     public func loadEarlier() { account?.loadEarlier() }
     public func loadMoreChats() { account?.loadMoreChats() }
     public func search(_ text: String) { account?.search(text) }

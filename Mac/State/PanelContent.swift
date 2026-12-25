@@ -138,8 +138,14 @@ extension MacStore {
         if !saving { return edit.discard() }
         guard edit.unsaved else { return }
         unsavedEdits.keep(edit)
-        // After what a change of the chat clears.
-        Task { @MainActor in hint = L("Your changes to the PDF are not saved. Open the file again to save them.") }
+        let deleted = actions.chatDeleted(edit.target.conversation)
+        // After what a change of the chat clears, and after a save that is under way.
+        Task { @MainActor in
+            await edit.finishSaving()
+            guard edit.unsaved else { return }
+            hint = deleted ? L("The chat was deleted. Your changes to the PDF are not saved.")
+                : L("Your changes to the PDF are not saved. Open the file again to save them.")
+        }
     }
 
     /// "Stop editing": what is not saved is thrown away.
@@ -294,7 +300,12 @@ extension MacStore {
         if let parent = alert.window.sheetParent {
             parent.endSheet(alert.window)
         } else if NSApp.modalWindow === alert.window {
-            NSApp.abortModal()
+            NSApp.stopModal(withCode: .abort)
+            // The modal loop looks at the code only after an event.
+            if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                              windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) {
+                NSApp.postEvent(event, atStart: true)
+            }
         }
         return saved
     }

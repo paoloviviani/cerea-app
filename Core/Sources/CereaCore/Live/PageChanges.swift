@@ -19,6 +19,7 @@ extension ChatEngine {
     func forgetAllChats() {
         guard let account else { return }
         for chat in account.chats.values { chat.cancel() }
+        account.gone.formUnion(account.chats.keys)
         account.chats = [:]
         account.openID = nil
         account.rows = []

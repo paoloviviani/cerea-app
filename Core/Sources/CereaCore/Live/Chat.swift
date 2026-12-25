@@ -236,6 +236,7 @@ extension Account {
             // A proxy's 404 while the server starts is not its word that the chat is gone.
             if problem == .gone, (error as? APIError)?.named != false {
                 abandonWaiting(chat)
+                gone.insert(chat.id)
                 chats.removeValue(forKey: chat.id)?.cancel()
                 rows.removeAll { $0.id == chat.id }
                 if openID == chat.id { openID = nil; engine.show(.chatDeleted, .gone) }

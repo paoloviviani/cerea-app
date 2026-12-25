@@ -80,6 +80,8 @@ final class Account {
     var settlePause = Pause()
     /// Chats the user is deleting here: what waited in them goes with them.
     var deletingHere: Set<String> = []
+    /// Chats the server said are gone.
+    var gone: Set<String> = []
 
     let thumbnails: ByteCache
     /// Being fetched.
@@ -411,6 +413,7 @@ final class Account {
             if change.known == .deleted {
                 if let chat = chats[id] { abandonWaiting(chat) }
                 else if !deletingHere.contains(id) { engine.env.chatLost(id) }
+                gone.insert(id)
                 rows.removeAll { $0.id == id }
                 searchResults?.removeAll { $0.id == id }
                 chats.removeValue(forKey: id)?.cancel()

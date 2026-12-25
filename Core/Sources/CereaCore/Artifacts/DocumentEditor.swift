@@ -363,6 +363,8 @@ public final class UnsavedEdits {
     /// The kept change of this file, to go on with.
     public func takeFile(conversation: String, name: String, context: PageContext) -> FileEdit? {
         guard let edit = keptFiles.removeValue(forKey: key(conversation, name)) else { return nil }
+        // Saved since it was kept: the file is read again.
+        guard edit.unsaved else { return nil }
         edit.rebind(context)
         return edit
     }

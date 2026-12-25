@@ -243,6 +243,63 @@ final class FileEditTests: APITestCase {
         XCTAssertEqual(server.saves.count, sent)
     }
 
+    func testAskingAgainPutsADroppedDialogUpAnew() async {
+        let edit = edit()
+        let question = LeaveQuestion()
+        marks.changes = "a"
+        _ = question.ask(edit) {}
+        XCTAssertTrue(question.asking)
+        _ = question.ask(edit) {}
+        XCTAssertFalse(question.asking)
+        _ = question.ask(edit) {}
+        XCTAssertFalse(question.asking, "not before the next turn")
+        for _ in 0..<100 where !question.asking { await Task.yield() }
+        XCTAssertTrue(question.asking)
+        _ = question.ask(edit) {}
+        question.cancel()
+        for _ in 0..<100 { await Task.yield() }
+        XCTAssertFalse(question.asking)
+    }
+
+    func testAStepAfterASaveIsDroppedWhenSomethingElseWasDoneMeanwhile() async {
+        let edit = edit()
+        let question = LeaveQuestion()
+        var gone = 0
+        marks.changes = "a"
+        _ = question.ask(edit) { gone += 1 }
+        var saving = question.save()
+        XCTAssertTrue(question.ask(nil) {})
+        var saved = await saving.value
+        XCTAssertTrue(saved)
+        XCTAssertEqual(gone, 0, "something was opened")
+
+        marks.changes = "b"
+        _ = question.ask(edit) { gone += 1 }
+        saving = question.save()
+        question.forget(edit)
+        saved = await saving.value
+        XCTAssertTrue(saved)
+        XCTAssertEqual(gone, 0, "the file was taken away")
+
+        marks.changes = "c"
+        _ = question.ask(edit) { gone += 1 }
+        saved = await question.save().value
+        XCTAssertTrue(saved)
+        XCTAssertEqual(gone, 1)
+    }
+
+    func testWaitingForASaveStartsNoneAndASavedFileIsNotTakenUpAgain() async {
+        let edit = edit()
+        marks.changes = "a"
+        await edit.finishSaving()
+        XCTAssertEqual(server.saves.count, 0)
+        let kept = UnsavedEdits()
+        kept.keep(edit)
+        let saved = await edit.save()
+        XCTAssertTrue(saved)
+        XCTAssertNil(kept.takeFile(conversation: "c", name: "reports/a.pdf", context: context))
+    }
+
     func testAQuestionAboutAFileThatWasTakenAwayGoes() {
         let edit = edit()
         let question = LeaveQuestion()
