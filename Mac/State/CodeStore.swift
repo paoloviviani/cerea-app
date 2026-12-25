@@ -18,7 +18,7 @@ final class CodeUI {
     @MainActor
     func model<Model: AnyObject>(_ context: PageContext, _ key: String, make: (PageContext) -> Model) -> Model {
         if self.context !== context {
-            models = [:]
+            models = models.filter { ($0.value as? CodeFilesModel)?.unsaved == true }
             self.context = context
         }
         if let kept = models[key] as? Model { return kept }
@@ -27,12 +27,14 @@ final class CodeUI {
         return made
     }
 
-    /// Nothing of one account stays for the next.
-    func reset() {
+    /// Nothing of one account stays for the next. Files with typed words stay through a sign-in
+    /// that ended: the same account goes on with them, and another one has them thrown away first
+    /// (`discardFiles`).
+    @MainActor func reset() {
         sheet = nil
         tab = nil
         folderTabs = [:]
-        models = [:]
+        models = models.filter { ($0.value as? CodeFilesModel)?.unsaved == true }
         context = nil
     }
 
@@ -51,6 +53,12 @@ final class CodeUI {
 
     @MainActor func discardFiles() {
         for model in fileModels { model.discardAll() }
+        // Nothing is left to keep a model of a sign-in that is over.
+        models = models.filter { ($0.value as? CodeFilesModel)?.orphaned != true }
+    }
+
+    @MainActor func rebindFiles(_ context: PageContext) {
+        for model in fileModels { model.rebind(context) }
     }
 
     func forget(_ prefix: String) {

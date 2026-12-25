@@ -81,8 +81,9 @@ public final class DocumentEditor {
         beating = nil
     }
 
-    /// Goes on with the account signed in now, after the one it was made with was closed.
-    func rebind(_ context: PageContext) {
+    /// Goes on with the sign-in that holds now, after the one it was made with was closed. The
+    /// caller sees to it that the account is the same: another account's edits are thrown away first.
+    public func rebind(_ context: PageContext) {
         if self.context?.closed == true { self.context = context }
     }
 
@@ -234,6 +235,11 @@ public final class UnsavedEdits {
             _ = await editor.close(saving: false)
             return true
         }
+    }
+
+    /// Another sign-in of the same account: what is kept is saved with it.
+    public func rebind(_ context: PageContext) {
+        for editor in kept.values { editor.rebind(context) }
     }
 
     /// The kept edit of this artifact, to go on with.

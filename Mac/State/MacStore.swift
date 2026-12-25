@@ -171,7 +171,7 @@ final class MacStore {
             page = nil
             resourceView.forget()
             computerAgentsForm = nil
-            code.reset()
+            MainActor.assumeIsolated { code.reset() }
         }
     }
     /// What is open and typed on the Resources pages.

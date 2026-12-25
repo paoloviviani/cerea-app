@@ -84,8 +84,6 @@ enum PanelContent: Equatable {
 extension MacStore {
     /// Ends the edit in the panel. `saving` true saves it, and keeps what cannot be saved for when
     /// the document is opened again.
-    /// Ends the edit in the panel. `saving` true saves it, and keeps what cannot be saved for when
-    /// the document is opened again.
     func endEditing(saving: Bool) {
         // The store is the window's: all that changes it is on the main thread.
         MainActor.assumeIsolated {
@@ -117,6 +115,14 @@ extension MacStore {
             editor = kept
             kept.start()
         }
+    }
+
+    /// The same account signed in again: the edit on screen, those kept and the files with typed
+    /// words are saved with the new sign-in.
+    @MainActor func rebindEdits(_ context: PageContext) {
+        editor?.rebind(context)
+        unsavedEdits.rebind(context)
+        code.rebindFiles(context)
     }
 
     /// Edits of documents, and of files on a computer.

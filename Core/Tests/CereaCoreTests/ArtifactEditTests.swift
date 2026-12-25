@@ -233,6 +233,33 @@ final class ArtifactEditTests: APITestCase {
         XCTAssertFalse(editor.dirty)
     }
 
+    func testAfterAnotherSignInTheEditIsSavedWithIt() async {
+        let versions = Versions()
+        let (editor, context) = editor(versions)
+        let kept = UnsavedEdits()
+        editor.text = "typed"
+        context.close()
+        let refused = await editor.save()
+        XCTAssertFalse(refused)
+        // The one on screen.
+        editor.rebind(PageContext(client: client, engine: nil))
+        let saved = await editor.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(versions.all, ["one", "typed"])
+
+        // One kept meanwhile is saved too, without being opened again.
+        let others = Versions()
+        let (left, old) = self.editor(others)
+        left.text = "left"
+        old.close()
+        _ = await kept.leave(left).value
+        XCTAssertTrue(kept.hasUnsaved)
+        kept.rebind(PageContext(client: client, engine: nil))
+        let all = await kept.saveAll()
+        XCTAssertTrue(all)
+        XCTAssertEqual(others.all, ["one", "left"])
+    }
+
     func testWhatIsStillTypedCountsAndIsSaved() async {
         let versions = Versions()
         let (editor, _) = editor(versions)

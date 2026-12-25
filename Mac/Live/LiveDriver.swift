@@ -356,6 +356,8 @@ final class LiveDriver {
         files = mapping.files
 
         if store.pages !== engine.pages { store.pages = engine.pages }
+        // Once it is known whose sign-in this is: another account's edits went above.
+        if !state.accountKey.isEmpty, let pages = engine.pages { store.rebindEdits(pages) }
         if store.account != account { store.account = account }
         if store.connection != connection { store.connection = connection }
         if store.sidebar != sidebar { store.sidebar = sidebar }
