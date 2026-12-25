@@ -371,9 +371,10 @@ struct LiveMapping {
         case .dictation: L("Couldn't write down the recording.")
         // The problem's own words say what happened.
         case .waiting: ""
+        case .linkedModel: L("The link's model isn't available to you.")
         }
         if notice.what == .waiting { return words(notice.problem) }
-        if notice.what == .chatDeleted { return what }
+        if notice.what == .chatDeleted || notice.what == .linkedModel { return what }
         return what + " " + words(notice.problem)
     }
 }

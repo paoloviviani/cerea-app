@@ -87,10 +87,16 @@ extension Account {
         set { if let chat = openChat { chat.attachments = newValue } else { draftAttachments = newValue } }
     }
 
-    var defaultModel: String? {
+    /// What the chat not yet started is made with: a link's model, else the user's own choice.
+    var defaultModel: String? { model(for: linkModel ?? draftModel) }
+
+    /// The same without the link's: for a chat the link did not ask for.
+    var savedModel: String? { model(for: draftModel) }
+
+    private func model(for chosen: String?) -> String? {
         let known = Set(models.map(\.id) + customModels.map(\.id))
         // One of the user's own that is not read yet, or could not be, is still the one chosen.
-        if let chosen = draftModel, known.contains(chosen)
+        if let chosen, known.contains(chosen)
             || (chosen.hasPrefix("custom:") ? !customModelsRead : models.isEmpty) { return chosen }
         return settings?.defaultModelId ?? models.first { $0.isDefault == true }?.id ?? models.first?.id
     }
@@ -111,6 +117,7 @@ extension Account {
 
     func selectModel(_ id: String) {
         guard let chat = openChat, !chat.isNew else {
+            linkModel = nil
             draftModel = id
             engine.env.preferences.set(id, forKey: ChatEngine.Key.model)
             return changed()
@@ -120,14 +127,26 @@ extension Account {
         change(chat, patch, what: .model) { $0.model = id }
     }
 
-    /// The model a link asks for, for a chat not yet started. False when the models are known and
-    /// it is none of them.
+    /// The model a link asks for, for a chat not yet started. It is not saved as the user's choice.
+    /// False when the models are known and it is none of them.
     func selectModel(fromLink id: String) -> Bool {
-        let mine = id.hasPrefix("custom:")
-        let known = models.contains { $0.id == id } || customModels.contains { $0.id == id }
-        guard openChat == nil, known || (mine ? !customModelsRead : !modelsRead) else { return false }
-        selectModel(id)
+        guard openChat == nil, !isUnavailable(id) else { return false }
+        linkModel = id
+        changed()
         return true
+    }
+
+    /// Read, and not among them.
+    private func isUnavailable(_ id: String) -> Bool {
+        let known = models.contains { $0.id == id } || customModels.contains { $0.id == id }
+        return !known && (id.hasPrefix("custom:") ? customModelsRead : modelsRead)
+    }
+
+    /// Once the models arrive: a link's model that is none of them is dropped, and that is said.
+    func checkLinkModel() {
+        guard let id = linkModel, isUnavailable(id) else { return }
+        linkModel = nil
+        engine.show(.linkedModel, .other)
     }
 
     func selectEffort(_ level: String) {
@@ -545,11 +564,13 @@ extension Account {
     /// The new chat on the server, with the choices made for it. Nil when it is made.
     private func make(_ chat: Chat) async -> LiveProblem? {
         // Written before the choices were read, just after signing in: with the user's own model, not a guess.
-        let custom = draftModel?.hasPrefix("custom:") == true
-        if draftModel == nil || custom || !models.isEmpty,
+        let wanted = linkModel ?? draftModel
+        let custom = wanted?.hasPrefix("custom:") == true
+        if wanted == nil || custom || !models.isEmpty,
            models.isEmpty || settings == nil || custom && !customModelsRead {
             if let problem = await readModels() { return problem }
         }
+        let linked = linkModel
         guard let model = defaultModel else {
             engine.show(.model, .other)
             return .other
@@ -623,6 +644,8 @@ extension Account {
             if shown || draftApproval == approval { draftApproval = nil }
             if shown || draftWebSearch == search { draftWebSearch = nil }
             if shown || draftKnowledge.map(\.id) == knowledge { draftKnowledge = [] }
+            // The link's model has gone into its chat.
+            if linkModel == linked { linkModel = nil }
             return nil
         case .failure(let error):
             return engine.problem(error)

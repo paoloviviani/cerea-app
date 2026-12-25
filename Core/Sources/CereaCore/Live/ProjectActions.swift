@@ -12,7 +12,7 @@ extension ChatEngine {
     func newChat(in projectID: String, key: String) async -> Result<String, LiveProblem> {
         guard let account else { return .failure(.other) }
         if let problem = await account.readModels() { return .failure(problem) }
-        guard let model = account.defaultModel else {
+        guard let model = account.savedModel else {
             return .failure(.server(""))
         }
         do {

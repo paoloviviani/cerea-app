@@ -58,6 +58,8 @@ final class Account {
     var openID: String?
     /// The new chat's choices, kept until it is made.
     var draftModel: String?
+    /// A link's model for the chat not yet started; never saved.
+    var linkModel: String?
     var draftEffort: String?
     /// Chosen for the chat not yet started.
     var draftApproval: ToolApproval?
@@ -211,11 +213,13 @@ final class Account {
         if case .success(let page) = await attempt({ try await self.all { try await self.client.models(cursor: $0) } }) {
             models = page
             modelsRead = true
+            checkLinkModel()
             changed()
         }
         if case .success(let page) = await attempt({ try await self.all { try await self.client.customModels(cursor: $0) } }) {
             customModels = page
             customModelsRead = true
+            checkLinkModel()
             changed()
         }
         // Read again where a save was answered meanwhile: the older answer would undo it.
@@ -240,12 +244,12 @@ final class Account {
         var problem: LiveProblem?
         if models.isEmpty {
             switch await attempt({ try await self.all { try await self.client.models(cursor: $0) } }) {
-            case .success(let page): models = page
+            case .success(let page): (models, modelsRead) = (page, true)
             case .failure(let error): problem = engine.problem(error)
             case nil: return .other
             }
         }
-        if !customModelsRead, draftModel?.hasPrefix("custom:") == true {
+        if !customModelsRead, (linkModel ?? draftModel)?.hasPrefix("custom:") == true {
             // Where this fails, the chosen id is used as it is.
             switch await attempt({ try await self.all { try await self.client.customModels(cursor: $0) } }) {
             case .success(let page): (customModels, customModelsRead) = (page, true)
@@ -256,6 +260,7 @@ final class Account {
         // A save answered meanwhile has brought newer ones.
         if settings == nil, case .success(let found) = await attempt({ try await self.client.settings() }),
            settings == nil { settings = found }
+        checkLinkModel()
         changed()
         return models.isEmpty && defaultModel == nil ? problem : nil
     }

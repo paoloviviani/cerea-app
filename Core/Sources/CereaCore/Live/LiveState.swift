@@ -546,6 +546,8 @@ public struct LiveNotice: Equatable, Sendable {
         case setting, dictation
         /// A message that waited for a reply.
         case waiting
+        /// A link's model turned out not to be one the user has.
+        case linkedModel
     }
     /// New with each notice.
     public var id: Int
