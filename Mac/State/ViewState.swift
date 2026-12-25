@@ -136,6 +136,8 @@ enum BlockState: Equatable {
     case markdown(String)
     case reasoning(ReasoningState)
     case tool(ToolCallState)
+    /// A tool's page, under its row.
+    case app(LiveApp)
     /// A file a coding agent showed.
     case shown(PresentedFile)
     case sources([SourceState])
@@ -161,6 +163,7 @@ enum BlockState: Equatable {
     private func key(_ index: Int) -> String {
         switch self {
         case .tool(let tool): "tool/" + tool.id
+        case .app(let app): "app/" + app.callID
         case .shown(let file): "shown/" + file.callID
         case .subAgent(let agent): "agent/" + agent.id
         case .task(let task): "task/" + task.id

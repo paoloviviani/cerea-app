@@ -16,6 +16,8 @@ struct MacRootView: View {
             }
         }
         .environment(store)
+        // Signed out, or another account: no page of the last one stays.
+        .onChange(of: store.account.server) { store.apps.closeAll() }
         .environment(\.textScale, (TextSize(rawValue: textSize) ?? .normal).scale)
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
         .tint(.brand)
@@ -68,6 +70,9 @@ private struct MainWindow: View {
             }
             .frame(minWidth: 320)
         }
+        .overlay { McpAppFullScreen(store: store) }
+        // Another page takes the chat's place: what its tools showed is closed.
+        .onChange(of: store.page == nil && store.openHead == nil) { _, chat in if !chat { store.apps.closeAll() } }
         .codeSheets(store)
         .sheet(isPresented: $store.waitingShown) { WaitingSheet(store: store).environment(store) }
         .sheet(isPresented: Binding(get: { store.agents.start != nil },

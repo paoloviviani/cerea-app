@@ -120,6 +120,8 @@ final class MacStore {
     var sessionCards = SessionCards()
     var composer = ComposerState()
     @ObservationIgnored var chatActions = ChatActions()
+    /// The tools' pages of the chat on screen.
+    let apps = McpAppViews()
     /// A helper's transcript read over the chat, and the chat whose background work is listed.
     var shownWork: ShownWork?
     var shownBackground: String?
@@ -276,6 +278,7 @@ final class MacStore {
                 autoOpen = AutoOpen()
                 hint = nil
                 revealedProject = nil
+                apps.closeAll()
                 revealSelection()
                 if persists { AppDefaults.current.set(selection, forKey: "selectedChat") }
             }

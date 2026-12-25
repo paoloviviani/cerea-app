@@ -5,6 +5,7 @@ import Foundation
 enum ChatWiring {
     static func actions(_ engine: ChatEngine) -> ChatActions {
         var actions = ChatActions()
+        actions.appSession = { engine.appSession($0) }
         actions.wholeTool = { await engine.wholeTool(message: $0, tool: $1).map { ToolWhole(arguments: $0.arguments, result: $0.result) } }
         actions.continueReply = { engine.continueReply($0, saying: $1) }
         actions.retryModel = { engine.retry($0, model: $1) }

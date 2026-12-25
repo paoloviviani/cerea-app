@@ -137,14 +137,20 @@ public final class McpAppSession {
     public func load() async {
         guard phase == .loading, document == nil else { return }
         guard let csp = app.app.contentSecurityPolicy, !csp.isEmpty,
-              (app.app.size ?? 0) <= McpAppDocument.maxPageBytes,
-              let base = try? await client.session.discovery().apiBase else { phase = .unavailable; return }
-        policy = McpAppDocument.policy(app.app, ownOrigins: [client.session.server.absoluteString, base.absoluteString])
+              (app.app.size ?? 0) <= McpAppDocument.maxPageBytes else { phase = .unavailable; return }
+        var own = [client.session.server.absoluteString]
+        var stands = false
+        #if DEBUG
+        stands = client.stand != nil
+        #endif
+        if !stands, let base = try? await client.session.discovery().apiBase { own.append(base.absoluteString) }
+        policy = McpAppDocument.policy(app.app, ownOrigins: own)
         // A wildcard cannot be put in WebKit's host list.
         guard policy.networkHostAllowList != nil else { phase = .unsealable; return }
         guard let data = try? await client.mcpAppPage(conversation: app.conversationID, app: app.app.id),
               data.count <= McpAppDocument.maxPageBytes, let html = String(data: data, encoding: .utf8) else {
-            if phase == .loading { phase = .unavailable }
+            // Given up with its task, not refused: read again the next time.
+            if phase == .loading, !Task.isCancelled { phase = .unavailable }
             return
         }
         guard phase == .loading else { return }

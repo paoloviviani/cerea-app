@@ -35,6 +35,9 @@ struct ComposerView: View {
                                    },
                                    cancel: { store.actions.cancelWaiting($0) })
             }
+            if place == nil, let suggestion = store.apps.suggestion, suggestion.chat == store.selection {
+                McpAppSuggestionChip(suggestion: suggestion, store: store)
+            }
             box
         }
     }

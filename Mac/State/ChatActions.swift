@@ -9,6 +9,8 @@ struct ToolWhole: Equatable {
 
 /// What the screens inside a chat ask for, besides `MacActions`. `Mac/Live/ChatWiring.swift` fills it.
 struct ChatActions {
+    /// Nil: tools' pages aren't shown.
+    var appSession: @MainActor (_ app: LiveApp) -> McpAppSession? = { _ in nil }
     var wholeTool: @MainActor (_ message: String, _ tool: String) async -> ToolWhole? = { _, _ in nil }
     /// Nil: not offered.
     var continueReply: (@MainActor (_ message: String, _ words: String) -> Void)? = nil
