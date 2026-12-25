@@ -45,6 +45,9 @@ public final class TerminalConnection {
     /// After a reset the output is replayed, with the questions programs asked long ago: they are
     /// not answered. Holds when the last of it came; nil once it is over.
     @ObservationIgnored private var replayed: Double?
+    /// A terminal this app has just made: nothing in its first replay was asked before, so the
+    /// programs there are waiting for the answers (a shell asks some before its first prompt).
+    @ObservationIgnored private var fresh: Bool
     /// Output that pauses this long is not the replay any more.
     static let replayQuiet = 0.5
 
@@ -52,12 +55,13 @@ public final class TerminalConnection {
     static let ackEvery: UInt64 = 64 * 1024
 
     public init(_ context: PageContext, computer: String, terminal: String, columns: Int = 80, rows: Int = 24,
-                dialer: (any TerminalDialer)? = nil,
+                fresh: Bool = false, dialer: (any TerminalDialer)? = nil,
                 pause: (@Sendable (Double) async -> Void)? = nil,
                 now: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) {
         self.context = context
         self.computer = computer
         self.terminal = terminal
+        self.fresh = fresh
         self.dialer = dialer ?? SystemTerminalDialer(trust: context.client.session.trust)
         self.pause = pause ?? { seconds in try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
         self.now = now
@@ -240,7 +244,8 @@ public final class TerminalConnection {
             screen.reset()
             if let prelude = event.prelude.flatMap({ Data(base64Encoded: $0) }) { screen.feed(prelude) }
             _ = screen.takeReplies()
-            replayed = now()
+            replayed = fresh ? nil : now()
+            fresh = false
             next = nil
             gap = false
             version += 1
@@ -302,6 +307,8 @@ public final class TerminalsModel {
     @ObservationIgnored public let folder: String
     @ObservationIgnored private var connections: [String: TerminalConnection] = [:]
     @ObservationIgnored private let dialer: (any TerminalDialer)?
+    /// Made here and not yet shown.
+    @ObservationIgnored private var made: Set<String> = []
 
     public init(_ context: PageContext, computer: String, folder: String, dialer: (any TerminalDialer)? = nil) {
         self.context = context; self.computer = computer; self.folder = folder; self.dialer = dialer
@@ -309,9 +316,10 @@ public final class TerminalsModel {
 
     public func connection(_ id: String) -> TerminalConnection {
         if let kept = connections[id] { return kept }
-        let made = TerminalConnection(context, computer: computer, terminal: id, dialer: dialer)
-        connections[id] = made
-        return made
+        let connection = TerminalConnection(context, computer: computer, terminal: id,
+                                            fresh: self.made.remove(id) != nil, dialer: dialer)
+        connections[id] = connection
+        return connection
     }
 
     public func load() async {
@@ -341,6 +349,7 @@ public final class TerminalsModel {
             try await client.startTerminal(computer: computer, workspace: folder, columns: columns, rows: rows)
         }) {
         case .success(let made):
+            self.made.insert(made.id)
             terminals.append(made)
             current = made.id
             phase = .ready

@@ -178,6 +178,26 @@ final class TerminalConnectionTests: CodeModelCase {
         connection.close()
     }
 
+    func testATerminalJustMadeGetsAnswersInItsFirstReplayOnly() async {
+        server.on("POST /terminals", json: ["id": "2", "name": "two", "state": "running"], status: 201)
+        server.on("POST /terminals/ticket", json: ["ticket": "t1", "expiresAt": "x"])
+        let model = TerminalsModel(context, computer: "pc", folder: "w", dialer: dialer)
+        await model.open()
+        let connection = model.connection("2")
+        connection.connect()
+        await wait("a socket") { dialer.sockets.count == 1 }
+        let socket = dialer.sockets[0]
+        socket.say(#"{"t":"reset"}"#)
+        socket.output(0, "a\u{1b}[5n")
+        await wait("an answer") { socket.typed == "\u{1b}[0n" }
+        // Lost output, replayed: those were answered already.
+        socket.say(#"{"t":"reset"}"#)
+        socket.output(0, "b\u{1b}[5n")
+        await wait("the replay") { row(connection) == "b" }
+        XCTAssertEqual(socket.typed, "\u{1b}[0n")
+        connection.close()
+    }
+
     /// As in the app's pictures: there is no server to say where its API is.
     func testASampleContextReachesItsStandInTerminal() async throws {
         let sample = try XCTUnwrap(PageContext.sample(features: [:]) { _, path, _ in
