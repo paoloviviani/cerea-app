@@ -126,7 +126,8 @@ enum MarkdownCache {
                 .max { written[$0].settled.utf8.count < written[$1].settled.utf8.count }
             var reading = index.map { written.remove(at: $0) } ?? GrowingMarkdown()
             let read = reading.read(text)
-            written.append(reading)
+            // One with nothing settled holds nothing to go on from, and would push the others out.
+            if !reading.settled.isEmpty { written.append(reading) }
             if written.count > 4 { written.removeFirst() }
             return (MarkdownGroup.group(read.blocks), read.openCode)
         }

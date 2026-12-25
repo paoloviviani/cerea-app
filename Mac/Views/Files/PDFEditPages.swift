@@ -103,6 +103,8 @@ final class PDFEditLayer: NSView {
     }
     private var drag: Drag? = nil
     private var observers: [NSObjectProtocol] = []
+    /// VoiceOver keeps its place only while a mark stays the same element.
+    private var elements: [ObjectIdentifier: NSAccessibilityElement] = [:]
 
     init(marks: PDFMarks, tools: PDFToolState, pages: PDFView) {
         self.marks = marks
@@ -343,10 +345,12 @@ final class PDFEditLayer: NSView {
 
     override func accessibilityChildren() -> [Any]? {
         guard let pages, let window else { return [] }
-        return marks.ordered.compactMap { annotation -> NSAccessibilityElement? in
+        var kept: [ObjectIdentifier: NSAccessibilityElement] = [:]
+        let children = marks.ordered.compactMap { annotation -> NSAccessibilityElement? in
             guard let page = annotation.page else { return nil }
             let box = convert(pages.convert(annotation.bounds, from: page), from: pages)
-            let element = NSAccessibilityElement()
+            let element = elements[ObjectIdentifier(annotation)] ?? NSAccessibilityElement()
+            kept[ObjectIdentifier(annotation)] = element
             element.setAccessibilityRole(.button)
             element.setAccessibilityLabel(describe(annotation, on: page))
             element.setAccessibilityParent(self)
@@ -364,6 +368,8 @@ final class PDFEditLayer: NSView {
             element.setAccessibilityCustomActions(actions)
             return element
         }
+        elements = kept
+        return children
     }
 
     private func markAction(_ name: String, _ work: @escaping @MainActor (PDFEditLayer) -> Void) -> NSAccessibilityCustomAction {
