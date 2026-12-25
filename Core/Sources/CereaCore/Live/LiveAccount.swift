@@ -20,6 +20,9 @@ final class Account {
     var customModels: [CustomModel] = []
     /// None in the list then means there are none.
     var customModelsRead = false
+    /// A new read of the model lists that has not started yet, and when the last one did.
+    private var modelLook: Task<(models: Bool, custom: Bool), Never>?
+    private var modelLookedAt: TimeInterval?
     var settings: Settings?
     var projects: [Project] = []
     var connectors: [Connector] = []
@@ -236,6 +239,46 @@ final class Account {
             connectors = page
             changed()
         }
+    }
+
+    /// The open chat's model is not in the lists, which may be old (read at start) or short (a server
+    /// whose gateway is slow): they are read again before the chat says that it is gone.
+    func lookForModel(_ id: String, in chat: Chat) {
+        let look = modelLook ?? Task { await self.readModelsAgain() }
+        modelLook = look
+        let use = chat.used
+        Task { [weak self] in
+            let read = await look.value
+            guard let self, !closed, chat.used == use, id.hasPrefix("custom:") ? read.custom : read.models else { return }
+            chat.modelSought = id
+            changed()
+        }
+    }
+
+    /// Not more often than every half minute, however many chats are opened.
+    private func readModelsAgain() async -> (models: Bool, custom: Bool) {
+        if let last = modelLookedAt {
+            let wait = last + 30 - pacing.uptime()
+            if wait > 0 { try? await pacing.sleep(wait) }
+        }
+        // What asks from here on gets a later read.
+        modelLook = nil
+        modelLookedAt = pacing.uptime()
+        var read = (models: false, custom: false)
+        guard !closed else { return read }
+        switch await attempt({ try await self.all { try await self.client.models(cursor: $0) } }) {
+        case .success(let page): (models, modelsRead, read.models) = (page, true, true)
+        case .failure(let error): _ = engine.problem(error)
+        case nil: return read
+        }
+        switch await attempt({ try await self.all { try await self.client.customModels(cursor: $0) } }) {
+        case .success(let page): (customModels, customModelsRead, read.custom) = (page, true, true)
+        case .failure(let error): _ = engine.problem(error)
+        case nil: return read
+        }
+        checkLinkModel()
+        changed()
+        return read
     }
 
     /// The models and the user's own choice, where they are not known yet. What went wrong, when there

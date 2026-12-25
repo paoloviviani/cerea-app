@@ -18,6 +18,10 @@ final class Chat {
     var wholes: [ArtifactWholeKey: String] = [:]
     var wholeReads: [ArtifactWholeKey: Task<String?, Never>] = [:]
     var conversation: Conversation?
+    /// The model the lists were read again for since the chat was opened, and the one that was not
+    /// held by a read that went through.
+    var modelAsked: String?
+    var modelSought: String?
     /// Older messages not read yet.
     var cursor: String?
     var loaded = false
@@ -215,6 +219,7 @@ extension Account {
             forgetOldChats()
             chat.failed = false
             chat.stale = false
+            (chat.modelAsked, chat.modelSought) = (nil, nil)
             if chat.railFailed { chat.railFailed = false }
             if !chat.isNew {
                 follow(chat)

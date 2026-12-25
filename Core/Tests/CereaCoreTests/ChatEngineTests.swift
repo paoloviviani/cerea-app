@@ -57,7 +57,7 @@ final class FakeChats: @unchecked Sendable {
     /// The bodies of the changes to chats, in order.
     private(set) var patches: [String] = []
     /// The model a chat was changed to.
-    private var chosen: [String: String] = [:]
+    var chosen: [String: String] = [:]
     var customModels: [[String: Any]] = []
     var customFailures = 0
 

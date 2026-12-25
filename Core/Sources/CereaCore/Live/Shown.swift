@@ -130,8 +130,13 @@ extension Account {
             out.canQueue = queuesOnServer && streaming && chat.loaded
         }
         out.noModels = modelsRead && out.models.isEmpty
-        if modelsRead, !out.models.isEmpty, let modelID, openChat?.isNew == false {
-            out.modelGone = !out.models.contains { $0.id == modelID }
+        if modelsRead, !out.models.isEmpty, let modelID, let chat = openChat, !chat.isNew,
+           !out.models.contains(where: { $0.id == modelID }) {
+            if chat.modelSought == modelID { out.modelGone = true }
+            else if chat.modelAsked != modelID {
+                chat.modelAsked = modelID
+                lookForModel(modelID, in: chat)
+            }
         }
         // A reply of a model that is gone cannot be followed by another.
         if out.modelGone { out.canQueue = false }
