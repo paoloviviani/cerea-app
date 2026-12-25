@@ -58,13 +58,19 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
 
     struct SetupFailure: Error, CustomStringConvertible { let description: String }
 
-    static func make(html: String, policy: SealedPolicy, bridge: MCPAppBridge? = nil,
+    /// What successive drawings of one artifact share, so that its libraries are fetched once: kept
+    /// in memory only, never the app's own store, and gone with the panel.
+    @MainActor final class Session {
+        fileprivate let store = WKWebsiteDataStore.nonPersistent()
+    }
+
+    static func make(html: String, policy: SealedPolicy, bridge: MCPAppBridge? = nil, session: Session? = nil,
                      frame: NSRect = NSRect(x: 0, y: 0, width: 420, height: 320)) async throws -> SealedWebView {
         let view = SealedWebView(policy: policy, page: Data(html.utf8), bridge: bridge)
 
         let configuration = WKWebViewConfiguration()
         // Never set a proxy on the default store: it would stay there for the whole app.
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = session?.store ?? .nonPersistent()
         configuration.setURLSchemeHandler(view, forURLScheme: SealedPolicy.scheme)
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.preferences.isElementFullscreenEnabled = false
@@ -145,6 +151,14 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
                     continuation.resume(throwing: SetupFailure(description: "the content rules did not compile: \(error?.localizedDescription ?? "unknown")"))
                 }
             }
+        }
+    }
+
+    /// Whether a diagram's page could draw it: nil while it is at it, or for a page that doesn't say.
+    func drawn() async -> Bool? {
+        guard let webView else { return nil }
+        return await withCheckedContinuation { continuation in
+            webView.evaluateJavaScript("window.__drawn") { value, _ in continuation.resume(returning: value as? Bool) }
         }
     }
 

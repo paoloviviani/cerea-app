@@ -53,7 +53,8 @@ extension SealedDocuments {
           mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral" });
           var drawn = await mermaid.render("artifact-diagram", \(scriptString(source)));
           document.getElementById("artifact-root").innerHTML = drawn.svg;
-        } catch (e) { fail((e && e.message) || e); }
+          window.__drawn = true;
+        } catch (e) { fail((e && e.message) || e); window.__drawn = false; }
         })();</script></body></html>
         """)
     }

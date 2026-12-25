@@ -20,8 +20,8 @@ struct ArtifactPane: View {
 
     /// Markdown, tables and pages have a preview and their source; code is only source.
     private var hasPreview: Bool { version.type != .code }
-    /// A page is drawn once it is whole.
-    private var waiting: Bool { !version.complete && version.type.isDrawn }
+    /// A component or a deck is drawn once it is whole; pages, drawings and diagrams as they grow.
+    private var waiting: Bool { !version.complete && version.type.isDrawn && !LivePreview.isLive(version.type) }
     private var showsSource: Bool { source || waiting || version.type == .code }
 
     private var codeLanguage: String {
@@ -151,9 +151,10 @@ struct ArtifactPane: View {
                 }
             case .table: TableGrid(csv: version.content)
             default:
-                SealedArtifactPane(store: store, kind: version.type, content: version.content)
-                    // Another version is another page.
-                    .id("\(version.type.rawValue)/\(version.content.hashValue)")
+                SealedArtifactPane(store: store, kind: version.type, content: version.content, complete: version.complete)
+                    // Another version is another page; one that grows keeps its place.
+                    .id(LivePreview.isLive(version.type) ? "\(version.type.rawValue)/\(version.number)"
+                        : "\(version.type.rawValue)/\(version.content.hashValue)")
             }
         }
     }

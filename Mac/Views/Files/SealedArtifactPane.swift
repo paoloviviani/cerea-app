@@ -4,14 +4,24 @@ import WebKit
 
 /// A page, a drawing, a diagram or a deck in a web view with no network of its own, nothing of
 /// Cerea's and no way out. Only the libraries such pages are written for load, from their public sites.
+///
+/// While it is written, a page, drawing or diagram is drawn anew now and then (`LivePreview`): the new
+/// one is loaded behind the shown one and takes its place when it is ready, so the last good picture
+/// stays until then.
 struct SealedArtifactPane: View {
     let store: MacStore
     let kind: ArtifactKind
     let content: String
+    var complete = true
     @State private var logo: String? = nil
     @State private var logoKnown = false
     @State private var failed = false
     @State private var progress = SealedWebView.Progress.loading
+    /// What is to be on screen, and whether that is all of it.
+    @State private var wanted: Wanted? = nil
+    @State private var drawnAt: Date? = nil
+
+    fileprivate struct Wanted: Equatable { var content: String; var complete: Bool }
 
     private var refused: Bool {
         failed || !SealedPolicy.canSeal(webRTCSwitch: SealedWebView.hasWebRTCSwitch, hostList: SealedWebView.hasHostList)
@@ -25,7 +35,7 @@ struct SealedArtifactPane: View {
         }
     }
 
-    private var page: String {
+    private func page(_ content: String) -> String {
         switch kind {
         case .svg: SealedDocuments.svg(content)
         case .mermaid: SealedDocuments.mermaid(content)
@@ -47,11 +57,14 @@ struct SealedArtifactPane: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ZStack {
-                    SealedPage(html: page, open: store.actions.openLink, progress: { progress = $0 }) { failed = true }
+                    if let wanted {
+                        SealedPage(html: page(wanted.content), complete: wanted.complete, diagram: kind == .mermaid,
+                                   open: store.actions.openLink, progress: { progress = $0 }) { failed = true }
+                    }
                     if let problem {
                         PanelMessage(text: problem, symbol: "exclamationmark.triangle").background(Color.page)
                     } else if progress == .loading {
-                        ProgressView(L("Opening…")).controlSize(.small)
+                        ProgressView(complete ? L("Opening…") : L("Writing…")).controlSize(.small)
                     }
                 }
             }
@@ -61,11 +74,22 @@ struct SealedArtifactPane: View {
             logo = await store.slideLogo(for: content)
             logoKnown = true
         }
+        // A newer text ends this and starts the wait again.
+        .task(id: Wanted(content: content, complete: complete)) {
+            guard let delay = LivePreview.delay(kind: kind, content: content, complete: complete,
+                                                sinceLast: drawnAt.map { -$0.timeIntervalSinceNow }) else { return }
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard !Task.isCancelled else { return }
+            drawnAt = Date()
+            wanted = Wanted(content: content, complete: complete)
+        }
     }
 }
 
 private struct SealedPage: NSViewRepresentable {
     let html: String
+    let complete: Bool
+    let diagram: Bool
     let open: (URL) -> Void
     let progress: @MainActor (SealedWebView.Progress) -> Void
     let failed: @MainActor () -> Void
@@ -73,46 +97,108 @@ private struct SealedPage: NSViewRepresentable {
     /// A page that has not loaded by then is said not to have.
     private static let limit = Duration.seconds(20)
 
+    /// The page on screen and the one that is being loaded to take its place.
     @MainActor final class Holder {
-        var sealed: SealedWebView?
+        let session = SealedWebView.Session()
+        weak var container: NSView?
+        var shown: SealedWebView?
+        var shownHTML: String?
+        var next: (html: String, complete: Bool)?
+        var busy = false
         var closed = false
-        /// Given up on before there was a view.
-        var expired = false
     }
 
     func makeCoordinator() -> Holder { Holder() }
 
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
-        let holder = context.coordinator
-        // Counted from here: making the view can be what never ends.
-        Task { @MainActor in
-            try? await Task.sleep(for: Self.limit)
-            guard !holder.closed, holder.sealed?.progress ?? .loading == .loading else { return }
-            holder.expired = holder.sealed == nil
-            // Its own content is there; a library that never came must not hide it.
-            progress(holder.sealed?.committed == true ? .loaded : .failed)
-        }
-        Task { @MainActor in
-            guard let view = try? await SealedWebView.make(html: html, policy: SealedPolicy(kind: .artifact)) else { return failed() }
-            guard !holder.closed, !holder.expired else { return view.close() }
-            holder.sealed = view
-            view.progressChanged = progress
-            let open = open
-            view.linkClicked = { [weak view] url in PageLinks.ask(url, over: view?.webView?.window, open: open) }
-            view.webView.frame = container.bounds
-            view.webView.autoresizingMask = [.width, .height]
-            container.addSubview(view.webView)
-            view.load()
-        }
+        context.coordinator.container = container
+        want(context.coordinator)
         return container
     }
 
-    func updateNSView(_ view: NSView, context: Context) {}
+    func updateNSView(_ view: NSView, context: Context) { want(context.coordinator) }
+
+    private func want(_ holder: Holder) {
+        if html == holder.shownHTML {
+            holder.next = nil
+            return
+        }
+        holder.next = (html, complete)
+        guard !holder.busy else { return }
+        holder.busy = true
+        Task { @MainActor in
+            // One load at a time, then the newest of what arrived meanwhile.
+            while !holder.closed, let next = holder.next {
+                holder.next = nil
+                if next.html != holder.shownHTML { await draw(next.html, complete: next.complete, holder) }
+            }
+            holder.busy = false
+        }
+    }
+
+    private func draw(_ html: String, complete: Bool, _ holder: Holder) async {
+        let first = holder.shown == nil
+        // Counted from here: making the view can be what never ends.
+        let started = Date()
+        guard let view = try? await SealedWebView.make(html: html, policy: SealedPolicy(kind: .artifact), session: holder.session) else {
+            return failed()
+        }
+        guard !holder.closed, let container = holder.container else { return view.close() }
+        let open = open
+        view.linkClicked = { [weak view] url in PageLinks.ask(url, over: view?.webView?.window, open: open) }
+        view.webView.frame = container.bounds
+        view.webView.autoresizingMask = [.width, .height]
+        // Behind what is shown, so that it is laid out and drawn before it is seen.
+        if let shown = holder.shown?.webView {
+            container.addSubview(view.webView, positioned: .below, relativeTo: shown)
+        } else {
+            container.addSubview(view.webView)
+        }
+        view.load()
+        let timedOut = { -started.timeIntervalSinceNow > 20 }
+        while !holder.closed, view.progress == .loading, !timedOut() { try? await Task.sleep(for: .milliseconds(50)) }
+        var drawn: Bool? = nil
+        if diagram, !holder.closed {
+            while !holder.closed, view.progress != .stopped, !timedOut() {
+                drawn = await view.drawn()
+                if drawn != nil { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        guard !holder.closed else { return view.close() }
+        // Its own content is there; a library that never came must not hide it.
+        let usable = view.progress == .loaded || (view.progress == .loading && view.committed)
+        // Half a diagram that can't be drawn yet: the last picture stays.
+        if !complete && (!usable || (diagram && drawn != true)) {
+            view.close()
+            noteLatest(holder)
+            return
+        }
+        if !usable && !first {
+            view.close()
+            noteLatest(holder)
+            return progress(.failed)
+        }
+        if !first { try? await Task.sleep(for: .milliseconds(150)) }
+        guard !holder.closed else { return view.close() }
+        holder.shown?.close()
+        holder.shown = view
+        holder.shownHTML = usable ? html : nil
+        noteLatest(holder)
+        view.progressChanged = progress
+        progress(usable ? .loaded : view.progress == .stopped ? .stopped : .failed)
+    }
+
+    private func noteLatest(_ holder: Holder) {
+        #if DEBUG
+        SealedWebView.latest = holder.shown
+        #endif
+    }
 
     static func dismantleNSView(_ view: NSView, coordinator: Holder) {
         coordinator.closed = true
-        coordinator.sealed?.close()
-        coordinator.sealed = nil
+        coordinator.shown?.close()
+        coordinator.shown = nil
     }
 }
