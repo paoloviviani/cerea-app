@@ -64,9 +64,20 @@ struct FilePanel: View {
         }
     }
 
-    private var missing: some View {
-        PanelMessage(text: L("This isn't in the messages shown here."), symbol: "questionmark.folder") {
-            if !items.order.isEmpty { Button(L("Show All")) { store.present(.list) } }
+    /// The chat is still being read, as when the panel was opened from a list of artifacts.
+    private var reading: Bool {
+        let transcript = store.transcript
+        return transcript.chat != store.selection || transcript.phase == .loading
+            || (transcript.hasEarlier && !transcript.earlierFailed)
+    }
+
+    @ViewBuilder private var missing: some View {
+        if reading {
+            ProgressView(L("Opening…")).controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            PanelMessage(text: L("This isn't in the messages shown here."), symbol: "questionmark.folder") {
+                if !items.order.isEmpty { Button(L("Show All")) { store.present(.list) } }
+            }
         }
     }
 

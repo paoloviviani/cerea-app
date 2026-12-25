@@ -95,7 +95,7 @@ private struct ArtifactRows: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(item.agent == nil ? L("Open in its chat") : L("Open in its session"))
+            .help(item.agent == nil ? L("Open it beside its chat") : L("Open in its session"))
             if model.working == item.id { ProgressView().controlSize(.small) }
             Menu {
                 actions(item)
@@ -111,7 +111,8 @@ private struct ArtifactRows: View {
     }
 
     @ViewBuilder private func actions(_ item: ArtifactItem) -> some View {
-        Button(item.agent == nil ? L("Open Chat") : L("Open Session")) { open(item) }
+        Button(item.agent == nil ? L("Open Beside Its Chat") : L("Open Session")) { open(item) }
+        if let chat = item.conversationId, item.agent == nil { Button(L("Open Chat")) { store.select(chat) } }
         if item.savable {
             Button(L("Open File")) { openFile(item) }
             Button(L("Save As…")) { save(item) }
@@ -126,6 +127,8 @@ private struct ArtifactRows: View {
             if !store.agents.hidden { store.openSession(AgentRef(computer: agent.computerId, agent: agent.sessionId)) }
         } else if let chat = item.conversationId {
             store.select(chat)
+            // After the chat: choosing another one empties the panel.
+            store.panel = item.kind == "file" ? .file(item.name, version: nil) : .artifact(item.identifier, version: nil)
         }
     }
 
