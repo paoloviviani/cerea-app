@@ -233,6 +233,21 @@ final class ArtifactEditTests: APITestCase {
         XCTAssertFalse(editor.dirty)
     }
 
+    func testAnEditOfADeletedChatIsNotKept() async {
+        let versions = Versions()
+        versions.failing = true
+        let (editor, _) = editor(versions)
+        let edits = UnsavedEdits()
+        editor.text = "typed"
+        _ = await edits.leave(editor).value
+        XCTAssertTrue(edits.hasUnsaved)
+        // The chat was deleted meanwhile.
+        routes { _ in Scripted.problem(404, "not_found") }
+        let all = await edits.saveAll()
+        XCTAssertTrue(all)
+        XCTAssertFalse(edits.hasUnsaved)
+    }
+
     func testAfterAnotherSignInTheEditIsSavedWithIt() async {
         let versions = Versions()
         let (editor, context) = editor(versions)
