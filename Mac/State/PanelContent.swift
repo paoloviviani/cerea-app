@@ -160,9 +160,27 @@ extension MacStore {
             : L("If you go on, they are lost.")
         alert.addButton(withTitle: L("Cancel"))
         alert.addButton(withTitle: goOn).hasDestructiveAction = true
-        guard alert.runModal() == .alertSecondButtonReturn else { return false }
+        guard await answer(alert) == .alertSecondButtonReturn else { return false }
         if !keeping { discardAllEdits() }
         return true
+    }
+
+    /// Asks without holding the main actor, so that replies and the editor's heartbeats go on: on
+    /// the window as a sheet, or in a dialog of its own where there is none. Also while the app
+    /// waits to quit.
+    @MainActor private func answer(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        let window = [NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 }
+            .first { $0.isVisible && $0.canBecomeMain && $0.attachedSheet == nil }
+        return await withCheckedContinuation { (waiting: CheckedContinuation<NSApplication.ModalResponse, Never>) in
+            if let window {
+                alert.beginSheetModal(for: window) { waiting.resume(returning: $0) }
+            } else {
+                // Run from the run loop, not from a task of the main actor's: it would stop the others.
+                RunLoop.main.perform(inModes: [.common]) {
+                    MainActor.assumeIsolated { waiting.resume(returning: alert.runModal()) }
+                }
+            }
+        }
     }
 
     /// The panel's item, when it is one of the chat's.
