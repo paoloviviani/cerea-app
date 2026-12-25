@@ -162,6 +162,16 @@ struct CodeTextView: NSViewRepresentable {
             view.setSelectedRange(NSRange(location: 0, length: 0))
             view.scrollToBeginningOfDocument(nil)
         }
+        if grew || new {
+            // Lines are read from their start: scrolled to 0, their first letters are under the numbers.
+            DispatchQueue.main.async {
+                let clip = scroll.contentView
+                var from = clip.bounds
+                from.origin.x = -scroll.frame.width
+                clip.scroll(to: clip.constrainBoundsRect(from).origin)
+                scroll.reflectScrolledClipView(clip)
+            }
+        }
     }
 
     private func go(_ view: NSTextView, _ holder: Holder) {

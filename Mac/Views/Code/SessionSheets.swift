@@ -246,6 +246,8 @@ private struct SessionConnectorsSheet: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
+                        // The switches line up at the right.
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .toggleStyle(.switch).controlSize(.small)
                     .disabled(model.saving || option.locked == true || option.unavailable != nil)
