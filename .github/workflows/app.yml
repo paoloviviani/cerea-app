@@ -163,20 +163,12 @@ jobs:
   e2e:
     if: ${{ inputs.only != 'compile' }}
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
           path: app
-      # GitHub's Macs can take minutes over the first icon they are asked for, and an alert waits for it
-      # on the main thread. Asked for now, in the background, it is there when the walks start.
-      - name: Start the icon service
-        run: |
-          sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
-          clang -fobjc-arc -framework AppKit app/scripts/warm-icons.m -o "$RUNNER_TEMP/warm-icons"
-          WARM_ICONS_SECONDS=1800 nohup "$RUNNER_TEMP/warm-icons" /System/Applications/TextEdit.app \
-            > "$RUNNER_TEMP/icons.log" 2>&1 &
       # The server is the Cerea that galopin is built from.
       - name: Cerea commit
         id: cerea
@@ -226,11 +218,6 @@ jobs:
           npm run build > "$RUNNER_TEMP/web.log" 2>&1 || { tail -40 "$RUNNER_TEMP/web.log"; exit 1; }
           npx playwright install chromium
           cp ../app/scripts/real-server/*.mjs .
-      - name: The icon service has answered
-        timeout-minutes: 15
-        run: |
-          while pgrep -x warm-icons > /dev/null; do sleep 5; done
-          cat "$RUNNER_TEMP/icons.log"
       - name: Walk through the app
         timeout-minutes: 20
         working-directory: server
@@ -239,7 +226,8 @@ jobs:
           mkdir -p "$out/pictures" "$out/logs"
           clang -fobjc-arc -framework Foundation -framework CoreGraphics ../app/scripts/retina-display.m -o "$RUNNER_TEMP/retina" \
             && { "$RUNNER_TEMP/retina" > "$out/logs/display.log" 2>&1 & display=$!; sleep 6; }
-          "$RUNNER_TEMP/warm-icons" "$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app" || true
+          sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
+          clang -fobjc-arc -framework AppKit ../app/scripts/warm-icons.m -o "$RUNNER_TEMP/warm-icons" && "$RUNNER_TEMP/warm-icons" "$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app" || true
           # A screen that dozes off gives empty pictures.
           caffeinate -d -i -u -t 1500 & awake=$!
           # The "browser" the app opens for sign-in.
@@ -302,7 +290,8 @@ jobs:
           mkdir -p "$out/pictures" "$out/logs"
           clang -fobjc-arc -framework Foundation -framework CoreGraphics ../app/scripts/retina-display.m -o "$RUNNER_TEMP/retina" \
             && { "$RUNNER_TEMP/retina" > "$out/logs/display-agents.log" 2>&1 & display=$!; sleep 6; }
-          "$RUNNER_TEMP/warm-icons" "$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app" || true
+          sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
+          clang -fobjc-arc -framework AppKit ../app/scripts/warm-icons.m -o "$RUNNER_TEMP/warm-icons" && "$RUNNER_TEMP/warm-icons" "$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app" || true
           caffeinate -d -i -u -t 700 & awake=$!
           printf '#!/bin/sh\ncd "%s" && CHROMIUM= CEREA_APP_NAME=Cerea exec "%s" drive.mjs "$1" allow >> "%s" 2>&1\n' \
             "$PWD" "$(which node)" "$out/logs/browser-agents.log" > "$RUNNER_TEMP/browser-agents.sh"

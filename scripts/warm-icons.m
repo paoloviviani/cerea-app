@@ -3,8 +3,7 @@
 #import <AppKit/AppKit.h>
 int main(int argc, const char **argv) {
     @autoreleasepool {
-        const char *seconds = getenv("WARM_ICONS_SECONDS");
-        alarm(seconds ? atoi(seconds) : 100);
+        alarm(100);
         NSDate *start = [NSDate date];
         for (int i = 1; i < argc; i++) {
             NSImage *icon = [[NSWorkspace sharedWorkspace] iconForFile:@(argv[i])];

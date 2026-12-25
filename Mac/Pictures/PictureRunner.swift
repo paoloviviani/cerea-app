@@ -425,12 +425,17 @@ enum PictureRunner {
         Shot(name: "34-signing-in") { $0.phase = .signingIn(server: "chat.example.org") },
     ]
 
-    /// Gives the app its icon from the bundle. It does not stop an alert from hanging on the CI Mac: making any
-    /// alert starts the system's icon service (`ISIconManager`), which can take minutes there or never answer.
+    /// Gives the app its icon from the bundle, and answers with it whenever AppKit asks the system for a
+    /// file's icon, which making an alert does. On the CI Macs the system's icon service can take
+    /// minutes or never answer, with the main thread waiting. These harness runs only: nothing in the
+    /// app asks for a file's icon.
     static func setAppIcon() {
-        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let icon = NSImage(contentsOf: url) {
-            NSApp.applicationIconImage = icon
-        }
+        guard let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+              let icon = NSImage(contentsOf: url) else { return print("no app icon in the bundle") }
+        NSApp.applicationIconImage = icon
+        guard let method = class_getInstanceMethod(NSWorkspace.self, NSSelectorFromString("iconForFile:")) else { return }
+        let own: @convention(block) (AnyObject, NSString) -> NSImage = { _, _ in icon }
+        method_setImplementation(method, imp_implementationWithBlock(own))
     }
 
     static func start() {
