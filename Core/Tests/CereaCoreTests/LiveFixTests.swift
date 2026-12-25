@@ -90,7 +90,7 @@ final class SendFixTests: LiveFixCase {
 
     /// The first message with a model of the user's own chosen, written while those are being read.
     private func sendBeforeTheOwnModelsAreRead() async {
-        chats.customModels = [["id": "c9", "name": "Mine", "baseModelId": "m1"]]
+        chats.customModels = [["id": "custom:c9", "name": "Mine", "baseModelId": "m1"]]
         let gate = await held("custom") { self.engine.submitServer(self.fake.issuer) }
         defer { gate.signal() }
         await until { $0.phase == .signedIn && !$0.composer.models.isEmpty }

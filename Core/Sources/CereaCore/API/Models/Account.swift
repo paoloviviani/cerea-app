@@ -17,6 +17,7 @@ public struct ChatModel: Decodable, Hashable, Sendable, Identifiable {
 }
 
 public struct CustomModel: Decodable, Hashable, Sendable, Identifiable {
+    /// `custom:…`, as it is wherever a model is chosen.
     public var id: String
     public var name: String
     public var description: String?
