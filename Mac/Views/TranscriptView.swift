@@ -16,6 +16,8 @@ struct TranscriptView: View {
     @State private var rail = RailTracker()
     /// Until then the view is on its way to a message of the rail.
     @State private var jumpingUntil = Date.distantPast
+    /// Where that way leads.
+    @State private var jumpTarget: String? = nil
     @Environment(\.textScale) private var scale
 
     private static let end = "end"
@@ -112,6 +114,8 @@ struct TranscriptView: View {
             .onChange(of: target, initial: true) { _, found in
                 guard let found else { return }
                 holds += 1
+                // A message of the rail can arrive long after it was asked for.
+                if railed { jumpTarget = found; jumpingUntil = Date().addingTimeInterval(0.8) }
                 // After the list, which starts at its end, has settled; and once more when rows above are measured.
                 for delay in [0.1, 0.5] {
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { proxy.scrollTo(found, anchor: .top) }
@@ -169,6 +173,7 @@ struct TranscriptView: View {
             rail.jumped = nil
             return
         }
+        jumpTarget = id
         jumpingUntil = Date().addingTimeInterval(0.8)
         store.scrollTarget = id
     }
@@ -204,7 +209,17 @@ struct TranscriptView: View {
     /// Older messages were put above `first`: what was on screen stays there. A view that follows
     /// the end stays at the end.
     private func keep(_ first: String, _ proxy: ScrollViewProxy) {
-        guard Date() >= jumpingUntil, let view = scroller.view, !view.following, let offset = view.offset else { return }
+        // On the way to a message: what arrived above it moved it, so go there again.
+        if let wanted = target ?? (Date() < jumpingUntil ? jumpTarget : nil) {
+            if scroller.view?.userMoves != true {
+                proxy.scrollTo(wanted, anchor: .top)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    if scroller.view?.userMoves != true { proxy.scrollTo(wanted, anchor: .top) }
+                }
+            }
+            return
+        }
+        guard let view = scroller.view, !view.following, let offset = view.offset else { return }
         let stood = Double(Self.top + Self.earlierHeight)
         let place = {
             proxy.scrollTo(first, anchor: .top)

@@ -100,8 +100,9 @@ struct MessageRailView: View {
     /// The mark whose preview is shown, for pictures.
     var shownAtStart: Int? = nil
 
-    @State private var hovered: Int? = nil
-    @State private var keyed: Int? = nil
+    /// By message, so that they stay on theirs when earlier marks arrive.
+    @State private var hovered: String? = nil
+    @State private var keyed: String? = nil
     @FocusState private var focused: Bool
 
     private static let width: CGFloat = 20
@@ -111,8 +112,8 @@ struct MessageRailView: View {
         return ticks.firstIndex { $0.id == wanted } ?? ticks.count - 1
     }
     private var previewed: Int? {
-        let found = hovered ?? (focused ? keyed : nil) ?? shownAtStart
-        return found.flatMap { ticks.indices.contains($0) ? $0 : nil }
+        if let id = hovered ?? (focused ? keyed : nil) { return ticks.firstIndex { $0.id == id } }
+        return shownAtStart.flatMap { ticks.indices.contains($0) ? $0 : nil }
     }
 
     var body: some View {
@@ -126,8 +127,8 @@ struct MessageRailView: View {
         .frame(width: Self.width)
         .onChange(of: ticks.map(\.id), initial: true) { _, ids in
             tracker.ids = ids
-            hovered = nil
-            keyed = nil
+            if let id = hovered, !ids.contains(id) { hovered = nil }
+            if let id = keyed, !ids.contains(id) { keyed = nil }
         }
     }
 
@@ -148,7 +149,7 @@ struct MessageRailView: View {
             .onKeyPress(.return) { choose() }
             .onKeyPress(.space) { choose() }
             .onKeyPress(.escape) { close() }
-            .onChange(of: focused) { _, on in keyed = on ? current : nil }
+            .onChange(of: focused) { _, on in keyed = on && ticks.indices.contains(current) ? ticks[current].id : nil }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L("Your messages"))
             .frame(width: Self.width, height: size.height)
@@ -158,54 +159,32 @@ struct MessageRailView: View {
     @ViewBuilder private func marks(height: CGFloat, scrolls: Bool) -> some View {
         if scrolls {
             ScrollViewReader { proxy in
-                ScrollView(showsIndicators: false) { column(height) }
-                    .onChange(of: keyed ?? current, initial: true) { _, at in
-                        if ticks.indices.contains(at) { proxy.scrollTo(ticks[at].id) }
-                    }
+                ScrollView(showsIndicators: false) {
+                    // Only the marks in sight are made: there can be more than a thousand.
+                    LazyVStack(spacing: 0) { column(height) }
+                }
+                .onChange(of: keyed ?? (ticks.indices.contains(current) ? ticks[current].id : nil), initial: true) { _, at in
+                    if let at { proxy.scrollTo(at) }
+                }
             }
         } else {
-            column(height)
+            VStack(spacing: 0) { column(height) }
         }
     }
 
     private func column(_ height: CGFloat) -> some View {
         let now = current
-        return VStack(spacing: 0) {
-            ForEach(Array(ticks.enumerated()), id: \.element.id) { index, tick in
-                mark(index, tick, current: index == now, height: height)
-            }
+        let shown = previewed
+        return ForEach(Array(ticks.enumerated()), id: \.element.id) { index, tick in
+            // A mark is drawn again only when something of its own changed.
+            RailMark(id: tick.id, question: tick.question, current: index == now,
+                     away: shown.map { min(abs(index - $0), 3) } ?? 3, height: height, width: Self.width,
+                     jump: jump, hover: { inside in
+                         if inside { hovered = tick.id } else if hovered == tick.id { hovered = nil }
+                     })
+                .equatable()
+                .id(tick.id)
         }
-    }
-
-    private func mark(_ index: Int, _ tick: RailTick, current: Bool, height: CGFloat) -> some View {
-        let label = MessageRail.label(tick.question)
-        return Button { jump(tick.id) } label: {
-            Capsule().fill(colour(index, current: current))
-                .frame(width: length(index, current: current), height: 2)
-                .frame(width: Self.width, height: height, alignment: .trailing)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .focusable(false)
-        .onHover { inside in
-            if inside { hovered = index } else if hovered == index { hovered = nil }
-        }
-        .accessibilityLabel(L("Go to: \(label)"))
-        .accessibilityAddTraits(current ? .isSelected : [])
-        .id(tick.id)
-    }
-
-    private func length(_ index: Int, current: Bool) -> CGFloat {
-        let away = previewed.map { abs(index - $0) } ?? 3
-        if away == 0 { return 18 }
-        if away == 1 { return 14 }
-        if away == 2 { return 11 }
-        return current ? 13 : 8
-    }
-
-    private func colour(_ index: Int, current: Bool) -> Color {
-        if previewed == index { return .ink }
-        return current ? .brandSolid : .inkFaint
     }
 
     @ViewBuilder private func preview(height: CGFloat, top: CGFloat, size: CGSize, scrolls: Bool) -> some View {
@@ -220,15 +199,18 @@ struct MessageRailView: View {
         }
     }
 
+    /// The mark the keyboard is on.
+    private var keyedIndex: Int { keyed.flatMap { id in ticks.firstIndex { $0.id == id } } ?? current }
+
     private func move(_ step: Int) -> KeyPress.Result {
-        let at = (keyed ?? current) + step
-        keyed = max(0, min(at, ticks.count - 1))
+        let at = max(0, min(keyedIndex + step, ticks.count - 1))
+        if ticks.indices.contains(at) { keyed = ticks[at].id }
         hovered = nil
         return .handled
     }
 
     private func choose() -> KeyPress.Result {
-        let at = keyed ?? current
+        let at = keyedIndex
         guard ticks.indices.contains(at) else { return .ignored }
         jump(ticks[at].id)
         return .handled
@@ -239,6 +221,52 @@ struct MessageRailView: View {
         keyed = nil
         hovered = nil
         return .handled
+    }
+}
+
+private struct RailMark: View, Equatable {
+    let id: String
+    let question: String
+    let current: Bool
+    /// How many marks from the previewed one, 3 or more counting as 3.
+    let away: Int
+    let height: CGFloat
+    let width: CGFloat
+    let jump: (String) -> Void
+    let hover: (Bool) -> Void
+
+    nonisolated static func == (a: RailMark, b: RailMark) -> Bool {
+        a.id == b.id && a.question == b.question && a.current == b.current && a.away == b.away
+            && a.height == b.height && a.width == b.width
+    }
+
+    private var length: CGFloat {
+        switch away {
+        case 0: 18
+        case 1: 14
+        case 2: 11
+        default: current ? 13 : 8
+        }
+    }
+
+    private var colour: Color {
+        if away == 0 { return .ink }
+        return current ? .brandSolid : .inkFaint
+    }
+
+    var body: some View {
+        let label = MessageRail.label(question)
+        Button { jump(id) } label: {
+            Capsule().fill(colour)
+                .frame(width: length, height: 2)
+                .frame(width: width, height: height, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .onHover(perform: hover)
+        .accessibilityLabel(L("Go to: \(label)"))
+        .accessibilityAddTraits(current ? .isSelected : [])
     }
 }
 
