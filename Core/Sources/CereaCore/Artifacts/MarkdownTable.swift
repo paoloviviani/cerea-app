@@ -12,6 +12,8 @@ public struct MarkdownTable: Equatable, Sendable {
     private var indent: String
 
     public var columns: Int { cells.first?.count ?? 0 }
+    /// The table as it is written.
+    public var source: String { lines.joined(separator: "\n") }
 
     /// The table the cursor stands in.
     public static func at(_ location: Int, in text: String) -> MarkdownTable? {

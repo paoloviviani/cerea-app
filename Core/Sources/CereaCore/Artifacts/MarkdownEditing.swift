@@ -235,7 +235,8 @@ public enum MarkdownEditing {
         guard rest.first == "/", rest.count <= 24, rest.dropFirst().allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
         // Not inside a block of code.
         var fenced = false
-        for earlier in string.substring(to: line.location).split(separator: "\n") where earlier.drop(while: { $0 == " " }).hasPrefix("```") {
+        for earlier in string.substring(to: line.location).unicodeScalars.split(separator: "\n")
+        where earlier.drop(while: { $0 == " " }).starts(with: "```".unicodeScalars) {
             fenced.toggle()
         }
         if fenced { return nil }

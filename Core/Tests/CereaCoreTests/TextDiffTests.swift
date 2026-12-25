@@ -11,6 +11,11 @@ final class TextDiffTests: XCTestCase {
         XCTAssertEqual(diff.removed, 1)
     }
 
+    func testWindowsLineEndsAreLines() {
+        let diff = TextDiff.lines("a\r\nb\r\nc\r\n", "a\r\nB\r\nc\r\n")
+        XCTAssertEqual(diff.pieces, [P(.same, "a"), P(.removed, "b"), P(.added, "B"), P(.same, "c")])
+    }
+
     func testADocumentIsComparedByWordInTheChangedLines() {
         let old = "# Plan\n\nWe ship on Friday, early.\nBye\n", new = "# Plan\n\nWe ship on Monday, early.\nBye\n"
         let diff = TextDiff.words(old, new)

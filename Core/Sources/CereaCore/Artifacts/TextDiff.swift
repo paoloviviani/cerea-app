@@ -63,7 +63,9 @@ public struct TextDiff: Equatable, Sendable {
 
     private static func split(_ text: String) -> [String] {
         // A trailing newline is presentation, not content.
-        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        // By scalar: "\r\n" is one character, and its "\r" is presentation too.
+        var lines = text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { String(Substring($0.last == "\r" ? $0.dropLast() : $0)) }
         if lines.count > 1 && lines.last == "" { lines.removeLast() }
         return lines
     }

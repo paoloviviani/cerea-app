@@ -56,6 +56,7 @@ struct FilePanel: View {
         .confirmationDialog(L("Discard your edits?"), isPresented: $store.discardAsked) {
             Button(L("Discard"), role: .destructive) { store.discardEdits() }
             Button(L("Copy My Text")) {
+                store.editor?.takePending()
                 guard let text = store.editor?.text else { return }
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
