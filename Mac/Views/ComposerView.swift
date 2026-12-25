@@ -64,7 +64,9 @@ struct ComposerView: View {
         .overlay(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous).strokeBorder(Color.line))
         .shadow(color: .black.opacity(0.07), radius: 10, y: 3)
         // Another chat is shown in this box: what was said is written down for the one it was said in.
-        .onChange(of: key) { _, _ in
+        .onChange(of: key) { old, new in
+            // The same chat, only with the id the server gave it.
+            if let old, let new, store.renamedChats[new] == old { return }
             if dictation.phase == .recording { dictation.done() }
             else if dictation.phase == .asking { dictation.cancel() }
         }
@@ -146,9 +148,11 @@ struct ComposerView: View {
         let key = key
         dictation.start { file, type in
             guard let words = await transcribe(file, type, key), !words.isEmpty, !Task.isCancelled else { return }
-            // Into the text it was spoken for, at the caret when that is still on screen.
-            let caret = store.selection == key ? store.composerCaret : Int.max
-            store.drafts[key] = DictationText.insert(words, into: store.drafts[key], at: caret).text
+            // Into the text it was spoken for, at the caret when that is still on screen. A new chat
+            // may have got its id meanwhile.
+            let chat = key.flatMap { was in store.renamedChats.first { $0.value == was }?.key } ?? key
+            let caret = store.selection == chat ? store.composerCaret : Int.max
+            store.drafts[chat] = DictationText.insert(words, into: store.drafts[chat], at: caret).text
         }
     }
 

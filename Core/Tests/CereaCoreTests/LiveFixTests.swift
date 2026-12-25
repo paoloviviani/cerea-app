@@ -308,6 +308,27 @@ final class SendFixTests: LiveFixCase {
         XCTAssertEqual(engine.account?.draftEffort, "high")
     }
 
+    func testWordsSpokenWhileANewChatIsMadeAreMarkedAsDictated() async throws {
+        await signIn()
+        fake.set { [chats] server in
+            server.routes = { request in
+                request.path.hasSuffix("/transcriptions") ? .json(#"{"text":"spoken"}"#) : chats.handle(request)
+            }
+        }
+        engine.open(nil)
+        let gate = await held("create") { self.engine.send("first") }
+        let was = engine.state.openID!
+        gate.signal()
+        await replied()
+        let file = URL(fileURLWithPath: dir + "/spoken.m4a")
+        try Data("sound".utf8).write(to: file)
+        let words = await engine.transcribe(file, type: "audio/mp4", chat: was)
+        XCTAssertEqual(words, "spoken")
+        engine.send("spoken")
+        await eventually { self.chats.posts.count == 2 }
+        XCTAssertEqual(body(chats.posts[1])["dictated"] as? Bool, true)
+    }
+
     func testANameGivenBeforeTheChatExistsIsKept() async throws {
         var made: [[String]] = []
         configure = { $0.chatMade = { made.append([$0, $1]) } }

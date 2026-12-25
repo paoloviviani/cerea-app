@@ -64,6 +64,8 @@ final class Account {
     var draftKnowledge: [LiveChoices.Base] = []
     /// The chat ("" for a new one) whose text holds spoken words.
     var dictatedIn: String?
+    /// The id each new chat had here before the server gave it one, to that one.
+    var madeAs: [String: String] = [:]
     var draftAttachments: [PendingFile] = []
 
     let thumbnails: ByteCache

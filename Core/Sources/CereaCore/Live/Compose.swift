@@ -244,7 +244,8 @@ extension Account {
         var message = OutgoingMessage(conversationID: chat.id, text: text, parentID: chat.path.last?.id,
                                       uploadIDs: held.compactMap(\.uploadID))
         if !bare {
-            message.dictated = dictatedIn != nil && dictatedIn == (chat.isNew ? "" : chat.id)
+            // Spoken before the chat was started ("") or in this one.
+            message.dictated = dictatedIn == chat.id || chat.isNew && dictatedIn == ""
             dictatedIn = nil
         }
         let files = held.map {
@@ -535,6 +536,8 @@ extension Account {
             chat.conversation = conversation
             chats[old] = nil
             chats[chat.id] = chat
+            madeAs[old] = chat.id
+            if dictatedIn == old { dictatedIn = chat.id }
             let shown = openID == old
             if shown { openID = chat.id }
             engine.env.chatMade(old, chat.id)
