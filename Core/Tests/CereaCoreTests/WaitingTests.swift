@@ -542,6 +542,12 @@ final class WaitingTests: EngineTestCase {
         await pacing.waitForSleeper { $0 <= 40 }
         // It fails for as long as nobody has looked: the app asks again by itself.
         queue.set { $0.failDelete = 10_000 }
+        // The server lists it no longer, and it stays on screen.
+        let listed = queue.listed
+        engine.setActive(false)
+        engine.setActive(true)
+        await advance(until: { queue.listed > listed + 1 })
+        XCTAssertEqual(state.composer.waiting.map(\.text), ["keep me"])
         await advance(until: { state.notice?.problem == .offline && state.composer.waiting.first?.busy == false })
         XCTAssertEqual(taken, [])
         queue.set { $0.failDelete = 0 }

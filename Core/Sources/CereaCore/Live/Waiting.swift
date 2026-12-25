@@ -88,7 +88,11 @@ extension Account {
 
     /// The rows that are not yet in the thread. Held ones are not listed: they come back to the box.
     private func unsent(_ chat: Chat, held: Bool = false) -> [WaitingMessage] {
-        var rows = chat.waiting.filter { held || $0.state?.known != .held }
+        unsent(chat, among: chat.waiting.filter { held || $0.state?.known != .held })
+    }
+
+    private func unsent(_ chat: Chat, among waiting: [WaitingMessage]) -> [WaitingMessage] {
+        var rows = waiting
         guard !rows.isEmpty else { return [] }
         for message in chat.path {
             guard !rows.isEmpty else { break }
@@ -111,7 +115,13 @@ extension Account {
     func waitingLines(_ chat: Chat) -> [LiveWaiting] {
         // The reply asks for an approval or an answer: nothing is read before that.
         let paused = approvals.contains { $0.conversationId == chat.id }
-        var lines = unsent(chat).map { row in
+        // One whose taking back was cut off is no longer listed by the server, but its words are not
+        // back either: it stays on screen until they are.
+        let there = Set(chat.waiting.map(\.id))
+        let lost = chat.withdrawing.values.filter { $0.lost && !there.contains($0.row.id) }.map(\.row)
+        let rows = (chat.waiting.filter { $0.state?.known != .held } + lost)
+        let ordered = lost.isEmpty ? rows : rows.sorted { chat.place($0.id) < chat.place($1.id) }
+        var lines = unsent(chat, among: ordered).map { row in
             LiveWaiting(id: row.id, text: row.text ?? "", files: row.uploads.count + row.files.count,
                         busy: row.state?.known == .sending || chat.withdrawing[row.id]?.asking == true || isLeft(row.id))
         }
