@@ -72,7 +72,7 @@ extension CereaClient {
     /// Takes one back and answers what it held, once. `conflict`: it is being sent; `not_found`: there
     /// is none (also: taken back already).
     func withdrawWaitingMessage(_ message: String, conversation id: String) async throws -> WaitingMessage {
-        try await decode(Call(method: "DELETE", path: ["conversations", id, "waiting-messages", message]))
+        try await decode(Call(method: "DELETE", path: ["conversations", id, "waiting-messages", message], alone: true))
     }
 
     /// An upload's bytes, read back from a message that was taken back.

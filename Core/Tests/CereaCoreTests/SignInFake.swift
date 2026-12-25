@@ -41,6 +41,8 @@ final class FakeCerea: @unchecked Sendable {
         var headers: [String: String]
         var body: String
         var data = Data()
+        /// Which connection it came on, counted from the first.
+        var connection = 0
     }
 
     /// An API route of the tests, below `/chat/api/v3`, reached with a good token.
@@ -130,11 +132,16 @@ final class FakeCerea: @unchecked Sendable {
         let socket = fd
         let closed = closed
         Thread {
+            var accepted = 0
             while !self.locked({ self.stopping }) {
                 guard LoopbackSocket.readable(socket) else { continue }
                 let client = accept(socket, nil, nil)
                 if client >= 0, !LoopbackSocket.withoutSIGPIPE(client) { close(client); continue }
-                if client >= 0 { Thread { while self.serve(client) {}; close(client) }.start() }
+                if client >= 0 {
+                    accepted += 1
+                    let connection = accepted
+                    Thread { while self.serve(client, connection) {}; close(client) }.start()
+                }
             }
             close(socket)
             closed.signal()
@@ -342,7 +349,7 @@ final class FakeCerea: @unchecked Sendable {
         return keep
     }
 
-    private func serve(_ client: Int32) -> Bool {
+    private func serve(_ client: Int32, _ connection: Int) -> Bool {
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
         var request: Request?
@@ -362,7 +369,7 @@ final class FakeCerea: @unchecked Sendable {
             let body = data[end.upperBound...]
             if body.count < Int(headers["content-length"] ?? "") ?? 0 { continue }
             request = Request(method: String(first[0]), path: String(first[1]), headers: headers,
-                              body: String(decoding: body, as: UTF8.self), data: Data(body))
+                              body: String(decoding: body, as: UTF8.self), data: Data(body), connection: connection)
         }
         let r = request!
         if let reply = route(r) { return respond(client, r, reply) }

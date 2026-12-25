@@ -400,6 +400,20 @@ final class WaitingTests: EngineTestCase {
         XCTAssertEqual(taken, [])
     }
 
+    /// The server gives back what waited only once, so the request for it must not be one that the
+    /// system makes again by itself: it has a connection of its own.
+    func testTakingBackUsesAConnectionOfItsOwn() async throws {
+        fake.set { $0.keepAlive = true }
+        _ = await replying()
+        engine.send("keep")
+        await until { $0.composer.waiting.first?.busy == false }
+        engine.editWaiting(queue.ids[0])
+        await until { $0.composer.waiting.isEmpty }
+        let log = fake.requests
+        let delete = try XCTUnwrap(log.firstIndex { $0.method == "DELETE" })
+        XCTAssertFalse(log[..<delete].contains { $0.connection == log[delete].connection })
+    }
+
     /// The reply's own send has no answer yet: the message is queued once it has.
     func testAMessageBehindASendThatIsNotTakenYet() async throws {
         await signIn()
