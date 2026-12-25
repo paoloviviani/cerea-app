@@ -83,6 +83,9 @@ chat.computer = computer                        // who is signed in, and the fee
   user says that the browser is signed in as the account used in the app. A new machine id is not
   used: the right account would get a second computer, without its connector switches.
 - "Always use Cerea" commands are removed once a switch off is proven, and when a pairing is let go.
+  One left behind (the app quit in between) is removed at the next look.
+- A pairing that can't be put back after an unfinished switch is not run, and no folder is added,
+  until putting it back works (tried at the next look and by Start).
 - Terminals off also refuses slash commands that run shell (`--no-command-shell`).
 - Coding agents are not switched on while an engine is being installed.
 - Before a switch the pairing is copied to `before-switch/`. A failure, a cancel, a quit or a crash

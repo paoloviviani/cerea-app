@@ -45,7 +45,11 @@ extension ComputerEngine {
         guard let record = connected else { return }
         let fallback = coding.engines.first { $0.installed }?.id ?? "opencode"
         coding.options = AgentPolicy.options(directory: record.directory, fallbackEngine: fallback)
-        if !codingAgents { coding.confirmation = .unknown }
+        if !codingAgents {
+            coding.confirmation = .unknown
+            // Left when the app quit between a confirmed switch off and their removal.
+            if record.proving == nil, record.switching == nil { removeToolDefaultsLater(of: record) }
+        }
     }
 
     // MARK: Switching

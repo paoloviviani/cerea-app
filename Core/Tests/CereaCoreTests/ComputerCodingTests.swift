@@ -460,6 +460,20 @@ extension ComputerEngineTests {
         XCTAssertTrue(exists(e.state.coding.shimDirectory + "/claude"))
     }
 
+    func testCommandsLeftAfterASwitchOffAreRemovedAtTheNextLook() async throws {
+        let e = try await unprovenOff()
+        let shim = e.state.coding.shimDirectory + "/claude"
+        e.shutdown()
+        // As a quit leaves it: confirmed, the command not yet removed.
+        var choices = ComputerChoices.read(support)
+        choices.accounts["s\nu1"]?.proving = nil
+        try choices.write(support)
+        PairingBackup.discard(own)
+        XCTAssertTrue(exists(shim))
+        let again = engine(codingEnvironment())
+        await until("removed") { again.state.phase == online && !exists(shim) }
+    }
+
     func testAFailedTurnOffKeepsTheCommands() async throws {
         try codingWorld()
         let e = try await switchedOn()
