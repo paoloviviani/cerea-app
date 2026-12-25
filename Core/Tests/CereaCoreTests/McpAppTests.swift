@@ -210,6 +210,27 @@ final class McpAppSessionTests: APITestCase {
         XCTAssertNil(session.document)
     }
 
+    func testAPageWithInputOrACallIsInUse() async {
+        serve([Self.asks, Self.done])
+        let session = await session()
+        await start(session)
+        XCTAssertFalse(session.inUse)
+        await session.receive(#"{"host":"input"}"#, mainFrame: false)
+        XCTAssertTrue(session.inUse)
+        session.reload()
+        XCTAssertFalse(session.inUse, "what was done in it is gone")
+        await start(session)
+        let call = Task { await page(session, callTool(2)) }
+        await wait("asked") { !session.asks.isEmpty }
+        XCTAssertTrue(session.calling)
+        XCTAssertTrue(session.inUse)
+        session.answer(session.asks[0].id, .deny)
+        await call.value
+        XCTAssertFalse(session.calling)
+        session.close()
+        XCTAssertFalse(session.inUse)
+    }
+
     func testASecondBeginningOrDocumentClosesThePage() async {
         serve([])
         let session = await session()

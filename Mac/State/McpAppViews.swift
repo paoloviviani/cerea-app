@@ -10,7 +10,7 @@ struct McpAppSuggestion: Equatable {
 }
 
 /// One tool's page that runs: its session and its web view. Kept while it is near what is seen of
-/// its chat, while it asks something, and among the few seen last.
+/// its chat, while it asks something or a call runs, among the few seen last, and longer once the user used it.
 @MainActor @Observable
 final class McpAppView {
     let session: McpAppSession
@@ -104,9 +104,12 @@ final class McpAppViews {
     }
 
     private func release() {
-        var holding = Set(views.filter { !$0.value.session.asks.isEmpty || $0.value.session.link != nil }.keys)
+        var holding = Set(views.filter {
+            !$0.value.session.asks.isEmpty || $0.value.session.link != nil || $0.value.session.calling
+        }.keys)
         if let fullScreen { holding.insert(fullScreen) }
-        for id in keeper.release(holding: holding) { views.removeValue(forKey: id)?.close() }
+        let used = Set(views.filter { $0.value.session.inUse }.keys)
+        for id in keeper.release(holding: holding, used: used) { views.removeValue(forKey: id)?.close() }
     }
 
     func height(_ id: String) -> CGFloat { heights[id] ?? CGFloat(McpAppSession.initialHeight) }

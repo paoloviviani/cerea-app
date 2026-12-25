@@ -116,6 +116,8 @@ public final class McpAppSession {
     @ObservationIgnored private var initializations = 0
     @ObservationIgnored private var ready = false
     @ObservationIgnored private var lastInput = Date.distantPast
+    /// Calls of the page that are not answered yet.
+    @ObservationIgnored private var calls = 0
     @ObservationIgnored private var blockedUntil = Date.distantPast
     @ObservationIgnored private var coolUntil = Date.distantPast
     /// The input that a link was last asked about after: one click, one question.
@@ -159,6 +161,11 @@ public final class McpAppSession {
 
     /// The page's app declares frames from other sites, which are not shown.
     public var framesLeftOut: Bool { app.app.network?.frames.isEmpty == false }
+
+    /// A call of the page is under way.
+    public var calling: Bool { calls > 0 }
+    /// Closing it would lose what the user did in it, or a call under way.
+    public var inUse: Bool { phase == .ready && (calling || lastInput > .distantPast) }
 
     public var hasProblem: Bool { diagnostics.contains { $0.kind != "log warning" } }
     public var diagnosticsText: String { diagnostics.map(\.text).joined(separator: "\n") }
@@ -382,6 +389,8 @@ public final class McpAppSession {
 
     private func call(_ id: JSONValue, _ name: String, _ arguments: [String: JSONValue]) async {
         let round = self.round
+        calls += 1
+        defer { calls -= 1 }
         let now = pacing.now()
         callTimes.removeAll { now.timeIntervalSince($0) > Self.callWindow }
         let result: JSONValue
@@ -592,6 +601,8 @@ public final class McpAppSession {
         reported = false
         reportDue = false
         callTimes = []
+        lastInput = .distantPast
+        linkInput = .distantPast
         generation += 1
     }
 }

@@ -18,7 +18,7 @@ final class McpAppLimitsTests: XCTestCase {
         let script = McpAppDocument.relayScript
         XCTAssertTrue(script.contains("var burst=300, rate=100, most=1048576,"), script)
         XCTAssertTrue(script.contains("if(tokens<1) return flood();"))
-        XCTAssertTrue(script.contains("if(text.length>most) return flood();"))
+        XCTAssertTrue(script.contains("new TextEncoder().encode(text).length>most)) return flood();"))
     }
 
     func testEveryCharacterOfAnArgumentIsSeen() {
@@ -52,6 +52,18 @@ final class McpAppLimitsTests: XCTestCase {
         keeper.seen("1", near: false)
         keeper.started("8")
         XCTAssertEqual(keeper.release(holding: []), ["5"])
+    }
+
+    func testAUsedPageStaysUntilTheHardLimit() {
+        var keeper = McpAppKeeper()
+        for n in 1...6 { keeper.started("\(n)") }
+        XCTAssertEqual(keeper.release(holding: [], used: ["1", "2"]), ["3", "4"])
+        XCTAssertEqual(keeper.running, ["1", "2", "5", "6"])
+        for n in 7...16 { keeper.started("\(n)") }
+        let used = Set(keeper.running)
+        // Fourteen run, all used; 1 has a call under way.
+        XCTAssertEqual(keeper.release(holding: ["1"], used: used), ["2", "5"])
+        XCTAssertEqual(keeper.running.count, McpAppKeeper.hardLimit)
     }
 
     func testTheWheelMovesTheChatUnlessThePageCanUseIt() {

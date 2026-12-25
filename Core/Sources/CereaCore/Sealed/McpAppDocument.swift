@@ -104,7 +104,8 @@ public enum McpAppDocument {
         if(!out) return;
         var text;
         try{text=JSON.stringify(out);}catch(x){return;}
-        if(text.length>most) return flood();
+        // In UTF-8 bytes, as the app counts them: never fewer than the string's length, at most three times it.
+        if(text.length>most||(text.length*3>most&&new TextEncoder().encode(text).length>most)) return flood();
         send(text);
       });
     })();
