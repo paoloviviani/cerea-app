@@ -238,6 +238,7 @@ final class MacStore {
                 // A new chat that got its id is the same chat.
                 if oldValue == nil || renamedChats[selection ?? ""] != oldValue { find.close() }
                 editing = nil
+                instructionsShown = false
                 panel = nil
                 autoOpen = AutoOpen()
                 hint = nil
@@ -273,6 +274,8 @@ final class MacStore {
     var scrollTarget: String? = nil
     /// ⌘F in the chat.
     let find = TranscriptFind()
+    /// The chat's instructions are being read.
+    var instructionsShown = false
     /// The user message being edited in place, and its new words. Here, not in the row, which may
     /// be thrown away while scrolled out of sight.
     var editing: String? = nil

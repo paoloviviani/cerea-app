@@ -16,6 +16,7 @@ struct ChatDetail: View {
     var body: some View {
         VStack(spacing: 0) {
             if store.connection != .online { ConnectionBanner(store: store) }
+            if !isNew { ChatProjectBar(store: store) }
             if isNew {
                 NewChatView(store: store)
             } else {
@@ -50,27 +51,8 @@ struct ChatDetail: View {
         .navigationTitle(title)
         .modifier(ChatSheets(store: store))
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { ChatExportMenu(store: store) }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    store.shownBackground = store.selection
-                } label: {
-                    Label(L("Background work"), systemImage: "person.2")
-                }
-                .disabled(store.selection == nil)
-                .help(L("Helpers and background work of this chat"))
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    if let row = store.selectedRow { ChatMenu(store: store, chat: row) }
-                } label: {
-                    Label(L("Chat actions"), systemImage: "ellipsis")
-                }
-                .menuIndicator(.hidden)
-                .tint(.ink)
-                .disabled(store.selectedRow == nil)
-                .help(L("Chat actions"))
-            }
+            ToolbarItem(placement: .primaryAction) { InThisChatButton(store: store) }
+            ToolbarItem(placement: .primaryAction) { ChatActionsMenu(store: store) }
         }
     }
 }

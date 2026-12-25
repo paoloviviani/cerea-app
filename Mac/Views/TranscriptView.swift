@@ -140,6 +140,7 @@ struct TranscriptView: View {
 
     @ViewBuilder private var rows: some View {
         if state.hasEarlier { earlier }
+        else if place == nil, state.instructions != nil { InstructionsPill(store: store) }
         ForEach(state.messages) { message in
             MessageView(message: message, isLast: message.id == state.messages.last?.id, store: store)
                 .id(message.id)

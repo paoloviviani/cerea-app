@@ -97,6 +97,9 @@ public struct LiveTranscript: Equatable, Sendable {
     public var phase: LiveTranscriptPhase = .ready
     public var messages: [LiveMessage] = []
     public var hasEarlier = false
+    /// The instructions the chat was started with, and its project's name as the chat says it.
+    public var instructions: String? = nil
+    public var projectName: String? = nil
     public var loadingEarlier = false
     public var earlierFailed = false
     /// The chat these are of; nil for a new one.

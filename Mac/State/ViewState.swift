@@ -88,6 +88,8 @@ struct TranscriptState: Equatable {
     var hasEarlier = false
     var loadingEarlier = false
     var earlierFailed = false
+    var instructions: String? = nil
+    var projectName: String? = nil
     /// The chat these are of; nil for a new one.
     var chat: String? = nil
     /// Artifacts and files of the branch shown.

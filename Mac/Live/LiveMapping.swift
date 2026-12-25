@@ -90,6 +90,8 @@ struct LiveMapping {
         out.hasEarlier = transcript.hasEarlier
         out.loadingEarlier = transcript.loadingEarlier
         out.earlierFailed = transcript.earlierFailed
+        out.instructions = transcript.instructions
+        out.projectName = transcript.projectName
         out.chat = transcript.chatID
         out.items = transcript.items
         out.messages = transcript.messages.map { message($0) }

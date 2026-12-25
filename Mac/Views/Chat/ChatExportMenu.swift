@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// "Save Chat": the chat as a Markdown or JSON file, with or without the tool calls.
 struct ChatExportMenu: View {
     let store: MacStore
-    @State private var withTools = true
+    @AppStorage("exportWithTools", store: AppDefaults.current) private var withTools = true
     @State private var working = false
 
     var body: some View {

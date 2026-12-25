@@ -72,6 +72,8 @@ extension Account {
         out.hasEarlier = chat.cursor != nil && !(chat.leaf.map { chat.tree.path(to: $0).complete } ?? true)
         out.items.whole = !out.hasEarlier
         out.items.elsewhere = ChatItems.identifiers(in: chat.tree.all, outside: Set(path.map(\.id)))
+        out.instructions = chat.conversation?.systemPrompt.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
+        out.projectName = chat.conversation?.projectName
         out.loadingEarlier = chat.loadingEarlier
         out.earlierFailed = chat.earlierFailed
         fetchThumbnails(out.messages)
