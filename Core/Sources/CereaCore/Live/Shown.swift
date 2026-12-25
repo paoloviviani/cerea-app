@@ -12,11 +12,12 @@ extension Account {
     private func sidebar() -> LiveSidebar {
         var waiting = Set(approvals.map(\.conversationId))
         var live: Set<String> = []
-        for approval in feed.approvals { waiting.insert(approval.conversationId) }
-        for reply in feed.replies {
-            if reply.state.known == .awaiting_input { waiting.insert(reply.conversationId) }
-            else { live.insert(reply.conversationId) }
+        for approval in feed.approvals where answered[approval.id] == nil && !closedAsks.contains(approval.id) {
+            waiting.insert(approval.conversationId)
         }
+        // A reply can be `awaiting_input` for days after its question expired: only an open ask,
+        // which the "Needs You" list shows too, counts as waiting.
+        for reply in feed.replies where reply.state.known != .awaiting_input { live.insert(reply.conversationId) }
         // The chat on screen knows sooner than the feed.
         if let chat = openChat, streaming { live.insert(chat.id) }
         func row(_ summary: ConversationSummary) -> LiveChatRow {

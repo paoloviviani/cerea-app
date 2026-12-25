@@ -632,6 +632,7 @@ enum PictureRunner {
             for (label, size) in [("", large), ("-min", small)] {
                 for shot in shots where label.isEmpty || shot.both {
                     driver.reset()
+                    store.waitingShown = false
                     store.sampleRidge = 1.1
                     store.folds = Folds()
                     store.code.sheet = nil

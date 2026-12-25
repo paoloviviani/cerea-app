@@ -680,9 +680,11 @@ final class AgentsReviewTests: AgentsEngineCase {
         XCTAssertTrue(sends.isEmpty)
         // Said once: trying again sends it anyway, and later ones are not held.
         engine.retry(try XCTUnwrap(engine.state.open?.messages.last?.id), of: ref(of: engine.state))
-        await wait("sent") { sends.count == 1 }
+        // Counted by id: on Linux the HTTP library itself may post one again when a kept connection was closed.
+        var sent: Set<String> { Set(sends.compactMap { $0.body["messageId"] as? String }) }
+        await wait("sent") { sent.count == 1 }
         XCTAssertTrue(engine.send("And this", to: ref(of: engine.state)))
-        await wait("sent too") { sends.count == 2 }
+        await wait("sent too") { sent.count == 2 }
         XCTAssertEqual(asked, ["ask"])
     }
 

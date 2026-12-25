@@ -167,4 +167,51 @@ final class OpenChatRowTests: EngineTestCase {
         await until { $0.sidebar.waiting == 2 }
         XCTAssertEqual(engine.state.sidebar.chats.filter { $0.mark == .waiting }.map(\.id), ["a"])
     }
+
+    /// A question that expired leaves its reply `awaiting_input` for days, with nothing to answer.
+    func testARepliesOldQuestionIsNotCountedAsWaiting() async throws {
+        fake.set { [chats] server in
+            server.routes = { r in
+                guard r.method == "GET", r.route.hasSuffix("/events") else { return chats.handle(r) }
+                var reply = FakeCerea.Reply(headers: ["Content-Type: text/event-stream"])
+                reply.stream = { out in
+                    out.write("""
+                    event: snapshot
+                    data: {"replies":[{"conversationId":"a","messageId":"m1","state":"awaiting_input"},\
+                    {"conversationId":"elsewhere","messageId":"m2","state":"awaiting_input"},\
+                    {"conversationId":"b","messageId":"m3","state":"running"}],"approvals":[],"tasks":[]}
+
+
+                    """)
+                    out.waitForHangUp()
+                }
+                return reply
+            }
+        }
+        await signIn()
+        // The working reply shows that the feed was read.
+        await until { $0.sidebar.chats.first { $0.id == "b" }?.mark == .live }
+        XCTAssertEqual(engine.state.sidebar.waiting, 0)
+        XCTAssertEqual(engine.state.sidebar.chats.first { $0.id == "a" }?.mark, LiveChatRow.Mark.none)
+    }
+
+    func testAnOpenAskInTheFeedIsCountedOnce() async throws {
+        chats.approvals = [["id": "ask-a", "conversationId": "a", "messageId": "m", "kind": "form", "title": "?",
+                            "createdAt": "2026-12-22T10:00:00.000Z", "notes": [], "facts": [], "risks": [], "fields": [],
+                            "actions": []]]
+        fake.set { [chats] server in
+            server.routes = { r in
+                guard r.method == "GET", r.route.hasSuffix("/events") else { return chats.handle(r) }
+                var reply = FakeCerea.Reply(headers: ["Content-Type: text/event-stream"])
+                reply.stream = { out in
+                    out.write("event: snapshot\ndata: {\"replies\":[{\"conversationId\":\"a\",\"messageId\":\"m\",\"state\":\"awaiting_input\"}],\"approvals\":[{\"id\":\"ask-a\",\"conversationId\":\"a\"}],\"tasks\":[]}\n\n")
+                    out.waitForHangUp()
+                }
+                return reply
+            }
+        }
+        await signIn()
+        await until { $0.sidebar.waiting == 1 }
+        XCTAssertEqual(engine.state.sidebar.chats.first { $0.id == "a" }?.mark, .waiting)
+    }
 }
