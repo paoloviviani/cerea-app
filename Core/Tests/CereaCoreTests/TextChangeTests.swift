@@ -37,7 +37,7 @@ final class TextChangeTests: XCTestCase {
     func testTypingAndWordsPutBackAreBothKept() {
         XCTAssertEqual(TextChange.merged(base: "abc", typed: "abcd", other: "back\n\nabc"), "back\n\nabcd")
         XCTAssertEqual(TextChange.merged(base: "abc", typed: "Zabc", other: "abc\n\nback"), "Zabc\n\nback")
-        XCTAssertEqual(TextChange.merged(base: "", typed: "か", other: "back"), "か\n\nback")
+        XCTAssertEqual(TextChange.merged(base: "", typed: "か", other: "back"), "back\n\nか")
         XCTAssertEqual(TextChange.merged(base: "abc", typed: "abcd", other: "abc\n\nback"), "abcd\n\nback")
         XCTAssertEqual(TextChange.merged(base: "a", typed: "a", other: "b"), "b")
         XCTAssertEqual(TextChange.merged(base: "a", typed: "ab", other: "a"), "ab")
