@@ -196,6 +196,21 @@ extension ComputerEngineTests {
         XCTAssertEqual(ComputerChoices.read(support).accounts["s\nu1"]?.askBrowser, false)
     }
 
+    func testAnOfflineRowDoesNotProveAPairingSwitchedOn() async throws {
+        try codingWorld()
+        let e = await connected(codingEnvironment())
+        // Left from before, on the right account, while the browser signed in as someone else.
+        row(pending: false, used: false, switchable: true)
+        server.set { $0.offline = ["c1"] }
+        e.enableAgents(options)
+        await until("on") { e.state.codingAgents && e.state.coding.switching == nil && !e.state.busy }
+        try await look(e)
+        XCTAssertEqual(ComputerChoices.read(support).accounts["s\nu1"]?.proving, "on")
+        server.set { $0.offline = [] }
+        try await look(e)
+        await until("proven") { ComputerChoices.read(support).accounts["s\nu1"]?.proving == nil }
+    }
+
     func testAPairingSwitchedOnSharesNoFolderUntilItIsProven() async throws {
         try codingWorld()
         let e = await connected(codingEnvironment())

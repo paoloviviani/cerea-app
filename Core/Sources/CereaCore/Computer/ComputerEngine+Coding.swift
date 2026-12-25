@@ -271,9 +271,10 @@ extension ComputerEngine {
             coding.confirmation = row?.agents?.switchable == true ? .switchedOff : .unknown
         }
         guard let proving = self.record?.proving else { return }
-        let shown = proving == "on"
-            ? row != nil && (row?.pending == true || row?.agents?.used == true || row?.agents?.switchable == true)
-            : row != nil && row?.agents?.used != true && row?.online == true
+        // Online: an old row of the right account, offline, says nothing about the new pairing.
+        let shown = row?.online == true && (proving == "on"
+            ? row?.pending == true || row?.agents?.used == true || row?.agents?.switchable == true
+            : row?.agents?.used != true)
         if shown {
             // Kept as not proven while the folders can't be put back: tried at the next look.
             do { try PairingBackup.returnShares(record.directory) } catch {
