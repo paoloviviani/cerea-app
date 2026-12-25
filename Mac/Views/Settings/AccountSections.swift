@@ -38,6 +38,7 @@ struct GeneralAccountSections: View {
 
 /// What the account is told about where notifications are on in a browser.
 struct BrowserNotificationSections: View {
+    let store: MacStore
     let context: PageContext
 
     var body: some View {
@@ -49,6 +50,14 @@ struct BrowserNotificationSections: View {
                         AccountToggle(store: settings, title: Self.title(event), help: Self.help(event),
                                       isOn: choices[event] ?? (event != .chatTurn),
                                       change: { .notification(event, $0) }, field: "notifications/" + event.rawValue)
+                    }
+                    Button(L("Use These on This Mac")) {
+                        func on(_ event: NotificationEvent) -> Bool { choices[event] ?? (event != .chatTurn) }
+                        store.notifications.approvals = on(.permission)
+                        store.notifications.sessions = on(.agentTurn)
+                        store.notifications.scheduledRuns = on(.scheduleRun)
+                        store.notifications.backgroundTasks = on(.backgroundTask)
+                        store.notifications.replies = on(.chatTurn)
                     }
                 } header: {
                     Text(L("In your browsers"))

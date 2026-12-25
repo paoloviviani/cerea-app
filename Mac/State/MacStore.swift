@@ -65,6 +65,8 @@ struct MacActions {
 
     var openLink: (URL) -> Void = { _ in }
     var openSystemNotifications: () -> Void = {}
+    /// One notification now, to see that they arrive.
+    var testNotification: () -> Void = {}
 
     var readLoginItem: () -> Void = {}
     var setStartAtLogin: (Bool) -> Void = { _ in }

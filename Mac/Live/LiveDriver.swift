@@ -243,6 +243,7 @@ final class LiveDriver {
             if let url = URL(string: (server.contains("://") ? server : "https://" + server) + "/code") { system.openLink(url) }
         }
         actions.openSystemNotifications = { [system] in system.openSystemNotifications() }
+        actions.testNotification = { [system] in system.test() }
         actions.readLoginItem = { [weak self] in
             guard let self else { return }
             let now = LoginItem.state

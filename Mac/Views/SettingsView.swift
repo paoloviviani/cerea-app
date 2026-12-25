@@ -136,8 +136,10 @@ struct MacSettingsView: View {
             }
             Section {
                 Toggle(L("Play a sound"), isOn: $store.notifications.sound)
+                Button(L("Send a Test Notification")) { store.actions.testNotification() }
+                    .disabled(store.notifications.blocked)
             }
-            if let context = store.pages { BrowserNotificationSections(context: context) }
+            if let context = store.pages { BrowserNotificationSections(store: store, context: context) }
         }
         .formStyle(.grouped)
         .frame(height: 560)
