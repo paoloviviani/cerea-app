@@ -82,6 +82,15 @@ enum PictureRunner {
         Shot(name: "76-beside-chat", settle: 1.4, prepare: { store in
             agents(store); store.select("delegated"); store.follow(SampleAgents.delegated)
         }),
+        Shot(name: "320-try-again", both: false, settle: 1.4, sheet: true, prepare: session(SampleAgents.working) { store in
+            store.code.sheet = .tryAgain(SampleAgents.working, message: "u1", text: "Show the total with tax.", files: true)
+        }),
+        Shot(name: "321-background-glow", prepare: session(SampleAgents.failed) { _ in
+            AppDefaults.current.set("glow", forKey: "chatBackground")
+        }),
+        Shot(name: "322-background-off", both: false, prepare: session(SampleAgents.failed) { _ in
+            AppDefaults.current.removeObject(forKey: "chatBackground")
+        }),
         Shot(name: "77-new-session", both: false, settle: 1.4, sheet: true, prepare: { store in
             agents(store); store.select("markdown"); store.startSession()
         }),
