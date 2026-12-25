@@ -15,25 +15,26 @@ public struct Starfield: Equatable, Sendable {
         public var strength: Double
     }
     public static let reach = 110.0
+    /// The dots live in a field of this size, whatever the pane's: resizing only shows more or less
+    /// of it, and no dot moves. Larger than any screen.
+    static let field = (width: 3840.0, height: 2400.0)
+    static let count = 300
     /// Drawn this far past each edge, so a dot does not appear or vanish in sight.
     static let margin = 20.0
 
-    /// More on a larger pane, but never so many that drawing them costs much.
-    public static func count(width: Double, height: Double) -> Int {
-        min(90, max(40, Int((width * height / 26_000).rounded())))
-    }
-
-    /// The same dots at the same time every time: nothing is kept between drawings. Each drifts a
-    /// few points a second and comes back on the other side.
+    /// The dots in a pane, `seconds` after it came into view. The same at the same time every time:
+    /// nothing is kept between drawings. Each drifts a few points a second and comes back on the
+    /// other side of the field.
     public static func dots(width: Double, height: Double, at seconds: Double) -> [Dot] {
         guard width > 0, height > 0 else { return [] }
         var random = Seeded(state: 0x9E37_79B9_7F4A_7C15)
-        let wide = width + 2 * margin, high = height + 2 * margin
-        return (0..<count(width: width, height: height)).map { _ in
+        let wide = field.width, high = field.height
+        return (0..<count).compactMap { _ in
             let x = random.next() * wide, y = random.next() * high
             let vx = (random.next() - 0.5) * 10, vy = (random.next() - 0.5) * 10
-            return Dot(x: wrap(x + vx * seconds, wide) - margin, y: wrap(y + vy * seconds, high) - margin,
-                       radius: 1 + random.next() * 1.6)
+            let dot = Dot(x: wrap(x + vx * seconds, wide) - margin, y: wrap(y + vy * seconds, high) - margin,
+                          radius: 1 + random.next() * 1.6)
+            return dot.x <= width + margin && dot.y <= height + margin ? dot : nil
         }
     }
 

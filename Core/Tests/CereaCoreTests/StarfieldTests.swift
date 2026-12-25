@@ -2,18 +2,21 @@ import XCTest
 @testable import CereaCore
 
 final class StarfieldTests: XCTestCase {
-    func testAMorePaneHasMoreDotsWithinLimits() {
-        XCTAssertEqual(Starfield.count(width: 300, height: 300), 40)
-        XCTAssertEqual(Starfield.count(width: 1300, height: 1000), 50)
-        XCTAssertEqual(Starfield.count(width: 4000, height: 3000), 90)
+    func testAMorePaneShowsMoreOfTheSameSky() {
+        let small = Starfield.dots(width: 800, height: 600, at: 100)
+        let large = Starfield.dots(width: 1600, height: 1000, at: 100)
+        XCTAssertGreaterThan(large.count, small.count)
+        XCTAssertTrue(small.allSatisfy(large.contains))
+        XCTAssertTrue((10...40).contains(small.count))
         XCTAssertTrue(Starfield.dots(width: 0, height: 400, at: 1).isEmpty)
     }
 
     func testDotsDriftSlowlyAndStayAroundThePane() {
-        let now = Starfield.dots(width: 800, height: 600, at: 100)
-        XCTAssertEqual(now, Starfield.dots(width: 800, height: 600, at: 100))
-        let later = Starfield.dots(width: 800, height: 600, at: 101)
+        let now = Starfield.dots(width: 4000, height: 3000, at: 100)
+        XCTAssertEqual(now, Starfield.dots(width: 4000, height: 3000, at: 100))
+        let later = Starfield.dots(width: 4000, height: 3000, at: 101)
         XCTAssertNotEqual(now, later)
+        XCTAssertEqual(now.count, later.count)
         for (a, b) in zip(now, later) where abs(a.x - b.x) < 400 && abs(a.y - b.y) < 300 {
             XCTAssertLessThanOrEqual(abs(a.x - b.x), 5.001)
             XCTAssertLessThanOrEqual(abs(a.y - b.y), 5.001)

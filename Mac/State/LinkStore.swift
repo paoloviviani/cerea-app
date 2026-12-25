@@ -20,8 +20,9 @@ extension MacStore {
     @MainActor private func open(_ link: AppLink) {
         switch link {
         case .chat(let id, let artifact, let leaf):
-            // The question about a changed file comes before anything acts.
-            if id != selection, !mayLeaveFile({ [weak self] in self?.open(link) }) { return }
+            // The question about a changed file comes before anything acts: another branch of the chat
+            // shown leaves it too.
+            if id != selection || leaf != nil, !mayLeaveFile({ [weak self] in self?.open(link) }) { return }
             select(id)
             if let leaf { actions.showLinkedBranch(leaf, id) }
             if let artifact { present(.artifact(artifact, version: nil)) }

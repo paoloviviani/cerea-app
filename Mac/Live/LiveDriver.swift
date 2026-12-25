@@ -254,8 +254,12 @@ final class LiveDriver {
             self?.apply()
             return taken
         }
-        actions.showLinkedBranch = { message, chat in
-            Task { @MainActor in _ = await engine.reveal(message, in: chat) }
+        actions.showLinkedBranch = { [weak self] message, chat in
+            Task { @MainActor in
+                if await engine.reveal(message, in: chat) == false, self?.store.selection == chat {
+                    self?.store.hint = L("The app can't open this link.")
+                }
+            }
         }
         actions.selectEffort = { engine.selectEffort($0) }
         actions.toggleConnector = { engine.toggleConnector($0) }

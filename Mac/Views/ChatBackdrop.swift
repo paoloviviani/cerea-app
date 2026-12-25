@@ -44,6 +44,7 @@ struct ChatBackdrop: View {
 private struct StarlightBackdrop: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.controlActiveState) private var window
+    @State private var appeared = Date()
 
     var body: some View {
         ZStack {
@@ -56,7 +57,7 @@ private struct StarlightBackdrop: View {
                 }
             }
             TimelineView(.animation(minimumInterval: 1 / 20, paused: still || window == .inactive)) { time in
-                sky(still ? 0 : time.date.timeIntervalSinceReferenceDate)
+                sky(still ? 0 : time.date.timeIntervalSince(appeared))
             }
         }
         .allowsHitTesting(false)

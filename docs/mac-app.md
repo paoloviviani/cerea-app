@@ -77,7 +77,9 @@ From three messages of the user on, a thin rail at the right edge has a mark for
 `Views/Chat/MessageRailView.swift`). Pointing at a mark shows the message and the start of the answer, a click goes
 there, and the turn being read is marked. It takes the keyboard (arrows, Home, End, Return, Escape) and VoiceOver
 reads each mark as "Go to: …". As in the web interface it covers messages not listed yet: their pages are read
-for the rail (`Live/Rail.swift`, at most 3,000 messages) and listed when the user jumps to one. Sessions have none.
+for the rail (`Live/Rail.swift`, at most 3,000 messages) and listed when the user jumps to one. The reading starts a
+little after the chat opens, pauses between pages and stops while the app is inactive; a chat that is left keeps only
+its marks, and its earlier messages are read again when it is opened. Sessions have none.
 
 ## Messages sent while a reply runs
 On a server of API revision 4 or newer (after Cerea 0.99.0) a message sent while a chat replies waits on the
@@ -107,11 +109,14 @@ steps to install it.
 
 A computer whose galopin is older than the server asks for says so under its name (`Code/GalopinUpgrade.swift`,
 `Views/Code/GalopinUpgradeViews.swift`). Where the server can do it, the sheet upgrades it and follows the upgrade
-(the computers are read every few seconds while one runs); else it shows what to do on that computer. The galopin
+(the computers are read every few seconds while one runs, also after a read that failed, and once after a request
+whose answer was lost); else it shows what to do on that computer. The galopin
 inside this app is told apart by the computer's `machineId` and only says that it comes with the app.
 
 A computer's menu has "Delegate Profiles…" (API revision 2 or newer): a name and a model each and a default, read
-from the computer and saved as a whole (`Code/DelegateProfiles.swift`). Where the computer is offline, its galopin
+from the computer and saved as a whole (`Code/DelegateProfiles.swift`). The set is read again before saving: where
+it changed on the computer since it was loaded, the sheet says so and saving again replaces it. After a save with no
+clear answer it counts as saved only when the computer has what was sent. Where the computer is offline, its galopin
 too old or it was enrolled without agent tools, the sheet says so.
 
 ## This computer
@@ -199,7 +204,7 @@ Run on Linux only; macOS is not yet tried.
 ## Look
 Cerea's own design language on native controls: tokens in Cerea's src/styles/tokens.css and docs/dev/design-tokens.md
 (light and dark). The backgrounds of a chat include a drifting starfield (`Screen/Starfield.swift`, still with
-Reduce Motion), and the sidebar can be translucent, contrast or flat. Blue is for actions, never for "selected". Native where macOS has an answer: NavigationSplitView with
+Reduce Motion; resizing the window shows more or less of the same sky), and the sidebar can be translucent, contrast or flat. Blue is for actions, never for "selected". Native where macOS has an answer: NavigationSplitView with
 a real sidebar material, toolbar, Settings scene, menus, context menus, sheets, popovers, focus rings, SF Symbols.
 UI text: short, user-side, says "users" not "people", no marketing.
 
@@ -230,7 +235,9 @@ changed), `/models/<id>` (a new chat with that model, with `?prompt=` or `?q=` a
 `/resources?tab=models|memory|kb|skills|mcp|agents` with `&id=` for one model, knowledge base or skill and
 `&custom=` for one of the user's own models, and `/code?device=&agent=`. A tab the user doesn't have shows the
 models, as in the web interface. A link for another server is refused. It only opens, fills in or picks the model:
-it never sends or starts anything. "Copy Link" in the menus gives the `https` address.
+it never sends or starts anything. A link's model is for the chat it starts and, unlike on the web, is not saved as
+the user's choice; one the user does not have is said. A `leafId` link to the chat shown asks about a changed file
+first, and a message that is not found is said. "Copy Link" in the menus gives the `https` address.
 ## Pictures
 `Cerea --pictures <folder>` writes every screen and state as PNG (light, dark, 1280x800 and minimum size, more
 contrast, larger text) and quits. They are what the window server shows of the app's own windows (no permission
