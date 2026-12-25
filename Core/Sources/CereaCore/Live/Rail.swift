@@ -1,3 +1,4 @@
+#if os(macOS) || os(Linux)
 import Foundation
 
 // The rail of a long chat marks every message the user wrote on the branch shown, also those on
@@ -84,3 +85,4 @@ extension Account {
         return MessageRail.answer(railPath(chat), to: id)
     }
 }
+#endif
