@@ -29,6 +29,8 @@ struct ChatActions {
     var setNewChatsAsk: @MainActor (Bool) -> Void = { _ in }
     var setWebSearch: @MainActor (Bool) -> Void = { _ in }
     var setKnowledge: @MainActor ([LiveChoices.Base]) -> Void = { _ in }
+    var browserComputers: @MainActor () async -> [BrowserChoice] = { [] }
+    var openBrowser: @MainActor (_ computer: String, _ address: String) async -> String? = { _, _ in nil }
     var knowledgeChoices: @MainActor () async -> [LiveChoices.Base]? = { nil }
     var defaultEffort: (@MainActor () -> Void)? = nil
     /// `chat`: the one spoken for, nil for a new chat.

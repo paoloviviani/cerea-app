@@ -64,9 +64,4 @@ extension CereaClient {
                                body: try Self.json(["computerId": id.map(JSONValue.string) ?? .null])))
     }
 
-    /// A blank page in that computer's browser.
-    public func openBrowser(computer id: String) async throws {
-        try await perform(Call(method: "POST", path: ["browser", "open"],
-                               body: try Self.json(["computerId": .string(id)]), timeout: 120))
-    }
 }

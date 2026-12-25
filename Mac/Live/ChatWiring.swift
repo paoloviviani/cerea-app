@@ -15,6 +15,8 @@ enum ChatWiring {
         actions.setNewChatsAsk = { engine.setNewChatsAsk($0) }
         actions.setWebSearch = { engine.setWebSearch($0) }
         actions.setKnowledge = { engine.setKnowledge($0) }
+        actions.browserComputers = { await engine.browserComputers() }
+        actions.openBrowser = { await engine.openBrowser(on: $0, address: $1) }
         actions.knowledgeChoices = { await engine.knowledgeChoices() }
         actions.defaultEffort = { engine.defaultEffort() }
         actions.transcribe = { await engine.transcribe($0, type: $1, chat: $2) }
