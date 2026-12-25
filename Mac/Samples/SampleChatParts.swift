@@ -56,7 +56,8 @@ extension Samples {
             answered("tw-a", [
                 .reasoning(ReasoningState(text: "Search first, then read the file.", seconds: 4)),
                 .tool(search),
-                .markdown("Most gateways use three layers【https://docs.example.org/limits】. I am checking the contract."),
+                // As the app folds a reply: the marker a model writes becomes a link.
+                .markdown(Citations.replaced(in: "Most gateways use three layers【https://docs.example.org/limits】. I am checking the contract.")),
                 .tool(tool("w2", "read_file", .readFile, "contract.pdf")),
                 .tool(tool("w3", "fetch_url", .webRead, "docs.example.org", state: .failed)),
                 .tool(code),
