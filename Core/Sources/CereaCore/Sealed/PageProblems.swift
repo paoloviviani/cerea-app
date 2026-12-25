@@ -68,15 +68,22 @@ public struct PageProblems: Equatable, Sendable {
         return text.count > maxErrorCharacters ? String(text.prefix(maxErrorCharacters)) + "…" : text
     }
 
-    /// The chat message that asks the assistant to fix them. In English, as the web sends it.
+    /// The page's words, set off as quoted lines, so that they read as what the page said and not
+    /// as the user's words.
+    private static func quoted(_ entry: Entry) -> String {
+        rendered(entry).split(separator: "\n", omittingEmptySubsequences: false).map { "> " + $0 }.joined(separator: "\n")
+    }
+
+    /// The chat message that asks the assistant to fix them: the web's words in English, around the
+    /// page's quoted ones.
     public var fixRequest: String {
         if entries.count <= 1 {
-            let summary = entries.first.map(Self.rendered) ?? "Unknown error"
-            return "it's not working: \(summary) - can you fix it?"
+            guard let entry = entries.first else { return "it's not working: Unknown error - can you fix it?" }
+            return "it's not working, the page reports:\n\(Self.quoted(entry))\ncan you fix it?"
         }
         let shown = entries.prefix(Self.maxListed)
         let omitted = entries.count - shown.count
-        let list = shown.enumerated().map { "\($0.offset + 1). \(Self.rendered($0.element))" }.joined(separator: "\n")
+        let list = shown.enumerated().map { "\($0.offset + 1).\n\(Self.quoted($0.element))" }.joined(separator: "\n")
         let tail = omitted > 0 ? "\n(+\(omitted) more distinct error\(omitted > 1 ? "s" : ""))" : ""
         return "it's not working, I see \(entries.count) errors:\n\(list)\(tail)\ncan you fix them?"
     }

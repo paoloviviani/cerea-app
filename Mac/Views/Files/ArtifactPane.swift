@@ -16,7 +16,13 @@ struct ArtifactPane: View {
     @State private var page = SealedPageHandle()
     /// The errors of the page on screen.
     @State private var problems = PageProblems()
-    @State private var fixAsked = false
+    /// The problems as they were when "Fix This…" was pressed: what is shown is what is sent.
+    @State private var fixing: FixRequest? = nil
+
+    private struct FixRequest: Identifiable {
+        let id = UUID()
+        let problems: PageProblems
+    }
     /// The picture of the page that is being marked.
     @State private var marking: PagePicture? = nil
     @State private var capturing = false
@@ -95,18 +101,20 @@ struct ArtifactPane: View {
 
     /// A picture of the part of the page that is on screen.
     private func annotate() {
-        guard !capturing, let web = page.view?.webView else {
+        let content = version.content, before = page.onScreen
+        guard !capturing, let web = page.view?.webView,
+              PageOnScreen.pictureShows(content, before: before, after: before) else {
             store.hint = L("Could not take the picture: the preview is not ready.")
             return
         }
         capturing = true
         // Named now: a new version can arrive while the picture is taken.
         let identifier = linked ? artifact.identifier : version.title, number = version.number, title = version.title
-        let content = version.content
         web.takeSnapshot(with: nil) { image, _ in
             MainActor.assumeIsolated {
                 capturing = false
-                guard version.number == number, version.content == content,
+                // The same view held this version before the picture was taken and after.
+                guard PageOnScreen.pictureShows(content, before: before, after: page.onScreen),
                       let picture = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
                     store.hint = L("Could not take the picture: the preview changed.")
                     return
@@ -146,10 +154,10 @@ struct ArtifactPane: View {
         #endif
         .onChange(of: version.number) { _, _ in problems = PageProblems() }
         .onChange(of: version.content) { _, _ in problems = PageProblems() }
-        .sheet(isPresented: $fixAsked) {
-            PageProblemsSheet(problems: problems, waiting: store.composer.streaming, can: store.canSendFix) { send in
-                fixAsked = false
-                if send { store.sendFix(problems) }
+        .sheet(item: $fixing) { request in
+            PageProblemsSheet(problems: request.problems, waiting: store.composer.streaming, can: store.canSendFix) { send in
+                fixing = nil
+                if send { store.sendFix(request.problems) }
             }
         }
     }
@@ -262,7 +270,7 @@ struct ArtifactPane: View {
         if version.complete && !version.deleted && !problems.isEmpty {
             PanelNote(text: problems.count == 1 ? L("The page reported 1 problem.") : L("The page reported \(problems.count) problems."),
                       symbol: "exclamationmark.triangle") {
-                Button(L("Fix This…")) { fixAsked = true }.controlSize(.small)
+                Button(L("Fix This…")) { fixing = FixRequest(problems: problems) }.controlSize(.small)
             }
         }
     }
