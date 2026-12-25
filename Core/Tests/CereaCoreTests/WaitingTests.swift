@@ -543,7 +543,7 @@ final class WaitingTests: EngineTestCase {
         // It fails for as long as nobody has looked: the app asks again by itself.
         queue.set { $0.failDelete = 10_000 }
         await advance(until: { state.notice?.problem == .offline && state.composer.waiting.first?.busy == false })
-        print("probe: deletes \(queue.deletes.count) asked \(queue.asked) rows \(state.composer.waiting.map { [$0.id, String($0.busy)] }) notice \(String(describing: state.notice?.problem))")
+        print("probe: deletes \(queue.deletes.count) rows \(state.composer.waiting.map { [$0.id, String($0.busy)] }) notice \(String(describing: state.notice?.problem))")
         XCTAssertEqual(taken, [])
         queue.set { $0.failDelete = 0 }
         engine.editWaiting(id)
