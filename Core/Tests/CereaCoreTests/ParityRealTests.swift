@@ -1036,4 +1036,326 @@ final class ParityRealHTests: ParityRealCase {
         return data
     }
 }
+
+/// i. A computer that runs coding agents: sessions, files, git, a terminal. Only with `--agent`.
+@MainActor
+final class ParityRealITests: ParityRealCase {
+    private var agents: AgentsEngine!
+    private var computer = ""
+    private var workspace = ""
+    private var folder = ""
+
+    private func connect() async throws -> PageContext {
+        let environment = ProcessInfo.processInfo.environment
+        guard let computer = environment["CEREA_AGENT_COMPUTER"], !computer.isEmpty,
+              let workspace = environment["CEREA_AGENT_WORKSPACE"], let folder = environment["CEREA_AGENT_FOLDER"] else {
+            throw XCTSkip("run through scripts/real-server/run.mjs --parity --agent")
+        }
+        (self.computer, self.workspace, self.folder) = (computer, workspace, folder)
+        launch()
+        agents = AgentsEngine(environment: AgentsEnvironment(notify: { _ in }))
+        chat.agents = agents
+        chat.start()
+        chat.submitServer(server)
+        try await wait("signed in", 60) { chat.state.phase == .signedIn }
+        try await wait("the computer is online with its folder", 60) {
+            agents.state.phase == .ready && agents.state.computers.contains {
+                $0.id == computer && $0.status == .online && $0.folders.contains { $0.id == workspace }
+            }
+        }
+        let context = try XCTUnwrap(chat.pages)
+        try await wait("what the server offers is known") { context.revision >= 2 }
+        return context
+    }
+
+    private func agentSays(_ scenario: [String: Any]) async throws {
+        try await ask("agentScenario", ["scenario": scenario])
+    }
+
+    private var open: AgentSession? { agents.state.open }
+    private var agentReply: String {
+        (open?.messages ?? []).filter { $0.role == .assistant }.flatMap(\.blocks)
+            .compactMap { if case .markdown(let text) = $0 { text } else { nil } }.joined(separator: "\n")
+    }
+    private var openAsk: LiveAsk? {
+        (open?.messages ?? []).flatMap(\.blocks).lazy
+            .compactMap { if case .ask(let ask) = $0, ask.status == .open { ask } else { nil } }.first
+    }
+
+    private func read(_ name: String) throws -> String { try String(contentsOfFile: folder + "/" + name, encoding: .utf8) }
+
+    func testSessionChangesUndoPermissionsAndSlashCommands() async throws {
+        _ = try await connect()
+        try await agentSays(["content": ["Looked ", "around."]])
+        agents.beginStart(computer: computer, folder: workspace)
+        try await wait("the sheet has its choices", 60) {
+            agents.state.start.map { !$0.loading && !$0.models.isEmpty } ?? false
+        }
+        agents.updateStart { $0.mode = "build" }
+        agents.start("Look around")
+        try await wait("first reply", 90) { open?.phase == .ready && open?.turn == .idle && agentReply.contains("around.") }
+        let ref = try XCTUnwrap(open?.ref)
+        step("abilities \(String(describing: open?.abilities))".prefix(600).description)
+
+        // Permissions: allow everything, so that an edit runs without asking.
+        XCTAssertEqual(open?.permissions, .ask)
+        agents.setPermissions(.allow, of: ref)
+        try await wait("permissions taken", 60) { open?.permissions == .allow }
+        XCTAssertNil(agents.state.notice)
+        let before = try read("README.md")
+        let arguments = #"{"path":"\#(folder)/README.md","oldString":"Demo project","newString":"Parity project"}"#
+        try await agentSays(["toolCalls": [["id": "call_edit", "name": "edit", "arguments": arguments]],
+                             "finishReason": "tool_calls", "content": ["Renamed ", "it."]])
+        XCTAssertTrue(agents.send("Rename the project", to: ref))
+        try await wait("edited without an ask", 90) { open?.turn == .idle && agentReply.contains("it.") }
+        XCTAssertNil(openAsk)
+        XCTAssertTrue(try read("README.md").contains("Parity project"))
+        agents.showChanges(.session)
+        try await wait("the session's changes list the file", 60) {
+            agents.state.changes?.phase == .ready && agents.state.changes?.files.contains { $0.path == "README.md" } == true
+        }
+        agents.showChanges(nil)
+
+        // Undo back to before that message, and take the undo back.
+        XCTAssertEqual(open?.abilities.undo, true, "\(String(describing: open?.abilities))")
+        let asked = try XCTUnwrap(open?.messages.last { $0.role == .user }?.id)
+        agents.undo(asked, of: ref)
+        try await wait("undone", 90) { open?.undone == true }
+        XCTAssertNil(agents.state.notice)
+        if open?.abilities.restoresFiles == true {
+            try await wait("the file is as it was", 30) { (try? read("README.md")) == before }
+        } else {
+            step("this engine does not put files back")
+        }
+        if open?.abilities.redo == true {
+            agents.undo(nil, of: ref)
+            try await wait("redone", 90) { open?.undone == false && (try? read("README.md"))?.contains("Parity project") == true }
+        }
+        agents.setPermissions(.plan, of: ref)
+        try await wait("plan", 60) { open?.permissions == .plan }
+        agents.setPermissions(.ask, of: ref)
+        try await wait("ask", 60) { open?.permissions == .ask }
+
+        // Slash commands.
+        agents.loadCommands(ref)
+        try await wait("the commands are listed", 30) { open?.commands?.contains { $0.name == "review" } == true }
+        step("commands: \(open?.commands?.map(\.name) ?? [])")
+        try await agentSays(["content": ["Hello ", "Ada."]])
+        XCTAssertTrue(agents.send("/review Ada", to: ref))
+        try await wait("asked to confirm, or run", 60) { open?.commandToConfirm != nil || agentReply.contains("Ada.") }
+        if let confirm = open?.commandToConfirm {
+            step("confirm: \(confirm)".prefix(400).description)
+            agents.confirmCommand(confirm.id, of: ref)
+        }
+        try await wait("the command ran", 90) { open?.turn == .idle && agentReply.contains("Ada.") }
+        XCTAssertNil(agents.state.notice)
+        agents.delete(ref)
+        try await wait("deleted", 60) { open == nil }
+        // What the tests after this read.
+        let data = try before.data(using: .utf8).map { $0 } ?? Data()
+        try data.write(to: URL(fileURLWithPath: folder + "/README.md"))
+    }
+
+    func testFilesGitAndATerminal() async throws {
+        let context = try await connect()
+        let files = CodeFilesModel(context, computer: computer, folder: workspace)
+        await files.refresh()
+        XCTAssertNil(files.failed[""])
+        XCTAssertTrue(Set(files.rows.map(\.entry.name)).isSuperset(of: ["README.md", "greet.py"]), "\(files.rows.map(\.entry.name))")
+        await files.open("greet.py")
+        XCTAssertEqual(files.currentFile?.kind, .text, "\(String(describing: files.currentFile))")
+        XCTAssertEqual(files.currentFile?.editable, true)
+        let text = try XCTUnwrap(files.currentFile?.text)
+        XCTAssertEqual(text, try read("greet.py"))
+        files.type("greet.py", text + "# saved from the app\n")
+        XCTAssertTrue(files.unsaved)
+        await files.save("greet.py")
+        XCTAssertNil(files.currentFile?.problem)
+        XCTAssertFalse(files.unsaved)
+        XCTAssertEqual(try read("greet.py"), text + "# saved from the app\n")
+
+        // Changed on the computer meanwhile: nothing is written over it unasked.
+        files.type("greet.py", text + "# mine\n")
+        try (text + "# theirs\n").write(toFile: folder + "/greet.py", atomically: true, encoding: .utf8)
+        await files.save("greet.py")
+        XCTAssertEqual(files.currentFile?.conflicted, true, "\(String(describing: files.currentFile))")
+        XCTAssertEqual(files.currentFile?.theirs, text + "# theirs\n")
+        XCTAssertEqual(files.currentFile?.draft, text + "# mine\n")
+        XCTAssertEqual(try read("greet.py"), text + "# theirs\n")
+        await files.save("greet.py", overwrite: true)
+        XCTAssertEqual(files.currentFile?.conflicted, false)
+        XCTAssertEqual(try read("greet.py"), text + "# mine\n")
+
+        let git = GitModel(context, computer: computer, folder: workspace)
+        await git.load()
+        XCTAssertEqual(git.phase, .ready)
+        let change = try XCTUnwrap(git.unstaged.first { $0.path == "greet.py" }, "\(String(describing: git.state))")
+        await git.diff("greet.py", staged: false)
+        XCTAssertTrue(git.hunks[GitModel.diffKey("greet.py", staged: false)]?.flatMap(\.lines)
+            .contains { $0.text.contains("# mine") } == true, "\(String(describing: git.diffs))")
+        await git.stage([change], staged: true)
+        XCTAssertNil(git.problem)
+        XCTAssertEqual(git.staged.map(\.path), ["greet.py"])
+        await git.stage(git.staged, staged: false)
+        XCTAssertEqual(git.staged.map(\.path), [])
+        await git.stage(git.unstaged.filter { $0.path == "greet.py" }, staged: true)
+        git.message = "Say mine"
+        XCTAssertTrue(git.canCommit)
+        await git.commit()
+        XCTAssertNil(git.problem, "\(String(describing: git.problem))")
+        XCTAssertNotNil(git.committed)
+        XCTAssertEqual(git.message, "")
+        XCTAssertFalse(git.unstaged.contains { $0.path == "greet.py" })
+
+        #if os(Linux)
+        // The system's WebSocket needs a newer libcurl than Linux here has: a plain one stands in.
+        let terminals = TerminalsModel(context, computer: computer, folder: workspace, dialer: PlainDialer())
+        #else
+        let terminals = TerminalsModel(context, computer: computer, folder: workspace)
+        #endif
+        await terminals.load()
+        XCTAssertEqual(terminals.phase, .ready, "\(terminals.phase)")
+        await terminals.open(columns: 90, rows: 25)
+        XCTAssertNil(terminals.problem)
+        let id = try XCTUnwrap(terminals.current)
+        let connection = terminals.connection(id)
+        connection.connect()
+        for _ in 0..<200 where connection.state != .live { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertEqual(connection.state, .live)
+        func shown() -> String {
+            connection.screen.text(from: (0, 0), to: (connection.screen.lineCount - 1, 999))
+        }
+        connection.type(Array("echo par$((40+2))\r".utf8))
+        try await wait("what was typed ran", 60) { shown().contains("par42") }
+        connection.resize(columns: 77, rows: 20)
+        connection.type(Array("stty size\r".utf8))
+        try await wait("the shell knows the new size", 60) { shown().contains("20 77") }
+        await terminals.end(id)
+        XCTAssertNil(terminals.problem)
+        XCTAssertFalse(terminals.terminals.contains { $0.id == id })
+        // As on the web, the computer keeps an ended shell listed for a while: ending it again takes it off.
+        await terminals.load()
+        if terminals.terminals.contains(where: { $0.id == id }) {
+            step("still listed after ending, as ended")
+            await terminals.end(id)
+            await terminals.load()
+        }
+        XCTAssertFalse(terminals.terminals.contains { $0.id == id }, "\(terminals.terminals)")
+    }
+}
+
+#if os(Linux)
+import Glibc
+
+/// A WebSocket over plain TCP, enough for a terminal of a server on this machine.
+private struct PlainDialer: TerminalDialer {
+    func open(_ url: URL) async -> any TerminalSocket { PlainSocket(url: url) }
+}
+
+private final class PlainSocket: TerminalSocket, @unchecked Sendable {
+    private let handle: Int32
+    private let lock = NSLock()
+    private var buffer = Data()
+    private var upgraded = false
+
+    init(url: URL) {
+        handle = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = UInt16(url.port ?? 80).bigEndian
+        inet_pton(AF_INET, url.host ?? "127.0.0.1", &address.sin_addr)
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(handle, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        guard connected == 0 else { return }
+        let target = url.path + (url.query.map { "?" + $0 } ?? "")
+        write(Data(("GET \(target) HTTP/1.1\r\nHost: \(url.host ?? ""):\(url.port ?? 80)\r\nUpgrade: websocket\r\n"
+            + "Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: cGFyaXR5cGFyaXR5cGFyaQ==\r\n\r\n").utf8))
+    }
+
+    private func write(_ data: Data) {
+        lock.lock(); defer { lock.unlock() }
+        data.withUnsafeBytes { bytes in
+            var sent = 0
+            while sent < bytes.count {
+                let n = Glibc.send(handle, bytes.baseAddress! + sent, bytes.count - sent, Int32(MSG_NOSIGNAL))
+                if n <= 0 { return }
+                sent += n
+            }
+        }
+    }
+
+    private func frame(_ kind: UInt8, _ payload: Data) {
+        var out = Data([0x80 | kind])
+        if payload.count < 126 {
+            out.append(0x80 | UInt8(payload.count))
+        } else {
+            out.append(0x80 | 126)
+            out.append(UInt8(payload.count >> 8 & 0xff)); out.append(UInt8(payload.count & 0xff))
+        }
+        out.append(Data(count: 4)) // a mask of zeros leaves the bytes as they are
+        out.append(payload)
+        write(out)
+    }
+
+    private func fill() throws {
+        var chunk = [UInt8](repeating: 0, count: 65536)
+        let n = recv(handle, &chunk, chunk.count, 0)
+        guard n > 0 else { throw URLError(.networkConnectionLost) }
+        buffer.append(contentsOf: chunk[0..<n])
+    }
+
+    private func take(_ count: Int) throws -> Data {
+        while buffer.count < count { try fill() }
+        let out = Data(buffer.prefix(count))
+        buffer = Data(buffer.dropFirst(count))
+        return out
+    }
+
+    private func read() throws -> TerminalMessage {
+        if !upgraded {
+            var head = Data()
+            while !head.suffix(4).elementsEqual(Data("\r\n\r\n".utf8)) { head.append(try take(1)) }
+            guard String(decoding: head, as: UTF8.self).contains(" 101 ") else { throw URLError(.badServerResponse) }
+            upgraded = true
+        }
+        var message = Data()
+        var kind: UInt8 = 0
+        while true {
+            let start = [UInt8](try take(2))
+            var length = Int(start[1] & 0x7f)
+            if length == 126 { length = try take(2).reduce(0) { $0 << 8 | Int($1) } }
+            else if length == 127 { length = try take(8).reduce(0) { $0 << 8 | Int($1) } }
+            let payload = try take(length)
+            let code = start[0] & 0x0f
+            if code == 8 { throw URLError(.networkConnectionLost) }
+            if code == 9 { frame(10, payload); continue }
+            if code == 10 { continue }
+            if code != 0 { kind = code }
+            message.append(payload)
+            if start[0] & 0x80 != 0 { break }
+        }
+        return kind == 1 ? .text(String(decoding: message, as: UTF8.self)) : .bytes(message)
+    }
+
+    func send(_ message: TerminalMessage) async throws {
+        switch message {
+        case .bytes(let data): frame(2, data)
+        case .text(let text): frame(1, Data(text.utf8))
+        }
+    }
+
+    func receive() async throws -> TerminalMessage {
+        try await withCheckedThrowingContinuation { done in
+            Thread.detachNewThread { done.resume(with: Result { try self.read() }) }
+        }
+    }
+
+    func close() {
+        shutdown(handle, Int32(SHUT_RDWR))
+    }
+
+    deinit { Glibc.close(handle) }
+}
+#endif
 #endif

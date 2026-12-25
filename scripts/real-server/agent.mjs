@@ -139,6 +139,8 @@ export async function startAgentComputer({ origin, get, post, patch, output, onS
 
 	// Nothing of the person who runs this: no config, sessions, keys or git settings of theirs.
 	const home = join(dir, "home");
+	// A commit made from the app needs a name, as on a person's own computer.
+	writeFileSync(join(home, ".gitconfig"), "[user]\n\tname = Harness\n\temail = harness@example.org\n");
 	const env = {
 		PATH: process.env.PATH,
 		LANG: process.env.LANG ?? "en_US.UTF-8",
