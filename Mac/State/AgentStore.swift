@@ -47,6 +47,13 @@ extension MacStore {
         agentsDo { $0.open(ref, in: .window) }
     }
 
+    /// The session and its permissions, once a changed file is dealt with.
+    @MainActor func openPermissions(_ ref: AgentRef) {
+        if !mayLeaveFile({ [weak self] in self?.openPermissions(ref) }) { return }
+        openSession(ref)
+        code.sheet = .permissions(ref)
+    }
+
     /// Back to the chat.
     func leaveSession() {
         // At once, so no frame shows the session under another row.

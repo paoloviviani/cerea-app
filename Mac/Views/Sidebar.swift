@@ -587,10 +587,7 @@ private struct SessionListRow: View {
         }
         if store.pages != nil {
             Button(L("Copy Link")) { store.copyLink(.session(computer: row.id.computer, agent: row.id.agent)) }
-            Button(L("Permissions…")) {
-                store.openSession(row.id)
-                store.code.sheet = .permissions(row.id)
-            }
+            Button(L("Permissions…")) { store.openPermissions(row.id) }
         }
         Divider()
         Button(L("Delete…"), role: .destructive) { store.confirmingSessionDelete = row.id }

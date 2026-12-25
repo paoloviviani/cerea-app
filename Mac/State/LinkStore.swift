@@ -20,11 +20,14 @@ extension MacStore {
     @MainActor private func open(_ link: AppLink) {
         switch link {
         case .chat(let id, let artifact):
+            // The question about a changed file comes before anything acts.
+            if id != selection, !mayLeaveFile({ [weak self] in self?.open(link) }) { return }
             select(id)
             if let artifact { present(.artifact(artifact, version: nil)) }
         case .project(let id): showProject(id)
         case .model(let id):
             guard can(.resources(.models)) else { return }
+            if page != .resources(.models), !mayLeaveFile({ [weak self] in self?.open(link) }) { return }
             page = .resources(.models)
             resourceView.modelsTab = .models
             resourceView.openModel = id
@@ -33,6 +36,7 @@ extension MacStore {
             else { hint = L("The app can't open this link.") }
         case .session(let computer, let agent): openSession(AgentRef(computer: computer, agent: agent))
         case .newChat(let prompt):
+            if selection != nil, !mayLeaveFile({ [weak self] in self?.open(link) }) { return }
             newChat()
             guard let prompt else { return }
             if drafts[nil].isEmpty { drafts[nil] = prompt }
