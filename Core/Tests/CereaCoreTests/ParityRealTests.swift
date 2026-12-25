@@ -1499,3 +1499,26 @@ private final class PlainSocket: TerminalSocket, @unchecked Sendable {
 }
 #endif
 #endif
+
+final class ParityRealDocumentPictureTests: ParityRealCase {
+    func testAPictureIsKeptForAChatsDocuments() async throws {
+        let context = try await signIn()
+        chat.selectModel("test-org/artifact-tool")
+        try await calls("artifact", ["command": "create", "identifier": "notes", "type": "markdown", "title": "Notes",
+                                     "content": "# Notes\n"], then: "Here it is.")
+        try await send("Write notes", expecting: "Here it is.")
+        let id = try XCTUnwrap(chat.state.openID)
+        let png = try XCTUnwrap(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XAvgAAAABJRU5ErkJggg=="))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        try png.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let upload = try await context.client.upload(file: file, name: "dot.png", type: "image/png")
+        let picture = try await context.client.addDocumentPicture(conversation: id, uploadID: upload.id)
+        XCTAssertTrue(picture.ref.hasPrefix("cerea-file:"), picture.ref)
+        let parts = DocumentPart.split("![dot](\(picture.ref))")
+        guard case .picture(_, let hash)? = parts.first else { return XCTFail("not read as a picture: \(picture.ref)") }
+        let back = try await context.client.documentPicture(conversation: id, sha256: hash)
+        XCTAssertEqual(RasterPicture.type(of: back), "image/png")
+    }
+}
