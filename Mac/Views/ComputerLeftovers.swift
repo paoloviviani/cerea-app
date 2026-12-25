@@ -46,7 +46,9 @@ struct ComputerLeftoversQuestion: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: store.computer.leftovers, initial: true) { _, found in
-                guard !asked, let found else { return }
+                // Answered in "This Computer": the question here goes too.
+                guard let found else { shown = nil; return }
+                guard !asked else { return }
                 asked = true
                 shown = found
             }

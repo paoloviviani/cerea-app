@@ -62,25 +62,51 @@ struct PageFrame<Actions: View, Content: View>: View {
     var subtitle: String? = nil
     /// The widest the content gets; pages of one kind share it.
     var width: CGFloat = 872
+    /// Puts the actions under the title where the window has no room for both.
+    var stacksActions = false
     @ViewBuilder var actions: () -> Actions
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: title).textFont(20, .semibold).lineLimit(2).accessibilityAddTraits(.isHeader)
-                    if let subtitle { Text(verbatim: subtitle).textFont(12).foregroundStyle(Color.inkMuted) }
-                }
-                Spacer(minLength: 12)
-                actions()
-            }
-            .padding(.bottom, 14)
+            header.padding(.bottom, 14)
             content().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(.horizontal, 24).padding(.top, 18)
         .frame(maxWidth: width + 48, maxHeight: .infinity, alignment: .topLeading)
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var header: some View {
+        if stacksActions {
+            ViewThatFits(in: .horizontal) {
+                beside
+                VStack(alignment: .leading, spacing: 10) {
+                    titles
+                    actions()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            beside
+        }
+    }
+
+    private var beside: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            titles
+            Spacer(minLength: 12)
+            actions()
+        }
+    }
+
+    private var titles: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: title).textFont(20, .semibold).lineLimit(2).accessibilityAddTraits(.isHeader)
+                // Measured whole, so that it is never squeezed to a letter a line beside wide actions.
+                .fixedSize(horizontal: stacksActions, vertical: false)
+            if let subtitle { Text(verbatim: subtitle).textFont(12).foregroundStyle(Color.inkMuted) }
+        }
     }
 }
 

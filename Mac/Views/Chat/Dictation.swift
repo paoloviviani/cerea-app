@@ -184,14 +184,19 @@ struct DictationRow: View {
                 Circle().fill(Color.danger).frame(width: 8, height: 8).accessibilityHidden(true)
                 Text(verbatim: listening).textFont(12).foregroundStyle(Color.inkMuted)
                 Text(verbatim: time).textFont(12).monospacedDigit().foregroundStyle(Color.inkFaint)
-                HStack(alignment: .center, spacing: 2) {
-                    ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
-                        Capsule().fill(Color.inkFaint).frame(width: 2, height: 3 + 17 * level)
+                // Over an empty space, which gives way: the newest bars keep the right edge, and a
+                // narrow window shows fewer of them instead of growing wider than itself.
+                Color.clear.frame(height: 22)
+                    .overlay(alignment: .trailing) {
+                        HStack(alignment: .center, spacing: 2) {
+                            ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
+                                Capsule().fill(Color.inkFaint).frame(width: 2, height: 3 + 17 * level)
+                            }
+                        }
+                        .fixedSize()
                     }
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .frame(height: 22).clipped()
-                .accessibilityHidden(true)
+                    .clipped()
+                    .accessibilityHidden(true)
             }
             Button(L("Cancel"), action: cancel).buttonStyle(AppButtonStyle()).keyboardShortcut(.cancelAction)
             if !writing && !asking {

@@ -101,7 +101,8 @@ private struct AssistantFormView: View {
                             Text(L("\(form.value.baseModelID) (no longer available)")).tag(form.value.baseModelID)
                         }
                     }
-                    .labelsHidden().fixedSize()
+                    // A long model name is cut short rather than widening the form past the window.
+                    .labelsHidden().frame(maxWidth: 360, alignment: .leading)
                 }
                 ResourceFormField(title: L("Description (optional)"),
                                   problem: form.refused("description") ? L("The description is too long.") : nil) {
