@@ -456,6 +456,46 @@ final class AgentsStartTests: AgentsEngineCase {
         XCTAssertEqual(agents.calls("POST /agents").count, 1)
     }
 
+    /// What `GET /agents/auto-approval` answers for a user with these defaults for new sessions.
+    private func beginIn(_ step: String, model: String?) {
+        let model = model.map { "\"\($0)\"" } ?? "null"
+        let json = #"{"settings":{"enabled":false,"decisionModelId":null,"threshold":0.85,"instructions":"","sessionStartStep":"STEP","sessionStartModel":MODEL},"sessionModels":[],"frame":{"defaultInstructions":"d"},"decisionModels":[]}"#
+            .replacingOccurrences(of: "STEP", with: step).replacingOccurrences(of: "MODEL", with: model)
+        agents.edit { fake in
+            fake.other = { route, _, _ in route == "GET /agents/auto-approval" ? .json(json) : nil }
+        }
+    }
+
+    func testTheSheetStartsFromTheUsersStepAndModel() async throws {
+        beginIn("deny", model: "m1")
+        serve(); make()
+        await sheet()
+        XCTAssertEqual(engine.state.start?.permissions, .plan)
+        XCTAssertEqual(engine.state.start?.model, "m1", "the saved one, not the computer's default")
+        XCTAssertEqual(engine.state.start?.defaultModelMissing, false)
+        engine.updateStart { $0.title = "  Careful look " }
+        engine.start("Add tests")
+        await until { $0.start == nil && $0.open != nil }
+        let body = agents.calls("POST /agents")[0].body
+        XCTAssertEqual(body["title"] as? String, "Careful look")
+        XCTAssertEqual(body["modelId"] as? String, "m1")
+        await wait("the step before the prompt") { agents.calls("POST /agents/messages").count == 1 }
+        XCTAssertEqual(agents.calls("PATCH /agents").first?.body["permissions"] as? String, "deny")
+    }
+
+    func testAChoiceByHandStaysAndAModelNotOfferedIsSaid() async throws {
+        beginIn("allow", model: "gone")
+        serve(); make()
+        await sheet()
+        XCTAssertEqual(engine.state.start?.permissions, .allow)
+        XCTAssertEqual(engine.state.start?.model, "m2", "the computer's default")
+        XCTAssertEqual(engine.state.start?.defaultModelMissing, true)
+        engine.updateStart { $0.permissions = .ask }
+        engine.updateStart { $0.folder = nil }
+        await until { $0.start?.loading == false }
+        XCTAssertEqual(engine.state.start?.permissions, .ask, "what was chosen by hand stays")
+    }
+
     func testMorePermissionsThanChosenNeverRunThePrompt() async throws {
         agents.fail["PATCH /agents"] = .init(status: 409, code: "not_supported_by_computer")
         serve(); make()

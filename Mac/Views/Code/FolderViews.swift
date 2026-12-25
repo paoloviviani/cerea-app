@@ -82,6 +82,9 @@ struct ComputerMenu: View {
 struct AddFolderSheet: View {
     let store: MacStore
     let computer: String
+    /// Set where the folder is wanted by another sheet: that one is told, and nothing else moves.
+    var onAdded: ((String) -> Void)? = nil
+    var onCancel: (() -> Void)? = nil
     @State private var model: AddFolderModel?
 
     var body: some View {
@@ -96,7 +99,8 @@ struct AddFolderSheet: View {
             if let model { fields(model) }
         } buttons: {
             if model?.busy == true { ProgressView().controlSize(.small) }
-            Button(L("Cancel")) { store.code.sheet = nil }.keyboardShortcut(.cancelAction)
+            Button(L("Cancel")) { if let onCancel { onCancel() } else { store.code.sheet = nil } }
+                .keyboardShortcut(.cancelAction)
             Button(L("Add Folder")) { add() }.keyboardShortcut(.defaultAction).disabled(model?.ready != true)
         }
         .task {
@@ -110,8 +114,9 @@ struct AddFolderSheet: View {
     private func add() {
         Task {
             guard let made = await model?.add() else { return }
-            store.code.sheet = nil
             store.agentsActions?.reload()
+            if let onAdded { return onAdded(made.id) }
+            store.code.sheet = nil
             store.page = .folder(computer: computer, folder: made.id)
         }
     }

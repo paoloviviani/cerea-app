@@ -298,7 +298,12 @@ public struct AgentStart: Equatable, Sendable {
     public var model: String?
     public var modes: [AgentChoice] = []
     public var mode: String?
+    /// Starts as the user's "Begin in"; Ask until that is read.
     public var permissions = AgentPermissions.ask
+    /// What the session is called; empty takes the first line of the first message.
+    public var title = ""
+    /// The user's default model is not offered here: the computer's own is taken.
+    public var defaultModelMissing = false
     public var loading = false
     public var starting = false
     public var problem: LiveProblem?

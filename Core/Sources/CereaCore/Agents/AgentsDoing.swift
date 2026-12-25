@@ -707,11 +707,21 @@ extension AgentsSpace {
         guard !closed, !lapsed else { return }
         sheetNumber += 1
         var start = AgentStart()
-        start.computer = computer ?? machines.first { Self.status($0) == .online }?.id
-        start.folder = folder ?? start.computer.flatMap { trees[$0]?.folders.first?.id }
+        // Without a place asked for, where the last session was started, while that is still there.
+        let last = engine.env.preferences.string(lastStartKey)?.split(separator: "\n").map(String.init) ?? []
+        let online = machines.filter { Self.status($0) == .online }.map(\.id)
+        start.computer = computer ?? last.first.flatMap { online.contains($0) ? $0 : nil } ?? online.first
+        let folders = start.computer.flatMap { trees[$0]?.folders } ?? []
+        start.folder = folder ?? (last.count == 2 && last[0] == start.computer
+            ? folders.first { $0.id == last[1] }?.id : nil) ?? folders.first?.id
         draft = start
+        startDefaults = nil
+        startChosePermissions = false
         loadStart()
     }
+
+    /// Per user: where the last new session was.
+    private var lastStartKey: String { "agents.lastStart." + key }
 
     func cancelStart() {
         sheetNumber += 1
@@ -724,6 +734,8 @@ extension AgentsSpace {
         guard let before = draft, !before.starting else { return }
         var next = before
         change(&next)
+        if next.permissions != before.permissions { startChosePermissions = true }
+        next.title = String(next.title.prefix(120))
         // The mode follows the permissions while it is the one they came with.
         if next.permissions != before.permissions, next.mode == before.mode,
            before.mode == Self.mode(for: before.permissions, of: before.modes) {
@@ -734,7 +746,10 @@ extension AgentsSpace {
             next.engines = []; next.engine = nil
         }
         let reload = next.computer != before.computer || next.folder != before.folder || next.engine != before.engine
-        if reload { next.models = []; next.model = nil; next.modes = []; next.mode = nil; next.problem = nil }
+        if reload {
+            next.models = []; next.model = nil; next.modes = []; next.mode = nil
+            next.problem = nil; next.defaultModelMissing = false
+        }
         draft = next
         if reload { loadStart() } else { changed() }
     }
@@ -743,6 +758,38 @@ extension AgentsSpace {
     static func mode(for permissions: AgentPermissions, of modes: [AgentChoice]) -> String? {
         let wanted = permissions == .plan ? "plan" : "build"
         return modes.first { $0.id == wanted }?.id ?? modes.first?.id
+    }
+
+    /// The permission step as the server stores it.
+    static func permissions(step: String?) -> AgentPermissions? {
+        switch step {
+        case "deny": .plan
+        case "ask": .ask
+        case "auto": .auto
+        case "allow": .allow
+        default: nil
+        }
+    }
+
+    /// The user's defaults for new sessions, best effort: without them it starts in Ask.
+    private func readStartDefaults(_ sheet: Int) async {
+        guard startDefaults == nil else { return }
+        let client = client
+        let found = await attempt { try await client.autoApproval() }
+        guard sheet == sheetNumber, let found else { return }
+        var defaults: (step: AgentPermissions?, model: String?) = (nil, nil)
+        if case .success(let approval) = found {
+            defaults = (Self.permissions(step: approval.settings.sessionStartStep),
+                        approval.settings.sessionStartModel.flatMap { $0.isEmpty ? nil : $0 })
+        }
+        startDefaults = defaults
+        if !startChosePermissions, let step = defaults.step { draft?.permissions = step }
+    }
+
+    /// The model the user's default names, as the web finds it. A computer lists the platform's own
+    /// models under `pystino/`.
+    static func offered(_ models: [AgentEngineModel], _ saved: String) -> AgentEngineModel? {
+        models.first { $0.id == saved } ?? models.first { $0.id == "pystino/" + saved }
     }
 
     /// The engines of the computer, and the models and modes of the one chosen, in the folder.
@@ -756,9 +803,12 @@ extension AgentsSpace {
         draft?.loading = true
         changed()
         let client = client, folder = draft?.folder, wanted = draft?.engine
+        let sheet = sheetNumber
         Task { [weak self] in
-            let engines = await self?.attempt { try await client.agentEngines(computer: computer) }
-            guard let self, let engines, number == startNumber else { return }
+            await self?.readStartDefaults(sheet)
+            guard let self, number == startNumber else { return }
+            let engines = await self.attempt { try await client.agentEngines(computer: computer) }
+            guard let engines, number == startNumber else { return }
             guard case .success(let engines) = engines else {
                 if case .failure(let error) = engines { draft?.problem = Self.sendProblem(error) }
                 draft?.loading = false
@@ -780,7 +830,9 @@ extension AgentsSpace {
             switch found {
             case .success(let (models, modes)):
                 draft?.models = models.map { AgentChoice(id: $0.id, name: $0.label, efforts: $0.efforts) }
-                draft?.model = models.first { $0.isDefault == true }?.id ?? models.first?.id
+                let preferred = startDefaults?.model.flatMap { Self.offered(models, $0) }
+                draft?.model = preferred?.id ?? models.first { $0.isDefault == true }?.id ?? models.first?.id
+                draft?.defaultModelMissing = preferred == nil && startDefaults?.model != nil && !models.isEmpty
                 draft?.modes = modes.map { AgentChoice(id: $0.id, name: $0.label, detail: $0.description ?? "") }
                 if let found = draft { draft?.mode = Self.mode(for: found.permissions, of: found.modes) }
             case .failure(let error): draft?.problem = Self.sendProblem(error)
@@ -798,7 +850,8 @@ extension AgentsSpace {
         changed()
         let sheet = sheetNumber
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isNewline).first
-        let title = line.map { String($0.prefix(60)) }
+        let given = start.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = given.isEmpty ? line.map { String($0.prefix(60)) } : String(given.prefix(120))
         let client = client
         Task { [weak self] in
             guard let self else { return }
@@ -854,6 +907,7 @@ extension AgentsSpace {
                 return failStart(sheet, problem.map(Self.sendProblem) ?? .other)
             }
             unsureStart = nil
+            engine.env.preferences.set(computer + "\n" + folder, forKey: lastStartKey)
             if trees[computer]?.agents[made.id] == nil { trees[computer]?.agents[made.id] = made }
             refreshTree(computer)
             // Given up meanwhile: it is in the list, and nothing else is done with it.
