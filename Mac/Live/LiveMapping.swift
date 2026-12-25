@@ -257,7 +257,8 @@ struct LiveMapping {
 
     func composer(_ composer: LiveComposer) -> ComposerState {
         var out = ComposerState()
-        out.models = composer.models.map { ModelState(id: $0.id, name: $0.name, detail: $0.detail, efforts: $0.efforts) }
+        out.models = composer.models.map { ModelState(id: $0.id, name: $0.name, detail: $0.detail, efforts: $0.efforts, base: $0.base,
+                                              ownKey: $0.ownKey, images: $0.images, tools: $0.tools) }
         out.modelID = composer.modelID
         out.effort = composer.effort
         out.connectors = composer.connectors.map {

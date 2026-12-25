@@ -80,10 +80,16 @@ extension Account {
 
     private func composer() -> LiveComposer {
         var out = LiveComposer()
+        let catalogue = Dictionary(models.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         out.models = models.filter { $0.unlisted != true || $0.id == modelID }.map {
-            LiveModel(id: $0.id, name: $0.name, detail: $0.description ?? "", efforts: $0.abilities?.reasoningEfforts ?? [])
+            LiveModel(id: $0.id, name: $0.name, detail: $0.description ?? "", efforts: $0.abilities?.reasoningEfforts ?? [],
+                      // Only own-key models have ids of this form.
+                      ownKey: $0.id.hasPrefix("my/"), images: $0.abilities?.images == true, tools: $0.abilities?.tools == true)
         } + customModels.map {
-            LiveModel(id: $0.id, name: $0.name, detail: $0.description ?? "", efforts: efforts(of: $0.id))
+            let base = catalogue[$0.baseModelId]
+            return LiveModel(id: $0.id, name: $0.name, detail: $0.description ?? "", efforts: efforts(of: $0.id),
+                             base: base?.name ?? $0.baseModelId, images: base?.abilities?.images == true,
+                             tools: base?.abilities?.tools == true)
         }
         out.modelID = modelID
         out.effort = effort

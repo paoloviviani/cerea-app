@@ -351,6 +351,12 @@ public struct LiveModel: Identifiable, Equatable, Sendable {
     public var name: String
     public var detail = ""
     public var efforts: [String] = []
+    /// One of the user's own assistants: the model it runs on.
+    public var base: String? = nil
+    /// Runs on the user's own key at a provider.
+    public var ownKey = false
+    public var images = false
+    public var tools = false
 }
 
 public struct LiveConnector: Identifiable, Equatable, Sendable {

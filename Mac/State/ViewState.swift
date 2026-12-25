@@ -363,6 +363,10 @@ struct ModelState: Identifiable, Equatable {
     var name: String
     var detail: String = ""
     var efforts: [String] = []
+    var base: String? = nil
+    var ownKey = false
+    var images = false
+    var tools = false
 }
 
 struct ConnectorState: Identifiable, Equatable {

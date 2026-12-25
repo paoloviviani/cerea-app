@@ -125,7 +125,7 @@ struct ComposerView: View {
         HStack(spacing: 4) {
             AddMenu(store: store, draft: text)
             if !state.models.isEmpty {
-                modelMenu(state.models, id: state.modelID, effort: state.effort, compact: false,
+                ModelMenu(models: state.models, id: state.modelID, effort: state.effort, compact: false,
                           select: { store.actions.selectModel($0) }, selectEffort: { level in
                               if let level, !level.isEmpty { store.actions.selectEffort(level) }
                               else { store.chatActions.defaultEffort?() }
@@ -163,8 +163,8 @@ struct ComposerView: View {
         return HStack(spacing: 4) {
             IconButton(symbol: "plus", label: L("Attach files"), size: 14) { pickFiles(store, session: ref) }
             if !session.models.isEmpty {
-                modelMenu(session.models, id: session.modelID, effort: session.effort, compact: compact,
-                          select: { store.agentsActions?.setModel($0, of: ref) },
+                ModelMenu(models: session.models, id: session.modelID, effort: session.effort, compact: compact,
+                          session: true, select: { store.agentsActions?.setModel($0, of: ref) },
                           selectEffort: { store.agentsActions?.setEffort($0, of: ref) })
             }
             if session.modes.count > 1 { ModeMenu(store: store, session: session, compact: compact) }
@@ -249,42 +249,6 @@ struct ComposerView: View {
         .disabled(!enabled)
         .help(stop ? L("Stop (⌘.)") : L("Send (Return)"))
         .accessibilityLabel(stop ? L("Stop") : L("Send"))
-    }
-
-    /// `chosen`: nil where the level cannot go back to the default; else whether one is chosen.
-    private func modelMenu(_ models: [ModelState], id: String?, effort: String?, compact: Bool,
-                           select: @escaping (String) -> Void, selectEffort: @escaping (String?) -> Void,
-                           chosen: Bool? = nil) -> some View {
-        let model = models.first { $0.id == id }
-        return Menu {
-            Picker(L("Model"), selection: Binding(get: { id ?? "" }, set: { select($0) })) {
-                ForEach(models) { m in Text(verbatim: m.name).tag(m.id) }
-            }
-            .pickerStyle(.inline)
-            if let efforts = model?.efforts, !efforts.isEmpty {
-                Picker(L("Effort"), selection: Binding(get: { chosen == false ? "" : effort ?? "" }, set: { selectEffort($0) })) {
-                    if chosen != nil { Text(L("Default")).tag("") }
-                    ForEach(efforts, id: \.self) { e in Text(effortName(e)).tag(e) }
-                }
-                .pickerStyle(.inline)
-            }
-        } label: {
-            HStack(spacing: 4) {
-                if compact {
-                    Image(systemName: "cpu").textFont(12)
-                } else {
-                    Text(verbatim: model?.name ?? L("Model")).textFont(12, .medium).lineLimit(1)
-                    if let effort, model?.efforts.isEmpty == false {
-                        Text(effortName(effort)).textFont(12).foregroundStyle(Color.inkFaint).lineLimit(1)
-                    }
-                }
-                Image(systemName: "chevron.down").textFont(8, .semibold)
-            }
-            .padding(.horizontal, 8).frame(height: 26)
-        }
-        .menuStyle(.button).buttonStyle(QuietButtonStyle()).menuIndicator(.hidden).fixedSize()
-        .help(model?.name ?? L("Model"))
-        .accessibilityLabel(L("Model: \(model?.name ?? "")"))
     }
 
     private var connectorMenu: some View {
