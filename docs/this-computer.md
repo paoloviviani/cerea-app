@@ -26,6 +26,10 @@ chat.computer = computer                        // who is signed in, and the fee
   from the server's enroll.json so that galopin asks nothing; the browser is opened only on the
   server's identity provider. No coding agents until they are switched on, and no browser use. A sign-in cancelled, or an app
   quit, just as it finishes leaves no pairing: the credentials saved are set aside.
+- Before galopin is started, the sign-in provider's userinfo is asked with the new access token
+  (`SignedInAccount.swift`): an email that differs from the account's sets the credentials aside, and
+  a switch is undone. The credentials hold no identity, so where either address is unknown this
+  says nothing and the server's listing decides, as before.
 - The computer is found on the server by its machine id, which is never logged or shown.
 - A new pairing counts once the server lists its computer for the account signed in to the app (the
   browser may be signed in as someone else). Until then no folder is added or given write access,

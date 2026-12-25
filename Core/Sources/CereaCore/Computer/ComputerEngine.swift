@@ -55,6 +55,7 @@ public final class ComputerEngine: ComputerActions {
     var coding = ComputerCoding()
     /// How the account is called in words for the user.
     var accountName = ""
+    var accountEmail: String?
     /// The user said the browser is signed in to this account.
     var browserChecked = false
     /// The engine install under way, apart from the connection so that it can be stopped alone.
@@ -220,7 +221,7 @@ public final class ComputerEngine: ComputerActions {
         epoch += 1
         retire()
         endInstall(); engineInstall = nil
-        coding = ComputerCoding(); accountName = ""; browserChecked = false; unprovenSince = nil; leftovers = nil
+        coding = ComputerCoding(); accountName = ""; accountEmail = nil; browserChecked = false; unprovenSince = nil; leftovers = nil
         tail = nil
         refreshQueued = false
         serverRead?.cancel(); serverRead = nil
@@ -473,6 +474,7 @@ public final class ComputerEngine: ComputerActions {
             allowed = discovery.revision >= Self.revision && me.features["localConnectors"] == true
             coding.allowed = me.features["agents"] == true
             accountName = me.user.flatMap { $0.email ?? $0.username ?? $0.name } ?? ""
+            accountEmail = me.user?.email
             if owner.isEmpty {
                 // As `ChatEngine` makes the key, for when it does not have one yet.
                 let user = me.user.flatMap { $0.id ?? $0.username ?? $0.email } ?? ""
@@ -975,6 +977,11 @@ public final class ComputerEngine: ComputerActions {
         let result = await offMain {
             client.enroll(server: server, options: .init(agent: false), userHome: userHome, replace: replace, openSignIn: signIn)
         }
+        // The browser may have been signed in as someone else: told before galopin ever runs.
+        var elsewhere = false
+        if case .failed = result {} else if mine == epoch, asked.cancels == cancels {
+            elsewhere = await signedInElsewhere(client.home.credentialsFile)
+        }
         // Cancelled, signed out or quit just as it finished, or failed after saving: a pairing
         // that appeared is not left behind without a record.
         let keep = mine == epoch && asked.cancels == cancels
@@ -994,6 +1001,12 @@ public final class ComputerEngine: ComputerActions {
             await abandon(number, api: api)
             return releaseShares(directory)
         }
+        if elsewhere {
+            // Only the credentials: what this account's server lists is not the new pairing's.
+            problem = .otherAccount
+            setAsideUnrecorded()
+            return releaseShares(directory)
+        }
         enrolling = nil
         var record = made
         record.off = asked.stops != stops
@@ -1007,6 +1020,12 @@ public final class ComputerEngine: ComputerActions {
         await readFolders()
         await startIfWanted()
         await readServer()
+    }
+
+    func signedInElsewhere(_ file: String) async -> Bool {
+        guard let mine = accountEmail else { return false }
+        let ask = env.signedInEmail
+        return SignedInAccount.differs(await offMain { ask(file) }, from: mine)
     }
 
     /// Gives held folders back to a directory no pairing was made in.
