@@ -51,7 +51,6 @@ struct ComposerTextView: NSViewRepresentable {
         view.onResize = { [weak coordinator = context.coordinator] in coordinator?.measure() }
         view.onUnmark = { [weak coordinator = context.coordinator] in coordinator?.typed() }
         context.coordinator.view = view
-        context.coordinator.chat = chat
         scroll.documentView = view
         return scroll
     }
@@ -119,7 +118,8 @@ struct ComposerTextView: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: ComposerTextView
         weak var view: TextView?
-        var chat = ""
+        /// Nil until the field is filled the first time, which is no edit to undo.
+        var chat: String? = nil
         /// What the field and the draft last agreed on.
         var shown = ""
         /// The field is being changed from the draft, not by the user.
