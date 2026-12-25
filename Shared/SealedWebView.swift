@@ -17,6 +17,8 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     /// The page itself has arrived; what it loads may still be missing.
     private(set) var committed = false
     var progressChanged: (@MainActor (Progress) -> Void)?
+    /// A web link the user clicked. Nothing has been opened or loaded: the app asks.
+    var linkClicked: (@MainActor (URL) -> Void)?
     private var first: WKNavigation?
     #if DEBUG
     /// For the end-to-end walk, which asks the page about itself.
@@ -56,13 +58,19 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
 
     struct SetupFailure: Error, CustomStringConvertible { let description: String }
 
-    static func make(html: String, policy: SealedPolicy, bridge: MCPAppBridge? = nil,
+    /// What successive drawings of one artifact share, so that its libraries are fetched once: kept
+    /// in memory only, never the app's own store, and gone with the panel.
+    @MainActor final class Session {
+        fileprivate let store = WKWebsiteDataStore.nonPersistent()
+    }
+
+    static func make(html: String, policy: SealedPolicy, bridge: MCPAppBridge? = nil, session: Session? = nil,
                      frame: NSRect = NSRect(x: 0, y: 0, width: 420, height: 320)) async throws -> SealedWebView {
         let view = SealedWebView(policy: policy, page: Data(html.utf8), bridge: bridge)
 
         let configuration = WKWebViewConfiguration()
         // Never set a proxy on the default store: it would stay there for the whole app.
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = session?.store ?? .nonPersistent()
         configuration.setURLSchemeHandler(view, forURLScheme: SealedPolicy.scheme)
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.preferences.isElementFullscreenEnabled = false
@@ -78,6 +86,11 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
             configuration.userContentController.addUserScript(
                 WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
+        // Its own world: the page can neither call the handler nor see the script.
+        let links = WKContentWorld.world(name: "CereaLinks")
+        configuration.userContentController.add(view, contentWorld: links, name: PageLink.messageName)
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: PageLink.watchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: links))
         guard let hosts = policy.networkHostAllowList else {
             throw SetupFailure(description: "the policy's hosts cannot be listed")
         }
@@ -120,6 +133,12 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
 
     /// The app's own shortcuts come first: a page that has the keyboard could keep them from the menu.
     private final class PageView: WKWebView {
+        var letsScrollThrough = false
+
+        override func scrollWheel(with event: NSEvent) {
+            if letsScrollThrough { nextResponder?.scrollWheel(with: event) } else { super.scrollWheel(with: event) }
+        }
+
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             if event.modifierFlags.contains(.command), (window?.firstResponder as? NSView)?.isDescendant(of: self) == true,
                NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
@@ -140,6 +159,41 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
             }
         }
     }
+
+    /// Whether a diagram's page could draw it: nil while it is at it, or for a page that doesn't say.
+    func drawn() async -> Bool? {
+        guard let webView else { return nil }
+        return await withCheckedContinuation { continuation in
+            webView.evaluateJavaScript("window.__drawn") { value, _ in continuation.resume(returning: value as? Bool) }
+        }
+    }
+
+    /// Where a deck stands, as its own numbers; nil for another page.
+    func slide() async -> [Int]? {
+        guard let webView else { return nil }
+        return await withCheckedContinuation { continuation in
+            webView.evaluateJavaScript("(function () { var at = window.__deck && window.__deck.getIndices(); return at ? [at.h, at.v || 0] : null })()") {
+                value, _ in continuation.resume(returning: value as? [Int])
+            }
+        }
+    }
+
+    /// Shows a deck's slide once the deck is set up.
+    func show(slide: [Int]) async {
+        guard slide.count == 2 else { return }
+        for _ in 0..<40 {
+            guard let webView else { return }
+            let script = "(function () { var d = window.__deck; if (!d || !d.isReady()) return false; d.slide(\(slide[0]), \(slide[1])); return true })()"
+            let done = await withCheckedContinuation { continuation in
+                webView.evaluateJavaScript(script) { value, _ in continuation.resume(returning: value as? Bool ?? false) }
+            }
+            if done { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    /// For a page that stands inside a document: turning the wheel over it moves the document.
+    func letScrollThrough() { (webView as? PageView)?.letsScrollThrough = true }
 
     func load() {
         #if DEBUG
@@ -254,6 +308,10 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     // MARK: The bridge
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == PageLink.messageName {
+            if let href = message.body as? String, let url = PageLink.address(href) { linkClicked?(url) }
+            return
+        }
         guard message.name == "mcp", message.frameInfo.isMainFrame, let bridge, let text = message.body as? String else { return }
         switch bridge.handle(text) {
         case .reply(let reply):

@@ -89,6 +89,24 @@ public final class DocumentEditor {
         if self.context?.closed == true { self.context = context }
     }
 
+    /// Puts a picture from a file into the chat's documents; returns what the Markdown is to hold.
+    /// Nil: there is no account any more.
+    public func addPicture(file: URL, name: String) async -> Result<String, LiveProblem>? {
+        guard let context, !context.closed else { return nil }
+        guard let handle = try? FileHandle(forReadingFrom: file), let head = try? handle.read(upToCount: 12) else {
+            return .failure(.other)
+        }
+        let size = (try? handle.seekToEnd()) ?? 0
+        try? handle.close()
+        guard let type = RasterPicture.type(of: head) else { return .failure(.unsupportedFile) }
+        guard size <= UInt64(RasterPicture.limit) else { return .failure(.tooLarge) }
+        let client = context.client, conversation = conversation
+        return await context.attempt {
+            let upload = try await client.upload(file: file, name: name, type: type)
+            return try await client.addDocumentPicture(conversation: conversation, uploadID: upload.id).ref
+        }
+    }
+
     public func beat() async {
         guard let context, !context.closed else { return }
         let client = context.client, conversation = conversation, identifier = identifier, key = key

@@ -33,10 +33,14 @@ public struct ArtifactItem: Decodable, Hashable, Sendable, Identifiable {
         return FileVersionRef(conversationID: conversationId, fileID: fileId, versionID: versionId)
     }
 
-    public var savable: Bool { file != nil || (kind == "artifact" && conversationId != nil) }
+    public var savable: Bool {
+        file != nil || (kind == "artifact" && conversationId != nil) || (agent != nil && versionId != nil && withheld == nil)
+    }
 
     /// What a saved copy is called: the name, with an ending that says what it is.
     public var fileName: String {
+        // An agent's file may be named by its path.
+        if kind == "agent" { return (name as NSString).lastPathComponent }
         guard kind == "artifact", (name as NSString).pathExtension.isEmpty else { return name }
         let endings = ["html": "html", "markdown": "md", "svg": "svg", "react": "jsx", "mermaid": "mmd",
                        "table": "csv", "slides": "md"]

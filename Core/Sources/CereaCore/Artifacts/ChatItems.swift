@@ -37,6 +37,10 @@ public struct ChatItems: Equatable, Sendable {
     public private(set) var files: [MadeFile] = []
     /// In order.
     public private(set) var order: [ChatItem] = []
+    /// Experiment dashboards, in the order they were printed. They open in the browser.
+    public private(set) var dashboards: [Dashboard] = []
+    /// When each message was made, for the dates of what it holds.
+    private var made: [String: String] = [:]
     /// False while earlier messages of the branch are not loaded: versions may then be missing.
     public var whole = true
     /// Identifiers that other branches of the chat hold too. The server counts an artifact's
@@ -60,9 +64,30 @@ public struct ChatItems: Equatable, Sendable {
     public func artifact(_ identifier: String) -> Artifact? { artifacts.artifact(identifier) }
     public func file(_ name: String) -> MadeFile? { files.first { $0.name == name } }
 
+    /// When the newest version of an item was made.
+    public func date(of item: ChatItem) -> Date? {
+        let message: String? = switch item {
+        case .artifact(let identifier): artifact(identifier)?.latest.messageID
+        case .file(let name): file(name)?.latest.messageID
+        }
+        return message.flatMap { made[$0] }.flatMap(parseDate)
+    }
+
+    /// The size of the newest version: of a document its text, of a file as far as it was said.
+    public func size(of item: ChatItem) -> Int? {
+        switch item {
+        case .artifact(let identifier): artifact(identifier).flatMap { $0.latest.deleted ? nil : $0.latest.content.utf8.count }
+        case .file(let name): file(name)?.latest.size
+        }
+    }
+
     /// Applies one message and says which version each of its artifact parts is.
     @discardableResult
     public mutating func apply(_ message: Message) -> [String: ArtifactRef] {
+        made[message.id] = message.createdAt
+        for dashboard in Dashboard.of(message) where !dashboards.contains(where: { $0.id == dashboard.id }) {
+            dashboards.append(dashboard)
+        }
         let before = artifacts.artifacts.count
         let refs = artifacts.apply(message)
         order += artifacts.artifacts.dropFirst(before).map { ChatItem.artifact($0.identifier) }

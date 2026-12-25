@@ -48,6 +48,9 @@ struct FilePanel: View {
             guard store.editor == nil else { return }
             if store.artifactFills && !alone { store.artifactFills = false } else { store.closePage() }
         }
+        .sheet(item: $store.sharing) { request in
+            ShareLinkSheet(request: request) { store.sharing = nil }
+        }
         .confirmationDialog(L("Discard your edits?"), isPresented: $store.discardAsked) {
             Button(L("Discard"), role: .destructive) { store.discardEdits() }
             Button(L("Copy My Text")) {
@@ -61,9 +64,20 @@ struct FilePanel: View {
         }
     }
 
-    private var missing: some View {
-        PanelMessage(text: L("This isn't in the messages shown here."), symbol: "questionmark.folder") {
-            if !items.order.isEmpty { Button(L("Show All")) { store.present(.list) } }
+    /// The chat is still being read, as when the panel was opened from a list of artifacts.
+    private var reading: Bool {
+        let transcript = store.transcript
+        return transcript.chat != store.selection || transcript.phase == .loading
+            || (transcript.hasEarlier && !transcript.earlierFailed)
+    }
+
+    @ViewBuilder private var missing: some View {
+        if reading {
+            ProgressView(L("Opening…")).controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            PanelMessage(text: L("This isn't in the messages shown here."), symbol: "questionmark.folder") {
+                if !items.order.isEmpty { Button(L("Show All")) { store.present(.list) } }
+            }
         }
     }
 
@@ -95,6 +109,9 @@ struct FilePanel: View {
 
     private var header: some View {
         HStack(spacing: 4) {
+            if let before = store.panelBack.last {
+                IconButton(symbol: "chevron.backward", label: L("Back"), size: 12) { store.present(before) }
+            }
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: title).textFont(13, .semibold).lineLimit(1).truncationMode(.middle)
                     .accessibilityAddTraits(.isHeader)
@@ -131,7 +148,11 @@ struct FilePanel: View {
     }
 
     private func step(_ item: ChatItem, _ by: Int) {
-        if let next = items.item(item, moved: by) { store.open(next) }
+        guard let next = items.item(item, moved: by) else { return }
+        // Stepping through the chat's things is not a way to go back along.
+        let before = store.panelBack
+        store.open(next)
+        store.panelBack = before
     }
 
     /// An artifact drags out of its title as the file it would be saved as.
@@ -154,12 +175,13 @@ private struct ChatItemsList: View {
     private var items: ChatItems { store.transcript.items }
 
     var body: some View {
-        if items.order.isEmpty {
+        if items.order.isEmpty && items.dashboards.isEmpty {
             PanelMessage(text: L("Nothing has been made in this chat yet."), symbol: "tray")
         } else {
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(items.order, id: \.self) { row($0) }
+                    ForEach(items.dashboards) { dashboard($0) }
                 }
                 .padding(8)
             }
@@ -172,7 +194,7 @@ private struct ChatItemsList: View {
             if let artifact = items.artifact(identifier) {
                 let version = artifact.latest
                 line(item, symbol: version.type.symbol, title: version.title,
-                     detail: detail(version.type.label, artifact.versions.count, deleted: version.deleted),
+                     detail: detail(item, version.type.label, artifact.versions.count, deleted: version.deleted),
                      save: version.deleted || !version.complete ? nil : {
                          store.actions.saveData(artifactFileName(identifier: identifier, kind: version.type,
                                                                  language: version.language, content: version.content),
@@ -183,17 +205,43 @@ private struct ChatItemsList: View {
             if let made = items.file(name) {
                 let file = made.latest.file(named: made.name, conversation: store.transcript.chat ?? "")
                 line(item, symbol: "doc", title: (name as NSString).lastPathComponent,
-                     detail: detail(L("File"), made.versions.count, deleted: false),
+                     detail: detail(item, L("File"), made.versions.count, deleted: false),
                      save: file.ref == nil ? nil : { store.actions.saveLive(file) })
             }
         }
     }
 
-    private func detail(_ kind: String, _ versions: Int, deleted: Bool) -> String {
+    private func detail(_ item: ChatItem, _ kind: String, _ versions: Int, deleted: Bool) -> String {
         var parts = [kind]
+        if let size = items.size(of: item) {
+            parts.append(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
+        }
+        if let date = items.date(of: item) { parts.append(date.formatted(.relative(presentation: .named))) }
         if versions > 1 { parts.append(L("\(versions) versions")) }
         if deleted { parts.append(L("Deleted")) }
         return parts.joined(separator: " · ")
+    }
+
+    /// A dashboard is a site of its own with its own sign-in: it opens in the browser.
+    private func dashboard(_ dashboard: Dashboard) -> some View {
+        Button { store.actions.openLink(dashboard.url) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "chart.xyaxis.line").textFont(14).foregroundStyle(Color.inkMuted).frame(width: 20)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: dashboard.label).textFont(13).lineLimit(1).truncationMode(.middle)
+                    Text(L("Experiment dashboard, opens in the browser")).textFont(11)
+                        .foregroundStyle(Color.inkFaint).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "arrow.up.right.square").textFont(12).foregroundStyle(Color.inkFaint)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(QuietButtonStyle())
+        .help(dashboard.url.absoluteString)
     }
 
     private func line(_ item: ChatItem, symbol: String, title: String, detail: String, save: (() -> Void)?) -> some View {

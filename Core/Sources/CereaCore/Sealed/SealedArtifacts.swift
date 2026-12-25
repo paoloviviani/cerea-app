@@ -53,7 +53,8 @@ extension SealedDocuments {
           mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral" });
           var drawn = await mermaid.render("artifact-diagram", \(scriptString(source)));
           document.getElementById("artifact-root").innerHTML = drawn.svg;
-        } catch (e) { fail((e && e.message) || e); }
+          window.__drawn = true;
+        } catch (e) { fail((e && e.message) || e); window.__drawn = false; }
         })();</script></body></html>
         """)
     }
@@ -203,6 +204,7 @@ extension SealedDocuments {
             minScale: 0.1, maxScale: 2, center: MD, hash: false, history: false, controls: false, progress: true,
             transition: "none", backgroundTransition: "none", mouseWheel: false, respondToHashChanges: false,
             scrollActivationWidth: null, view: null, help: false });
+          window.__deck = deck;
           var notes = document.querySelector(".cerea-notes"), count = document.getElementById("cerea-count"), open = false;
           function leaves() {
             var out = [];

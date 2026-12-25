@@ -59,9 +59,13 @@ public final class ArtifactsModel {
         defer { working = nil }
         problem = nil
         let client = context.client
-        let folder = item.file?.versionID ?? "\(item.conversationId ?? "")-\(item.identifier)"
+        let folder = item.file?.versionID ?? item.agent.map { $0.artifactId + "-" + (item.versionId ?? "") }
+            ?? "\(item.conversationId ?? "")-\(item.identifier)"
         let result = await context.opened(item.fileName, in: folder) { destination in
-            if let ref = item.file {
+            if let agent = item.agent, let version = item.versionId {
+                // The copy the server keeps: the computer may be off.
+                try await client.downloadAgentArtifact(id: agent.artifactId, version: version, to: destination)
+            } else if let ref = item.file {
                 try await client.download(ref, to: destination)
             } else {
                 let data = try await client.artifactContent(conversation: item.conversationId ?? "",
