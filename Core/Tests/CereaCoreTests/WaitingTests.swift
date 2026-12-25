@@ -385,6 +385,21 @@ final class WaitingTests: EngineTestCase {
         XCTAssertEqual(taken, [])
     }
 
+    /// The server takes the stop before the reply has ended, and would refuse a send under it.
+    func testStopAndSendWaitsForTheReplyToEnd() async throws {
+        _ = await replying()
+        chats.stopsAfterReads = 3
+        chats.holdReplies = false
+        XCTAssertTrue(engine.stopAndSend("instead"))
+        await wait { chats.posts.count == 2 }
+        XCTAssertTrue(pacing.slept.contains(0.25), "asked again until the reply was over")
+        await until { $0.composer.waiting.isEmpty && Self.texts($0).contains("instead") }
+        XCTAssertNil(engine.state.transcript.messages.last { $0.role == .user }?.blocks.first {
+            if case .notSent = $0 { true } else { false }
+        })
+        XCTAssertEqual(taken, [])
+    }
+
     /// The reply's own send has no answer yet: the message is queued once it has.
     func testAMessageBehindASendThatIsNotTakenYet() async throws {
         await signIn()
