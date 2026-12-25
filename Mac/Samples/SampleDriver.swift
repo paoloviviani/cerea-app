@@ -210,7 +210,7 @@ final class SampleDriver {
         actions.editWaiting = { [weak self] id in
             guard let self, let item = store.composer.waiting.first(where: { $0.id == id }) else { return }
             store.composer.waiting.removeAll { $0.id == id }
-            store.drafts.append(item.text, to: store.selection)
+            store.drafts.putBack(item.text, to: store.selection)
         }
         actions.retry = { [weak self] message in
             self?.change(message) { $0.blocks = []; $0.streaming = true }

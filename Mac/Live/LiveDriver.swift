@@ -42,7 +42,11 @@ final class LiveDriver {
         environment.returnUnsent = { texts in
             for unsent in texts { store.drafts.giveBack(unsent.text, to: unsent.chatID) }
         }
-        environment.takenBack = { store.drafts.append($0.text, to: $0.chatID) }
+        environment.takenBack = { unsent in
+            store.drafts.putBack(unsent.text, to: unsent.chatID, after: unsent.after)
+            LiveDriver.say(L("Put back into the message box"))
+        }
+        environment.keepUnsent = { store.drafts.kept = $0.isEmpty ? nil : $0 }
         environment.chatMade = { was, id in
             store.drafts.moved(was, to: id)
             store.renamedChats[id] = store.renamedChats[was] ?? was
@@ -69,6 +73,8 @@ final class LiveDriver {
                                                queue: .main) { [engine] _ in
             MainActor.assumeIsolated {
                 for unsent in engine.unsentTexts() { store.drafts.giveBack(unsent.text, to: unsent.chatID) }
+                // In the boxes now, so not to be put there a second time.
+                store.drafts.kept = nil
             }
         }
         apply()
@@ -348,7 +354,7 @@ final class LiveDriver {
         if store.notifications.hasSessions != hasSessions { store.notifications.hasSessions = hasSessions }
         let asks = [open, beside].compactMap { $0 }
             .flatMap { $0.transcript.messages.flatMap { $0.blocks.compactMap(\.openAsk) } }
-        if asks.contains(where: { agentAsks.insert($0).inserted }) { say(L("Something waits for your approval")) }
+        if asks.contains(where: { agentAsks.insert($0).inserted }) { Self.say(L("Something waits for your approval")) }
     }
 
     private func apply() {
@@ -408,13 +414,13 @@ final class LiveDriver {
     private func announce(_ transcript: TranscriptState) {
         guard transcript.chat == store.selection else { return }
         let streaming = store.composer.streaming
-        if !streaming, replying == .some(store.selection) { say(L("Reply finished")) }
+        if !streaming, replying == .some(store.selection) { Self.say(L("Reply finished")) }
         replying = streaming ? .some(store.selection) : nil
         let asks = transcript.messages.flatMap { $0.blocks.compactMap(\.openAsk) }
-        if asks.contains(where: { announced.insert($0).inserted }) { say(L("Something waits for your approval")) }
+        if asks.contains(where: { announced.insert($0).inserted }) { Self.say(L("Something waits for your approval")) }
     }
 
-    private func say(_ words: String) {
+    private static func say(_ words: String) {
         NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested,
                              userInfo: [.announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }

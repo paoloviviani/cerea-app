@@ -72,6 +72,8 @@ final class Account {
     /// The id each new chat had here before the server gave it one, to that one.
     var madeAs: [String: String] = [:]
     var draftAttachments: [PendingFile] = []
+    /// The words last given to be saved.
+    private var kept: [UnsentText] = []
     /// Chats the user is deleting here: what waited in them goes with them.
     var deletingHere: Set<String> = []
 
@@ -134,7 +136,13 @@ final class Account {
         for chat in chats.values { chat.stopFollowing() }
     }
 
-    func changed() { engine.changed() }
+    func changed() {
+        if !closed {
+            let now = chats.sorted { $0.key < $1.key }.flatMap { keptTexts($0.value) }
+            if now != kept { kept = now; engine.env.keepUnsent(now) }
+        }
+        engine.changed()
+    }
 
     /// Runs a request and words its failure. Nil when it failed or the account is gone.
     func attempt<T: Sendable>(_ body: () async throws -> T) async -> Result<T, any Error>? {

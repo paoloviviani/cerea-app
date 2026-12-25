@@ -25,6 +25,9 @@ public struct LiveEnvironment {
     /// A waiting message that was taken back: its text goes into the chat's box, after what is
     /// there, also where the box already holds the same words. Nil: as `returnUnsent`.
     public var takenBack: (@MainActor (UnsentText) -> Void)? = nil
+    /// Words that only this device may have, the whole of them each time they change: saved, so
+    /// that they are there again after the app ends badly.
+    public var keepUnsent: @MainActor ([UnsentText]) -> Void = { _ in }
     /// A new chat got its id on the server.
     public var chatMade: @MainActor (_ was: String, _ id: String) -> Void = { _, _ in }
     /// The account was left: what the system still shows of it goes.
@@ -548,6 +551,7 @@ public final class ChatEngine {
         endRenewal(false)
         account?.close()
         account = nil
+        env.keepUnsent([])
         tellComputer()
         tellAgents()
         accountInfo = LiveAccount()

@@ -18,6 +18,10 @@ final class PendingFile {
     var failed: LiveProblem?
     var thumbnail: Data?
     var task: Task<Void, Never>?
+    /// The upload this one is made to replace, let go once it is ready.
+    var replaces: String?
+    /// Put back into the box from a message that did not go.
+    var returned = false
 
     init(file: URL, name: String, type: String, size: Int, temporary: Bool) {
         self.file = file; self.name = name; self.type = type; self.size = size; self.temporary = temporary
@@ -179,20 +183,32 @@ extension Account {
 
     func attach(_ files: [(url: URL, type: String)], temporary: Bool = false, to chat: Chat? = nil) {
         for (url, type) in files {
-            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? nil
-            let attachment = PendingFile(file: url, name: url.lastPathComponent, type: type, size: size ?? 0, temporary: temporary)
-            if type.hasPrefix("image/"), let size, size <= 4 << 20 { attachment.thumbnail = try? Data(contentsOf: url) }
-            if size == nil { attachment.failed = .other }
-            else if let size, let limit = me?.limits?.maxAttachmentBytes, size > limit { attachment.failed = .tooLarge }
+            let attachment = attachment(url, type, temporary: temporary)
             if let chat { chat.attachments.append(attachment) } else { attachments.append(attachment) }
             if attachment.failed == nil { upload(attachment) }
         }
         changed()
     }
 
+    /// A file for a box, not yet uploaded.
+    func attachment(_ url: URL, _ type: String, temporary: Bool) -> PendingFile {
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? nil
+        let attachment = PendingFile(file: url, name: url.lastPathComponent, type: type, size: size ?? 0, temporary: temporary)
+        if type.hasPrefix("image/"), let size, size <= 4 << 20 { attachment.thumbnail = try? Data(contentsOf: url) }
+        if size == nil { attachment.failed = .other }
+        else if let size, let limit = me?.limits?.maxAttachmentBytes, size > limit { attachment.failed = .tooLarge }
+        return attachment
+    }
+
     func upload(_ attachment: PendingFile) {
         attachment.upload(client: client, pacing: pacing, closed: { [weak self] in self?.closed ?? true },
-                          changed: { [weak self] in self?.changed() },
+                          changed: { [weak self, weak attachment] in
+                              if let attachment, attachment.ready, let old = attachment.replaces {
+                                  attachment.replaces = nil
+                                  Task { [client = self?.client] in try? await client?.cancelUpload(old) }
+                              }
+                              self?.changed()
+                          },
                           problem: { [weak self] in self?.engine.problem($0) ?? .other })
     }
 
@@ -202,7 +218,7 @@ extension Account {
         found.cancelled = true
         found.task?.cancel()
         discard(found)
-        if let upload = found.uploadID {
+        for upload in [found.uploadID, found.replaces].compactMap({ $0 }) {
             Task { [client] in try? await client.cancelUpload(upload) }
         }
         changed()
@@ -226,14 +242,20 @@ extension Account {
     func send(_ text: String, bare: Bool = false) -> Bool {
         let held = bare ? [] : attachments
         guard held.allSatisfy(\.ready), !text.isEmpty || !held.isEmpty else { return false }
-        if let open = openChat, queuesBehind(open, bare: bare) { return queue(text, held, bare: bare, in: open) }
+        if let open = openChat, queuesOnServer {
+            // "Stop and send" is under way: nothing goes ahead of it.
+            if open.stopSending != nil, !bare { return false }
+            // Stopped here and not over yet: this goes once it is, not into the queue, which Stop holds.
+            if open.stopPending, streaming { return !bare && stopAndSend(text) }
+            if queuesBehind(open, bare: bare) { return queue(text, held, bare: bare, in: open) }
+        }
         guard !streaming else { return false }
         let chat: Chat
         if let open = openChat {
             // What it would follow is not known yet.
             guard open.loaded else { return false }
             chat = open
-            if !bare { chat.attachments = [] }
+            if !bare { chat.attachments = []; chat.returned = nil }
         } else {
             if !bare { draftAttachments = [] }
             chat = Chat(id: "new-" + UUID().uuidString, isNew: true)
@@ -639,6 +661,7 @@ extension Account {
     }
 
     private func stop(_ chat: Chat, _ message: String) {
+        chat.stopping.insert(message)
         // Only what has been shown is kept.
         let seen = chat.tree[message]?.eventNumber
         Task { [weak self] in
@@ -648,7 +671,9 @@ extension Account {
                 // The follower hears the end; without one, the chat is read again.
                 // What waited is held now: it is read, to come back to the box.
                 if chat.followers[message] == nil || !chat.waiting.isEmpty { refresh(chat) }
-            case .failure(let error): engine.show(.stop, engine.problem(error))
+            case .failure(let error):
+                chat.stopping.remove(message)
+                engine.show(.stop, engine.problem(error))
             case nil: return
             }
         }

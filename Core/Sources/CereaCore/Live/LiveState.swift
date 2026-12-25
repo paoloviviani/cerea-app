@@ -457,6 +457,8 @@ public struct LiveWaiting: Equatable, Sendable, Identifiable {
     public var busy: Bool
     /// The server has not said that it has it: it is sent again until it does.
     public var unconfirmed: Bool
+    /// The reply waits for the user's approval or answer.
+    public var paused = false
     public init(id: String, text: String, files: Int = 0, busy: Bool = false, unconfirmed: Bool = false) {
         self.id = id; self.text = text; self.files = files; self.busy = busy; self.unconfirmed = unconfirmed
     }
@@ -516,6 +518,8 @@ public enum LiveProblem: Equatable, Sendable {
     case alreadyAnswered, modelGone, chatChanged
     /// Files of a message that was taken back could not be put into the box again.
     case filesNotKept
+    /// "Stop and send" did not send: the message is in the box of its chat.
+    case keptInBox
     case signedOut
     /// Of an agent session: the permissions chosen for it were not taken.
     case permissionsNotSet
@@ -559,11 +563,15 @@ public struct LiveNotification: Equatable, Sendable {
 }
 
 /// Words that did not reach the server, to be put back where they were typed.
-public struct UnsentText: Equatable, Sendable {
+public struct UnsentText: Codable, Equatable, Sendable {
     /// Nil: the new chat. An agent session's is `AgentRef.draftKey`.
     public var chatID: String?
     public var text: String
-    public init(chatID: String?, text: String) { self.chatID = chatID; self.text = text }
+    /// What was put back into that box before it: it goes after those words, else before all.
+    public var after: String?
+    public init(chatID: String?, text: String, after: String? = nil) {
+        self.chatID = chatID; self.text = text; self.after = after
+    }
 }
 
 public struct LiveState: Equatable, Sendable {

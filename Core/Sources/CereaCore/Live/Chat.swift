@@ -46,6 +46,10 @@ final class Chat {
     var withdrawing: [String: Withdrawal] = [:]
     /// The files of the messages added from here, to put back into the box.
     var waitingFiles: [String: [PendingFile]] = [:]
+    /// Replies that Stop was pressed for here.
+    var stopping: Set<String> = []
+    /// What was put back into the box since it was last sent from.
+    var returned: String?
     /// "Stop and send": what goes once the reply has stopped.
     var stopSending: AddingMessage?
     /// Stop was pressed here: what the server holds back comes to this box at once.
@@ -99,6 +103,12 @@ final class Chat {
 
     /// The branch shown, oldest first.
     var path: [Message] { (leaf ?? tree.defaultLeaf()).map { tree.path(to: $0).messages } ?? [] }
+
+    /// Stop was pressed here and the reply has not ended yet.
+    var stopPending: Bool {
+        pending.values.contains { $0.problem == nil && $0.stopRequested }
+            || path.contains { $0.role.known == .assistant && $0.isUnfinished && stopping.contains($0.id) }
+    }
 
     /// The reply of the branch being written, or about to be.
     var unfinished: Message? { path.last { $0.role.known == .assistant && $0.isUnfinished } }
@@ -205,7 +215,8 @@ extension Account {
             return .done
         case .failure(let error):
             let problem = engine.problem(error)
-            if problem == .gone {
+            // A proxy's 404 while the server starts is not its word that the chat is gone.
+            if problem == .gone, (error as? APIError)?.named != false {
                 abandonWaiting(chat)
                 chats.removeValue(forKey: chat.id)?.cancel()
                 rows.removeAll { $0.id == chat.id }

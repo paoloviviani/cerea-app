@@ -17,6 +17,17 @@ final class FakeWaiting: @unchecked Sendable {
     /// Adds that never arrive.
     var failAdd = 0
     var refuseAdd: (status: Int, code: String)?
+    /// Answered by a proxy in front of the server: a 404 with no word of Cerea's.
+    var proxyAdd = 0
+    var proxyDelete = 0
+    var proxyList = 0
+    var failDelete = 0
+    var failUpload = false
+    /// An add waits here before it is answered.
+    var holdAdd: DispatchSemaphore?
+    var held = 0
+    /// The server is sending these, or has: taking one back is refused.
+    func send(_ id: String) { locked { done[id] = "sent"; rows.removeAll { $0["id"] as? String == id } } }
     /// Said by the event stream once it is signalled.
     let changed = DispatchSemaphore(value: 0)
 
@@ -51,6 +62,8 @@ final class FakeWaiting: @unchecked Sendable {
         .json(json(["code": code, "status": status, "detail": code, "title": code]), status: status)
     }
 
+    private var proxied: FakeCerea.Reply { .json("<html>Not Found</html>", status: 404) }
+
     private var cut: FakeCerea.Reply {
         var reply = FakeCerea.Reply(status: 200, headers: ["Content-Length: 500"])
         reply.stream = { _ in }
@@ -66,6 +79,7 @@ final class FakeWaiting: @unchecked Sendable {
         case "POST":
             let id = locked { uploaded += 1; return "up\(uploaded)" }
             return .init(status: 201, headers: tus + ["Location: /chat/api/v3/uploads/\(id)"])
+        case "PATCH" where locked({ failUpload }): return problem(400, "invalid_request")
         case "PATCH": return .init(status: 204, headers: tus + ["Upload-Offset: \(r.data.count)"])
         case "DELETE":
             locked { cancelled.append(path[1]) }
@@ -93,13 +107,16 @@ final class FakeWaiting: @unchecked Sendable {
         }
         if path.first == "uploads" { return upload(r, path) }
         guard path.count >= 3, path[0] == "conversations", path[2] == "waiting-messages" else { return nil }
+        if r.method == "POST", let gate = locked({ holdAdd }) { locked { held += 1 }; gate.wait(); gate.signal() }
         lock.lock(); defer { lock.unlock() }
         switch r.method {
         case "GET":
             reads += 1
+            if proxyList > 0 { proxyList -= 1; return proxied }
             return .json(json(["items": rows]))
         case "POST":
             posted.append(r.body)
+            if proxyAdd > 0 { proxyAdd -= 1; return proxied }
             if failAdd > 0 { failAdd -= 1; return problem(502, "internal") }
             if let refuseAdd { self.refuseAdd = nil; return problem(refuseAdd.status, refuseAdd.code) }
             let body = (try? JSONSerialization.jsonObject(with: Data(r.body.utf8))) as? [String: Any] ?? [:]
@@ -117,6 +134,8 @@ final class FakeWaiting: @unchecked Sendable {
         case "DELETE":
             let id = path[3]
             withdrawn.append(id)
+            if proxyDelete > 0 { proxyDelete -= 1; return proxied }
+            if failDelete > 0 { failDelete -= 1; return problem(502, "internal") }
             if done[id] == "sent" { return problem(409, "conflict") }
             guard let i = rows.firstIndex(where: { $0["id"] as? String == id }) else { return problem(404, "not_found") }
             let row = rows.remove(at: i)
@@ -440,6 +459,279 @@ final class WaitingTests: EngineTestCase {
         await until { $0.composer.waiting.first?.unconfirmed == true }
         engine.account?.abandonWaiting(engine.account!.openChat!)
         XCTAssertEqual(taken, [UnsentText(chatID: nil, text: "do not lose me")])
+    }
+
+    // MARK: Nothing lost, nothing twice
+
+    private var saved: [[UnsentText]] = []
+
+    private func keeping() {
+        configure = { [unowned self] env in
+            env.takenBack = { [unowned self] in self.taken.append($0) }
+            env.keepUnsent = { [unowned self] in self.saved.append($0) }
+        }
+        engine.suspend()
+        make()
+    }
+
+    /// Waits out every pause between tries until `check` holds.
+    private func advance(until check: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<1000 {
+            if check() { return }
+            pacing.advance(40)
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTFail("did not happen", file: file, line: line)
+    }
+
+    private var state: LiveState { engine.state }
+
+    private func attach(_ name: String = "note.txt") async throws -> URL {
+        let file = URL(fileURLWithPath: dir + "/" + name)
+        try Data("note".utf8).write(to: file)
+        engine.attach([(file, "text/plain")])
+        await until { $0.composer.attachments.first?.sent == nil && !$0.composer.attachments.isEmpty }
+        return file
+    }
+
+    private func queued(_ text: String) async {
+        engine.send(text)
+        await until { $0.composer.waiting.last?.text == text && $0.composer.waiting.allSatisfy { !$0.busy } }
+    }
+
+    func testEditPressedAgainAfterLostAnswersKeepsTheWords() async throws {
+        _ = await replying()
+        await queued("keep me")
+        let id = queue.ids[0]
+        // Taken, the answer lost, and no word from the server after.
+        queue.set { $0.loseDelete = 1; $0.failDelete = 0 }
+        engine.editWaiting(id)
+        await pacing.waitForSleeper { $0 <= 40 }
+        queue.set { $0.failDelete = 3 }
+        await advance(until: { state.notice?.problem == .offline && state.composer.waiting.first?.busy == false })
+        XCTAssertEqual(taken, [])
+        engine.editWaiting(id)
+        await wait { !taken.isEmpty }
+        XCTAssertEqual(taken.map(\.text), ["keep me"])
+    }
+
+    func testAProxys404ToAnAddIsNotARefusal() async throws {
+        _ = await replying()
+        queue.set { $0.proxyAdd = 1 }
+        engine.send("once")
+        await until { $0.composer.waiting.first?.unconfirmed == true }
+        await advance(until: { state.composer.waiting.first?.unconfirmed == false })
+        XCTAssertEqual(queue.texts, ["once"])
+        XCTAssertEqual(taken, [])
+    }
+
+    func testAProxys404ToTakingBackIsAskedAgain() async throws {
+        _ = await replying()
+        await queued("mine")
+        queue.set { $0.proxyDelete = 1 }
+        engine.editWaiting(queue.ids[0])
+        await advance(until: { !taken.isEmpty })
+        XCTAssertEqual(taken.map(\.text), ["mine"])
+        XCTAssertEqual(queue.deletes.count, 2)
+    }
+
+    /// The server may have it: a proxy's 404 must not be read as "it never arrived".
+    func testAProxys404ForOneOnItsWayKeepsAsking() async throws {
+        _ = await replying()
+        queue.set { $0.loseAdd = 1 }
+        engine.send("there")
+        await until { $0.composer.waiting.first?.unconfirmed == true && $0.composer.waiting.first?.busy == false }
+        queue.set { $0.proxyDelete = 1 }
+        engine.cancelWaiting(engine.state.composer.waiting[0].id)
+        await advance(until: { queue.texts.isEmpty })
+        XCTAssertEqual(queue.posts.count, 1)
+    }
+
+    func testAProxys404DoesNotDropTheChat() async throws {
+        await signIn()
+        engine.open("a")
+        await until { $0.transcript.messages.count == 2 }
+        fake.set { [chats, queue] in
+            $0.routes = { r in
+                if r.route == "conversations/a" { return .json("<html></html>", status: 404) }
+                return queue.handle(r) ?? chats.handle(r)
+            }
+        }
+        let chat = engine.account!.openChat!
+        _ = await engine.account!.read(chat)
+        XCTAssertTrue(engine.account!.openChat === chat)
+    }
+
+    func testWordsOfAChatBeingMadeStayInItsBox() async throws {
+        await signIn()
+        chats.holdReplies = true
+        let arrived = expectation(description: "create")
+        let gate = chats.hold("create") { arrived.fulfill() }
+        engine.send("a new chat")
+        await fulfillment(of: [arrived], timeout: 10)
+        let new = try XCTUnwrap(engine.account?.openID)
+        XCTAssertTrue(engine.send("and this"))
+        chats.refuse = (400, "invalid_request")
+        gate.signal()
+        await wait { !taken.isEmpty }
+        XCTAssertEqual(taken.map(\.text), ["and this"])
+        XCTAssertNotNil(taken[0].chatID, "not the New Chat box")
+        XCTAssertTrue(taken[0].chatID == new || taken[0].chatID?.hasPrefix("new") == true)
+    }
+
+    func testASendRightAfterStopGoesOnceTheReplyIsOver() async throws {
+        _ = await replying()
+        chats.stopsAfterReads = 3
+        chats.holdReplies = false
+        engine.stop()
+        await wait { !chats.stops.isEmpty }
+        XCTAssertTrue(engine.send("next"))
+        await wait { chats.posts.count == 2 }
+        await until { $0.composer.waiting.isEmpty && Self.texts($0).contains("next") }
+        XCTAssertEqual(queue.posts, [], "not into the queue that Stop holds")
+        XCTAssertEqual(taken, [])
+    }
+
+    func testAChatDeletedElsewhereLeavesHeldWordsAndFiles() async throws {
+        _ = await replying()
+        let file = try await attach()
+        await queued("accepted")
+        queue.add("h", waitsFor: "x", text: "held elsewhere", state: "held")
+        engine.account?.openChat?.waiting.append(try XCTUnwrap(decodeJSON(WaitingMessage.self, from: Data(
+            #"{"id":"h","waitsFor":"x","text":"held elsewhere","state":"held"}"#.utf8))))
+        // Deleted on another device.
+        try await engine.account?.client.delete(conversation: "a")
+        queue.set { $0.refuseAdd = (404, "not_found") }
+        engine.send("never taken")
+        await wait { !taken.isEmpty }
+        XCTAssertEqual(taken.map(\.chatID), [nil])
+        XCTAssertEqual(taken[0].text, "accepted\n\nheld elsewhere\n\nnever taken")
+        XCTAssertEqual(engine.account?.draftAttachments.map(\.name), ["note.txt"])
+        XCTAssertEqual(engine.account?.draftAttachments.first?.file, file)
+    }
+
+    func testTheOldUploadIsKeptUntilTheNewOneIsThere() async throws {
+        _ = await replying()
+        _ = try await attach()
+        await queued("with a file")
+        queue.set { $0.failUpload = true }
+        engine.editWaiting(queue.ids[0])
+        await until { $0.composer.attachments.first?.failed != nil }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(queue.cancelled, [])
+    }
+
+    func testAFileWhoseOwnCopyIsGoneIsReadFromTheServer() async throws {
+        _ = await replying()
+        let file = try await attach()
+        await queued("with a file")
+        try FileManager.default.removeItem(at: file)
+        engine.editWaiting(queue.ids[0])
+        await until { $0.composer.attachments.first?.sent == nil && $0.composer.attachments.first?.failed == nil
+            && !$0.composer.attachments.isEmpty }
+        XCTAssertEqual(engine.state.composer.attachments.map(\.name), ["note.txt"])
+        await wait { queue.cancelled.contains("up1") }
+    }
+
+    func testARefusedMessagesFileIsUploadedAnew() async throws {
+        _ = await replying()
+        _ = try await attach()
+        queue.set { $0.refuseAdd = (409, "limit_reached") }
+        engine.send("too many")
+        await until { $0.composer.waiting.isEmpty && $0.composer.attachments.first?.sent == nil && !$0.composer.attachments.isEmpty }
+        await wait { queue.cancelled.contains("up1") }
+        XCTAssertEqual(engine.account?.openChat?.attachments.first?.uploadID, "up2")
+    }
+
+    func testWithoutTheFeedOnlyTheListIsRead() async throws {
+        _ = await replying()
+        engine.account?.stopStreams()
+        engine.account?.feed.connected = false
+        await queued("waits")
+        await pacing.waitForSleeper { $0 == 1.5 }
+        await until { _ in true }
+        let lists = queue.listed, reads = fake.requests.filter { $0.route.hasSuffix("/messages") }.count
+        pacing.advance(1.5)
+        await wait { queue.listed > lists }
+        await pacing.waitForSleeper { $0 == 1.5 }
+        XCTAssertEqual(fake.requests.filter { $0.route.hasSuffix("/messages") }.count, reads)
+        queue.remove()
+        pacing.advance(1.5)
+        await until { $0.composer.waiting.isEmpty }
+        XCTAssertGreaterThan(fake.requests.filter { $0.route.hasSuffix("/messages") }.count, reads)
+    }
+
+    func testStopWhileAnAddIsOnItsWayTakesItBackAtOnce() async throws {
+        _ = await replying()
+        let gate = DispatchSemaphore(value: 0)
+        queue.set { $0.holdAdd = gate }
+        engine.send("on its way")
+        await wait { queue.held > 0 }
+        engine.stop()
+        queue.set { $0.holdAdd = nil }
+        gate.signal()
+        await wait { !taken.isEmpty }
+        XCTAssertEqual(taken.map(\.text), ["on its way"])
+        XCTAssertEqual(queue.texts, [])
+    }
+
+    func testALostTakeBackIsAskedAgainOnceTheServerAnswers() async throws {
+        _ = await replying()
+        await queued("sent in the meantime")
+        let id = queue.ids[0]
+        queue.set { $0.failDelete = 4 }
+        engine.editWaiting(id)
+        await advance(until: { state.notice?.problem == .offline })
+        queue.send(id)
+        engine.setActive(true)
+        await wait { queue.deletes.count == 5 }
+        await until { $0.composer.waiting.isEmpty }
+        XCTAssertEqual(taken, [], "the server is sending it")
+    }
+
+    func testAChatDeletedFromAListTakesWhatWaitedWithIt() async throws {
+        await signIn()
+        _ = await engine.act(.delete, on: ["a"])
+        XCTAssertEqual(engine.account?.deletingHere, ["a"])
+    }
+
+    func testStopAndSendSaysWhenTheChatWasLeft() async throws {
+        _ = await replying()
+        chats.stopsAfterReads = 2
+        chats.holdReplies = false
+        XCTAssertTrue(engine.stopAndSend("instead"))
+        engine.open("b")
+        await wait { !taken.isEmpty }
+        XCTAssertEqual(taken, [UnsentText(chatID: "a", text: "instead")])
+        XCTAssertEqual(engine.state.notice?.problem, .keptInBox)
+    }
+
+    func testWhatCameBackGoesAfterWhatCameBackBefore() async throws {
+        _ = await replying()
+        await queued("one")
+        await queued("two")
+        queue.hold()
+        engine.stop()
+        await wait { taken.count == 2 }
+        XCTAssertEqual(taken.map(\.after), [nil, "one"])
+    }
+
+    func testAReplyThatAsksIsSaidOnTheLine() async throws {
+        _ = await replying()
+        await queued("later")
+        XCTAssertFalse(engine.state.composer.waiting[0].paused)
+        engine.account?.approvals = [try XCTUnwrap(decodeJSON(Approval.self, from: Data(
+            #"{"id":"p","conversationId":"a","messageId":"m","kind":"tool","title":"Run","notes":[],"facts":[],"risks":[],"pictures":[],"actions":[],"fields":[],"createdAt":"2026-12-22T10:00:00.000Z"}"#.utf8)))]
+        XCTAssertTrue(engine.state.composer.waiting[0].paused)
+    }
+
+    func testAnUnconfirmedMessageIsSavedAtOnce() async throws {
+        keeping()
+        _ = await replying()
+        queue.set { $0.failAdd = 1 }
+        engine.send("save me")
+        await wait { saved.last == [UnsentText(chatID: "a", text: "save me")] }
+        await advance(until: { saved.last == [] })
     }
 }
 #endif

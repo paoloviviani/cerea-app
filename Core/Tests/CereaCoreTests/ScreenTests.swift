@@ -169,6 +169,30 @@ final class DraftsTests: XCTestCase {
         let back = try JSONDecoder().decode(Drafts.self, from: JSONEncoder().encode(d))
         XCTAssertEqual(back, d)
     }
+
+    func testWhatWasTakenBackGoesBeforeWhatIsTyped() {
+        var d = Drafts()
+        d["a"] = "typed"
+        d.putBack("one", to: "a")
+        d.putBack("two", to: "a", after: "one")
+        XCTAssertEqual(d["a"], "one\n\ntwo\n\ntyped")
+        // What came back before is no longer there: before all.
+        d["a"] = "changed"
+        d.putBack("three", to: "a", after: "one\n\ntwo")
+        XCTAssertEqual(d["a"], "three\n\nchanged")
+    }
+
+    func testWhatOnlyThisDeviceHadIsBackAtTheNextLaunch() throws {
+        var d = Drafts()
+        d["new-1"] = "for a chat never made"
+        d.kept = [UnsentText(chatID: "a", text: "not confirmed")]
+        var back = try JSONDecoder().decode(Drafts.self, from: JSONEncoder().encode(d))
+        back.recover()
+        XCTAssertEqual(back["a"], "not confirmed")
+        XCTAssertEqual(back[nil], "for a chat never made")
+        XCTAssertEqual(back.count, 2)
+        XCTAssertNil(back.kept)
+    }
 }
 
 final class DraftOwnerTests: XCTestCase {

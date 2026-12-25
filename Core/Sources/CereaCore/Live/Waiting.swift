@@ -51,8 +51,8 @@ extension Account {
     }
 
     /// The rows that are not yet in the thread. Held ones are not listed: they come back to the box.
-    private func unsent(_ chat: Chat) -> [WaitingMessage] {
-        var rows = chat.waiting.filter { $0.state?.known != .held }
+    private func unsent(_ chat: Chat, held: Bool = false) -> [WaitingMessage] {
+        var rows = chat.waiting.filter { held || $0.state?.known != .held }
         guard !rows.isEmpty else { return [] }
         for message in chat.path {
             guard !rows.isEmpty else { break }
@@ -73,6 +73,8 @@ extension Account {
     }
 
     func waitingLines(_ chat: Chat) -> [LiveWaiting] {
+        // The reply asks for an approval or an answer: nothing is read before that.
+        let paused = approvals.contains { $0.conversationId == chat.id }
         var lines = unsent(chat).map { row in
             LiveWaiting(id: row.id, text: row.text ?? "", files: row.uploads.count + row.files.count,
                         busy: row.state?.known == .sending || chat.withdrawing[row.id]?.inFlight == true)
@@ -87,6 +89,7 @@ extension Account {
         if let item = chat.stopSending {
             lines.append(LiveWaiting(id: item.id, text: item.text, files: item.files.count, busy: true))
         }
+        if paused { for i in lines.indices { lines[i].paused = true } }
         return lines
     }
 
@@ -95,6 +98,14 @@ extension Account {
         var texts = chat.adding.filter { $0.takeBack != .cancel }.map(\.text)
         texts += chat.withdrawing.values.filter { $0.back != .cancel }.compactMap(\.row.text)
         if let item = chat.stopSending { texts.append(item.text) }
+        return texts.filter { !$0.isEmpty }.map { UnsentText(chatID: chat.isNew ? nil : chat.id, text: $0) }
+    }
+
+    /// Words that only this device may have, saved as they become so: the app may not quit cleanly.
+    func keptTexts(_ chat: Chat) -> [UnsentText] {
+        var texts = chat.adding.filter { $0.unconfirmed && $0.takeBack != .cancel }.map(\.text)
+        texts += chat.withdrawing.sorted { $0.key < $1.key }.map(\.value)
+            .filter { $0.back != .cancel }.compactMap(\.row.text)
         return texts.filter { !$0.isEmpty }.map { UnsentText(chatID: chat.isNew ? nil : chat.id, text: $0) }
     }
 
@@ -116,6 +127,7 @@ extension Account {
                 ?? chat.path.last(where: { $0.role.known == .assistant })?.id else { return false }
         if !bare { chat.attachments = [] }
         chat.stoppedHere = false
+        if !bare { chat.returned = nil }
         let dictated = !bare && dictatedIn == chat.id
         if dictated { dictatedIn = nil }
         chat.adding.append(AddingMessage(id: Self.newID(), waitsFor: waitsFor, text: text, files: held, dictated: dictated))
@@ -148,7 +160,22 @@ extension Account {
 
     /// The server is reachable again.
     func retryWaiting() {
-        for chat in chats.values where !chat.adding.isEmpty { repump(chat) }
+        for chat in chats.values {
+            if !chat.adding.isEmpty { repump(chat) }
+            repeatWithdrawals(chat)
+        }
+        // Files put back into a box while the server could not be reached.
+        for file in chats.values.flatMap(\.attachments) + draftAttachments where file.failed != nil && file.replaces != nil {
+            file.failed = nil
+            upload(file)
+        }
+    }
+
+    /// Those whose answer was lost are asked for again until the server says what became of them.
+    private func repeatWithdrawals(_ chat: Chat) {
+        for (id, taking) in chat.withdrawing where !taking.inFlight {
+            Task { [weak self] in _ = await self?.withdraw(id, taking.back, in: chat) }
+        }
     }
 
     private func addWaiting(_ chat: Chat) async {
@@ -176,9 +203,13 @@ extension Account {
             let result = await attempt {
                 try await self.client.addWaitingMessage(message, conversation: chat.id, timeZone: zone, location: location)
             }
+            // The chat went away meanwhile, and the words with it to the new chat's box.
+            guard chat.adding.first?.id == item.id else { return }
             switch result {
             case .success(let row):
                 failures = 0
+                // Stop was pressed while this was on its way.
+                let back = chat.adding.first?.takeBack
                 drop(item.id, from: chat)
                 chat.waitingFiles[item.id] = item.files
                 if row.state?.known != .sent {
@@ -187,7 +218,9 @@ extension Account {
                 }
                 chat.epoch += 1
                 changed()
-                if openID == chat.id { refresh(chat) }
+                if let back, row.state?.known != .sent {
+                    Task { [weak self] in _ = await self?.withdraw(row.id, back, in: chat) }
+                } else if openID == chat.id { refresh(chat) }
             case .failure(let error):
                 update(item.id, in: chat) { $0.posting = false }
                 if Self.unanswered(error) {
@@ -204,6 +237,12 @@ extension Account {
                 failures = 0
                 let problem = engine.problem(error)
                 if closed { return }
+                // The chat may have been deleted elsewhere: the read finds out, and then everything of
+                // it goes to the new chat's box.
+                if (error as? APIError)?.code.known == .not_found, !deletingHere.contains(chat.id) {
+                    if await read(chat) == .gone { return }
+                    guard chat.adding.first?.id == item.id else { return }
+                }
                 drop(item.id, from: chat)
                 // Another device took it back, and has the words.
                 if (error as? APIError)?.code.known != .gone {
@@ -220,7 +259,11 @@ extension Account {
     /// The server did not say whether it took the request, or says to come back.
     static func unanswered(_ error: any Error) -> Bool {
         if let error = error as? SignInError, case .unavailable = error { return true }
-        if let error = error as? APIError { return error.status >= 500 || error.code == .bad_response }
+        // A 404 that is not Cerea's word is a proxy's, while the server starts.
+        if let error = error as? APIError {
+            return error.status >= 500 || error.status == 429 || error.code == .bad_response
+                || error.status == 404 && !error.named
+        }
         return false
     }
 
@@ -246,6 +289,7 @@ extension Account {
         }
         update(item.id, in: chat) { $0.posting = true }
         let result = await attempt { try await self.client.withdrawWaitingMessage(item.id, conversation: chat.id) }
+        guard chat.adding.first?.id == item.id else { return false }
         update(item.id, in: chat) { $0.posting = false }
         switch result {
         case .success:
@@ -253,7 +297,7 @@ extension Account {
             finish(item, back, in: chat)
         case .failure(let error):
             let code = (error as? APIError)?.code.known
-            if code == .not_found {
+            if code == .not_found, !Self.unanswered(error) {
                 // It never arrived.
                 drop(item.id, from: chat)
                 finish(item, back, in: chat)
@@ -263,16 +307,15 @@ extension Account {
                 chat.waitingFiles[item.id] = item.files
                 if back != .stop { engine.show(.waiting, engine.problem(error)) }
                 refresh(chat)
-            } else if Self.unanswered(error) {
-                _ = engine.problem(error)
+            } else {
+                // Still to be taken back. It is not sent again: an earlier try may have taken it.
+                let problem = engine.problem(error)
                 if closed { return false }
+                if !Self.unanswered(error), failures == 0 { engine.show(.waiting, problem) }
                 changed()
                 guard await pause(error, failures) else { return false }
                 failures += 1
                 return true
-            } else {
-                update(item.id, in: chat) { $0.takeBack = nil }
-                engine.show(.waiting, engine.problem(error))
             }
         case nil: return false
         }
@@ -289,15 +332,76 @@ extension Account {
     /// A message the server does not have, back into the box as it was.
     private func giveBack(_ item: AddingMessage, to chat: Chat) {
         give(item.text, to: chat, dictated: item.dictated)
-        chat.attachments = item.files + chat.attachments
+        putBack(item.files, into: chat)
         changed()
     }
 
+    /// Into the chat's box, before what is typed there; what came back earlier stays first. A chat
+    /// still being made has a box of its own, which moves with it.
     private func give(_ text: String, to chat: Chat, dictated: Bool) {
         guard !text.isEmpty else { return }
         if dictated { dictatedIn = chat.id }
-        let unsent = UnsentText(chatID: chat.isNew ? nil : chat.id, text: text)
+        hand(UnsentText(chatID: chat.id, text: text, after: chat.returned))
+        chat.returned = chat.returned.map { $0 + "\n\n" + text } ?? text
+    }
+
+    private func hand(_ unsent: UnsentText) {
         if let takenBack = engine.env.takenBack { takenBack(unsent) } else { engine.env.returnUnsent([unsent]) }
+    }
+
+    /// Files into a box again, before those added there, and uploaded anew: the server keeps an
+    /// upload for an hour. The old one is let go once the new one is ready. Nil: the new chat's box.
+    private func putBack(_ files: [PendingFile], into chat: Chat?) {
+        for file in files {
+            if !FileManager.default.isReadableFile(atPath: file.file.path), let old = file.uploadID {
+                fetch([WaitingUpload(id: old, name: file.name, type: file.type, size: file.size)], into: chat)
+                continue
+            }
+            file.task?.cancel()
+            file.replaces = file.replaces ?? file.uploadID
+            file.uploadID = nil
+            file.ready = false
+            file.sent = 0
+            file.failed = nil
+            seat(file, in: chat)
+            upload(file)
+        }
+    }
+
+    private func seat(_ file: PendingFile, in chat: Chat?) {
+        file.returned = true
+        var box = chat?.attachments ?? draftAttachments
+        box.removeAll { $0 === file }
+        box.insert(file, at: box.lastIndex { $0.returned }.map { $0 + 1 } ?? 0)
+        if let chat { chat.attachments = box } else { draftAttachments = box }
+    }
+
+    /// The files of uploads whose own copy is not here, read back from the server.
+    private func fetch(_ uploads: [WaitingUpload], into chat: Chat?) {
+        let folder = engine.env.pasted ?? engine.env.downloads
+        Task { [weak self] in
+            guard let self else { return }
+            var failed = false
+            for upload in uploads {
+                switch await attempt({ try await self.client.uploadContent(upload.id) }) {
+                case .success(let data):
+                    let directory = URL(fileURLWithPath: folder).appendingPathComponent(UUID().uuidString)
+                    let file = directory.appendingPathComponent(ChatEngine.fileName(upload.name))
+                    do {
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                        try data.write(to: file)
+                        let added = attachment(file, upload.type ?? "application/octet-stream", temporary: true)
+                        added.replaces = upload.id
+                        seat(added, in: chat)
+                        if added.failed == nil { self.upload(added) }
+                        changed()
+                    } catch { failed = true }
+                case .failure: failed = true
+                case nil: return
+                }
+            }
+            if failed { engine.show(.waiting, .filesNotKept) }
+        }
     }
 
     private func forget(_ files: [PendingFile]) {
@@ -328,16 +432,22 @@ extension Account {
         Task { [weak self] in _ = await self?.withdraw(id, back, in: chat) }
     }
 
-    /// Takes back one the server has. It answers what it held once, so a lost answer is settled by
-    /// what the server lists and holds afterwards.
+    /// Takes back one the server has. It gives what it held to one request only; asked again after a
+    /// lost answer it says that the message is being sent, or that it is no longer waiting, and then
+    /// this device had it: the words are in what was listed.
     private func withdraw(_ id: String, _ back: TakeBack, in chat: Chat) async -> Taken {
         guard chat.withdrawing[id]?.inFlight != true,
               let row = chat.withdrawing[id]?.row ?? chat.waiting.first(where: { $0.id == id }) else { return .not }
+        // An earlier try whose answer never came.
+        var lost = chat.withdrawing[id] != nil
         chat.withdrawing[id] = Withdrawal(row: row, back: back)
+        chat.epoch += 1
         changed()
-        var lost = false
         for failures in 0..<4 {
-            switch await attempt({ try await self.client.withdrawWaitingMessage(id, conversation: chat.id) }) {
+            let result = await attempt { try await self.client.withdrawWaitingMessage(id, conversation: chat.id) }
+            // The chat went away meanwhile, and the words with it to the new chat's box.
+            guard chat.withdrawing[id] != nil else { return .not }
+            switch result {
             case .success(let content):
                 chat.withdrawing[id] = nil
                 chat.waiting.removeAll { $0.id == id }
@@ -346,29 +456,29 @@ extension Account {
                 if openID == chat.id { refresh(chat) }
                 return .here
             case .failure(let error):
-                let code = (error as? APIError)?.code.known
-                if code == .not_found {
-                    // After a lost answer it may have been this device's: the next read says.
-                    if lost { chat.withdrawing[id]?.inFlight = false }
-                    else {
-                        chat.withdrawing[id] = nil
-                        chat.waiting.removeAll { $0.id == id }
-                    }
-                    chat.epoch += 1
-                    refresh(chat)
-                    changed()
-                    return .elsewhere
-                }
                 if Self.unanswered(error) {
                     lost = true
                     _ = engine.problem(error)
                     if closed { return .not }
+                    changed()
                     guard await pause(error, failures) else { return .not }
                     continue
                 }
-                chat.withdrawing[id] = nil
-                engine.show(.waiting, engine.problem(error))
-                refresh(chat)
+                let code = (error as? APIError)?.code.known
+                if code == .not_found {
+                    chat.withdrawing[id] = nil
+                    chat.waiting.removeAll { $0.id == id }
+                    chat.epoch += 1
+                    if lost { finish(row, back, in: chat) }
+                    refresh(chat)
+                    changed()
+                    return lost ? .here : .elsewhere
+                }
+                // Refused: it is being sent, or the request was not looked at.
+                if back != .stop || code != .conflict { engine.show(.waiting, engine.problem(error)) }
+                // One still to be asked about is left to the next read: one asked here would ask at once.
+                if lost, code != .conflict { chat.withdrawing[id]?.inFlight = false }
+                else { chat.withdrawing[id] = nil; refresh(chat) }
                 changed()
                 return .not
             case nil: return .not
@@ -399,44 +509,13 @@ extension Account {
         for id in uploads { Task { [client] in try? await client.cancelUpload(id) } }
     }
 
-    /// The files of a message taken back, into the box again and uploaded anew: the server keeps
-    /// the old uploads for an hour only.
     private func returnFiles(_ content: WaitingMessage, to chat: Chat) {
         // Files the chat had already, which the box cannot hold.
         if !content.files.isEmpty { engine.show(.waiting, .filesNotKept) }
-        let old = content.uploads
         if let own = chat.waitingFiles.removeValue(forKey: content.id) {
-            for file in own {
-                file.uploadID = nil
-                file.ready = false
-                file.sent = 0
-                file.failed = nil
-                chat.attachments.append(file)
-                upload(file)
-            }
-            cancel(uploads: old.map(\.id))
-        } else if !old.isEmpty {
-            let folder = engine.env.pasted ?? engine.env.downloads
-            Task { [weak self] in
-                guard let self else { return }
-                var failed = false
-                for upload in old {
-                    switch await attempt({ try await self.client.uploadContent(upload.id) }) {
-                    case .success(let data):
-                        let directory = URL(fileURLWithPath: folder).appendingPathComponent(UUID().uuidString)
-                        let file = directory.appendingPathComponent(ChatEngine.fileName(upload.name))
-                        do {
-                            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                            try data.write(to: file)
-                            attach([(file, upload.type ?? "application/octet-stream")], temporary: true, to: chat)
-                            cancel(uploads: [upload.id])
-                        } catch { failed = true }
-                    case .failure: failed = true
-                    case nil: return
-                    }
-                }
-                if failed { engine.show(.waiting, .filesNotKept) }
-            }
+            putBack(own, into: chat)
+        } else if !content.uploads.isEmpty {
+            fetch(content.uploads, into: chat)
         }
     }
 
@@ -453,11 +532,6 @@ extension Account {
         }
         // Without the pause before the one that arrived is tried again.
         if !arrived.isEmpty { repump(chat) }
-        for (id, taking) in chat.withdrawing where !taking.inFlight {
-            chat.withdrawing[id] = nil
-            // Still there: nothing happened. Gone and not sent: it was taken back, for here.
-            if !listed.contains(id), !inThread(taking.row, chat) { finish(taking.row, taking.back, in: chat) }
-        }
         chat.waiting = rows
         // What was sent needs its files no longer.
         let open = listed.union(chat.adding.map(\.id)).union(chat.withdrawing.keys)
@@ -466,26 +540,28 @@ extension Account {
             files.forEach(discard)
         }
         if rows.isEmpty, chat.adding.isEmpty { chat.stoppedHere = false }
+        repeatWithdrawals(chat)
         takeHeld(chat)
         pollWaiting(chat)
     }
 
-    private func inThread(_ row: WaitingMessage, _ chat: Chat) -> Bool {
-        chat.tree.all.contains { message in
-            if message.id == row.sentMessageId { return true }
-            guard message.role.known == .user, message.parentId == row.waitsFor, let text = row.text else { return false }
-            return message.parts.compactMap(\.text).joined().contains(text)
-        }
-    }
-
-    /// Without the feed, the list is read again while something waits.
+    /// Without the feed, the list is read again while something waits, and the chat when it changed.
     private func pollWaiting(_ chat: Chat) {
-        guard engine.feedLost, !chat.waiting.isEmpty, openID == chat.id, chat.waitingPoll == nil else { return }
+        guard !feed.connected, !chat.waiting.isEmpty, openID == chat.id, chat.waitingPoll == nil else { return }
         chat.waitingPoll = Task { [weak self] in
             guard let self else { return }
             try? await pacing.sleep(1.5)
+            guard !Task.isCancelled, !closed, openID == chat.id, engine.appActive else { chat.waitingPoll = nil; return }
+            let epoch = chat.epoch
+            let result = await attempt { try await self.client.waitingMessages(conversation: chat.id) }
             chat.waitingPoll = nil
-            if !Task.isCancelled, openID == chat.id { refresh(chat) }
+            switch result {
+            case .success(let rows):
+                if rows == chat.waiting, epoch == chat.epoch { takeWaiting(rows, in: chat); changed() }
+                else { refresh(chat) }
+            case .failure: pollWaiting(chat)
+            case nil: return
+            }
         }
     }
 
@@ -555,6 +631,7 @@ extension Account {
         guard queuesOnServer, streaming, let chat = openChat, chat.loaded, chat.stopSending == nil,
               held.allSatisfy(\.ready), !text.isEmpty || !held.isEmpty else { return false }
         chat.attachments = []
+        chat.returned = nil
         let dictated = dictatedIn == chat.id
         chat.stopSending = AddingMessage(id: Self.newID(), waitsFor: "", text: text, files: held, dictated: dictated)
         changed()
@@ -564,7 +641,11 @@ extension Account {
             guard let item = chat.stopSending, !closed else { return }
             chat.stopSending = nil
             // Elsewhere by now, or still replying: back into the box.
-            guard stopped, openID == chat.id, !streaming else { return giveBack(item, to: chat) }
+            guard stopped, openID == chat.id, !streaming else {
+                // One that could not be stopped has said so.
+                if stopped { engine.show(.waiting, .keptInBox) }
+                return giveBack(item, to: chat)
+            }
             if item.dictated { dictatedIn = chat.id }
             post(item.text, item.files, to: chat)
             changed()
@@ -586,7 +667,7 @@ extension Account {
             case .success: break
             case .failure(let error):
                 // A reply that is gone has nothing left to stop.
-                if (error as? APIError)?.code.known == .not_found { break }
+                if (error as? APIError)?.code.known == .not_found, !Self.unanswered(error) { break }
                 engine.show(.stop, engine.problem(error))
                 return false
             case nil: return false
@@ -627,21 +708,44 @@ extension Account {
 
     // MARK: A chat that is gone
 
-    /// Deleted elsewhere: the server drops what waited. The words go to the new chat's box.
+    /// Deleted elsewhere: the server drops what waited. Words and files go to the new chat's box.
     func abandonWaiting(_ chat: Chat) {
         guard !deletingHere.contains(chat.id) else { return }
-        var texts = unsent(chat).compactMap(\.text)
-        texts += chat.adding.filter { item in !chat.waiting.contains { $0.id == item.id } }.map(\.text)
+        let rows = unsent(chat, held: true).filter { chat.withdrawing[$0.id]?.back != .cancel }
+        let listed = Set(chat.waiting.map(\.id))
+        let taking = chat.withdrawing.values.filter { !listed.contains($0.row.id) && $0.back != .cancel }.map(\.row)
+        let adding = (chat.adding.filter { !listed.contains($0.id) && $0.takeBack != .cancel })
+            + [chat.stopSending].compactMap { $0 }
+        // Sends that did not get through were only shown in the chat.
+        let sends = chat.pending.values.filter { $0.message.mode != .retry }.sorted { $0.order < $1.order }
+        var texts = sends.map(\.message.text)
+        texts += (rows + taking).compactMap(\.text)
+        texts += adding.map(\.text)
         texts = texts.filter { !$0.isEmpty }
-        let files = chat.adding.contains { !$0.files.isEmpty } || unsent(chat).contains { !$0.uploads.isEmpty || !$0.files.isEmpty }
+
+        var files: [PendingFile] = []
+        var lost = sends.contains { !$0.files.isEmpty }
+        for row in rows + taking {
+            if let own = chat.waitingFiles[row.id] { files += own }
+            else if !row.uploads.isEmpty { lost = true }
+            if !row.files.isEmpty { lost = true }
+        }
+        files += adding.flatMap(\.files)
+        let box = chat.attachments
+        for send in chat.pending.values { send.task?.cancel() }
+        chat.pending = [:]
+        chat.attachments = []
         chat.waiting = []
         chat.adding = []
         chat.withdrawing = [:]
-        if !texts.isEmpty {
-            let unsent = UnsentText(chatID: nil, text: texts.joined(separator: "\n\n"))
-            if let takenBack = engine.env.takenBack { takenBack(unsent) } else { engine.env.returnUnsent([unsent]) }
-        }
-        if files { engine.show(.waiting, .filesNotKept) }
+        chat.waitingFiles = [:]
+        chat.stopSending = nil
+
+        if !texts.isEmpty { hand(UnsentText(chatID: nil, text: texts.joined(separator: "\n\n"))) }
+        putBack(files, into: nil)
+        // Not sent yet: their uploads are as they were.
+        draftAttachments += box
+        if lost { engine.show(.waiting, .filesNotKept) }
     }
 }
 #endif

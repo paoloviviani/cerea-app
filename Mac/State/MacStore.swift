@@ -374,6 +374,7 @@ final class MacStore {
         computersOpen = AppDefaults.current.bool(forKey: "computersOpen")
         showSubagents = !AppDefaults.current.bool(forKey: "hideSubagents")
         persists = true
+        drafts.recover()
         // A chat that was still being made when the app quit is not there.
         guard let last, !last.hasPrefix("new-") else { return }
         // With a server, the list isn't there yet: the adapter opens it once it is signed in.

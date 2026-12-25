@@ -333,6 +333,7 @@ struct LiveMapping {
         case .modelGone: L("This chat's model is gone. Choose another.")
         case .chatChanged: L("The chat changed. Send it again.")
         case .filesNotKept: L("The files attached to your unsent message were not kept. Attach them again when you send it.")
+        case .keptInBox: L("Your message was not sent. It is back in the message box of that chat.")
         case .signedOut: L("You are signed out. Sign in again.")
         case .server(let text): text
         case .other: L("Something went wrong.")
