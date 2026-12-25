@@ -161,6 +161,11 @@ struct MessageView: View {
                     Image(systemName: "mic").textFont(10).foregroundStyle(Color.inkFaint)
                         .help(L("Dictated")).accessibilityLabel(L("Dictated"))
                 }
+                if let origin = message.origin {
+                    Label(origin == "schedule" ? L("Scheduled") : origin == "wake" ? L("Sent after a wait") : L("Sent automatically"),
+                          systemImage: "clock.arrow.circlepath")
+                        .textFont(10).foregroundStyle(Color.inkFaint)
+                }
                 time
             }
             if let branch = message.branch { branchControl(branch) }
@@ -278,7 +283,7 @@ private extension BlockState {
         case .task(let task): .work(run(task.state))
         case .approval(let ask): .ask(open: ask.status == .open || ask.status == .sending)
         case .question(let ask): .ask(open: ask.status == .open || ask.status == .sending)
-        case .compaction, .waiting: .aside
+        case .compaction, .waiting, .note: .aside
         default: .other
         }
     }

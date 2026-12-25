@@ -106,6 +106,10 @@ extension Account {
             return live
         }
         out.streaming = streaming
+        out.noModels = modelsRead && out.models.isEmpty
+        if modelsRead, !out.models.isEmpty, let modelID, openChat?.isNew == false {
+            out.modelGone = !out.models.contains { $0.id == modelID }
+        }
         out.choices = choices()
         return out
     }

@@ -108,3 +108,30 @@ struct SilenceNotice: View {
         .onChange(of: blocks) { since = Date() }
     }
 }
+
+/// "Checking with the reviewer…", or the provider being tried again, counted down.
+struct LiveNoteLine: View {
+    let note: LiveNote
+
+    var body: some View {
+        switch note {
+        case .reviewing:
+            line(L("Checking with the reviewer…"), symbol: "checkmark.shield")
+        case .retrying(let attempt, let reason, let next):
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let why = reason.isEmpty ? L("The model's provider didn't answer") : PlainText.visible(reason)
+                let left = next.map { Int($0.timeIntervalSince(context.date).rounded(.up)) }
+                if let left, left > 0 {
+                    line(L("Retrying: \(why) (attempt \(String(attempt)), next try in \(String(left)) s)"), symbol: "arrow.clockwise")
+                } else {
+                    line(L("Retrying: \(why) (attempt \(String(attempt)), trying again now)"), symbol: "arrow.clockwise")
+                }
+            }
+        }
+    }
+
+    private func line(_ text: String, symbol: String) -> some View {
+        Label(text, systemImage: symbol).textFont(12).foregroundStyle(Color.inkFaint)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}

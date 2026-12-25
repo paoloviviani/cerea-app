@@ -45,6 +45,7 @@ struct BlockView: View {
             ReplyFailure(failure: failure, messageID: messageID, blocked: retryBlocked, actions: actions, store: store)
         case .stopped:
             Label(L("Stopped"), systemImage: "stop.circle").textFont(12).foregroundStyle(Color.inkFaint)
+        case .note(let note): LiveNoteLine(note: note)
         case .compaction(let running, let summary): CompactionNote(running: running, summary: summary)
         case .waiting(let until, let reason): WaitingBanner(until: until, reason: reason, messageID: messageID)
         }

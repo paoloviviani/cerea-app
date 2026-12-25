@@ -69,6 +69,12 @@ extension PictureRunner {
             forms.chat = "markdown"
             store.transcript = forms
         }),
+        Shot(name: "268-notes-and-removed-model", settle: 1.6, prepare: { store in
+            reply([.note(.reviewing),
+                   .note(.retrying(attempt: 2, reason: "The provider is overloaded", next: Date().addingTimeInterval(40)))])(store)
+            store.transcript.messages[0].origin = "schedule"
+            store.composer.modelGone = true
+        }),
     ]
 }
 #endif

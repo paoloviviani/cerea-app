@@ -35,6 +35,9 @@ struct ChatDetail: View {
                         .id(store.selection.map { store.renamedChats[$0] ?? $0 })
                 }
                 if phase == .ready {
+                    ModelNotices(store: store)
+                        .frame(maxWidth: Metrics.column)
+                        .padding(.horizontal, Metrics.gutter)
                     ComposerView(store: store)
                         .frame(maxWidth: Metrics.column)
                         .padding(.horizontal, Metrics.gutter).padding(.bottom, 14).padding(.top, 4)
@@ -133,9 +136,11 @@ private struct NewChatView: View {
                     }
                 }
                 .padding(.bottom, 10)
+                ModelNotices(store: store)
                 ComposerView(store: store)
-                Text(L("The assistant can make mistakes. Check important information."))
+                Text(verbatim: store.account.caveat ?? L("The assistant can make mistakes. Check important information."))
                     .textFont(11).foregroundStyle(Color.inkFaint).padding(.top, 10)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: Metrics.column)
             .padding(Metrics.gutter)

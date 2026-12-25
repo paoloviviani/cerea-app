@@ -109,6 +109,7 @@ struct LiveMapping {
         out.stats = message.stats
         out.route = message.route
         out.dictated = message.dictated
+        out.origin = message.origin
         return out
     }
 
@@ -158,6 +159,7 @@ struct LiveMapping {
         case .notSent(let problem):
             return .failure(FailureState(reason: Self.words(problem), canRetry: true, title: L("Not sent")))
         case .stopped: return .stopped
+        case .note(let note): return .note(note)
         case .compaction(let running, let summary): return .compaction(running: running, summary: summary)
         case .waiting(let until, let reason): return .waiting(until: until, reason: reason)
         }
@@ -193,8 +195,14 @@ struct LiveMapping {
 
     private func detail(_ file: LiveFile) -> String {
         if file.withheld { return L("Withheld") }
-        if file.ref == nil { return L("Not available") }
-        return file.size.map { Self.bytes($0) } ?? file.mime
+        var parts = [file.ref == nil ? L("Not available") : file.size.map { Self.bytes($0) } ?? file.mime]
+        if let pages = file.pages, pages > 0 { parts.append(pages == 1 ? L("1 page read") : L("\(String(pages)) pages read")) }
+        if let reader = file.reader {
+            parts.append(file.readerFallback ? L("Read with \(reader): the chosen document reader was not available to you.")
+                         : L("Read with \(reader)"))
+        }
+        if let reason = file.unread { parts.append(reason.isEmpty ? L("Its text could not be read") : L("Not read: \(reason)")) }
+        return parts.joined(separator: " · ")
     }
 
     static func bytes(_ count: Int) -> String {
@@ -282,6 +290,8 @@ struct LiveMapping {
         }
         out.attachments = composer.attachments.map(attachment)
         out.streaming = composer.streaming
+        out.modelGone = composer.modelGone
+        out.noModels = composer.noModels
         return out
     }
 

@@ -53,6 +53,8 @@ public struct LiveAccount: Equatable, Sendable {
     public var name = ""
     public var server = ""
     public var email = ""
+    /// The operator's own line under the message box; nil: the app's.
+    public var caveat: String? = nil
     public init(name: String = "", server: String = "", email: String = "") {
         self.name = name; self.server = server; self.email = email
     }
@@ -130,10 +132,19 @@ public struct LiveMessage: Identifiable, Equatable, Sendable {
     public var route: Route? = nil
     /// Of a user's message: spoken, not typed.
     public var dictated = false
+    /// What wrote a user's message when the user did not type it: `schedule` or `wake`.
+    public var origin: String? = nil
 
     public init(id: String, role: Role, blocks: [LiveBlock]) {
         self.id = id; self.role = role; self.blocks = blocks
     }
+}
+
+public enum LiveNote: Equatable, Sendable {
+    /// The automatic reviewer is deciding on an action: nothing is asked of the user yet.
+    case reviewing
+    /// The model's provider did not answer and is being tried again.
+    case retrying(attempt: Int, reason: String, next: Date?)
 }
 
 public enum LiveRun: Equatable, Sendable { case running, waiting, done, failed }
@@ -157,6 +168,8 @@ public enum LiveBlock: Equatable, Sendable {
     case waiting(until: Date, reason: String?)
     case ask(LiveAsk)
     case failure(reason: String, canRetry: Bool)
+    /// A quiet line about what is going on.
+    case note(LiveNote)
     /// A message that was not sent; "try again" sends it with the same ids.
     case notSent(LiveProblem)
     case stopped
@@ -180,6 +193,8 @@ public struct LiveTool: Identifiable, Equatable, Sendable {
     public var nested: [LiveTool] = []
     /// The server keeps more of its input or output than it sent.
     public var truncated = false
+    /// Pictures the call returned, which the chat keeps as files.
+    public var pictures: [LiveFile] = []
     /// Bytes of a long call that is still being written.
     public var writingBytes: Int? = nil
     /// A helper's step the user or a rule refused.
@@ -258,6 +273,12 @@ public struct LiveFile: Identifiable, Equatable, Sendable {
     /// Of a picture the assistant made: what was asked for, and what it was drawn from.
     public var prompt: String? = nil
     public var revisedPrompt: String? = nil
+    /// Of a document sent: how many pages were read, with which reader (`readerFallback`: not the
+    /// chosen one), and why none of it could be read (empty: no reason given).
+    public var pages: Int? = nil
+    public var reader: String? = nil
+    public var readerFallback = false
+    public var unread: String? = nil
 }
 
 public struct LiveArtifact: Identifiable, Equatable, Sendable {
@@ -405,6 +426,10 @@ public struct LiveComposer: Equatable, Sendable {
     /// A reply of this chat is being written: the button stops it.
     public var streaming = false
     public var choices = LiveChoices()
+    /// The open chat's model is not one of the list any more.
+    public var modelGone = false
+    /// The list was read and holds no model.
+    public var noModels = false
 }
 
 /// What the message box offers besides the model, for the open chat or the one not yet started.

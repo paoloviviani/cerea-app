@@ -43,6 +43,7 @@ struct AccountState: Equatable {
     var name: String
     var server: String
     var email: String = ""
+    var caveat: String? = nil
 }
 
 // MARK: - Sidebar
@@ -110,6 +111,8 @@ struct MessageState: Identifiable, Equatable {
     var stats: TurnStats? = nil
     var route: Route? = nil
     var dictated = false
+    /// `schedule` or `wake` when the user did not type it.
+    var origin: String? = nil
 
     /// The written text, without reasoning, tools and cards: what "Copy" takes.
     var text: String {
@@ -143,6 +146,7 @@ enum BlockState: Equatable {
     case failure(FailureState)
     /// A quiet line such as "Stopped".
     case stopped
+    case note(LiveNote)
     /// A quiet line: earlier messages are being summarised for the assistant, or were.
     case compaction(running: Bool, summary: String? = nil)
     case waiting(until: Date, reason: String?)
@@ -401,6 +405,8 @@ struct ComposerState: Equatable {
     var attachments: [AttachmentState] = []
     var streaming = false
     var choices = LiveChoices()
+    var modelGone = false
+    var noModels = false
 
     var model: ModelState? { models.first { $0.id == modelID } }
 }
