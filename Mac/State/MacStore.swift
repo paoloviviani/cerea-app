@@ -165,6 +165,8 @@ final class MacStore {
     var notice: NoticeState? = nil
     /// A message of the window's own, such as why a dropped folder was not attached.
     var hint: String? = nil
+    /// A card opened while the messages it depends on were still missing.
+    var awaitedCard: String? = nil
     /// The side panel's artifact or file, before anything else there.
     var panel: PanelContent? = nil {
         didSet {

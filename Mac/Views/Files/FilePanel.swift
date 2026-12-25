@@ -43,9 +43,12 @@ struct FilePanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.page)
         // Earlier messages hold earlier versions.
-        .task(id: store.transcript.hasEarlier ? store.transcript.messages.count : -1) {
-            if store.transcript.hasEarlier { store.actions.loadEarlier() }
+        // One page after the other: one can bring only messages of other branches.
+        .task(id: "\(store.transcript.hasEarlier) \(store.transcript.loadingEarlier) \(store.transcript.messages.count)") {
+            let transcript = store.transcript
+            if transcript.hasEarlier && !transcript.loadingEarlier && !transcript.earlierFailed { store.actions.loadEarlier() }
         }
+        .onChange(of: store.arrivedCard, initial: true) { _, card in if let card { store.showArrived(card) } }
         .onExitCommand {
             guard store.editor == nil, store.fileEdit == nil else { return }
             if store.artifactFills && !alone { store.artifactFills = false } else { store.closePage() }

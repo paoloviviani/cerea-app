@@ -77,11 +77,30 @@ enum PanelContent: Equatable {
         if openHead == nil, let artifact, let version = artifact.version(card.version), version.content == card.content {
             present(.artifact(artifact.identifier, version: artifact.pick(card.version)))
         } else if openHead == nil, !card.identifier.isEmpty, transcript.items.awaitsHistory(card.version) {
-            // The panel reads the earlier messages, which hold what it changes.
+            // The panel reads the earlier messages, which hold what it changes, and then shows the card's own.
             present(.artifact(card.identifier, version: nil))
+            awaitedCard = card.id
         } else {
             present(.loose(card))
         }
+    }
+
+    /// The card opened before its history was there, once that has come.
+    var arrivedCard: ArtifactState? {
+        guard let awaitedCard else { return nil }
+        for message in transcript.messages.reversed() {
+            for case .artifact(let card) in message.blocks where card.id == awaitedCard {
+                return transcript.items.awaitsHistory(card.version) ? nil : card
+            }
+        }
+        return nil
+    }
+
+    func showArrived(_ card: ArtifactState) {
+        guard awaitedCard == card.id else { return }
+        awaitedCard = nil
+        // Unless the user went on to something else.
+        if case .artifact(card.identifier, nil)? = panel, editor == nil { show(card) }
     }
 
     /// A file of a message: one a tool made opens with its versions.
