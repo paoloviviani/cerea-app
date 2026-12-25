@@ -199,8 +199,9 @@ struct DictationRow: View {
                     .accessibilityHidden(true)
             }
             Button(L("Cancel"), action: cancel).buttonStyle(AppButtonStyle()).keyboardShortcut(.cancelAction)
+                .fixedSize()
             if !writing && !asking {
-                Button(finish, action: done).buttonStyle(AppButtonStyle(kind: .primary))
+                Button(finish, action: done).buttonStyle(AppButtonStyle(kind: .primary)).fixedSize()
             }
         }
         .frame(minHeight: 30)

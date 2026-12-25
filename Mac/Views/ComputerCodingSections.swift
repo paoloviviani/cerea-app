@@ -44,12 +44,13 @@ struct ComputerCodingSections: View {
             .accessibilityElement(children: .combine)
             Spacer(minLength: 4)
             if tool.installed || tool.byDefault {
-                Toggle(isOn: Binding(get: { tool.byDefault }, set: { actions?.setToolDefault(tool.id, $0) })) {
-                    Text(L("Always use Cerea")).textFont(11)
-                }
-                .toggleStyle(.switch).controlSize(.mini).fixedSize()
-                .accessibilityLabel(L("Always use Cerea for \(tool.name)"))
-                .disabled(computer.busy)
+                // The words are beside the switch: a form's toggle would push them to the far side.
+                Text(L("Always use Cerea")).textFont(11).accessibilityHidden(true)
+                Toggle(L("Always use Cerea"), isOn: Binding(get: { tool.byDefault },
+                                                            set: { actions?.setToolDefault(tool.id, $0) }))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                    .accessibilityLabel(L("Always use Cerea for \(tool.name)"))
+                    .disabled(computer.busy)
             }
             Button(L("Open…")) { open(tool) }.buttonStyle(AppButtonStyle())
                 .accessibilityLabel(L("Open \(tool.name) in Terminal"))
