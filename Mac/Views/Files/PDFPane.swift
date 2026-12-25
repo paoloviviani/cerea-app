@@ -116,7 +116,10 @@ struct PDFPane: View {
             guard let opened = PDFDocument(url: url) else { return unreadable = true }
             locked = opened.isLocked
             document = opened
-            if !locked { contents = PDFEntry.list(of: opened) }
+            if !locked {
+                Self.holdFields(of: opened)
+                contents = PDFEntry.list(of: opened)
+            }
         }
         .onDisappear { state.close() }
     }
@@ -144,8 +147,18 @@ struct PDFPane: View {
         wrong = !document.unlock(withPassword: password)
         password = ""
         if !wrong {
+            Self.holdFields(of: document)
             contents = PDFEntry.list(of: document)
             locked = false
+        }
+    }
+
+    /// Reading changes nothing: what is typed into a form would be lost. "Edit" opens the file again.
+    private static func holdFields(of document: PDFDocument) {
+        for index in 0..<document.pageCount {
+            for field in document.page(at: index)?.annotations ?? [] where field.type == "Widget" {
+                field.isReadOnly = true
+            }
         }
     }
 

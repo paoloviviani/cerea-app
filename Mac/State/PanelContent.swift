@@ -35,15 +35,22 @@ enum PanelContent: Equatable {
     /// Shows this in the panel. An edit is saved first; where that fails the user is asked.
     func present(_ content: PanelContent?) {
         guard content != panel else { return }
-        guard let editor, editor.dirty else {
+        let editor = editor.flatMap { $0.dirty ? $0 : nil }
+        // While the field that is typed in is still there.
+        fileEdit?.content.commit()
+        let file = fileEdit.flatMap { $0.unsaved ? $0 : nil }
+        guard editor != nil || file != nil else {
             panel = content
             return
         }
         // What the answer is for: it may come after the chat or the session changed.
         let chat = selection, session = openHead?.ref
         Task {
-            let saved = await editor.save()
-            guard self.editor === editor, selection == chat, openHead?.ref == session else { return }
+            var saved = true
+            if let editor { saved = await editor.save() }
+            if let file { saved = await file.save() && saved }
+            guard editor == nil || self.editor === editor, file == nil || fileEdit === file,
+                  selection == chat, openHead?.ref == session else { return }
             if saved {
                 panel = content
             } else {
@@ -98,6 +105,7 @@ extension MacStore {
     func endEditing(saving: Bool) {
         // The store is the window's: all that changes it is on the main thread.
         MainActor.assumeIsolated {
+            endFileEdit(saving: saving)
             guard let editor else { return }
             // While the cell it is typed in is still there.
             if saving { editor.takePending() }
@@ -119,9 +127,29 @@ extension MacStore {
         }
     }
 
+    /// The same for a changed file.
+    @MainActor private func endFileEdit(saving: Bool) {
+        guard let edit = fileEdit else { return }
+        if saving { edit.content.commit() }
+        fileEdit = nil
+        discardAsked = false
+        if !saving { return edit.discard() }
+        guard edit.unsaved else { return }
+        let left = unsavedEdits.leave(edit)
+        Task { @MainActor in
+            if !(await left.value) {
+                hint = L("Your changes to the PDF couldn't be saved. They are kept until you open the file again.")
+            }
+        }
+    }
+
+    /// "Stop editing": what is not saved is thrown away.
+    @MainActor func stopFileEdit() { endFileEdit(saving: false) }
+
     /// An edit kept for the document now shown goes on.
     func resumeEditing() {
         MainActor.assumeIsolated {
+            resumeFileEdit()
             guard editor == nil, case .artifact(let identifier, nil)? = panel, let chat = transcript.chat,
                   let context = pages,
                   let kept = unsavedEdits.take(conversation: chat, identifier: identifier, context: context) else { return }
@@ -130,16 +158,29 @@ extension MacStore {
         }
     }
 
+    @MainActor private func resumeFileEdit() {
+        let name: String? = switch panel {
+        case .file(let name, nil): name
+        case .attached(let file): file.name
+        default: nil
+        }
+        guard fileEdit == nil, let name, let chat = transcript.chat, let context = pages else { return }
+        fileEdit = unsavedEdits.takeFile(conversation: chat, name: name, context: context)
+    }
+
     /// The same account signed in again: the edit on screen, those kept and the files with typed
     /// words are saved with the new sign-in.
     @MainActor func rebindEdits(_ context: PageContext) {
         editor?.rebind(context)
+        fileEdit?.rebind(context)
         unsavedEdits.rebind(context)
         code.rebindFiles(context)
     }
 
     /// Edits of documents, and of files on a computer.
-    @MainActor var hasUnsavedEdits: Bool { editor?.dirty == true || unsavedEdits.hasUnsaved || code.hasUnsavedFiles }
+    @MainActor var hasUnsavedEdits: Bool {
+        editor?.dirty == true || fileEdit?.unsaved == true || unsavedEdits.hasUnsaved || code.hasUnsavedFiles
+    }
 
     @MainActor func discardAllEdits() {
         unsavedEdits.discardAll()
@@ -155,6 +196,7 @@ extension MacStore {
         let saving = Task { @MainActor () -> Bool in
             var saved = true
             if let editor, editor.dirty { saved = await editor.save() }
+            if let fileEdit, fileEdit.unsaved { saved = await fileEdit.save() && saved }
             let others = await unsavedEdits.saveAll()
             let files = await code.saveFiles()
             return saved && others && files
@@ -211,7 +253,7 @@ extension MacStore {
     /// A new artifact opens beside the chat while it is written, as on the web: not over an edit,
     /// a session, a page or the link just made for another one, and not where it would cover the chat.
     func openNewArtifact() {
-        let allowed = editor == nil && page == nil && sharing == nil && openHead == nil && besideHead == nil && roomForPanel
+        let allowed = editor == nil && fileEdit == nil && page == nil && sharing == nil && openHead == nil && besideHead == nil && roomForPanel
         if let identifier = autoOpen.next(transcript.items, allowed: allowed) {
             panel = .artifact(identifier, version: nil)
         }

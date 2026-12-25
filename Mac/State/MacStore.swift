@@ -164,6 +164,8 @@ final class MacStore {
     var sharing: ShareRequest? = nil
     /// The edit in the panel, if one is made.
     var editor: DocumentEditor?
+    /// The changed file in the panel, if one is edited (a PDF).
+    var fileEdit: FileEdit?
     /// Edits left behind that are not saved yet.
     @ObservationIgnored let unsavedEdits = UnsavedEdits()
     /// Leaving an edit that could not be saved: the user is asked first.
