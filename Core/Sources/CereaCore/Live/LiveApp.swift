@@ -47,6 +47,16 @@ public struct LiveApp: Identifiable, Equatable, Sendable {
         return parsed
     }
 
+    /// Whether this is the page already shown: the same call with the same app. What the server
+    /// keeps of its data can differ from what came while the reply was written (long values are cut),
+    /// and the page has its data already.
+    public func samePage(as other: LiveApp) -> Bool {
+        var one = app, two = other.app
+        one.input = nil
+        two.input = nil
+        return id == other.id && one == two
+    }
+
     /// The result as the page is given it (an MCP `CallToolResult`).
     public var result: JSONValue {
         var out: [String: JSONValue] = ["content": .array(content)]

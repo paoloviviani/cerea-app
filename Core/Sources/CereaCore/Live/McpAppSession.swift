@@ -5,8 +5,10 @@ import Observation
 public struct McpAppAsk: Identifiable, Equatable, Sendable {
     public var id: Int
     public var tool: String
-    /// The arguments that will be sent, to read.
+    /// The arguments that will be sent, to read, with nothing in them unseen.
     public var arguments: String
+    /// All of them are there: a call whose arguments can't be shown whole can only be denied.
+    public var whole = true
 }
 
 /// What went wrong in a page, as its own script and its logs told it.
@@ -47,8 +49,17 @@ public final class McpAppSession {
         case unavailable
         /// It declares hosts the web view cannot be limited to.
         case unsealable
-        /// The page left its document.
+        /// Taken away: see `closedBy` for a page that ended by itself.
         case closed
+    }
+
+    public enum ClosedBy: Equatable, Sendable {
+        /// The page left its document.
+        case leaving
+        /// It sent too much, or too often.
+        case flooding
+        /// It did not load, or what draws it ended.
+        case stopping
     }
 
     public static let minHeight = 60.0, maxHeight = 720.0, initialHeight = 240.0
@@ -60,9 +71,12 @@ public final class McpAppSession {
     private static let blockAfterExit: TimeInterval = 10
     private static let maxDiagnostics = 20
     private static let maxDiagnosticText = 300
+    /// The most of a call's arguments that is drawn, in Unicode scalars.
+    static let maxArgumentText = 20_000
 
     public let app: LiveApp
     public private(set) var phase = Phase.loading
+    public private(set) var closedBy: ClosedBy?
     /// The web view's document; nil until it is ready.
     public private(set) var document: String?
     public private(set) var policy: SealedPolicy
@@ -85,6 +99,10 @@ public final class McpAppSession {
     @ObservationIgnored public var post: (@MainActor (String) -> Void)?
     /// Shows a suggested message; false when it is refused.
     @ObservationIgnored public var suggest: (@MainActor (_ text: String, _ server: String) -> Bool)?
+    /// The page ended by itself: its web view goes now, whether or not its card is on screen.
+    @ObservationIgnored public var ended: (@MainActor () -> Void)?
+    /// A call of the page now waits for the user.
+    @ObservationIgnored public var asked: (@MainActor () -> Void)?
 
     @ObservationIgnored private let client: CereaClient
     @ObservationIgnored private let pacing: Pacing
@@ -100,6 +118,15 @@ public final class McpAppSession {
     @ObservationIgnored private var lastInput = Date.distantPast
     @ObservationIgnored private var blockedUntil = Date.distantPast
     @ObservationIgnored private var coolUntil = Date.distantPast
+    /// The input that a link was last asked about after: one click, one question.
+    @ObservationIgnored private var linkInput = Date.distantPast
+    @ObservationIgnored private var linkBlockedUntil = Date.distantPast
+    @ObservationIgnored private var armings = 0
+    @ObservationIgnored private var bucket = McpAppBucket(capacity: McpAppBucket.burst * 2, perSecond: McpAppBucket.perSecond)
+    /// Messages are read off the main actor and handled in the order they came.
+    @ObservationIgnored private var tickets = 0
+    @ObservationIgnored private var serving = 0
+    @ObservationIgnored private var turns: [Int: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored private var callTimes: [Date] = []
     @ObservationIgnored private var answers: [Int: CheckedContinuation<McpAppApprovalAnswer.Choice, Never>] = [:]
     @ObservationIgnored private var nextAsk = 0
@@ -129,6 +156,9 @@ public final class McpAppSession {
         }
         return out
     }
+
+    /// The page's app declares frames from other sites, which are not shown.
+    public var framesLeftOut: Bool { app.app.network?.frames.isEmpty == false }
 
     public var hasProblem: Bool { diagnostics.contains { $0.kind != "log warning" } }
     public var diagnosticsText: String { diagnostics.map(\.text).joined(separator: "\n") }
@@ -161,12 +191,24 @@ public final class McpAppSession {
     // MARK: From the page
 
     /// What the relay script posted. Only `input` is taken from a frame other than the wrapper's.
-    public func receive(_ text: String, mainFrame: Bool) async {
-        guard phase == .ready, text.utf8.count <= MCPAppBridge.maxMessageBytes,
-              let object = (try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)))?.object else { return }
+    /// `generation`: that of the web view it came from; an earlier view's words are not taken.
+    public func receive(_ text: String, mainFrame: Bool, generation: Int? = nil) async {
+        guard phase == .ready, generation == nil || generation == self.generation else { return }
+        guard text.utf8.count <= MCPAppBridge.maxMessageBytes, bucket.take(at: pacing.uptime()) else {
+            return kill(.flooding)
+        }
+        let ticket = tickets
+        tickets += 1
+        let round = self.round
+        let read = await Self.decode(text)
+        while serving != ticket { await withCheckedContinuation { turns[ticket] = $0 } }
+        serving += 1
+        turns.removeValue(forKey: serving)?.resume()
+        guard round == self.round, phase == .ready, let object = read else { return }
         if object["host"]?.string == "input" { lastInput = pacing.now(); return }
         guard mainFrame else { return }
-        if object["host"]?.string == "navigated" { return kill() }
+        if object["host"]?.string == "navigated" { return kill(.leaving) }
+        if object["host"]?.string == "flood" { return kill(.flooding) }
         if let diag = object["diag"]?.object {
             var line = 0
             if case .int(let n)? = diag["line"] { line = n }
@@ -177,16 +219,20 @@ public final class McpAppSession {
         await handle(MCPAppBridge.read(message))
     }
 
+    nonisolated private static func decode(_ text: String) async -> [String: JSONValue]? {
+        (try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)))?.object
+    }
+
     private func handle(_ request: MCPAppBridge.Request) async {
         switch request {
         case .initialize(let id, let version):
             // A document that begins a second time is not the page that was given.
             initializations += 1
-            if initializations > 1 { return kill() }
+            if initializations > 1 { return kill(.leaving) }
             told = context()
             post?(MCPAppBridge.initializeResult(id, version: version, context: told))
         case .initialized:
-            if ready { return kill() }
+            if ready { return kill(.leaving) }
             guard initializations == 1 else { return }
             ready = true
             await sendToolData()
@@ -197,12 +243,19 @@ public final class McpAppSession {
             suggested = true
             reply(id, refused: false)
         case .openLink(let id, let url):
-            guard let target = ExternalLink(url) else { return reply(id, refused: true) }
-            linkAnswered(false)
+            // Only just after the user's own input, one question at a time, and not right after "Cancel".
+            let now = pacing.now()
+            guard let target = ExternalLink(url), asks.isEmpty, linkRequest == nil, now >= linkBlockedUntil,
+                  lastInput > linkInput, now.timeIntervalSince(lastInput) <= Self.gestureWindow else {
+                return reply(id, refused: true)
+            }
+            linkInput = lastInput
             linkRequest = id
             link = target
         case .displayMode(let id, let mode):
-            if mode == "inline" {
+            if !asks.isEmpty || linkRequest != nil {
+                // Nothing moves while a question is open.
+            } else if mode == "inline" {
                 setFullScreen(false, byUser: false)
             } else if mode == "fullscreen" {
                 // Never by itself: only just after the user's own input here, and not right after leaving.
@@ -259,7 +312,7 @@ public final class McpAppSession {
             "displayMode": .string(fullScreen ? "fullscreen" : "inline"),
             "availableDisplayModes": .array([.string("inline"), .string("fullscreen")]),
             "containerDimensions": .object(dimensions),
-            "locale": .string(locale.identifier.replacingOccurrences(of: "_", with: "-")),
+            "locale": .string(locale.identifier(.bcp47)),
             "timeZone": .string(timeZone.identifier),
             "userAgent": .string("Cerea"),
             "platform": .string("desktop"),
@@ -299,6 +352,8 @@ public final class McpAppSession {
             if byUser { blockedUntil = pacing.now().addingTimeInterval(Self.blockAfterExit) }
         }
         pushContext()
+        // The buttons are elsewhere now.
+        if !asks.isEmpty { arm() }
     }
 
     // MARK: Links
@@ -308,6 +363,7 @@ public final class McpAppSession {
         guard let id = linkRequest else { return }
         linkRequest = nil
         link = nil
+        if !opened { linkBlockedUntil = pacing.now().addingTimeInterval(Self.blockAfterExit) }
         reply(id, refused: !opened)
     }
 
@@ -394,28 +450,35 @@ public final class McpAppSession {
 
     private func ask(_ tool: String, _ arguments: [String: JSONValue]) async -> McpAppApprovalAnswer.Choice {
         nextAsk += 1
-        let entry = McpAppAsk(id: nextAsk, tool: tool, arguments: TranscriptBuilder.pretty(.object(arguments)))
+        let written = VisibleText.escaped(TranscriptBuilder.pretty(.object(arguments)), newlines: true)
+        let shown = VisibleText.capped(written, scalars: Self.maxArgumentText)
+        let entry = McpAppAsk(id: nextAsk, tool: VisibleText.escaped(tool), arguments: shown,
+                              whole: shown.unicodeScalars.count == written.unicodeScalars.count)
         return await withCheckedContinuation { waiting in
             answers[entry.id] = waiting
             asks.append(entry)
             if asks.count == 1 { arm() }
+            asked?()
         }
     }
 
     /// The buttons of the question in front do nothing for a moment after it appears.
     private func arm() {
         armed = false
-        guard let front = asks.first?.id else { return }
+        armings += 1
+        let arming = armings
+        guard !asks.isEmpty else { return }
         Task { @MainActor [weak self, pacing] in
             try? await pacing.sleep(Self.approvalDelay)
-            guard let self, self.asks.first?.id == front else { return }
+            guard let self, self.armings == arming, !self.asks.isEmpty else { return }
             self.armed = true
         }
     }
 
     /// The user's choice for a waiting call. Only a refusal is taken before the buttons are armed.
     public func answer(_ id: Int, _ choice: McpAppApprovalAnswer.Choice) {
-        guard choice == .deny || (armed && asks.first?.id == id), let waiting = answers.removeValue(forKey: id) else { return }
+        guard choice == .deny || (armed && asks.first?.id == id && asks.first?.whole == true),
+              let waiting = answers.removeValue(forKey: id) else { return }
         let front = asks.first?.id
         asks.removeAll { $0.id == id }
         if asks.first?.id != front { arm() }
@@ -442,9 +505,9 @@ public final class McpAppSession {
 
     private func add(_ entry: McpAppDiagnostic) {
         var clean = entry
-        clean.kind = String(entry.kind.prefix(20))
-        clean.message = String(entry.message.prefix(Self.maxDiagnosticText))
-        clean.source = String(entry.source.prefix(Self.maxDiagnosticText))
+        clean.kind = VisibleText.capped(entry.kind, scalars: 20)
+        clean.message = VisibleText.capped(entry.message, scalars: Self.maxDiagnosticText)
+        clean.source = VisibleText.capped(entry.source, scalars: Self.maxDiagnosticText)
         // What browsers say about a healthy page's layout is not a problem.
         let lower = clean.message.lowercased()
         if lower.contains("resizeobserver loop completed with undelivered notifications")
@@ -475,12 +538,22 @@ public final class McpAppSession {
 
     // MARK: The end
 
-    private func kill() {
+    private func kill(_ why: ClosedBy) {
         guard phase == .ready else { return }
-        add(McpAppDiagnostic(kind: "closed", message: "The page left its document, so the view was closed."))
+        let message = switch why {
+        case .leaving: "The page left its document, so the view was closed."
+        case .flooding: "The page sent too much, so the view was closed."
+        case .stopping: "The page stopped, so the view was closed."
+        }
+        add(McpAppDiagnostic(kind: "closed", message: message))
         end()
+        closedBy = why
         phase = .closed
+        ended?()
     }
+
+    /// The web view did not load the page, or what drew it ended.
+    public func stopped() { kill(.stopping) }
 
     private func end() {
         round += 1
@@ -505,7 +578,9 @@ public final class McpAppSession {
     public func reload() {
         guard document != nil else { return }
         end()
+        closedBy = nil
         phase = .ready
+        bucket = McpAppBucket(capacity: McpAppBucket.burst * 2, perSecond: McpAppBucket.perSecond)
         initializations = 0
         told = [:]
         height = Self.initialHeight

@@ -9,10 +9,11 @@ public enum McpAppDocument {
     /// The frame's id in the wrapper.
     public static let frameID = "view"
 
-    /// What the page may reach, from what its app declares. Never Cerea's own origin.
+    /// What the page may reach, from what its app declares. Never Cerea's own origin. Declared frame
+    /// hosts are left out: the app shows no frames from other sites inside a page.
     public static func policy(_ app: McpApp, ownOrigins: [String]) -> SealedPolicy {
         SealedPolicy(kind: .mcpApp, connect: app.network?.connect ?? [], resources: app.network?.resources ?? [],
-                     frames: app.network?.frames ?? [], ownOrigins: ownOrigins)
+                     ownOrigins: ownOrigins)
     }
 
     /// The first script of the page: it reports what goes wrong (web: DIAG_SHIM of mcpApp.ts).
@@ -41,14 +42,44 @@ public enum McpAppDocument {
     }
 
     /// Run in a content world of the app's own, which no page script reaches, in every frame. In the
-    /// wrapper it passes on what the page's frame, and only that frame, posts, and says when the frame
-    /// loads a second document. In every frame it says when the user clicks or types.
+    /// wrapper it passes on what the page's frame, and only that frame, posts, says when the frame
+    /// loads a second document, and stops for good when the frame posts too much or too often. In
+    /// every frame it says when the user clicks or types, and in the page's frames whether what is
+    /// under the pointer can be scrolled.
     public static let relayScript = #"""
     (function(){
-      function post(m){try{window.webkit.messageHandlers.mcp.postMessage(JSON.stringify(m));}catch(e){}}
+      function send(t){try{window.webkit.messageHandlers.mcp.postMessage(t);}catch(e){}}
+      function post(m){send(JSON.stringify(m));}
       function input(e){if(e.isTrusted) post({host:'input'});}
       window.addEventListener('pointerdown',input,true);
       window.addEventListener('keydown',input,true);
+      if(window!==window.top){
+        var under=null, told=0, due=false;
+        var room=function(){
+          due=false;
+          var bits=0, root=document.scrollingElement;
+          function add(n){
+            if(n.scrollTop>0) bits|=1;
+            if(n.scrollTop+n.clientHeight<n.scrollHeight-1) bits|=2;
+          }
+          for(var n=under;n;n=n.parentNode||n.host){
+            if(n.nodeType!==1||n===root||n.scrollHeight<=n.clientHeight+1) continue;
+            var o=getComputedStyle(n).overflowY;
+            if(o==='auto'||o==='scroll') add(n);
+          }
+          if(root&&root.scrollHeight>root.clientHeight+1&&getComputedStyle(root).overflowY!=='hidden'
+             &&!(document.body&&getComputedStyle(document.body).overflowY==='hidden')) add(root);
+          if(bits===told) return;
+          told=bits;
+          try{window.webkit.messageHandlers.mcpRoom.postMessage(bits);}catch(e){}
+        };
+        var later=function(){if(!due){due=true;setTimeout(room,30);}};
+        var over=function(e){under=e.composedPath()[0];later();};
+        window.addEventListener('mouseover',over,true);
+        window.addEventListener('wheel',over,{capture:true,passive:true});
+        window.addEventListener('scroll',later,{capture:true,passive:true});
+        window.addEventListener('mouseout',function(e){if(!e.relatedTarget){under=null;told=-1;}},true);
+      }
       if(window!==window.top) return;
       function frame(){return document.getElementById('view');}
       var loads=0;
@@ -57,16 +88,30 @@ public enum McpAppDocument {
         loads++;
         if(loads>1) post({host:'navigated'});
       },true);
+      var burst=BURST, rate=RATE, most=MOST, tokens=burst, at=performance.now(), stopped=false;
+      function flood(){stopped=true;post({host:'flood'});}
       window.addEventListener('message',function(e){
         var f=frame();
-        if(!f||e.source!==f.contentWindow) return;
+        if(stopped||!f||e.source!==f.contentWindow) return;
+        var now=performance.now();
+        tokens=Math.min(burst,tokens+(now-at)*rate/1000);
+        at=now;
+        if(tokens<1) return flood();
+        tokens-=1;
         var m=e.data;
         if(!m||typeof m!=='object') return;
-        if(m.jsonrpc==='2.0') post({page:m});
-        else if(m.cereaDiag&&typeof m.cereaDiag==='object') post({diag:m.cereaDiag});
+        var out=m.jsonrpc==='2.0'?{page:m}:(m.cereaDiag&&typeof m.cereaDiag==='object'?{diag:m.cereaDiag}:null);
+        if(!out) return;
+        var text;
+        try{text=JSON.stringify(out);}catch(x){return;}
+        if(text.length>most) return flood();
+        send(text);
       });
     })();
     """#
+        .replacingOccurrences(of: "BURST", with: String(Int(McpAppBucket.burst)))
+        .replacingOccurrences(of: "RATE", with: String(Int(McpAppBucket.perSecond)))
+        .replacingOccurrences(of: "MOST", with: String(MCPAppBridge.maxMessageBytes))
 
     /// The script that hands a message to the page's frame, to run in the relay's world.
     public static func send(_ message: String) -> String {

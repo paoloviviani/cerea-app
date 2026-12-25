@@ -84,7 +84,8 @@ public enum MCPAppBridge {
             texts.append(text)
         }
         guard !texts.isEmpty else { return nil }
-        let text = String(texts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxMessageCharacters))
+        let text = VisibleText.capped(texts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines),
+                                      scalars: maxMessageCharacters)
         return text.isEmpty ? nil : text
     }
 

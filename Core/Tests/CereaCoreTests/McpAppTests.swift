@@ -63,7 +63,7 @@ final class McpAppBridgeTests: XCTestCase {
 
     func testOnlyThePagesFrameIsRelayed() {
         let script = McpAppDocument.relayScript
-        for part in ["e.source!==f.contentWindow", "if(window!==window.top) return;", "e.isTrusted", "loads>1"] {
+        for part in ["e.source!==f.contentWindow", "messageHandlers.mcpRoom", "if(window!==window.top) return;", "e.isTrusted", "loads>1"] {
             XCTAssertTrue(script.contains(part), part)
         }
         XCTAssertFalse(McpAppDocument.send("{\"a\":\"</script>\"}").contains("</"))
@@ -137,7 +137,7 @@ final class McpAppSessionTests: APITestCase {
         let live = LiveApp(conversationID: "c", messageID: "m", callID: "call", app: app, input: ["q": .string("x")],
                            content: [.object(["type": .string("text"), "text": .string("ok")])], truncated: truncated)
         let session = McpAppSession(app: live, client: client, pacing: time.pacing,
-                                    locale: Locale(identifier: "it_IT"), timeZone: TimeZone(identifier: "Europe/Rome")!)
+                                    locale: Locale(identifier: "it_IT@calendar=gregorian"), timeZone: TimeZone(identifier: "Europe/Rome")!)
         await session.load()
         session.post = { [unowned self] text in
             sent.append((try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)))?.object ?? [:])
@@ -191,7 +191,7 @@ final class McpAppSessionTests: APITestCase {
         let hello = try XCTUnwrap(result(1))
         XCTAssertEqual(hello["protocolVersion"], .string("2026-01-26"))
         XCTAssertEqual(hello["hostContext"]?["theme"], .string("light"))
-        XCTAssertEqual(hello["hostContext"]?["locale"], .string("it-IT"))
+        XCTAssertEqual(hello["hostContext"]?["locale"], .string("it-IT-u-ca-gregory"))
         XCTAssertEqual(hello["hostContext"]?["containerDimensions"], .object(["width": .int(500), "maxHeight": .int(720)]))
         XCTAssertEqual(sent.compactMap { $0["method"]?.string },
                        ["ui/notifications/tool-input", "ui/notifications/tool-result"])
@@ -349,12 +349,170 @@ final class McpAppSessionTests: APITestCase {
             XCTAssertEqual(result(id), .object(["isError": .bool(true)]), url)
         }
         XCTAssertNil(session.link)
+        await session.receive(#"{"host":"input"}"#, mainFrame: false)
         await page(session, #"{"jsonrpc":"2.0","id":5,"method":"ui/open-link","params":{"url":"https://example.org/a"}}"#)
         XCTAssertEqual(session.link?.host, "example.org")
         XCTAssertNil(result(5), "not before the user's answer")
         session.linkAnswered(true)
         XCTAssertEqual(result(5), .object([:]))
         XCTAssertNil(session.link)
+    }
+
+    private func openLink(_ session: McpAppSession, _ id: Int) async -> Bool {
+        await page(session, #"{"jsonrpc":"2.0","id":\#(id),"method":"ui/open-link","params":{"url":"https://example.org/\#(id)"}}"#)
+        return result(id) == nil && session.link?.url.lastPathComponent == String(id)
+    }
+
+    func testALinkIsAskedAboutOnlyAfterTheUsersInputOneAtATime() async {
+        serve([Self.asks, (200, #"{"status":"denied"}"#)])
+        let session = await session(hold: true)
+        await start(session)
+        func click() async {
+            time.advance(1)
+            await session.receive(#"{"host":"input"}"#, mainFrame: false)
+        }
+        var asked = await openLink(session, 2)
+        XCTAssertFalse(asked, "no input")
+        await click()
+        time.advance(3.5)
+        asked = await openLink(session, 3)
+        XCTAssertFalse(asked, "too long after")
+        await click()
+        asked = await openLink(session, 4)
+        XCTAssertTrue(asked)
+        await click()
+        asked = await openLink(session, 5)
+        XCTAssertFalse(asked, "one question at a time")
+        XCTAssertEqual(session.link?.url.lastPathComponent, "4")
+        session.linkAnswered(true)
+        asked = await openLink(session, 6)
+        XCTAssertTrue(asked, "one input since the last question")
+        session.linkAnswered(false)
+        await click()
+        asked = await openLink(session, 7)
+        XCTAssertFalse(asked, "right after Cancel")
+        time.advance(11)
+        await click()
+        asked = await openLink(session, 8)
+        XCTAssertTrue(asked)
+        session.linkAnswered(true)
+        asked = await openLink(session, 9)
+        XCTAssertFalse(asked, "one click, one question")
+        async let call: Void = page(session, callTool(20))
+        await wait { !session.asks.isEmpty }
+        await click()
+        asked = await openLink(session, 10)
+        XCTAssertFalse(asked, "while a call waits for the user")
+        session.answer(session.asks[0].id, .deny)
+        await call
+    }
+
+    func testAModeChangeArmsTheButtonsAgainAndAPageCannotMakeOne() async {
+        serve([Self.asks, (200, #"{"status":"denied"}"#)])
+        let session = await session(hold: true)
+        var announced = 0
+        session.asked = { announced += 1 }
+        await start(session)
+        async let call: Void = page(session, callTool(2))
+        await wait { !session.asks.isEmpty }
+        XCTAssertEqual(announced, 1)
+        await time.waitForSleeper { $0 == 0.5 }
+        time.advance(0.5)
+        await wait { session.armed }
+        // The page asks for full screen just after an input: nothing moves while the question is open.
+        await session.receive(#"{"host":"input"}"#, mainFrame: false)
+        await page(session, #"{"jsonrpc":"2.0","id":3,"method":"ui/request-display-mode","params":{"mode":"fullscreen"}}"#)
+        XCTAssertEqual(result(3)?["mode"], .string("inline"))
+        XCTAssertFalse(session.fullScreen)
+        XCTAssertTrue(session.armed)
+        session.setFullScreen(true, byUser: true)
+        XCTAssertFalse(session.armed)
+        session.answer(session.asks[0].id, .once)
+        XCTAssertEqual(session.asks.count, 1)
+        await time.waitForSleeper { $0 == 0.5 }
+        time.advance(0.5)
+        await wait { session.armed }
+        await page(session, #"{"jsonrpc":"2.0","id":4,"method":"ui/request-display-mode","params":{"mode":"inline"}}"#)
+        XCTAssertTrue(session.fullScreen)
+        session.setFullScreen(false, byUser: true)
+        XCTAssertFalse(session.armed)
+        session.answer(session.asks[0].id, .deny)
+        await call
+    }
+
+    func testArgumentsThatCannotBeShownWholeCanOnlyBeDenied() async {
+        let bodies = Box<[String: JSONValue]>()
+        serve([Self.asks, (200, #"{"status":"denied"}"#)], bodies: bodies)
+        let session = await session(hold: true)
+        await start(session)
+        let long = String(repeating: "x", count: 30_000)
+        async let call: Void = page(session, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ad\u202ed","arguments":{"a":"\#(long)"}}}"#)
+        await wait { !session.asks.isEmpty }
+        XCTAssertEqual(session.asks[0].tool, "ad\\u202Ed")
+        XCTAssertFalse(session.asks[0].whole)
+        XCTAssertEqual(session.asks[0].arguments.unicodeScalars.count, 20_000)
+        await time.waitForSleeper { $0 == 0.5 }
+        time.advance(0.5)
+        await wait { session.armed }
+        session.answer(session.asks[0].id, .once)
+        session.answer(session.asks[0].id, .conversation)
+        XCTAssertEqual(session.asks.count, 1)
+        session.answer(session.asks[0].id, .deny)
+        await call
+        XCTAssertEqual(bodies.all.last?["approval"]?["choice"], .string("deny"))
+    }
+
+    /// Pings and refused requests count too.
+    func testAPageThatSendsTooMuchIsClosed() async {
+        for method in ["ping", "sampling/createMessage"] {
+            serve([])
+            let session = await session()
+            var closed = 0
+            session.ended = { closed += 1 }
+            await start(session)
+            for n in 0..<700 { await page(session, #"{"jsonrpc":"2.0","id":\#(n + 10),"method":"\#(method)"}"#) }
+            XCTAssertEqual(session.phase, .closed, method)
+            XCTAssertEqual(session.closedBy, .flooding)
+            XCTAssertEqual(closed, 1)
+        }
+        let session = await session()
+        await start(session)
+        await session.receive(#"{"page":"\#(String(repeating: "x", count: MCPAppBridge.maxMessageBytes))"}"#, mainFrame: true)
+        XCTAssertEqual(session.closedBy, .flooding)
+        session.reload()
+        XCTAssertNil(session.closedBy)
+        await session.receive(#"{"host":"flood"}"#, mainFrame: true)
+        XCTAssertEqual(session.closedBy, .flooding)
+    }
+
+    func testAPageThatStoppedCanBeReloadedAndWordsOfAnEarlierViewAreNotTaken() async {
+        serve([])
+        let session = await session()
+        await start(session)
+        session.stopped()
+        XCTAssertEqual(session.phase, .closed)
+        XCTAssertEqual(session.closedBy, .stopping)
+        session.reload()
+        XCTAssertEqual(session.phase, .ready)
+        session.post = { _ in }
+        await session.receive(#"{"host":"navigated"}"#, mainFrame: true, generation: 0)
+        XCTAssertEqual(session.phase, .ready)
+        await session.receive(#"{"host":"navigated"}"#, mainFrame: true, generation: 1)
+        XCTAssertEqual(session.phase, .closed)
+    }
+
+    /// A long message is read off the main actor; what follows it waits its turn.
+    func testMessagesAreHandledInTheOrderTheyCame() async {
+        serve([])
+        let session = await session()
+        await start(session)
+        let long = String(repeating: "[1],", count: 100_000)
+        // Tasks on the main actor, which start in the order they are made.
+        let first = Task { await page(session, #"{"jsonrpc":"2.0","method":"ui/notifications/size-changed","params":{"height":100,"x":[\#(long)1]}}"#) }
+        let second = Task { await page(session, #"{"jsonrpc":"2.0","method":"ui/notifications/size-changed","params":{"height":200}}"#) }
+        await first.value
+        await second.value
+        XCTAssertEqual(session.height, 200)
     }
 
     func testFullScreenOnlyJustAfterTheUsersInput() async {
