@@ -28,6 +28,7 @@ struct BlockView: View {
         case .markdown(let text): MarkdownText(text: text, streaming: streaming)
         case .reasoning(let reasoning): ReasoningView(state: reasoning)
         case .tool(let tool): ToolRow(tool: tool).environment(\.toolMessage, messageID)
+        case .shown(let file): ShownFileCard(file: file, store: store)
         case .sources(let sources): SourcesView(sources: sources)
         case .images(let images): ImagesView(images: images, actions: actions)
         case .files(let files): MadeFilesView(files: files, actions: actions)

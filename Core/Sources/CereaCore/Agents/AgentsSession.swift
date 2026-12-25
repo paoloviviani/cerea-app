@@ -488,6 +488,12 @@ extension AgentsSpace {
 
         let byID = Dictionary((asks[view.ref.computer] ?? []).map { (Self.askID($0), $0) }, uniquingKeysWith: { a, _ in a })
         var placed: Set<String> = []
+        var shown: [String: PresentedFile] = [:]
+        for wire in view.fold.messages {
+            for update in wire.message.updates {
+                if let file = PresentedFile.of(update) { shown[file.callID] = file }
+            }
+        }
         let subagents = Dictionary(view.subagents.compactMap { s in s.toolCallId.map { ($0, s) } },
                                    uniquingKeysWith: { a, _ in a })
         for i in out.indices {
@@ -497,7 +503,9 @@ extension AgentsSpace {
                 case .ask(var card):
                     if let ask = byID[card.id] { Self.finish(&card, ask); out[i].blocks[j] = .ask(card) }
                 case .tool(let tool):
-                    if let sub = subagents[tool.id] {
+                    if let file = shown[tool.id] {
+                        out[i].blocks[j] = .shown(file)
+                    } else if let sub = subagents[tool.id] {
                         placed.insert(sub.id)
                         out[i].blocks[j] = .subAgent(Self.block(sub, title: tool.summary))
                     }

@@ -138,6 +138,8 @@ enum SampleAgents {
                                         steps: [ToolCallState(id: "s1", name: "grep", state: .done, summary: "total(")],
                                         report: "Three places: the cart, the checkout and the receipt email.")),
                 tool("t2", "edit", "src/checkout.ts"),
+                .shown(PresentedFile(callID: "sh1", path: "docs/totals.md", kind: "markdown", title: "Where totals are shown",
+                                     note: "The three places, with what each one rounds.", size: 1840, revision: "1")),
                 tool("t3", "bash", "npm test", .running),
             ], streaming: true))
         case approval:

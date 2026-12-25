@@ -143,6 +143,10 @@ public enum LiveBlock: Equatable, Sendable {
     case files([LiveFile])
     case subAgent(LiveSubAgent)
     case task(LiveTask)
+    #if !os(iOS)
+    /// A file an agent showed, where its call's row would be.
+    case shown(PresentedFile)
+    #endif
     /// Something was stored in, or removed from, what the assistant remembers.
     case memory(MemoryUpdate)
     case artifact(LiveArtifact)

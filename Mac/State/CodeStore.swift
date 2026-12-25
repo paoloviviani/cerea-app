@@ -18,7 +18,7 @@ final class CodeUI {
     @MainActor
     func model<Model: AnyObject>(_ context: PageContext, _ key: String, make: (PageContext) -> Model) -> Model {
         if self.context !== context {
-            models = models.filter { ($0.value as? CodeFilesModel)?.unsaved == true }
+            models = models.filter { Self.typedIn($0.value) }
             self.context = context
         }
         if let kept = models[key] as? Model { return kept }
@@ -34,13 +34,20 @@ final class CodeUI {
         sheet = nil
         tab = nil
         folderTabs = [:]
-        models = models.filter { ($0.value as? CodeFilesModel)?.unsaved == true }
+        models = models.filter { Self.typedIn($0.value) }
         context = nil
     }
 
+    @MainActor private static func typedIn(_ model: AnyObject) -> Bool {
+        (model as? CodeFilesModel)?.unsaved == true || (model as? ShownFileModel)?.dirty == true
+    }
+
+    /// Files a session showed that are being edited.
+    @MainActor private var shownModels: [ShownFileModel] { models.values.compactMap { $0 as? ShownFileModel } }
+
     @MainActor private var fileModels: [CodeFilesModel] { models.values.compactMap { $0 as? CodeFilesModel } }
 
-    @MainActor var hasUnsavedFiles: Bool { fileModels.contains { $0.unsaved } }
+    @MainActor var hasUnsavedFiles: Bool { fileModels.contains { $0.unsaved } || shownModels.contains { $0.dirty } }
 
     /// False when a file could not be saved.
     @MainActor func saveFiles() async -> Bool {
@@ -48,17 +55,22 @@ final class CodeUI {
         for model in fileModels {
             if !(await model.saveAll()) { all = false }
         }
+        for model in shownModels where model.dirty {
+            if !(await model.saveDraft()) { all = false }
+        }
         return all
     }
 
     @MainActor func discardFiles() {
         for model in fileModels { model.discardAll() }
+        for model in shownModels { model.discard() }
         // Nothing is left to keep a model of a sign-in that is over.
         models = models.filter { ($0.value as? CodeFilesModel)?.orphaned != true }
     }
 
     @MainActor func rebindFiles(_ context: PageContext) {
         for model in fileModels { model.rebind(context) }
+        for model in shownModels { model.rebind(context) }
     }
 
     func forget(_ prefix: String) {

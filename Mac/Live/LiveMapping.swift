@@ -115,6 +115,7 @@ struct LiveMapping {
         case .markdown(let text): return .markdown(text)
         case .reasoning(let text, let running): return .reasoning(ReasoningState(text: text, running: running))
         case .tool(let tool): return .tool(self.tool(tool))
+        case .shown(let file): return .shown(file)
         case .images(let images):
             return .images(images.map { file in
                 files[file.id] = file

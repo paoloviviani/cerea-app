@@ -9,6 +9,8 @@ enum PanelContent: Equatable {
     /// A file a tool made, by its name; `version` nil follows the latest.
     case file(String, version: String?)
     case attached(LiveFile)
+    /// A file a coding agent showed, of a session in the folder `workspace`.
+    case shown(PresentedFile, AgentRef, workspace: String)
     /// Everything the chat holds.
     case list
     /// A card that is not one of the open chat's items, as of a session.
