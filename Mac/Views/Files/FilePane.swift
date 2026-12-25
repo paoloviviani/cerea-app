@@ -54,7 +54,7 @@ struct FilePane: View {
                     Button(L("Open the Current Version")) { show(versions.versions.count - 1) }.controlSize(.small)
                 }
             }
-            if let author = listed?.versions.first(where: { $0.id == version?.versionID })?.author, author == "user" {
+            if listed?.versions.first(where: { $0.id == version?.versionID })?.author == "user" {
                 PanelNote(text: L("You changed this version."), symbol: "pencil")
             }
             Divider()
@@ -62,6 +62,16 @@ struct FilePane: View {
         }
         .task(id: made.map { "\($0.latest.id)/\($0.latest.writes)" }) { await list() }
         .task(id: contentKey) { await fetch() }
+    }
+
+    /// Who wrote the shown version, once the server's list says it.
+    private var author: String? {
+        switch listed?.versions.first(where: { $0.id == version?.versionID })?.author {
+        case "user": L("Your edits")
+        case "assistant": L("The assistant")
+        case "tool": L("A tool")
+        default: nil
+        }
     }
 
     private var controls: some View {
@@ -85,6 +95,10 @@ struct FilePane: View {
                         .monospacedDigit().fixedSize()
                     IconButton(symbol: "chevron.right", label: L("Later Version"), size: 10) { show(at + 1) }
                         .disabled(at == versions.versions.count - 1)
+                    if let author {
+                        Text(verbatim: author).textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1)
+                            .fixedSize().padding(.leading, 6)
+                    }
                 }
             }
             HStack(spacing: 2) {

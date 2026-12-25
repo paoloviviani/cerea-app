@@ -9,6 +9,9 @@ struct ArtifactPane: View {
     /// Nil follows the latest.
     let chosen: Int?
     @State private var source = false
+    /// What changed since `against`, or since the version before, in place of the version.
+    @State private var changes = false
+    @State private var against: Int? = nil
     @AppStorage("codeWrap", store: AppDefaults.current) private var wrap = false
 
     private var version: ArtifactVersion { chosen.flatMap { artifact.version($0) } ?? artifact.latest }
@@ -23,6 +26,15 @@ struct ArtifactPane: View {
     /// A component or a deck is drawn once it is whole; pages, drawings and diagrams as they grow.
     private var waiting: Bool { !version.complete && version.type.isDrawn && !LivePreview.isLive(version.type) }
     private var showsSource: Bool { source || waiting || version.type == .code }
+
+    /// The versions this one can be compared with: the earlier ones that still have their text.
+    private var earlier: [ArtifactVersion] { artifact.versions.filter { $0.number < version.number && !$0.deleted } }
+    private var compared: ArtifactVersion? { earlier.first { $0.number == against } ?? earlier.last }
+    private var comparable: Bool { version.complete && !version.deleted && compared != nil }
+
+    private func author(_ version: ArtifactVersion) -> String {
+        !version.byUser ? L("The assistant") : version.beforeAssistant ? L("Before the assistant's changes") : L("Your edits")
+    }
 
     private var codeLanguage: String {
         switch version.type {
@@ -85,13 +97,34 @@ struct ArtifactPane: View {
                 HStack(spacing: 2) {
                     IconButton(symbol: "chevron.left", label: L("Earlier Version"), size: 10) { show(version.number - 1) }
                         .disabled(version.number <= 1)
-                    Text(L("Version \(version.number) of \(count)")).textFont(11).foregroundStyle(Color.inkMuted)
-                        .monospacedDigit().fixedSize()
+                    Menu {
+                        ForEach(artifact.versions.reversed(), id: \.number) { each in
+                            Button(L("Version \(String(each.number)): \(author(each))")) { show(each.number) }
+                        }
+                    } label: {
+                        Text(L("Version \(version.number) of \(count)")).textFont(11).foregroundStyle(Color.inkMuted)
+                            .monospacedDigit()
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     IconButton(symbol: "chevron.right", label: L("Later Version"), size: 10) { show(version.number + 1) }
                         .disabled(version.number >= count)
                     if version.number < count {
                         Button(L("Latest")) { show(count) }.controlSize(.small).padding(.leading, 4)
                     }
+                    Text(verbatim: author(version)).textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1)
+                        .fixedSize().padding(.leading, 6)
+                }
+            }
+            if comparable {
+                Toggle(L("Changes"), isOn: $changes).toggleStyle(.button).controlSize(.small)
+                    .help(L("Show what changed"))
+                if changes, earlier.count > 1, let compared {
+                    Menu(L("Since version \(String(compared.number))")) {
+                        ForEach(earlier.reversed(), id: \.number) { each in
+                            Button(L("Version \(String(each.number)): \(author(each))")) { against = each.number }
+                        }
+                    }
+                    .controlSize(.small).fixedSize()
                 }
             }
             HStack(spacing: 2) {
@@ -132,7 +165,7 @@ struct ArtifactPane: View {
                 Button(L("Open the Current Version")) { show(count) }.controlSize(.small)
             }
         }
-        if version.byUser { PanelNote(text: L("This version has your edits."), symbol: "pencil") }
+        if version.byUser && count == 1 { PanelNote(text: L("This version has your edits."), symbol: "pencil") }
         if linked && chosen == nil && store.documentCalls && store.transcript.items.heldElsewhere(artifact.identifier) {
             PanelNote(text: L("Another version of this chat has this file too, so it can't be edited here. You can copy its text."),
                       symbol: "pencil.slash")
@@ -154,6 +187,9 @@ struct ArtifactPane: View {
             PanelMessage(text: L("This version was deleted."), symbol: "trash")
         } else if version.content.isEmpty {
             PanelMessage(text: version.complete ? L("There is nothing in it.") : L("Writing…"), symbol: version.type.symbol)
+        } else if changes, comparable, let compared {
+            DiffView(old: compared.content, new: version.content, byWord: version.type == .markdown)
+                .id("\(compared.number)/\(version.number)")
         } else if showsSource {
             CodeTextView(text: version.content, language: codeLanguage, wrap: wrap, following: !version.complete)
         } else {

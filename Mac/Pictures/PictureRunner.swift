@@ -269,6 +269,7 @@ enum PictureRunner {
             store.artifactFills = true
         }),
         Shot(name: "119-not-loaded", prepare: panel(.artifact("gone", version: nil))),
+        Shot(name: "292-in-this-chat-dates", both: false, prepare: panel(.list)),
         Shot(name: "290-share-link", settle: 1.4, sheet: true, prepare: shareLink(made: false)),
         Shot(name: "291-share-link-made", settle: 1.4, sheet: true, prepare: shareLink(made: true)),
     ]
