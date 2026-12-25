@@ -205,7 +205,7 @@ struct ArtifactPane: View {
         } else if version.content.isEmpty {
             PanelMessage(text: version.complete ? L("There is nothing in it.") : L("Writing…"), symbol: version.type.symbol)
         } else if changes, comparable, let compared {
-            DiffView(old: compared.content, new: version.content, byWord: version.type == .markdown)
+            VersionDiffView(old: compared.content, new: version.content, byWord: version.type == .markdown)
                 .id("\(compared.number)/\(version.number)")
         } else if showsSource {
             CodeTextView(text: version.content, language: codeLanguage, wrap: wrap, following: !version.complete)

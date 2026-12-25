@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What changed from an earlier version to this one: words in a document, lines elsewhere. Worked
 /// out away from the main thread.
-struct DiffView: View {
+struct VersionDiffView: View {
     let old: String
     let new: String
     let byWord: Bool
