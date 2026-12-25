@@ -150,8 +150,19 @@ final class AgentsRealTests: XCTestCase {
             }
         }
 
-        // A new session, as the sheet makes one.
+        // A new session, as the sheet makes one: it begins as the user's settings say.
         try await says(["The folder holds ", "a README ", "and greet.py."])
+        let settings = try XCTUnwrap(agents.space?.client)
+        let saved = AutoApprovalDraft(try await settings.autoApproval())
+        var strict = saved
+        strict.startStep = "deny"
+        _ = try await settings.setAutoApproval(strict, since: saved)
+        agents.beginStart(computer: computer, folder: workspace)
+        try await wait("the sheet starts in the saved step") {
+            agents.state.start?.loading == false && agents.state.start?.permissions == .plan
+        }
+        agents.cancelStart()
+        _ = try await settings.setAutoApproval(saved, since: strict)
         agents.beginStart(computer: computer, folder: workspace)
         try await wait("the sheet has its choices") {
             agents.state.start.map { !$0.loading && !$0.models.isEmpty && !$0.modes.isEmpty } ?? false
@@ -160,6 +171,7 @@ final class AgentsRealTests: XCTestCase {
         XCTAssertEqual(agents.state.start?.engine, "opencode")
         XCTAssertEqual(agents.state.start?.model?.hasSuffix("agent-model"), true, "\(String(describing: agents.state.start))")
         XCTAssertTrue(agents.state.start?.modes.contains { $0.id == "build" } ?? false)
+        XCTAssertEqual(agents.state.start?.permissions, .ask)
         agents.updateStart { $0.mode = "build" }
         agents.start("What is in this folder?")
         try await wait("the session is open") { open?.phase == .ready && agents.state.start == nil }
@@ -243,8 +255,18 @@ final class AgentsRealTests: XCTestCase {
         XCTAssertEqual(notified.first?.title, "Walked session")
         XCTAssertEqual(notified.first?.chatID, "")
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder + "/note.txt"))
+        // Answered from the card of a chat, the session still not followed.
+        agents.watch([ref])
+        try await wait("the card has the ask") {
+            agents.state.chatSessions[ref]?.state == .needsYou && agents.state.chatSessions[ref]?.asks.isEmpty == false
+        }
+        let asked = try XCTUnwrap(agents.state.chatSessions[ref]?.asks.first)
+        let once = try XCTUnwrap(asked.actions.first { $0.role != .deny })
+        agents.answer(asked.id, action: once.id, values: [:], of: ref)
+        try await wait("the command ran") { FileManager.default.fileExists(atPath: folder + "/note.txt") }
+        try await wait("the card says idle") { agents.state.chatSessions[ref]?.state == .idle }
+        agents.watch([])
         agents.open(ref, in: .window)
-        try await allowOnce(ref, "the command")
         try await idle("the command's turn ended", expecting: "The command ran.")
         XCTAssertEqual(try String(contentsOfFile: folder + "/note.txt", encoding: .utf8), "walked\n")
 
