@@ -610,6 +610,13 @@ extension Account {
                     var pause = now.pause
                     let delay = wait(&pause, after: error)
                     chat.withdrawing[id]?.pause = pause
+                    // A long wait is not held in line: those asked after it would wait it out too.
+                    if delay > 30 {
+                        chat.withdrawing[id]?.asking = false
+                        later(chat, delay)
+                        changed()
+                        return .not
+                    }
                     changed()
                     do { try await pacing.sleep(delay) } catch { return .not }
                     continue

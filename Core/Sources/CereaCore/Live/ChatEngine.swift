@@ -204,7 +204,8 @@ public final class ChatEngine {
         }
         changingServer = false
         if account?.session !== session {
-            if account != nil { handOver() }
+            // Agent sessions keep theirs while the account is the same.
+            if let account { handOver(account.unsentTexts()) }
             account?.close()
             account = Account(session: session, engine: self)
         }
@@ -555,8 +556,7 @@ public final class ChatEngine {
     /// The words of an account that is closed go back to their boxes. Those the server may hold are
     /// kept with their ids instead, for the next sign-in to ask about; they are returned.
     @discardableResult
-    private func handOver() -> [UnsentText] {
-        let unsent = unsentTexts()
+    private func handOver(_ unsent: [UnsentText]) -> [UnsentText] {
         let loose = unsent.filter { $0.messageID == nil }
         let named = unsent.filter { $0.messageID != nil }
         if !loose.isEmpty { env.returnUnsent(loose) }
@@ -581,7 +581,7 @@ public final class ChatEngine {
     func signInEnded() {
         guard let account else { return }
         let address = accountInfo.server
-        dropAccount(keeping: handOver())
+        dropAccount(keeping: handOver(unsentTexts()))
         env.preferences.set(nil, forKey: Key.signedIn)
         phase = .setup(LiveSetup(address: address, problem: .signInEnded))
         changed()

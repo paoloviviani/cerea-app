@@ -29,6 +29,7 @@ final class FakeWaiting: @unchecked Sendable {
     var tooMany = 0
     /// Adds answered 429, naming this many seconds.
     var busyAdd = 0
+    var busyDelete = 0
     /// Refusals of a withdrawal that say nothing about the message (a proxy's).
     var refuseDelete = 0
     /// A server of revision 5: the same `take` is answered the same.
@@ -157,6 +158,12 @@ final class FakeWaiting: @unchecked Sendable {
             withdrawn.append(id)
             let take = r.query["take"]
             if let take { asked.append(take) }
+            if busyDelete > 0 {
+                busyDelete -= 1
+                var reply = problem(429, "rate_limited")
+                reply.headers.append("Retry-After: 120")
+                return reply
+            }
             if refuseDelete > 0 { refuseDelete -= 1; return problem(403, "forbidden") }
             if keepsTakes, let take, let row = self.taken[take] { return .json(json(row)) }
             if proxyDelete > 0 { proxyDelete -= 1; return proxied }
@@ -888,6 +895,21 @@ final class WaitingTests: EngineTestCase {
         try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertEqual(queue.posts.count, 1)
         await advance(until: { queue.posts.count == 2 })
+    }
+
+    /// A long wait for one does not hold the next one in line.
+    func testALongWaitForOneWithdrawalDoesNotHoldTheNext() async throws {
+        _ = await replying()
+        await queued("first")
+        await queued("second")
+        let ids = queue.ids
+        queue.set { $0.busyDelete = 1 }
+        engine.editWaiting(ids[0])
+        engine.editWaiting(ids[1])
+        await wait { !taken.isEmpty }
+        XCTAssertEqual(taken.map(\.text), ["second"])
+        await advance(until: { taken.count == 2 })
+        XCTAssertEqual(taken.map(\.text), ["second", "first"])
     }
 
     func testALoadThatSucceedsDoesNotCutThePauseShort() async throws {
