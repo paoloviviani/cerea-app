@@ -91,7 +91,11 @@ extension Account {
     }
 
     func setKnowledge(_ bases: [LiveChoices.Base]) {
-        guard let chat = startedChat else { draftKnowledge = bases; return changed() }
+        guard let chat = startedChat else {
+            draftKnowledge = bases
+            knowledgeChoices += 1
+            return changed()
+        }
         var patch = ConversationPatch()
         patch.setKnowledgeBases(bases.map(\.id))
         change(chat, patch, what: .setting) { $0.knowledgeBases = bases.map { Conversation.KnowledgeBase(id: $0.id, name: $0.name) } }

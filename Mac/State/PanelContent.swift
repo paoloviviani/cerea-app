@@ -169,8 +169,11 @@ extension MacStore {
     /// the window as a sheet, or in a dialog of its own where there is none. Also while the app
     /// waits to quit.
     @MainActor private func answer(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        // A hidden app would ask where nobody sees it.
+        NSApp.unhide(nil)
+        NSApp.activate(ignoringOtherApps: true)
         let window = [NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 }
-            .first { $0.isVisible && $0.canBecomeMain && $0.attachedSheet == nil }
+            .first { $0.isVisible && $0.canBecomeMain && $0.attachedSheet == nil && $0.sheetParent == nil }
         return await withCheckedContinuation { (waiting: CheckedContinuation<NSApplication.ModalResponse, Never>) in
             if let window {
                 alert.beginSheetModal(for: window) { waiting.resume(returning: $0) }

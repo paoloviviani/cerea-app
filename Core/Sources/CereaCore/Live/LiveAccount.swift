@@ -62,6 +62,8 @@ final class Account {
     var draftApproval: ToolApproval?
     var draftWebSearch: Bool?
     var draftKnowledge: [LiveChoices.Base] = []
+    /// How often the user chose knowledge for a new chat.
+    var knowledgeChoices = 0
     /// The chat ("" for a new one) whose text holds spoken words.
     var dictatedIn: String?
     /// Raised when a save of the settings is answered: a read under way by then is older.

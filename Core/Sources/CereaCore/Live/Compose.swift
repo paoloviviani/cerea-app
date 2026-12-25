@@ -494,7 +494,7 @@ extension Account {
         defer { chat.creating = false }
         // What the chat is made with. A choice changed while it is being made is applied afterwards.
         let knowledge = draftKnowledge.map(\.id), approval = draftApproval
-        let search = draftWebSearch, effort = draftEffort
+        let search = draftWebSearch, effort = draftEffort, chosen = knowledgeChoices
         func create() async -> Result<Conversation, any Error>? {
             await attempt({ try await self.client.createConversation(model: model, knowledgeBaseIDs: knowledge,
                                                                      toolApproval: approval, idempotencyKey: key) })
@@ -548,11 +548,12 @@ extension Account {
             if shown {
                 if let policy = draftApproval, policy != approval { setApproval(policy) }
                 if let on = draftWebSearch, on != search { setWebSearch(on) }
-                if draftKnowledge.map(\.id) != knowledge { setKnowledge(draftKnowledge) }
+                // By the count: the list is also emptied when another new chat has taken it.
+                if knowledgeChoices != chosen { setKnowledge(draftKnowledge) }
                 if draftEffort != effort {
                     if let level = draftEffort { selectEffort(level) } else { defaultEffort() }
                 }
-                if let chosen = defaultModel, chosen != model { selectModel(chosen) }
+                if let other = defaultModel, other != model { selectModel(other) }
             }
             if shown || draftApproval == approval { draftApproval = nil }
             if shown || draftWebSearch == search { draftWebSearch = nil }

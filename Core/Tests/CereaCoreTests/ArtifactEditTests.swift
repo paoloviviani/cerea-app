@@ -248,6 +248,26 @@ final class ArtifactEditTests: APITestCase {
         XCTAssertFalse(edits.hasUnsaved)
     }
 
+    /// A proxy whose Cerea is starting answers 404 too, and Cerea does for a version it lacks.
+    func testAnEditIsKeptUnlessTheChatItselfIsGone() async {
+        let versions = Versions()
+        versions.failing = true
+        let (editor, _) = editor(versions)
+        let edits = UnsavedEdits()
+        editor.text = "typed"
+        _ = await edits.leave(editor).value
+        routes { _ in .init(status: 404, headers: ["Content-Type: text/plain"], body: Data("404 page not found".utf8)) }
+        var all = await edits.saveAll()
+        XCTAssertFalse(all)
+        XCTAssertTrue(edits.hasUnsaved)
+        routes { request in
+            request.path.contains("/artifacts/") ? Scripted.problem(404, "not_found") : Scripted.problem(503, "unavailable")
+        }
+        all = await edits.saveAll()
+        XCTAssertFalse(all)
+        XCTAssertEqual(editor.text, "typed")
+    }
+
     func testAfterAnotherSignInTheEditIsSavedWithIt() async {
         let versions = Versions()
         let (editor, context) = editor(versions)

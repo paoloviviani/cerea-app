@@ -26,6 +26,8 @@ public final class DocumentEditor {
     public private(set) var message: String
     /// The assistant holds the document: nothing can be typed until it gives it back.
     public private(set) var held = false
+    /// Known once a save was refused because the chat itself is deleted: nothing of it can be saved.
+    @ObservationIgnored public private(set) var chatDeleted = false
     /// Takes into `text` what is still being typed somewhere else, such as a table's cell. While
     /// it is set there is something unsaved.
     public var pending: (@MainActor () -> Void)?
@@ -191,8 +193,17 @@ public final class DocumentEditor {
             state = .failed(.other)
             // The words of the failure, as everywhere else.
             if case .failure(let problem)? = await context.attempt({ () -> Bool in throw error }) { state = .failed(problem) }
+            if Self.saysGone(error) {
+                do { _ = try await client.conversation(conversation) } catch { chatDeleted = Self.saysGone(error) }
+            }
             return false
         }
+    }
+
+    /// Cerea itself says that it isn't there, not something in front of it.
+    private static func saysGone(_ error: any Error) -> Bool {
+        guard let error = error as? APIError, error.named else { return false }
+        return error.code.known == .not_found || error.code.known == .gone
     }
 
     /// Keeps what was typed on the newest version instead: the next save writes it over that one.
@@ -227,8 +238,8 @@ public final class UnsavedEdits {
 
     public var hasUnsaved: Bool { kept.values.contains { $0.dirty } }
 
-    /// The chat or the document is deleted: no save of this can ever be taken, so it is not kept.
-    private func lost(_ editor: DocumentEditor) -> Bool { editor.state == .failed(.gone) }
+    /// The chat is deleted: no save of this can ever be taken, so it is not kept.
+    private func lost(_ editor: DocumentEditor) -> Bool { editor.chatDeleted }
 
     /// Keeps the edit and saves it; once saved it is closed. False when it could not be saved and
     /// is kept for later.

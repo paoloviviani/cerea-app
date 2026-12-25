@@ -308,6 +308,22 @@ final class SendFixTests: LiveFixCase {
         XCTAssertEqual(engine.account?.draftEffort, "high")
     }
 
+    func testASecondNewChatKeepsTheKnowledgeItWasMadeWith() async throws {
+        await signIn()
+        engine.open(nil)
+        engine.setKnowledge([.init(id: "kb1", name: "Handbook")])
+        let first = await held("create") { self.engine.send("first") }
+        engine.open(nil)
+        let second = await held("create") { self.engine.send("second") }
+        first.signal()
+        await eventually { self.chats.posts.count == 1 }
+        second.signal()
+        await eventually { self.chats.posts.count == 2 }
+        await roundTrip()
+        XCTAssertEqual(count("PATCH /conversations/new1"), 0)
+        XCTAssertEqual(count("PATCH /conversations/new2"), 0, "nothing was chosen after it was sent")
+    }
+
     func testWordsSpokenWhileANewChatIsMadeAreMarkedAsDictated() async throws {
         await signIn()
         fake.set { [chats] server in

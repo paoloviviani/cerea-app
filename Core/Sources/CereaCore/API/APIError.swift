@@ -33,6 +33,9 @@ public struct APIError: Error, Equatable, Sendable, CustomStringConvertible, Cus
     public var fields: [String]
     /// What a code adds (`commit_failed`: what the hooks printed). May hold the user's text.
     public var details: [String: JSONValue]
+    /// The code is Cerea's own word. False when it was made from the status alone: a proxy in front of a
+    /// server that is starting answers 404 too.
+    public var named = true
 
     public init(status: Int, code: Open<ErrorCode>, detail: String = "", requestID: String? = nil,
                 retryAfter: TimeInterval? = nil, fields: [String] = [], details: [String: JSONValue] = [:]) {
@@ -70,8 +73,10 @@ public struct APIError: Error, Equatable, Sendable, CustomStringConvertible, Cus
         case 500...: .internal
         default: .invalid_request
         }
-        return APIError(status: status, code: Open(raw: p?.code ?? fallback.rawValue), detail: p?.detail ?? "",
-                        requestID: p?.requestId, retryAfter: retryAfter, fields: p?.fields ?? [], details: p?.details ?? [:])
+        var error = APIError(status: status, code: Open(raw: p?.code ?? fallback.rawValue), detail: p?.detail ?? "",
+                             requestID: p?.requestId, retryAfter: retryAfter, fields: p?.fields ?? [], details: p?.details ?? [:])
+        error.named = p?.code != nil
+        return error
     }
 
     static func unreadable(status: Int) -> APIError { APIError(status: status, code: Open(.bad_response)) }
