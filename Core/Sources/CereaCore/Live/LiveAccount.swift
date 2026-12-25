@@ -47,6 +47,8 @@ final class Account {
     var answers: [String: LiveAnswer] = [:]
     /// Asks the server says are over: a late list does not open them again.
     var closedAsks: Set<String> = []
+    /// Asks a whole list no longer had while the feed was lost, whose own list still has them.
+    private var prunedAsks: Set<String> = []
     private var approvalRetry: Task<Void, Never>?
     private var approvalFailures = 0
     /// Counters for the order of sends and opened chats.
@@ -249,8 +251,15 @@ final class Account {
         let use = chat.used
         Task { [weak self] in
             let read = await look.value
-            guard let self, !closed, chat.used == use, id.hasPrefix("custom:") ? read.custom : read.models else { return }
-            chat.modelSought = id
+            guard let self, !closed, chat.used == use else { return }
+            if id.hasPrefix("custom:") ? read.custom : read.models {
+                chat.modelSought = id
+            } else {
+                // Asked again while the chat stays open; the next read waits out the half minute.
+                guard chat.modelFailures < 3 else { return }
+                chat.modelFailures += 1
+                chat.modelAsked = nil
+            }
             changed()
         }
     }
@@ -437,6 +446,8 @@ final class Account {
 
     private func take(_ update: FeedUpdate) {
         feed = update.state
+        // The lost feed hands on its old list; a connected one says anew what is open.
+        if feed.connected { prunedAsks = [] } else { feed.approvals.removeAll { prunedAsks.contains($0.id) } }
         switch update.event {
         case .snapshot, .agent, .agentAsk, .agentsLapsed, .computer, .reply, .conversation:
             engine.agents?.take(update.event)
@@ -552,6 +563,7 @@ final class Account {
                     // A lost feed still lists what was answered since: a whole list says what is left.
                     if !feed.connected, page.nextCursor == nil {
                         let open = Set(page.items.map(\.id))
+                        prunedAsks.formUnion(feed.approvals.map(\.id).filter { !open.contains($0) })
                         feed.approvals.removeAll { !open.contains($0.id) }
                     }
                     for ask in approvals where wanting.remove(ask.id) != nil {
@@ -593,6 +605,18 @@ final class Account {
             // A session's own state says that it waits too.
             space.refreshTree(computer)
         }
+    }
+
+    /// Whether what the counts come from still differs from what the "Needs You" list found: the
+    /// open asks of the chats, `all` of them or not, and of each computer that was read whole.
+    func waitingDiffers(chats found: [String], all: Bool, computers: [String: [AgentAsk]]) -> Bool {
+        let over = closedAsks.union(answered.keys)
+        let held = Set(approvals.map(\.id) + feed.approvals.map(\.id)).subtracting(over)
+        let listed = found.filter { !over.contains($0) }
+        // One page of them is held here.
+        if !Set(listed.prefix(100)).isSubset(of: held) || (all && !held.isSubset(of: listed)) { return true }
+        guard let space = engine.agents?.space else { return false }
+        return computers.contains { space.differs($0.key, from: $0.value) }
     }
 
     func refreshShown() {

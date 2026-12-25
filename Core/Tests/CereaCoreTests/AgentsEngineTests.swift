@@ -1297,6 +1297,52 @@ final class AgentsInChatEngineTests: EngineTestCase {
         XCTAssertEqual(screens.state, AgentsState())
     }
 
+    /// A session's ask was answered elsewhere and the feed said nothing: the "Needs You" list reads
+    /// again what the count comes from, and again when that one read fails.
+    func testTheNeedsYouListCorrectsASessionsMarkUntilItAgrees() async throws {
+        let agents = FakeAgents(), chats = chats
+        agents.asks["c1"] = [FakeAgents.ask("q1")]
+        fake.set { state in state.routes = { agents.handle($0) ?? chats.handle($0) } }
+        var environment = AgentsEnvironment()
+        environment.pacing = TestPacing(holds: { $0 >= 10 }).pacing
+        let screens = AgentsEngine(environment: environment)
+        engine.agents = screens
+        await signIn()
+        let ref = AgentRef(computer: "c1", agent: "s1")
+        screens.watch([ref])
+        func marked() -> Bool { screens.state.chatSessions[ref]?.asks.isEmpty == false }
+        for _ in 0..<1000 where !marked() { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertTrue(marked())
+
+        let list = WaitingListModel(try XCTUnwrap(engine.account).pages, computers: [("c1", "Laptop")])
+        await list.load()
+        XCTAssertEqual(list.items.count, 1)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        agents.edit { $0.asks["c1"] = [] }
+        await list.load()
+        XCTAssertEqual(list.items, [])
+        for _ in 0..<1000 where marked() { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertFalse(marked())
+
+        // The one read after a change fails.
+        agents.edit { $0.asks["c1"] = [FakeAgents.ask("q2")] }
+        await list.load()
+        for _ in 0..<1000 where !marked() { try await Task.sleep(nanoseconds: 5_000_000) }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        agents.edit { $0.asks["c1"] = [] }
+        let reads = agents.calls("GET /agents/approvals").count
+        // The list's own read goes through; the space's after it does not.
+        await list.load()
+        agents.edit { $0.fail["GET /agents/approvals"] = .init(status: 500, code: "internal") }
+        for _ in 0..<1000 where agents.calls("GET /agents/approvals").count < reads + 2 {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        await list.load()
+        for _ in 0..<1000 where marked() { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertFalse(marked())
+    }
+
     func testUnsentAgentMessagesAreHandedBackWhenTheSignInEnds() async throws {
         let agents = FakeAgents(), chats = chats
         fake.set { state in state.routes = { agents.handle($0) ?? chats.handle($0) } }

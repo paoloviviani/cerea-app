@@ -60,6 +60,8 @@ final class FakeChats: @unchecked Sendable {
     var chosen: [String: String] = [:]
     var customModels: [[String: Any]] = []
     var customFailures = 0
+    /// The newest page holds this many messages, and the pages before it follow by cursor.
+    var pageSize: Int?
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
@@ -176,9 +178,14 @@ final class FakeChats: @unchecked Sendable {
                 messages[slow.chat]![i].status = "stopped"
                 return slow.reply
             }) { release(ended) }
-            let page = json(["items": locked {
-                messages[path[1], default: []].filter { !$0.unlisted || r.query["leaf"] != nil }.reversed().map { message($0, in: path[1]) }
-            }])
+            let page = json(locked { () -> [String: Any] in
+                var list = messages[path[1], default: []].filter { !$0.unlisted || r.query["leaf"] != nil }.reversed().map { message($0, in: path[1]) }
+                guard let pageSize else { return ["items": list] }
+                let from = r.query["cursor"].flatMap(Int.init) ?? 0
+                let next = from + pageSize < list.count ? String(from + pageSize) : nil
+                list = Array(list.dropFirst(from).prefix(pageSize))
+                return next.map { ["items": list, "nextCursor": $0] } ?? ["items": list]
+            })
             wait(r.query["leaf"] != nil && locked({ holds["leaf"] != nil }) ? "leaf" : "messages")
             return .json(page)
         case ("POST", 3, "conversations") where path[2] == "messages":

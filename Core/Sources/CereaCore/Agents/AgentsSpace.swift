@@ -685,6 +685,18 @@ final class AgentsSpace {
         }
     }
 
+    /// Whether the asks and states held of an online computer say other than `found`, all that waits there.
+    func differs(_ computer: String, from found: [AgentAsk]) -> Bool {
+        guard !lapsed, isOnline(computer) else { return false }
+        func keys(_ list: [AgentAsk]) -> Set<String> { Set(list.map { Self.key(computer, $0.agentId, $0.id) }) }
+        if keys(asks[computer] ?? []) != keys(found) { return true }
+        // A session's own state says that it waits too.
+        let waiting = Set(found.map(\.rootAgentId))
+        return trees[computer]?.agents.values.contains {
+            $0.parentId == nil && $0.treeState?.known == .waiting_approval && !waiting.contains($0.id)
+        } == true
+    }
+
     // MARK: Notifications
 
     /// On screen, in the window or beside a chat: the user sees it for themselves.

@@ -330,8 +330,8 @@ struct ArtifactPane: View {
                 Button(L("Try Again")) { unread = nil; tries += 1 }
             }
         } else if version.number == count && (store.transcript.items.writing.contains(version.messageID)
-                    || (store.transcript.hasEarlier && !store.transcript.earlierFailed)) {
-            // It is asked for once the reply has ended and the chat is loaded.
+                    || store.transcript.leaf.map(store.transcript.items.writing.contains) == true) {
+            // It is asked for once the reply has ended.
             ProgressView(L("Opening…")).controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             PanelMessage(text: L("This version can't be shown because it builds on a deleted one."),

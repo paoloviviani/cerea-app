@@ -54,7 +54,28 @@ final class GoneModelTests: EngineTestCase {
         await until { $0.composer.modelID == "m2" }
         try await settle()
         XCTAssertFalse(states.contains { $0.composer.modelGone })
-        XCTAssertEqual(reads.value, 2)
+        // At sign-in, for the chat, and three more times, each after the half minute.
+        XCTAssertEqual(reads.value, 5)
+        XCTAssertEqual(pacing.slept.filter { $0 > 25 && $0 <= 30 }.count, 3)
+    }
+
+    func testAReadThatFailedIsTriedAgainWhileTheChatStaysOpen() async throws {
+        chats.chosen["a"] = "m2"
+        let reads = reads, gone = list(["m1"])
+        fake.set { [chats] server in
+            server.routes = { r in
+                guard r.route == "/models" else { return chats.handle(r) }
+                switch reads.next() {
+                case 1: return chats.handle(r)
+                case 2: return .json(#"{"code":"internal","status":500}"#, status: 500)
+                default: return gone
+                }
+            }
+        }
+        await signIn()
+        engine.open("a")
+        await until { $0.composer.modelGone }
+        XCTAssertEqual(reads.value, 3)
     }
 
     func testAModelOfTheUsersOwnWaitsForTheirList() async throws {

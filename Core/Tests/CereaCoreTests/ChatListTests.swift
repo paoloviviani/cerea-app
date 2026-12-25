@@ -264,6 +264,37 @@ final class OpenChatRowTests: EngineTestCase {
         await until { $0.sidebar.waiting == 0 }
     }
 
+    /// A refused feed hands on the list it had, which the "Needs You" list has corrected since.
+    func testARefusedFeedDoesNotBringBackAnAnsweredAsk() async throws {
+        chats.approvals = [approval()]
+        let refuse = DispatchSemaphore(value: 0)
+        let connections = Counter()
+        fake.set { [chats] server in
+            server.routes = { r in
+                guard r.method == "GET", r.route == "/events" else { return chats.handle(r) }
+                let number = connections.next()
+                // The second is what tells that the connection is lost.
+                if number == 2 { return .json(#"{"code":"internal","status":500}"#, status: 500) }
+                if number > 2 {
+                    refuse.wait()
+                    refuse.signal()
+                    return .json(#"{"code":"forbidden","status":403}"#, status: 403)
+                }
+                var reply = FakeCerea.Reply(headers: ["Content-Type: text/event-stream"])
+                reply.stream = { out in out.write(Self.snapshot(approvals: Self.askA)) }
+                return reply
+            }
+        }
+        await signIn()
+        await until { $0.sidebar.waiting == 1 && $0.connection == .connecting }
+        chats.approvals = []
+        engine.account?.recheckWaiting(computers: [])
+        await until { $0.sidebar.waiting == 0 }
+        refuse.signal()
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(engine.state.sidebar.waiting, 0)
+    }
+
     func testAnAskNotInTheNextSnapshotIsDroppedThoughTheListCannotBeRead() async throws {
         chats.approvals = [approval()]
         let again = DispatchSemaphore(value: 0)

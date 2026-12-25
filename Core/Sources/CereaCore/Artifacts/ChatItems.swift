@@ -48,16 +48,20 @@ public struct ChatItems: Equatable, Sendable {
     /// The server counts an artifact's versions on the branch it is asked about. An older one counts
     /// them over all branches, so for what other branches hold its numbers are not these.
     public var countsByBranch = false
-    /// Replies still being written.
+    /// Replies still being written, on any branch.
     public var writing: Set<String> = []
+    /// Messages of the chat, of any branch, are not loaded yet: what other branches hold is not known.
+    public var unread = false
     public init() {}
 
-    /// The newest version of an artifact, when it builds on a deleted one and the server can be asked
-    /// for its whole text. That answer covers all branches: only for a chat loaded whole where no other
-    /// branch holds the identifier.
+    /// The newest version of an artifact, when it builds on a deleted one and the server may be asked
+    /// for its whole text. The server folds every branch into that answer, and an update there can
+    /// land on another identifier than its own: only where no other branch holds any artifact or hand
+    /// edit and nothing is being written. While the chat is `unread` that is not known: it is read
+    /// whole before the text is asked for.
     public func wholeKey(_ identifier: String) -> ArtifactWholeKey? {
-        guard whole, !elsewhere.contains(identifier), let latest = artifact(identifier)?.latest, latest.partial,
-              latest.complete, !latest.deleted, !writing.contains(latest.messageID) else { return nil }
+        guard elsewhere.isEmpty, writing.isEmpty, let latest = artifact(identifier)?.latest, latest.partial,
+              latest.complete, !latest.deleted else { return nil }
         return ArtifactWholeKey(identifier: identifier, number: latest.number, messageID: latest.messageID)
     }
 

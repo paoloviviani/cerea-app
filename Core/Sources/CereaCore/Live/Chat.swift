@@ -22,6 +22,8 @@ final class Chat {
     /// held by a read that went through.
     var modelAsked: String?
     var modelSought: String?
+    /// Reads of the lists for it that failed.
+    var modelFailures = 0
     /// Older messages not read yet.
     var cursor: String?
     var loaded = false
@@ -32,9 +34,14 @@ final class Chat {
     var leaf: String?
     /// A reply the feed says is being written, to be shown when it is read.
     var wanted: String?
-    var refreshing = false
+    /// The read of the conversation under way.
+    var reading: Task<Read, Never>?
     var again = false
-    var loadingEarlier = false
+    /// The page of older messages on its way.
+    var earlierRead: Task<Bool, Never>?
+    var loadingEarlier: Bool { earlierRead != nil }
+    /// Pages of older messages read for an artifact's whole text.
+    var wholePagesRead = 0
     var earlierFailed = false
     /// Older messages read for the rail only, and where the next page of them starts.
     var beyond = MessageTree()
@@ -219,7 +226,7 @@ extension Account {
             forgetOldChats()
             chat.failed = false
             chat.stale = false
-            (chat.modelAsked, chat.modelSought) = (nil, nil)
+            (chat.modelAsked, chat.modelSought, chat.modelFailures) = (nil, nil, 0)
             if chat.railFailed { chat.railFailed = false }
             if !chat.isNew {
                 follow(chat)
@@ -243,16 +250,27 @@ extension Account {
         guard !closed, !chat.isNew else { return }
         // Reading marks it read: not while the user is elsewhere. A chat not shown yet is read.
         if chat.loaded, !engine.appActive { chat.stale = true; return }
-        if chat.refreshing { chat.again = true; return }
-        chat.refreshing = true
-        Task { [weak self] in
-            guard let self else { return }
+        if chat.reading != nil { chat.again = true; return }
+        chat.reading = Task { [weak self] in
+            guard let self else { return .failed }
+            var last: Read
             repeat {
                 chat.again = false
-                if await read(chat) == .stale { chat.again = true }
+                last = await read(chat)
+                if last == .stale { chat.again = true }
             } while chat.again && !closed
-            chat.refreshing = false
+            chat.reading = nil
+            return last
         }
+    }
+
+    /// A read of the open chat that starts from now, in turn with its other reads. False when it did
+    /// not come.
+    private func readAgain(_ chat: Chat) async -> Bool {
+        guard openID == chat.id, engine.appActive else { return false }
+        refresh(chat)
+        let read = await chat.reading?.value
+        return read == .done
     }
 
     /// One read of the conversation and its newest messages.
@@ -304,8 +322,10 @@ extension Account {
     /// (`ChatItems.wholeKey`). Nil when it cannot be read.
     func wholeArtifact(_ identifier: String) async -> String? {
         guard let chat = openChat else { return nil }
+        if transcript(chat).items.wholeKey(identifier) != nil { await readAllEarlier(chat) }
+        guard openID == chat.id else { return nil }
         let items = transcript(chat).items
-        guard let key = items.wholeKey(identifier) else {
+        guard !items.unread, let key = items.wholeKey(identifier) else {
             // Read meanwhile.
             let latest = items.artifact(identifier)?.latest
             return latest.flatMap { $0.partial || $0.deleted || !$0.complete ? nil : $0.content }
@@ -324,13 +344,24 @@ extension Account {
             return nil
         }
         // A version written elsewhere since would answer for this one: the chat is read again first.
-        var again = await read(chat)
-        if again == .stale { again = await read(chat) }
-        guard again == .done, !closed, transcript(chat).items.wholeKey(key.identifier) == key else { return nil }
+        guard await readAgain(chat), !closed else { return nil }
+        let items = transcript(chat).items
+        guard !items.unread, items.wholeKey(key.identifier) == key else { return nil }
         let text = String(decoding: data, as: UTF8.self)
         chat.wholes[key] = text
         changed()
         return text
+    }
+
+    /// The pages of older messages read for a whole text, at most, in a chat.
+    static let wholePages = 30
+
+    /// Reads the older messages that are left: what other branches hold is known only then.
+    private func readAllEarlier(_ chat: Chat) async {
+        while !closed, openID == chat.id, chat.cursor != nil, chat.wholePagesRead < Self.wholePages {
+            guard let page = earlierPage(of: chat), await page.value else { return }
+            chat.wholePagesRead += 1
+        }
     }
 
     /// A page's messages, but not older than what is held of them.
@@ -442,24 +473,35 @@ extension Account {
     }
 
     func loadEarlier() {
-        guard let chat = openID.flatMap({ chats[$0] }), let cursor = chat.cursor, !chat.loadingEarlier else { return }
-        chat.loadingEarlier = true
+        if let chat = openChat { _ = earlierPage(of: chat) }
+    }
+
+    /// The next page of older messages, shared by all who wait for it: false when it did not come.
+    private func earlierPage(of chat: Chat) -> Task<Bool, Never>? {
+        if let reading = chat.earlierRead { return reading }
+        guard let cursor = chat.cursor else { return nil }
         chat.earlierFailed = false
-        changed()
-        Task { [weak self] in
-            guard let self else { return }
-            switch await attempt({ try await self.client.messages(conversation: chat.id, cursor: cursor, limit: 100) }) {
+        let page = Task { [weak self] in
+            guard let self else { return false }
+            let answer = await attempt { try await self.client.messages(conversation: chat.id, cursor: cursor, limit: 100) }
+            guard let answer else { return false }
+            chat.earlierRead = nil
+            defer { changed() }
+            switch answer {
             case .success(let page):
                 chat.tree.insert(keepingNewer(page.items, in: chat))
-                chat.cursor = page.nextCursor
+                // Unless the chat was read anew meanwhile.
+                if chat.cursor == cursor { chat.cursor = page.nextCursor }
+                return true
             case .failure(let error):
                 if (error as? APIError)?.code.known == .invalid_cursor { chat.loaded = false; chat.cursor = nil; chat.forgetRail(); refresh(chat) }
                 else { _ = engine.problem(error); chat.earlierFailed = true }
-            case nil: return
+                return false
             }
-            chat.loadingEarlier = false
-            changed()
         }
+        chat.earlierRead = page
+        changed()
+        return page
     }
 
     func showBranch(_ message: String, _ offset: Int) {

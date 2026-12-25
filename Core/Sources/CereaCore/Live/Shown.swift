@@ -88,7 +88,9 @@ extension Account {
         out.rail = railTicks(chat, partial: out.hasEarlier, unsent: unsent.map(Account.asShown))
         out.items.elsewhere = ChatItems.identifiers(in: chat.tree.all, outside: Set(path.map(\.id)))
         out.items.countsByBranch = countsByBranch == true
-        out.items.writing = Set(path.filter(\.isUnfinished).map(\.id))
+        out.items.unread = chat.cursor != nil || !chat.loaded
+        out.items.writing = Set(chat.tree.all.filter { $0.isUnfinished && chat.pending[$0.id]?.problem == nil }.map(\.id))
+            .union(chat.pending.filter { $0.value.problem == nil }.keys).union(chat.wanted.map { [$0] } ?? [])
         if !out.items.elsewhere.isEmpty { readCountsByBranch() }
         out.leaf = path.last?.id
         out.instructions = chat.conversation?.systemPrompt.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }

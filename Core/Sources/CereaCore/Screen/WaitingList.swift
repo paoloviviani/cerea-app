@@ -37,8 +37,8 @@ public final class WaitingListModel {
     @ObservationIgnored private var answering: Set<String> = []
     @ObservationIgnored private var done: Set<String> = []
     @ObservationIgnored private var reads = 0
-    /// What was open at the last read.
-    @ObservationIgnored private var found: Set<String>?
+    /// What was open when the chats ("") and each computer were last read whole.
+    @ObservationIgnored private var found: [String: Set<String>] = [:]
 
     /// `computers`: those that are online, with their names.
     public init(_ context: PageContext, computers: [(id: String, name: String)]) {
@@ -51,7 +51,7 @@ public final class WaitingListModel {
         let read = reads
         if case .failed = phase { phase = .loading }
         let client = context.client
-        let answer = await context.attempt {
+        let answer = await context.attempt { () -> ([Approval], Bool) in
             var all: [Approval] = [], cursor: String?
             for _ in 0..<10 {
                 let page = try await client.approvals(cursor: cursor, limit: 100)
@@ -59,9 +59,10 @@ public final class WaitingListModel {
                 cursor = page.nextCursor
                 if cursor == nil { break }
             }
-            return all
+            return (all, cursor == nil)
         }
         var asks: [AgentAsk] = []
+        var whole: [String: [AgentAsk]] = [:]
         var short = false
         for computer in computers {
             let found = await context.attempt { () -> ([AgentAsk], Bool) in
@@ -78,29 +79,37 @@ public final class WaitingListModel {
             switch found {
             case .success(let (found, complete)):
                 asks += found
-                if !complete { short = true }
+                if complete { whole[computer.id] = found } else { short = true }
             case .failure: short = true
             case nil: return
             }
         }
         guard read == reads, let answer else { return }
         switch answer {
-        case .success(let found):
+        case .success(let (found, all)):
             chats = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             sessions = Dictionary(asks.map { (Self.id($0), $0) }, uniquingKeysWith: { a, _ in a })
             incomplete = short
             show(order: found.map(\.id) + asks.map(Self.id))
             phase = .loaded
-            let now = Set(found.map(\.id) + asks.map(Self.id))
-            if now != self.found { self.found = now; recheck() }
+            // A computer that failed or was not read whole says nothing of what is over.
+            var now = whole.mapValues { Set($0.map(Self.id)) }
+            now[""] = Set(found.map(\.id))
+            let news = now.contains { self.found[$0.key] != $0.value }
+            self.found.merge(now) { $1 }
+            // Read again until the counts agree: one re-read may fail.
+            let differs = context.engine?.account?.waitingDiffers(
+                chats: found.map(\.id).filter { !done.contains($0) }, all: all,
+                computers: whole.mapValues { $0.filter { !done.contains(Self.id($0)) } }) == true
+            if news || differs { recheck(Array(whole.keys)) }
         case .failure(let failure):
             if phase == .loaded { problem = failure } else { phase = .failed(failure) }
         }
     }
 
     /// The sidebar's count comes from what the account holds, which a lost feed does not update.
-    private func recheck() {
-        context.engine?.account?.recheckWaiting(computers: computers.map(\.id))
+    private func recheck(_ computers: [String]) {
+        context.engine?.account?.recheckWaiting(computers: computers)
     }
 
     private static func id(_ ask: AgentAsk) -> String { ask.computerId + "/" + ask.agentId + "/" + ask.id }
@@ -177,7 +186,7 @@ public final class WaitingListModel {
         case nil: return nil
         }
         show(order: order)
-        if done.contains(id) { recheck() }
+        if done.contains(id) { recheck(computers.map(\.id)) }
         return link
     }
 }
