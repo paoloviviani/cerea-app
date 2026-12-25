@@ -120,6 +120,16 @@ extension Account {
         change(chat, patch, what: .model) { $0.model = id }
     }
 
+    /// The model a link asks for, for a chat not yet started. False when the models are known and
+    /// it is none of them.
+    func selectModel(fromLink id: String) -> Bool {
+        let mine = id.hasPrefix("custom:")
+        let known = models.contains { $0.id == id } || customModels.contains { $0.id == id }
+        guard openChat == nil, known || (mine ? !customModelsRead : !modelsRead) else { return false }
+        selectModel(id)
+        return true
+    }
+
     func selectEffort(_ level: String) {
         guard let chat = openChat, !chat.isNew else { draftEffort = level; return changed() }
         var patch = ConversationPatch()

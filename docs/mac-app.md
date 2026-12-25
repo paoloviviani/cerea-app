@@ -195,12 +195,14 @@ UI text: short, user-side, says "users" not "people", no marketing.
   only while the app runs. Which to show is chosen in Settings and is off at first.
 
 ## Links into the app
-
-`cerea://<server's host and path>/…` is the web address with that scheme (`AppLink` in Core):
-chats (with `?artifact=`), projects, models, Resources pages, sessions (`/code?device=&agent=`) and
-a new chat with text. It opens only for the signed-in server, fills the message field at most, and
-never sends or starts anything. "Copy Link" in the menus gives the `https` address.
-
+`cerea://<server's host and path>/…` is the web address with that scheme (`AppLink` in Core): `/conversation/<id>`
+(`?artifact=` opens it, `?leafId=` shows the branch that holds that message), `/?prompt=` or `?q=` (a new chat with
+the text in the box; unlike the web, `q` is not sent), `?model=` (that model for the new chat; an open chat is never
+changed), `/models/<id>` (a new chat with that model, with `?prompt=` or `?q=` as above), `/projects/<id>`,
+`/resources?tab=models|memory|kb|skills|mcp|agents` with `&id=` for one model, knowledge base or skill and
+`&custom=` for one of the user's own models, and `/code?device=&agent=`. A tab the user doesn't have shows the
+models, as in the web interface. A link for another server is refused. It only opens, fills in or picks the model:
+it never sends or starts anything. "Copy Link" in the menus gives the `https` address.
 ## Pictures
 `Cerea --pictures <folder>` writes every screen and state as PNG (light, dark, 1280x800 and minimum size, more
 contrast, larger text) and quits. They are what the window server shows of the app's own windows (no permission

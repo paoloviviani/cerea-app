@@ -1964,6 +1964,7 @@
     "The last turn was undone. Sending a message keeps it that way.": {},
     "The link no longer works.": {},
     "The link now shows the latest version.": {},
+    "The link's model isn't available to you.": {},
     "The link's text was left out: the message field already has text.": {},
     "The list may not be whole.": {},
     "The message could not be sent.": {},
