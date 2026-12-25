@@ -48,6 +48,8 @@ struct MacActions {
 
     /// False when it was not taken: the draft stays. The attachments are in `composer`.
     var send: (String) -> Bool = { _ in true }
+    /// A message the app wrote: what the user is writing stays.
+    var sendBare: (String) -> Bool = { _ in true }
     var stop: () -> Void = {}
     /// "Stop and send": false when it was not taken.
     var stopAndSend: (String) -> Bool = { _ in false }
@@ -463,6 +465,16 @@ final class MacStore {
     var canSend: Bool {
         connection == .online && (!composer.streaming || composer.canQueue) && composer.attachments.allSatisfy { $0.failed == nil && !$0.uploading }
             && (!drafts[selection].allSatisfy(\.isWhitespace) || !composer.attachments.isEmpty)
+    }
+
+    /// A request to fix a page goes where the chat takes messages, and not while a reply is written.
+    var canSendFix: Bool { connection == .online && !composer.streaming && !composer.modelGone && openHead == nil && transcript.chat != nil }
+
+    /// Sends the request as a message of its own: what is typed and attached stays.
+    func sendFix(_ problems: PageProblems) {
+        guard canSendFix, !problems.isEmpty else { return }
+        toBottom += 1
+        if !actions.sendBare(problems.fixRequest) { hint = L("The message could not be sent.") }
     }
 
     /// Files are attached; folders and links are said to be left out.

@@ -13,6 +13,9 @@ struct ArtifactPane: View {
     @State private var changes = false
     @State private var against: Int? = nil
     @State private var page = SealedPageHandle()
+    /// The errors of the page on screen.
+    @State private var problems = PageProblems()
+    @State private var fixAsked = false
     @AppStorage("codeWrap", store: AppDefaults.current) private var wrap = false
 
     private var version: ArtifactVersion { chosen.flatMap { artifact.version($0) } ?? artifact.latest }
@@ -93,6 +96,14 @@ struct ArtifactPane: View {
                 bars
                 Divider()
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onChange(of: version.number) { _, _ in problems = PageProblems() }
+        .onChange(of: version.content) { _, _ in problems = PageProblems() }
+        .sheet(isPresented: $fixAsked) {
+            PageProblemsSheet(problems: problems, waiting: store.composer.streaming, can: store.canSendFix) { send in
+                fixAsked = false
+                if send { store.sendFix(problems) }
             }
         }
     }
@@ -197,6 +208,12 @@ struct ArtifactPane: View {
             PanelNote(text: L("The reply ended before this was finished."), symbol: "exclamationmark.triangle")
         }
         if !version.complete { PanelNote(text: L("Writing…"), symbol: "ellipsis") }
+        if version.complete && !version.deleted && !problems.isEmpty {
+            PanelNote(text: problems.count == 1 ? L("The page reported 1 problem.") : L("The page reported \(problems.count) problems."),
+                      symbol: "exclamationmark.triangle") {
+                Button(L("Fix This…")) { fixAsked = true }.controlSize(.small)
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -216,7 +233,7 @@ struct ArtifactPane: View {
             case .table: TableGrid(csv: version.content)
             default:
                 SealedArtifactPane(store: store, kind: version.type, content: version.content, complete: version.complete,
-                                   handle: page)
+                                   handle: page, problems: { problems = $0 })
                     // Another version is another page; one that grows keeps its place.
                     .id(LivePreview.isLive(version.type) ? "\(version.type.rawValue)/\(version.number)"
                         : "\(version.type.rawValue)/\(version.content.hashValue)")

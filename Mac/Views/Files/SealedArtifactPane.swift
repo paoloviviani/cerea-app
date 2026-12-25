@@ -15,6 +15,8 @@ struct SealedArtifactPane: View {
     var complete = true
     /// For whoever needs to know which page is on screen, as to present it from where it stands.
     var handle: SealedPageHandle? = nil
+    /// Told the errors of the page on screen.
+    var problems: (@MainActor (PageProblems) -> Void)? = nil
     @State private var logo: String? = nil
     @State private var logoKnown = false
     @State private var failed = false
@@ -62,7 +64,7 @@ struct SealedArtifactPane: View {
                 ZStack {
                     if let wanted {
                         SealedPage(html: page(wanted.content), complete: wanted.complete, diagram: kind == .mermaid, handle: handle,
-                                   ask: { $link.ask($0) }, progress: { progress = $0 }) { failed = true }
+                                   ask: { $link.ask($0) }, problems: problems, progress: { progress = $0 }) { failed = true }
                     }
                     if let problem {
                         PanelMessage(text: problem, symbol: "exclamationmark.triangle").background(Color.page)
@@ -114,6 +116,7 @@ private struct SealedPage: NSViewRepresentable {
     let handle: SealedPageHandle?
     /// A link of the page was clicked.
     let ask: @MainActor (URL) -> Void
+    let problems: (@MainActor (PageProblems) -> Void)?
     let progress: @MainActor (SealedWebView.Progress) -> Void
     let failed: @MainActor () -> Void
 
@@ -238,6 +241,8 @@ private struct SealedPage: NSViewRepresentable {
         holder.shownHTML = usable ? html : nil
         noteLatest(holder)
         view.progressChanged = progress
+        view.problemsChanged = problems
+        problems?(view.problems)
         progress(usable ? .loaded : view.progress == .stopped ? .stopped : .failed)
         guard let handle, usable else { return }
         handle.view = view

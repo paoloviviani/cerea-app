@@ -49,6 +49,27 @@ final class SealTests: XCTestCase {
         } catch is SealedWebView.SetupFailure {}
     }
 
+    /// A page's errors reach the app as text; the page itself cannot reach the handler.
+    func testAPagesErrorsAreTold() async throws {
+        let page = """
+        <body><script>
+        window.__handler = typeof (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pageProblem);
+        setTimeout(function () { throw new Error("thrown on purpose"); }, 0);
+        setTimeout(function () { Promise.reject(new Error("rejected on purpose")); }, 0);
+        </script>
+        """
+        let view = try await SealedWebView.make(html: page, policy: SealedPolicy(kind: .artifact))
+        window.contentView?.addSubview(view.webView)
+        view.load()
+        for _ in 0..<200 where view.problems.count < 2 { try await pause(0.1) }
+        let seen = try await view.webView.evaluateJavaScript("window.__handler") as? String
+        let said = view.problems.entries.map(\.message).joined(separator: "\n")
+        view.close()
+        XCTAssertEqual(seen, "undefined")
+        XCTAssertTrue(said.contains("thrown on purpose"), said)
+        XCTAssertTrue(said.contains("rejected on purpose"), said)
+    }
+
     private func check(_ name: String, host: String, essential: [String]) async throws {
         let cases = HostileCase.all
         let control = try await run(cases, host: host, sealed: false)
