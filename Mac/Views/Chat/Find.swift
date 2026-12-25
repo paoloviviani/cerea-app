@@ -118,7 +118,8 @@ private enum FindText {
                 switch block {
                 case .paragraph(let s), .heading(_, let s): add("\(index)", inline(s))
                 case .code(let language, let code):
-                    if !["mermaid", "svg"].contains(language.lowercased()) { add("\(index)", code) }
+                    // A diagram is drawn, so its source is not on screen.
+                    if CodeFence(language).preview(of: code) != .mermaid { add("\(index)", code) }
                 case .table(let rows):
                     for (r, row) in rows.enumerated() {
                         for (c, cell) in row.enumerated() { add("\(index)/\(r).\(c)", inline(cell)) }

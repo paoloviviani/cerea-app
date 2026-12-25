@@ -4,6 +4,16 @@ import SwiftUI
 
 /// The later parts of the chat.
 extension PictureRunner {
+    private static func reply(_ blocks: [BlockState]) -> (MacStore) -> Void {
+        { store in
+            store.select("markdown")
+            store.transcript = TranscriptState(messages: [
+                MessageState(id: "u", role: .user, blocks: [.markdown("Show me.")]),
+                MessageState(id: "a", role: .assistant, blocks: blocks),
+            ], chat: "markdown")
+        }
+    }
+
     static let chatPartShots: [Shot] = [
         Shot(name: "260-find", settle: 1.6, prepare: { store in
             store.select("markdown")
@@ -32,6 +42,27 @@ extension PictureRunner {
             store.select("markdown")
             store.present(.list)
         }),
+        Shot(name: "265-code-file-and-diagram", settle: 6, prepare: reply([.markdown("""
+        ```markdown title=report.md
+        # Weekly report
+
+        All three deliveries arrived.
+        ```
+
+        ```html
+        <!doctype html>
+        <h1>Hello</h1>
+        ```
+
+        ```mermaid
+        graph LR; Order-->Pack; Pack-->Ship
+        ```
+        """)])),
+        Shot(name: "266-made-picture", settle: 1.6, prepare: reply([.images([
+            ImageState(id: "made", name: "lighthouse.png", data: Samples.picture(.systemTeal, .systemIndigo),
+                       available: true, prompt: "A lighthouse at dusk",
+                       revisedPrompt: "A white lighthouse on a rocky coast at dusk, warm light, calm sea"),
+        ])])),
     ]
 }
 #endif

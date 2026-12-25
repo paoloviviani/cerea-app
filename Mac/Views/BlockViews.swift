@@ -29,7 +29,7 @@ struct BlockView: View {
         case .reasoning(let reasoning): ReasoningView(state: reasoning)
         case .tool(let tool): ToolRow(tool: tool).environment(\.toolMessage, messageID)
         case .sources(let sources): SourcesView(sources: sources)
-        case .images(let images): ImagesView(images: images, actions: actions)
+        case .images(let images): MadePicturesView(images: images, actions: actions)
         case .files(let files): MadeFilesView(files: files, actions: actions)
         case .artifact(let artifact): ArtifactCard(artifact: artifact, store: store) { show(artifact) }
         case .edited(let artifact): EditedCard(artifact: artifact) { show(artifact) }

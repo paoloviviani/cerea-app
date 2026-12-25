@@ -213,6 +213,8 @@ struct ImageState: Identifiable, Equatable {
     var name: String
     var data: Data?
     var available = false
+    var prompt: String? = nil
+    var revisedPrompt: String? = nil
 }
 
 struct ArtifactState: Identifiable, Equatable {

@@ -156,8 +156,9 @@ struct TranscriptBuilder {
         for (file, turn) in files {
             let mime = FileKind.mime(of: file.name)
             let id = (file.versionId ?? "made/" + file.name) + (turn > 1 ? "/\(turn)" : "")
-            let live = self.file(id: id, name: file.name, mime: mime, size: file.size, fileID: file.fileId,
+            var live = self.file(id: id, name: file.name, mime: mime, size: file.size, fileID: file.fileId,
                                  versionID: file.versionId, gone: file.uploaded == false, withheld: false)
+            (live.prompt, live.revisedPrompt) = (file.prompt, file.revisedPrompt)
             if FileKind.isPicture(mime), live.ref != nil { images.append(live) } else { others.append(live) }
         }
         if !images.isEmpty { blocks.append(.images(images)) }

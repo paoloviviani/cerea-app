@@ -120,7 +120,8 @@ struct LiveMapping {
         case .images(let images):
             return .images(images.map { file in
                 files[file.id] = file
-                return ImageState(id: file.id, name: file.name, data: file.thumbnail, available: file.ref != nil)
+                return ImageState(id: file.id, name: file.name, data: file.thumbnail, available: file.ref != nil,
+                                  prompt: file.prompt, revisedPrompt: file.revisedPrompt)
             })
         case .files(let list):
             return .files(list.map { file in

@@ -255,6 +255,9 @@ public struct LiveFile: Identifiable, Equatable, Sendable {
     /// A thumbnail, once fetched.
     public var thumbnail: Data? = nil
     public var withheld = false
+    /// Of a picture the assistant made: what was asked for, and what it was drawn from.
+    public var prompt: String? = nil
+    public var revisedPrompt: String? = nil
 }
 
 public struct LiveArtifact: Identifiable, Equatable, Sendable {
