@@ -130,8 +130,28 @@ struct CodeBlockView: View {
     }
 }
 
+/// Coloured code, by language and text: a block is drawn again far more often than it changes.
+private final class ColouredCode {
+    let text: AttributedString
+    init(_ text: AttributedString) { self.text = text }
+    /// Safe from any thread by itself.
+    nonisolated(unsafe) static let kept: NSCache<NSString, ColouredCode> = {
+        let cache = NSCache<NSString, ColouredCode>()
+        cache.totalCostLimit = 4_000_000
+        return cache
+    }()
+}
+
 /// Code with its comments, strings, numbers and keywords coloured.
 func highlightedCode(_ code: String, language: String) -> AttributedString {
+    let key = (language + "\n" + code) as NSString
+    if let kept = ColouredCode.kept.object(forKey: key) { return kept.text }
+    let made = colouredCode(code, language: language)
+    ColouredCode.kept.setObject(ColouredCode(made), forKey: key, cost: key.length)
+    return made
+}
+
+private func colouredCode(_ code: String, language: String) -> AttributedString {
     var out = AttributedString(code)
     let spans = SyntaxColors.spans(code, language: language)
     guard !spans.isEmpty else { return out }
