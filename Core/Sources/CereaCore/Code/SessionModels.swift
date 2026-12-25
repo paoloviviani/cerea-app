@@ -23,7 +23,12 @@ public final class SessionUsageModel {
         }
         // Without them the popover still says what the session cost.
         if context.has("usage"), case .success(let report)? = await context.code({ try await client.usage() }) {
-            quotas = report.sections.filter { section in section.error != nil || section.entries.contains { $0.limit != nil } }
+            // Figures without a limit are no quota; one whose figures are not told is.
+            quotas = report.sections.compactMap { section in
+                var out = section
+                out.entries = section.entries.filter { $0.limit != nil || $0.noFigures == true || $0.unknown == true }
+                return out.error == nil && out.entries.isEmpty ? nil : out
+            }
         }
     }
 }

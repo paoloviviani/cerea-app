@@ -247,7 +247,7 @@ private struct ContextPopover: View {
             }
             if let model {
                 cost(model)
-                ForEach(Array(model.quotas.enumerated()), id: \.offset) { _, section in quota(section) }
+                if !model.quotas.isEmpty { quotas(model.quotas) }
             }
             if session.abilities.compact {
                 Button(L("Compact Now")) {
@@ -287,17 +287,29 @@ private struct ContextPopover: View {
         }
     }
 
-    private func quota(_ section: UsageReport.Section) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: section.title).textFont(11, .semibold).foregroundStyle(Color.inkFaint)
-            if let error = section.error { Text(verbatim: error).textFont(11).foregroundStyle(Color.inkMuted) }
-            ForEach(Array(section.entries.enumerated()), id: \.offset) { _, entry in
-                if let fraction = entry.fraction {
-                    VStack(alignment: .leading, spacing: 2) {
-                        let percent = String(Int((fraction * 100).rounded()))
-                        row(entry.label, percent + "%")
-                        ProgressView(value: fraction).tint(fraction >= 0.9 ? Color.danger : Color.brand)
-                    }
+    /// The same rows as in Settings, Usage. Scrolls where there are many: the popover has no room to grow.
+    private func quotas(_ sections: [UsageReport.Section]) -> some View {
+        let count = sections.reduce(0) { $0 + $1.entries.count + ($1.error == nil ? 0 : 1) }
+        return VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            Text(L("Quotas")).textFont(12, .semibold).accessibilityAddTraits(.isHeader)
+            if count > 5 {
+                ScrollView { quotaRows(sections) }.frame(height: 240)
+            } else {
+                quotaRows(sections)
+            }
+        }
+    }
+
+    private func quotaRows(_ sections: [UsageReport.Section]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                if let error = section.error {
+                    Text(verbatim: section.title + ": " + error).textFont(11).foregroundStyle(Color.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(Array(section.entries.enumerated()), id: \.offset) { _, entry in
+                    QuotaRow(entry: entry).textFont(12)
                 }
             }
         }
