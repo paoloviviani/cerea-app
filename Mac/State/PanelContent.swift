@@ -135,8 +135,9 @@ extension MacStore {
     }
 
     /// Before something that would lose edits: saves them, and asks when that fails. False when
-    /// the user would rather not go on.
-    @MainActor func settleEdits(goOn: String) async -> Bool {
+    /// the user would rather not go on. `keeping`: what comes next can be given up, so what could
+    /// not be saved stays.
+    @MainActor func settleEdits(goOn: String, keeping: Bool = false) async -> Bool {
         guard hasUnsavedEdits else { return true }
         let saving = Task { @MainActor () -> Bool in
             var saved = true
@@ -155,11 +156,12 @@ extension MacStore {
         if saved { return true }
         let alert = NSAlert()
         alert.messageText = L("Your edits couldn't be saved.")
-        alert.informativeText = L("If you go on, they are lost.")
+        alert.informativeText = keeping ? L("If you sign in as another user, they are lost.")
+            : L("If you go on, they are lost.")
         alert.addButton(withTitle: L("Cancel"))
         alert.addButton(withTitle: goOn).hasDestructiveAction = true
         guard alert.runModal() == .alertSecondButtonReturn else { return false }
-        discardAllEdits()
+        if !keeping { discardAllEdits() }
         return true
     }
 
