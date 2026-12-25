@@ -35,7 +35,6 @@ struct KnowledgeDetailView: View {
                     settings
                 }
             }
-            .frame(maxWidth: 640, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 16)
         }

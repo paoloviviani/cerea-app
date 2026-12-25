@@ -95,7 +95,6 @@ private struct SkillDetailView: View {
                 instructions
                 files
             }
-            .frame(maxWidth: 640, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 16)
         }
@@ -214,7 +213,6 @@ private struct SkillFormView: View {
                                 onSave: { save() }, discard: form.dirty ? L("Discard") : L("Close"),
                                 onDiscard: { close() })
             }
-            .frame(maxWidth: 640, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 16)
         }

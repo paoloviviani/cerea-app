@@ -165,7 +165,6 @@ private struct KnowledgeCreateView: View {
                                 onSave: { create() }, discard: L("Cancel"),
                                 onDiscard: { store.resourceView.knowledgeForm = nil })
             }
-            .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 16)
         }

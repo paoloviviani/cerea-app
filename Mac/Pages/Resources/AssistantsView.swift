@@ -118,7 +118,6 @@ private struct AssistantFormView: View {
                                 onSave: { save() }, discard: form.dirty ? L("Discard") : L("Close"),
                                 onDiscard: { store.resourceView.assistantForm = nil })
             }
-            .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 16)
         }

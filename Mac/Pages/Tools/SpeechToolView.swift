@@ -29,7 +29,6 @@ struct SpeechToolView: View {
                             : L("The speech service could not be reached just now. Try again in a moment."))
                 }
             }
-            .frame(maxWidth: 640, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 16)
         }

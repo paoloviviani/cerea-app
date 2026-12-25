@@ -130,7 +130,6 @@ private struct ModelDetailView: View {
                 Text(L("These follow what the model says it can do. Change them if that is wrong or missing. They are your own settings, for your next message on."))
                     .textFont(11).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 16)
         }
