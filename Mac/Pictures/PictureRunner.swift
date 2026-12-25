@@ -734,8 +734,10 @@ enum PictureRunner {
             throw Failure(what: "no picture for \(name)")
         }
         try png.write(to: folder.appendingPathComponent("\(name).png"))
+        // A slow picture is seen in the log before it is a stuck one.
+        let took = Int(Date().timeIntervalSince(lastPicture))
         lastPicture = Date()
-        print("\(name) \(image.width)x\(image.height)\(NSApp.isActive ? "" : " (app not active)")")
+        print("\(name) \(image.width)x\(image.height) \(took)s\(NSApp.isActive ? "" : " (app not active)")")
     }
 
     private static func isBlank(_ image: CGImage) -> Bool {
