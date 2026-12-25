@@ -97,7 +97,8 @@ final class RailEngineTests: EngineTestCase {
 
     /// The waits of the background reading are held until the test moves the time.
     private func held() async {
-        pacing = TestPacing(holds: { $0 == 1.5 || $0 == 0.5 || $0 > 40 })
+        // The page after the first one too: these start from a chat with one page listed.
+        pacing = TestPacing(holds: { $0 == 1.5 || $0 == 0.5 || $0 == 0.3 || $0 > 40 })
         engine.suspend()
         make()
         paged()
@@ -147,8 +148,8 @@ final class RailEngineTests: EngineTestCase {
         await signIn()
         engine.open("a")
         await until { $0.transcript.rail.count == 120 }
-        // The transcript itself holds the newest page only.
-        XCTAssertEqual(engine.state.transcript.messages.count, 100)
+        // The transcript itself holds the two newest pages only.
+        await until { $0.transcript.messages.count == 200 }
         XCTAssertTrue(engine.state.transcript.hasEarlier)
         XCTAssertEqual(engine.state.transcript.rail.first?.question, "message 0")
         XCTAssertEqual(engine.railAnswer("m0"), "message 1")

@@ -100,7 +100,7 @@ final class WholeArtifactTests: EngineTestCase {
 
     func testALongChatIsReadWholeWhenTheTextIsNeeded() async throws {
         versions()
-        chats.pageSize = 3
+        chats.pageSize = 2
         serveText()
         await opened()
         // Not for opening it.
@@ -125,7 +125,8 @@ final class WholeArtifactTests: EngineTestCase {
         chats.put(.init(id: "w-u", parent: "v1", role: "user", text: "on", status: nil), in: "c")
         chats.put(.init(id: "v2", parent: "w-u", role: "assistant", text: "", status: "done",
                         parts: [part("update", ["edits": []])]), in: "c")
-        chats.pageSize = 4
+        // The first page and the one read after it leave a page with the other branch.
+        chats.pageSize = 2
         await signIn()
         engine.open("c")
         await until { $0.transcript.items.artifact("doc")?.latest.partial == true }
