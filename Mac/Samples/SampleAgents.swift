@@ -61,6 +61,15 @@ enum SampleAgents {
         return out
     }
 
+    static var waitingCard: ChatSessionState {
+        ChatSessionState(state: .needsYou, asks: [.approval(ApprovalState(
+            id: "s-delegated/a1", title: "Run a command", askedBy: "bash", notes: [], facts: [], risks: [],
+            message: nil, arguments: "npm test -- upload", url: nil, picture: nil,
+            actions: [ActionState(id: "0", label: "Allow Once", help: nil, role: .primary),
+                      ActionState(id: "1", label: "Deny", help: nil, role: .deny)],
+            expires: nil, status: .open))])
+    }
+
     static let models = [
         ModelState(id: "large", name: "GPT-OSS 120B", efforts: ["low", "medium", "high"]),
         ModelState(id: "small", name: "Qwen 3 Coder 30B"),

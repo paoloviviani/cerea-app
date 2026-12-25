@@ -100,6 +100,13 @@ extension MacStore {
         if let text { drafts.giveBack(text, to: ref.draftKey) }
     }
 
+    /// The engine keeps the state and asks of the sessions whose cards the chat shows.
+    func watchSessionCards() {
+        let cards = SessionCards(transcript.messages)
+        if cards != sessionCards { sessionCards = cards }
+        agentsDo { $0.watch(Set(cards.latest.keys)) }
+    }
+
     func startSession(computer: String? = nil, folder: String? = nil) {
         guard !agents.hidden else { return }
         startText = ""

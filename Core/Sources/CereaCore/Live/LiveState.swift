@@ -239,6 +239,22 @@ public struct LiveTask: Identifiable, Equatable, Sendable {
     public var result: String? = nil
     public var followUp = false
     public var automatic = false
+    /// Of a session card: which session, and what the reply did with it.
+    public var session: LiveTaskSession? = nil
+}
+
+public struct LiveTaskSession: Equatable, Sendable {
+    public var computer: String
+    public var workspace: String
+    public var agent: String
+    /// `started`, `prompted`, `ended` or `deleted`.
+    public var action: String
+    /// Why the chat will not carry on by itself: `needs-access` or `paused`.
+    public var wake: String?
+    public init(computer: String, workspace: String, agent: String, action: String, wake: String? = nil) {
+        self.computer = computer; self.workspace = workspace; self.agent = agent; self.action = action
+        self.wake = wake
+    }
 }
 
 /// A file or picture of a message.

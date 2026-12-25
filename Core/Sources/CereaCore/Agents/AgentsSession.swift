@@ -403,7 +403,7 @@ extension AgentsSpace {
 
     /// What is on the card and not in the chats' own: the ids of its actions, and what "always"
     /// would let through, whole.
-    private static func finish(_ card: inout LiveAsk, _ ask: AgentAsk) {
+    static func finish(_ card: inout LiveAsk, _ ask: AgentAsk) {
         for i in card.actions.indices where ask.card.actions.indices.contains(i) {
             card.actions[i].id = actionID(ask.card, i)
         }

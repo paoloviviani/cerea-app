@@ -94,6 +94,13 @@ final class AgentsSpace {
     var feedStates: [AgentRef: AgentState] = [:]
     var heardSnapshot = false
 
+    /// The sessions of the cards in the chat on screen.
+    var watched: Set<AgentRef> = []
+    /// Of those, the ones a whole list of their computer's sessions has been read for since.
+    var looked: Set<AgentRef> = []
+    var cardAnswering: Set<String> = []
+    var cardAnswered: [AgentRef: [(Approval, LiveAnswer)]] = [:]
+
     var views: [AgentRef: SessionView] = [:]
     var openRef: AgentRef?
     var besideRef: AgentRef?
@@ -130,6 +137,7 @@ final class AgentsSpace {
     func start() {
         refreshMachines()
         refreshLinks()
+        watched = engine.watched
     }
 
     func close() {
@@ -360,6 +368,8 @@ final class AgentsSpace {
     private func read(_ tree: ComputerTree, _ computer: String) async {
         let client = client
         tree.touched = [:]
+        // A list asked for before a card was shown says nothing about its session being gone.
+        let asked = watched.filter { $0.computer == computer }
         let marks = views.compactMapValues { $0.ref.computer == computer ? $0.permissions.mark : nil }
         // One given up leaves it to the read that took its place.
         defer { if !Task.isCancelled { tree.touched = nil } }
@@ -380,6 +390,7 @@ final class AgentsSpace {
                 if let view = views[ref], let record = next[ref.agent] { permissionsSeen(view, record, since: mark) }
             }
             tree.loaded = true
+            if complete { looked.formUnion(asked) }
             tree.failed = false
             let unknown = agents.contains { !linksAsked.contains(AgentRef(computer: computer, agent: $0.id)) }
             if unknown { refreshLinks() }
@@ -600,6 +611,7 @@ final class AgentsSpace {
         let wanted = [openRef, besideRef].contains { $0?.computer == computer }
             || announcing.contains { $0.hasPrefix(computer + "\n") }
             || !(asks[computer] ?? []).isEmpty
+            || watched.contains { $0.computer == computer }
         guard wanted else { return }
         let reads = askReads[computer] ?? Coalesced()
         askReads[computer] = reads
@@ -707,6 +719,7 @@ final class AgentsSpace {
             out.beside = besideRef.map(AgentSession.init(ref:))
             out.open?.link = .offline
             out.beside?.link = .offline
+            out.chatSessions = Dictionary(uniqueKeysWithValues: watched.map { ($0, AgentChatSession(state: .signInAgain)) })
             return out
         }
         out.phase = phase
@@ -731,6 +744,7 @@ final class AgentsSpace {
                 out.chatMarks[chat] = row.mark
             }
         }
+        out.chatSessions = chatSessions()
         out.open = openRef.flatMap { views[$0] }.map(session)
         out.beside = besideRef.flatMap { views[$0] }.map(session)
         out.changes = changes

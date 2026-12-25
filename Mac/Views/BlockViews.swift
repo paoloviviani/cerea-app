@@ -34,7 +34,9 @@ struct BlockView: View {
         case .artifact(let artifact): ArtifactCard(artifact: artifact, store: store) { show(artifact) }
         case .edited(let artifact): EditedCard(artifact: artifact) { show(artifact) }
         case .subAgent(let agent): SubAgentView(agent: agent)
-        case .task(let task): TaskView(task: task)
+        case .task(let task):
+            if task.session != nil, agent == nil { AgentSessionCard(task: task, messageID: messageID, store: store) }
+            else { TaskView(task: task) }
         case .memory(let memory): MemoryCard(memory: memory)
         case .approval(let approval): ApprovalCard(approval: approval, actions: actions)
         case .question(let question):

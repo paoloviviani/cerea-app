@@ -393,7 +393,10 @@ extension AgentsSpace {
     // MARK: Approvals
 
     func answer(_ askID: String, action: String, values: [String: [String]], of ref: AgentRef) {
-        guard !lapsed, let view = views[ref], !view.answering.contains(askID) else { return }
+        let view = views[ref]
+        // From the session's screen, or from its card in a chat.
+        guard !lapsed, view != nil || watched.contains(ref),
+              view?.answering.contains(askID) != true, !cardAnswering.contains(askID) else { return }
         guard let ask = asks[ref.computer]?.first(where: { Self.askID($0) == askID }) else {
             show(.answer, .alreadyAnswered)
             return refreshAsks(ref.computer)
@@ -405,7 +408,7 @@ extension AgentsSpace {
             show(.answer, .askChanged)
             return refreshAsks(ref.computer)
         }
-        view.answering.insert(askID)
+        if let view { view.answering.insert(askID) } else { cardAnswering.insert(askID) }
         changed()
         let client = client
         let asker = AgentRef(computer: ask.computerId, agent: ask.agentId)
@@ -413,17 +416,19 @@ extension AgentsSpace {
             let done = await self?.attempt {
                 try await client.answerAgentAsk(asker, ask: ask.id, action: send.action, content: send.content)
             }
-            guard let self, let view else { return }
-            view.answering.remove(askID)
+            guard let self else { return }
+            view?.answering.remove(askID)
+            cardAnswering.remove(askID)
             @MainActor func gone() { asks[ref.computer]?.removeAll { Self.askID($0) == askID } }
             switch done {
             case .success:
                 var card = ask.card
                 card.id = askID
-                card.messageId = view.fold.messages.last { $0.message.role.known == .assistant }?.id ?? "asks"
+                card.messageId = view?.fold.messages.last { $0.message.role.known == .assistant }?.id ?? "asks"
                 let answer: LiveAnswer = send.action != "accept" ? (send.action == "decline" ? .denied : .cancelled)
                     : ask.card.fields.isEmpty ? .allowed : .answered
-                view.answered.append((card, answer))
+                view?.answered.append((card, answer))
+                if view == nil { cardAnswered[ref, default: []].append((card, answer)) }
                 gone()
             case .failure(let error):
                 switch (error as? APIError)?.code.known {

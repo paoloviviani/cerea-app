@@ -1302,3 +1302,32 @@ final class AgentsInChatEngineTests: EngineTestCase {
     }
 }
 #endif
+
+/// The cards of a chat: a session's state and asks without following it.
+@MainActor
+final class AgentsCardTests: AgentsEngineCase {
+    private var shown: AgentChatSession? { engine.state.chatSessions[ref] }
+
+    func testAWatchedSessionHasItsStateAndAsksAndTheyAreAnswered() async throws {
+        agents.edit { $0.asks["c1"] = [FakeAgents.ask("a1", agent: "s1", root: "s1")] }
+        serve(); make()
+        engine.watch([ref])
+        await until { $0.chatSessions[self.ref]?.asks.count == 1 }
+        XCTAssertEqual(shown?.state, .needsYou)
+        XCTAssertTrue(agents.calls("GET /agents/events").isEmpty, "not followed")
+        let ask = try XCTUnwrap(shown?.asks.first)
+        let allow = try XCTUnwrap(ask.actions.first { $0.role != .deny })
+        engine.answer(ask.id, action: allow.id, values: [:], of: ref)
+        await until { $0.chatSessions[self.ref]?.asks.first.map { if case .answered = $0.status { true } else { false } } == true }
+        XCTAssertEqual(agents.calls("POST /agents/approvals").count, 1)
+    }
+
+    func testOneThatIsNotOnItsComputerIsSaidSoAndAnOfflineComputerIsOffline() async throws {
+        serve(); make()
+        let lost = AgentRef(computer: "c1", agent: "nothing")
+        engine.watch([lost])
+        await until { $0.chatSessions[lost]?.state == .missing }
+        engine.watch([AgentRef(computer: "gone", agent: "x")])
+        await until { $0.chatSessions.values.first?.state == .missing }
+    }
+}

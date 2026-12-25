@@ -323,6 +323,8 @@ struct TranscriptBuilder {
                                     state: session.action == "finished" || session.action == "ended" ? .done : .running,
                                     detail: session.labels.map { "\($0.device) · \($0.workspace)" })
                 card.kind = .session
+                card.session = LiveTaskSession(computer: session.deviceId, workspace: session.workspaceId,
+                                               agent: session.sessionId, action: session.action, wake: session.wake)
                 replace(.task(card), in: &blocks) { if case .task(let t) = $0 { return t.id == session.sessionId }; return false }
             case .elicitation:
                 guard let ask = update.elicitation, let id = ask.request?.elicitationId ?? ask.elicitationId,

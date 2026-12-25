@@ -51,7 +51,9 @@ extension Samples {
             user("d-u", "The upload test fails one time in ten. Have an agent on my laptop fix it."),
             reply("d-a", [
                 .task(TaskCardState(id: SampleAgents.delegated.agent, title: "Fix the flaky upload test", state: .running,
-                                    detail: "Ada's laptop · shop-app")),
+                                    detail: "Ada's laptop · shop-app", kind: .session,
+                                    session: LiveTaskSession(computer: SampleAgents.delegated.computer, workspace: "w-app",
+                                                             agent: SampleAgents.delegated.agent, action: "started"))),
                 .markdown("I started a session in shop-app. I'll tell you when it has finished."),
             ]),
         ])

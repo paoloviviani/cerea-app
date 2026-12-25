@@ -333,6 +333,19 @@ public struct AgentsNotice: Equatable, Sendable {
     public init(id: Int, what: What, problem: AgentsProblem) { self.id = id; self.what = what; self.problem = problem }
 }
 
+/// A session a chat started, as that chat's card shows it.
+public struct AgentChatSession: Equatable, Sendable {
+    public enum State: Equatable, Sendable {
+        case checking, offline, missing, needsYou, working, failed, idle
+        /// The server wants a recent sign-in before it says anything.
+        case signInAgain
+    }
+    public var state: State
+    /// Its approvals and questions, its sub-agents' too.
+    public var asks: [LiveAsk] = []
+    public init(state: State, asks: [LiveAsk] = []) { self.state = state; self.asks = asks }
+}
+
 public struct AgentsState: Equatable, Sendable {
     public enum Phase: Equatable, Sendable {
         /// The server or this user has no coding agents, or no computer: nothing is shown of them.
@@ -349,6 +362,8 @@ public struct AgentsState: Equatable, Sendable {
     public var sessions: [AgentRow] = []
     /// What each chat's own sessions are doing.
     public var chatMarks: [String: AgentRow.Mark] = [:]
+    /// The sessions of the cards on screen (`watch`).
+    public var chatSessions: [AgentRef: AgentChatSession] = [:]
     /// The session in the window; nil: a chat is there.
     public var open: AgentSession? = nil
     /// The session followed beside a chat.
@@ -368,6 +383,9 @@ public enum AgentPlace: Equatable, Sendable { case window, beside }
 @MainActor
 public protocol AgentsActions: AnyObject {
     func reload()
+    /// The sessions whose cards the chat on screen shows: their state and asks are kept, and `answer`
+    /// takes their asks without the session being followed.
+    func watch(_ refs: Set<AgentRef>)
     /// Nil closes the one in that place. A session is followed in one place at a time.
     func open(_ ref: AgentRef?, in place: AgentPlace)
     /// False when it was not taken: the draft stays. `/name …` runs a slash command of the engine.

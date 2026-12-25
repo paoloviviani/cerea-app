@@ -145,6 +145,7 @@ struct LiveMapping {
             out.result = task.result
             out.followUp = task.followUp
             out.automatic = task.automatic
+            out.session = task.session
             return .task(out)
         case .memory(let memory): return .memory(memory)
         case .artifact(let artifact): return .artifact(self.artifact(artifact))
@@ -200,7 +201,7 @@ struct LiveMapping {
 
     // MARK: Asks
 
-    private func ask(_ ask: LiveAsk) -> BlockState {
+    func ask(_ ask: LiveAsk) -> BlockState {
         let status: AskStatus = switch ask.status {
         case .open: .open
         case .sending: .sending

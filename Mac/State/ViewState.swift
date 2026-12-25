@@ -263,6 +263,7 @@ struct TaskCardState: Identifiable, Equatable {
     var result: String? = nil
     var followUp = false
     var automatic = false
+    var session: LiveTaskSession? = nil
 }
 
 struct FailureState: Equatable {

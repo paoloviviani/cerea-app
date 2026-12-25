@@ -105,8 +105,10 @@ final class MacStore {
         didSet {
             summarize()
             openNewArtifact()
+            watchSessionCards()
         }
     }
+    var sessionCards = SessionCards()
     var composer = ComposerState()
     @ObservationIgnored var chatActions = ChatActions()
     /// A helper's transcript read over the chat, and the chat whose background work is listed.
