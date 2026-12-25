@@ -92,6 +92,17 @@ enum PictureRunner {
         Shot(name: "322-background-off", both: false, prepare: session(SampleAgents.failed) { _ in
             AppDefaults.current.removeObject(forKey: "chatBackground")
         }),
+        Shot(name: "340-background-starlight", prepare: session(SampleAgents.failed) { _ in
+            AppDefaults.current.set("starlight", forKey: "chatBackground")
+            AppDefaults.current.set("contrast", forKey: SidebarSurface.key)
+        }),
+        Shot(name: "341-sidebar-flat", both: false, prepare: session(SampleAgents.failed) { _ in
+            AppDefaults.current.removeObject(forKey: "chatBackground")
+            AppDefaults.current.set("flat", forKey: SidebarSurface.key)
+        }),
+        Shot(name: "342-sidebar-default", both: false, prepare: session(SampleAgents.failed) { _ in
+            AppDefaults.current.removeObject(forKey: SidebarSurface.key)
+        }),
         Shot(name: "77-new-session", both: false, settle: 1.4, sheet: true, prepare: { store in
             agents(store); store.select("markdown"); store.startSession()
         }),
