@@ -23,7 +23,7 @@ struct ComputerCodingSections: View {
 
     private var tools: some View {
         Section {
-            ForEach(coding.tools) { tool in toolRow(tool) }
+            ForEach(coding.tools, id: \.rowID) { tool in toolRow(tool) }
             if coding.tools.contains(where: \.byDefault) { path }
         } header: {
             Text(L("Coding tools"))
@@ -94,7 +94,7 @@ struct ComputerCodingSections: View {
 
     private var engines: some View {
         Section {
-            ForEach(coding.engines) { engine in engineRow(engine) }
+            ForEach(coding.engines, id: \.rowID) { engine in engineRow(engine) }
         } header: {
             Text(L("Coding engines"))
         } footer: {
@@ -392,6 +392,11 @@ struct ComputerAgentsSheet: View {
         else { panel.begin(completionHandler: done) }
     }
 }
+
+// An engine and a tool of the same name are two rows of one form. With the same identity for both,
+// the form takes one row for another's footer.
+private extension ComputerCoding.Engine { var rowID: String { "engine " + id } }
+private extension ComputerCoding.Tool { var rowID: String { "tool " + id } }
 
 /// Pages outside the app.
 enum ComputerLinks {
