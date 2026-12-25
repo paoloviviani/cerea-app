@@ -126,9 +126,13 @@ class ParityRealCase: XCTestCase {
             chat.state.phase == .signedIn && chat.state.sidebar.phase == .loaded && !chat.state.composer.models.isEmpty
         }
         let context = try XCTUnwrap(chat.pages)
-        try await wait("what the server offers is known") { context.revision >= 2 }
+        let revision = Self.serverRevision
+        try await wait("what the server offers is known") { context.revision >= revision && !context.features.isEmpty }
         return context
     }
+
+    /// 2 for Cerea 0.98.0; `CEREA_API_REVISION=1` says that the checkout is a 0.97.0.
+    static let serverRevision = Int(ProcessInfo.processInfo.environment["CEREA_API_REVISION"] ?? "") ?? 2
 
     var messages: [LiveMessage] { chat.state.transcript.messages }
     var lastBlocks: [LiveBlock] { messages.last { $0.role == .assistant }?.blocks ?? [] }
@@ -1065,6 +1069,26 @@ final class ParityRealJTests: ParityRealCase {
         XCTAssertEqual(context.client.session.server.path, "/chat", "\(context.client.session.server)")
         try await says("Found it.")
         try await send("Are you there?", expecting: "Found it.")
+    }
+}
+
+/// A Cerea 0.97.0: the pages whose calls came after it are not offered. Only with `CEREA_API_REVISION=1`.
+@MainActor
+final class ParityRealOldTests: ParityRealCase {
+    func testWhatCameLaterIsHidden() async throws {
+        try XCTSkipUnless(Self.serverRevision == 1, "for a 0.97.0 checkout")
+        let context = try await signIn()
+        XCTAssertEqual(context.revision, 1)
+        XCTAssertFalse(UsageModel(context).offered)
+        XCTAssertFalse(ProjectsModel(context).canManage)
+        XCTAssertFalse(ConnectorsPageModel(context).computersOffered)
+        XCTAssertFalse(chat.state.composer.choices.knowledgeOffered)
+        let projects = ProjectsModel(context)
+        await projects.load()
+        XCTAssertEqual(projects.list.phase, .loaded)
+        let chats = ChatsModel(context)
+        await chats.open()
+        XCTAssertEqual(chats.phase, .loaded)
     }
 }
 
