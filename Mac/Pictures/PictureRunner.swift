@@ -615,6 +615,10 @@ enum PictureRunner {
             throw Failure(what: "no main window among \(NSApp.windows.map { $0.identifier?.rawValue ?? $0.title })")
         }
         window.makeKeyAndOrderFront(nil)
+        let asked = NSWorkspace.shared
+        print("reduce transparency \(asked.accessibilityDisplayShouldReduceTransparency), motion "
+            + "\(asked.accessibilityDisplayShouldReduceMotion), contrast \(asked.accessibilityDisplayShouldIncreaseContrast)")
+        ChatBackdrop.sample = true
         for screen in NSScreen.screens { print("screen \(screen.frame) scale \(screen.backingScaleFactor)") }
         let looks: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
 
@@ -634,6 +638,15 @@ enum PictureRunner {
                     store.code.tab = nil
                     store.code.folderTabs = [:]
                     await pause(shot.sheet ? 0.6 : 0.15)
+                    if let left = window.attachedSheet {
+                        // It would dim every picture that follows.
+                        await pause(0.6)
+                        if window.attachedSheet === left {
+                            print("a sheet was left before \(shot.name)-\(look)\(label): \(left.frame.size), \(left.title)")
+                            window.endSheet(left)
+                            await pause(0.4)
+                        }
+                    }
                     resize(window, to: size)
                     if shot.timed { timed(window, store, shot, name: "\(shot.name)-\(look)\(label)") }
                     else { shot.prepare(store) }

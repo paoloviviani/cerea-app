@@ -11,10 +11,17 @@ struct ChatBackdrop: View {
     @Environment(\.accessibilityReduceTransparency) private var reduced
     @Environment(\.colorSchemeContrast) private var contrast
 
+    #if DEBUG
+    /// The pictures show it also on a Mac that asks for less transparency.
+    nonisolated(unsafe) static var sample = false
+    #else
+    static let sample = false
+    #endif
+
     var body: some View {
         ZStack {
             Color.page
-            if let choice = Choice(rawValue: choice), choice != .none, !reduced, contrast != .increased {
+            if let choice = Choice(rawValue: choice), choice != .none, !reduced || Self.sample, contrast != .increased {
                 if choice == .starlight {
                     StarlightBackdrop()
                 } else {

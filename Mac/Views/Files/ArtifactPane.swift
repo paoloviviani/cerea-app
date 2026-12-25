@@ -90,6 +90,13 @@ struct ArtifactPane: View {
         }
     }
 
+    private func told(_ found: PageProblems) {
+        #if DEBUG
+        if store.sampleProblems != nil { return }
+        #endif
+        problems = found
+    }
+
     #if DEBUG
     private func showSample() {
         if let sample = store.sampleProblems { problems = sample }
@@ -293,7 +300,7 @@ struct ArtifactPane: View {
             case .table: TableGrid(csv: version.content)
             default:
                 SealedArtifactPane(store: store, kind: version.type, content: version.content, complete: version.complete,
-                                   handle: page, problems: { problems = $0 })
+                                   handle: page, problems: { told($0) })
                     // Another version is another page; one that grows keeps its place.
                     .id(LivePreview.isLive(version.type) ? "\(version.type.rawValue)/\(version.number)"
                         : "\(version.type.rawValue)/\(version.content.hashValue)")
