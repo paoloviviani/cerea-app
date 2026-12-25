@@ -226,6 +226,20 @@ enum PictureRunner {
         }
     }
 
+    private static func shareLink(made: Bool) -> (MacStore) -> Void {
+        { store in
+            panel(.artifact("notes", version: nil))(store)
+            guard let context = SamplePages.context(empty: false) else { return }
+            let model = ShareLinkModel(context, target: ShareTarget(
+                .artifact(conversation: SampleArtifacts.chat, identifier: "notes", version: 2, latest: 2), title: "Meeting notes"))
+            let link = #"{"id":"s","title":"Meeting notes","artifactId":"notes","audience":"signed_in","status":"active","views":3,"version":1,"createdAt":"2026-12-01T09:00:00Z","expiresAt":"2026-12-31T09:00:00Z"}"#
+            model.fill(existing: made ? try? JSONDecoder().decode(SharedLink.self, from: Data(link.utf8)) : nil,
+                       address: made ? URL(string: "https://cerea.example.org/s/4Qd8uTgKp2mZ7wXb1nRc") : nil)
+            store.sharing = ShareRequest(model: model, subtitle: "Document, version 2",
+                                         excerpt: "# Meeting notes\nThe plan for the next quarter, with the owners of each part.")
+        }
+    }
+
     private static func file(_ name: String, version: String? = nil) -> (MacStore) -> Void {
         panel(.file(name, version: version))
     }
@@ -255,6 +269,8 @@ enum PictureRunner {
             store.artifactFills = true
         }),
         Shot(name: "119-not-loaded", prepare: panel(.artifact("gone", version: nil))),
+        Shot(name: "290-share-link", settle: 1.4, sheet: true, prepare: shareLink(made: false)),
+        Shot(name: "291-share-link-made", settle: 1.4, sheet: true, prepare: shareLink(made: true)),
     ]
 
     /// A Resources page with sample answers.

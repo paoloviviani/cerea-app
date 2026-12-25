@@ -141,6 +141,8 @@ final class MacStore {
     }
     /// The panel has the whole pane, not a side of it.
     var artifactFills = false
+    /// The dialog for a public link, while it is up.
+    var sharing: ShareRequest? = nil
     /// The edit in the panel, if one is made.
     var editor: DocumentEditor?
     /// Edits left behind that are not saved yet.

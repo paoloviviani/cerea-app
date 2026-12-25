@@ -48,6 +48,9 @@ struct FilePanel: View {
             guard store.editor == nil else { return }
             if store.artifactFills && !alone { store.artifactFills = false } else { store.closePage() }
         }
+        .sheet(item: $store.sharing) { request in
+            ShareLinkSheet(request: request) { store.sharing = nil }
+        }
         .confirmationDialog(L("Discard your edits?"), isPresented: $store.discardAsked) {
             Button(L("Discard"), role: .destructive) { store.discardEdits() }
             Button(L("Copy My Text")) {

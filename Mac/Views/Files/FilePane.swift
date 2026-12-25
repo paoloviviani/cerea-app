@@ -96,10 +96,22 @@ struct FilePane: View {
                 ShareButton { url.flatMap { store.actions.copyFile(name, $0) } }
                     .frame(width: 26, height: 24)
                     .disabled(url == nil)
+                if let target = linkTarget {
+                    IconButton(symbol: "link", label: L("Share Link…"), size: 12) {
+                        store.shareLink(target, subtitle: L("File, \(ending.uppercased())"))
+                    }
+                }
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Only a file a run or a tool made can be shared, not an attached one.
+    private var linkTarget: ShareTarget? {
+        guard store.canShareLinks, let made, let version, version.kept, !version.withheld,
+              let fileID = version.fileID, let versionID = version.versionID, let chat = store.transcript.chat else { return nil }
+        return ShareTarget(.file(conversation: chat, name: made.name, fileID: fileID, versionID: versionID), title: name)
     }
 
     @ViewBuilder private var content: some View {

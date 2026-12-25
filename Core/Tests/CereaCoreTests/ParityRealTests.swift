@@ -835,6 +835,90 @@ final class ParityRealFTests: ParityRealCase {
     }
 }
 
+/// f2. Public links made, changed and revoked from the app's own dialog model, and opened as a visitor would.
+@MainActor
+final class ParityRealShareTests: ParityRealCase {
+    private func visit(_ address: URL?) async throws -> Int {
+        let url = try XCTUnwrap(address)
+        let configuration = URLSessionConfiguration.ephemeral
+        let (_, response) = try await URLSession(configuration: configuration).data(from: url)
+        return (response as? HTTPURLResponse)?.statusCode ?? 0
+    }
+
+    func testAPublicLinkToAnArtifactAndToAFile() async throws {
+        let context = try await signIn()
+        chat.selectModel("test-org/artifact-tool")
+        try await calls("artifact", ["command": "create", "identifier": "poster", "type": "markdown", "title": "Poster",
+                                     "content": "# Jam\n"], then: "Here it is.")
+        try await send("Make a poster", expecting: "Here it is.")
+        let id = try XCTUnwrap(chat.state.openID)
+        let target = ShareTarget(.artifact(conversation: id, identifier: "poster", version: 1, latest: 1), title: "Poster")
+        let model = ShareLinkModel(context, target: target)
+        await model.load()
+        XCTAssertNil(model.existing)
+        await model.setAudience("anyone")
+        await model.create()
+        XCTAssertNil(model.problem)
+        let first = try XCTUnwrap(model.address)
+        step("link \(first)")
+        var status = try await visit(first)
+        XCTAssertEqual(status, 200)
+
+        // Another dialog finds it and manages it.
+        let later = ShareLinkModel(context, target: ShareTarget(
+            .artifact(conversation: id, identifier: "poster", version: 1, latest: 2), title: "Poster"))
+        await later.load()
+        XCTAssertEqual(later.existing?.id, model.existing?.id)
+        XCTAssertTrue(later.behind)
+        await later.setExpiry(nil)
+        XCTAssertNil(later.problem)
+        XCTAssertNil(later.existing?.expiresAt)
+        await later.setExpiry(7)
+        XCTAssertNotNil(later.existing?.expiresAt)
+        XCTAssertEqual(later.shownExpiry(), 7)
+        await later.replace()
+        XCTAssertNil(later.problem)
+        XCTAssertNotEqual(later.address, first)
+        status = try await visit(first)
+        XCTAssertEqual(status, 404)
+        status = try await visit(later.address)
+        XCTAssertEqual(status, 200)
+        await later.setAudience("signed_in")
+        XCTAssertNil(later.problem)
+        XCTAssertEqual(later.existing?.audience, "signed_in")
+
+        try await calls("artifact", ["command": "rewrite", "identifier": "poster", "content": "# Jam, again\n"],
+                        then: "Changed.")
+        try await send("Change it", expecting: "Changed.")
+        await later.updateToLatest()
+        XCTAssertNil(later.problem)
+        XCTAssertEqual(later.existing?.version, 2)
+        await later.revoke()
+        XCTAssertNil(later.problem)
+        XCTAssertNil(later.existing)
+
+        chat.open(nil)
+        chat.selectModel("test-org/artifact-tool")
+        let sheet: [String: Any] = ["title": "Jars", "sheets": [["name": "Jars", "rows": [["Jar", "Units"], ["Orange", 42]]]]]
+        try await calls("doc_create", ["format": "xlsx", "spec": sheet, "file_name": "jars.xlsx"], then: "Here is the sheet.")
+        try await send("Make me a spreadsheet", expecting: "Here is the sheet.")
+        let fileChat = try XCTUnwrap(chat.state.openID)
+        let made = try XCTUnwrap(chat.state.transcript.items.file("jars.xlsx"))
+        let fileID = try XCTUnwrap(made.latest.fileID), versionID = try XCTUnwrap(made.latest.versionID)
+        let file = ShareLinkModel(context, target: ShareTarget(
+            .file(conversation: fileChat, name: made.name, fileID: fileID, versionID: versionID), title: "jars.xlsx"))
+        await file.load()
+        await file.create()
+        XCTAssertNil(file.problem)
+        XCTAssertNotNil(file.address)
+        let again = ShareLinkModel(context, target: file.target)
+        await again.load()
+        XCTAssertEqual(again.existing?.id, file.existing?.id)
+        await again.revoke()
+        XCTAssertNil(again.problem)
+    }
+}
+
 /// g. The list of chats, export, versions, editing a message.
 @MainActor
 final class ParityRealGTests: ParityRealCase {

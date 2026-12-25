@@ -45,6 +45,19 @@ struct ArtifactPane: View {
             && store.transcript.items.editable(artifact.identifier) != nil
     }
 
+    /// A link names a version by the number the server counts, over every branch of the chat.
+    private var linkable: Bool {
+        linked && store.canShareLinks && store.transcript.chat != nil && !version.deleted && version.complete
+            && store.transcript.items.numbersMatch(artifact.identifier)
+    }
+
+    private func shareLink() {
+        guard let chat = store.transcript.chat else { return }
+        let target = ShareTarget(.artifact(conversation: chat, identifier: artifact.identifier,
+                                           version: version.number, latest: count), title: version.title)
+        store.shareLink(target, subtitle: L("\(version.type.label), version \(version.number)"), excerpt: version.content)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if let editor {
@@ -98,6 +111,9 @@ struct ArtifactPane: View {
                 ShareButton { store.actions.copyData(fileName, Data(version.content.utf8)) }
                     .frame(width: 26, height: 24)
                     .disabled(version.deleted || !version.complete)
+                if linkable {
+                    IconButton(symbol: "link", label: L("Share Link…"), size: 12) { shareLink() }
+                }
                 if linked, !version.deleted, version.complete {
                     ExportMenu(store: store, artifact: artifact, version: version)
                 }
