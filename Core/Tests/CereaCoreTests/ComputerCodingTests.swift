@@ -412,6 +412,7 @@ extension ComputerEngineTests {
     func testUntilAPairingMadeAgainIsProvenNothingIsShared() async throws {
         let e = try await unprovenOff()
         XCTAssertFalse(exists(shares), "the new pairing may be another account's")
+        XCTAssertTrue(e.state.foldersHeld, "the empty list is not a loss")
         XCTAssertEqual(tool(e, "claude")?.byDefault, true)
         let folder = home + "/code"
         e.addFolder(folder, write: true)
@@ -425,6 +426,7 @@ extension ComputerEngineTests {
         try await look(e)
         await until("proven") { exists(shares) && !exists(e.state.coding.shimDirectory + "/claude") }
         XCTAssertEqual(read(shares), shared)
+        XCTAssertFalse(e.state.foldersHeld)
         XCTAssertFalse(exists(own + "/before-switch"))
     }
 

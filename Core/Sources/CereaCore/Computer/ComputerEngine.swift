@@ -126,6 +126,9 @@ public final class ComputerEngine: ComputerActions {
         out.phase = phase
         out.name = computer?.name ?? ""
         out.folders = folders
+        out.foldersHeld = folders.isEmpty && record.map {
+            ($0.proving != nil || $0.switching != nil) && PairingBackup.holdsShares($0.directory)
+        } == true
         out.foldersOn = files?.enabled ?? false
         out.connectors = listed.map { item in
             let status: ComputerState.Connector.Status

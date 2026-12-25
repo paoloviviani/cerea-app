@@ -95,6 +95,10 @@ enum PairingBackup {
 
     static let shares = "files.json"
 
+    static func holdsShares(_ directory: String) -> Bool {
+        FileManager.default.fileExists(atPath: folder(directory) + "/" + shares)
+    }
+
     /// Takes the shared folders out of the pairing until `returnShares`.
     static func holdShares(_ directory: String) throws {
         let file = directory + "/" + shares
