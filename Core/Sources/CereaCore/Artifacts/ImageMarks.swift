@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// The marks on a picture of a page, as the web interface's `ScreenshotAnnotationModal`: drawings,
 /// and numbered notes whose words travel as text beside the picture. All in the picture's pixels,

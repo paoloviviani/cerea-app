@@ -294,8 +294,14 @@ struct MarkPictureSheet: View {
             .disabled(state.tool == .comment)
             .opacity(state.tool == .comment ? 0.4 : 1)
             IconButton(symbol: "arrow.uturn.backward", label: L("Undo drawing"), size: 12) { state.marks.undo() }
-                .keyboardShortcut("z", modifiers: .command)
                 .disabled(!state.marks.canUndo)
+            // ⌘Z undoes a drawing only while no note is typed in: there it undoes the text.
+            if focused == nil {
+                Button(L("Undo drawing")) { state.marks.undo() }
+                    .keyboardShortcut("z", modifiers: .command)
+                    .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+                    .disabled(!state.marks.canUndo)
+            }
             IconButton(symbol: "trash", label: L("Clear all marks"), size: 12) {
                 state.writing = nil
                 state.marks.clear()
