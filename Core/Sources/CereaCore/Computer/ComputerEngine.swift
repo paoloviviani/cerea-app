@@ -126,6 +126,7 @@ public final class ComputerEngine: ComputerActions {
         var out = ComputerState()
         out.phase = phase
         out.name = computer?.name ?? ""
+        out.machineID = computer?.machineId
         out.folders = folders
         out.foldersHeld = folders.isEmpty && record.map {
             ($0.unverified || $0.proving != nil || $0.switching != nil) && PairingBackup.holdsShares($0.directory)

@@ -72,6 +72,13 @@ separate target.
   (`Screen/WorkingRidge.swift` has the art, its timing and where it stands). With Reduce Motion it is still.
 - Dictation records on the Mac and the server writes it down; the recording is removed afterwards.
 
+## The rail of a long chat
+From three messages of the user on, a thin rail at the right edge has a mark for each (`Screen/MessageRail.swift`,
+`Views/Chat/MessageRailView.swift`). Pointing at a mark shows the message and the start of the answer, a click goes
+there, and the turn being read is marked. It takes the keyboard (arrows, Home, End, Return, Escape) and VoiceOver
+reads each mark as "Go to: …". As in the web interface it covers messages not listed yet: their pages are read
+for the rail (`Live/Rail.swift`, at most 3,000 messages) and listed when the user jumps to one. Sessions have none.
+
 ## Messages sent while a reply runs
 On a server of API revision 4 or newer (after Cerea 0.99.0) a message sent while a chat replies waits on the
 server (`Live/Waiting.swift`), shows above the box and can be edited or cancelled. It comes back to the box when
@@ -97,6 +104,15 @@ and offers to pair one or connect this Mac. "Pair a Computer" writes the install
 with its options (`Code/Enrollment.swift`); the new computer is approved on the web. The Docker way is only on the
 web. From revision 3, a computer with the browser connector also gets the browser extension's download and the
 steps to install it.
+
+A computer whose galopin is older than the server asks for says so under its name (`Code/GalopinUpgrade.swift`,
+`Views/Code/GalopinUpgradeViews.swift`). Where the server can do it, the sheet upgrades it and follows the upgrade
+(the computers are read every few seconds while one runs); else it shows what to do on that computer. The galopin
+inside this app is told apart by the computer's `machineId` and only says that it comes with the app.
+
+A computer's menu has "Delegate Profiles…" (API revision 2 or newer): a name and a model each and a default, read
+from the computer and saved as a whole (`Code/DelegateProfiles.swift`). Where the computer is offline, its galopin
+too old or it was enrolled without agent tools, the sheet says so.
 
 ## This computer
 Settings, "This Computer" connects the Mac so that chats can use its shared folders and connectors, and can
@@ -207,12 +223,14 @@ UI text: short, user-side, says "users" not "people", no marketing.
   only while the app runs. Which to show is chosen in Settings and is off at first.
 
 ## Links into the app
-
-`cerea://<server's host and path>/…` is the web address with that scheme (`AppLink` in Core):
-chats (with `?artifact=`), projects, models, Resources pages, sessions (`/code?device=&agent=`) and
-a new chat with text. It opens only for the signed-in server, fills the message field at most, and
-never sends or starts anything. "Copy Link" in the menus gives the `https` address.
-
+`cerea://<server's host and path>/…` is the web address with that scheme (`AppLink` in Core): `/conversation/<id>`
+(`?artifact=` opens it, `?leafId=` shows the branch that holds that message), `/?prompt=` or `?q=` (a new chat with
+the text in the box; unlike the web, `q` is not sent), `?model=` (that model for the new chat; an open chat is never
+changed), `/models/<id>` (a new chat with that model, with `?prompt=` or `?q=` as above), `/projects/<id>`,
+`/resources?tab=models|memory|kb|skills|mcp|agents` with `&id=` for one model, knowledge base or skill and
+`&custom=` for one of the user's own models, and `/code?device=&agent=`. A tab the user doesn't have shows the
+models, as in the web interface. A link for another server is refused. It only opens, fills in or picks the model:
+it never sends or starts anything. "Copy Link" in the menus gives the `https` address.
 ## Pictures
 `Cerea --pictures <folder>` writes every screen and state as PNG (light, dark, 1280x800 and minimum size, more
 contrast, larger text) and quits. They are what the window server shows of the app's own windows (no permission

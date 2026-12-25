@@ -99,6 +99,8 @@ struct TranscriptState: Equatable {
     var chat: String? = nil
     /// Artifacts and files of the branch shown.
     var items = ChatItems()
+    /// The messages the user wrote on the branch, listed or not.
+    var rail: [RailTick] = []
 }
 
 struct MessageState: Identifiable, Equatable {

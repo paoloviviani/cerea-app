@@ -31,11 +31,38 @@ public struct AgentMachine: Decodable, Sendable, Identifiable, Redacted {
     }
     public var id: String
     public var name: String
+    public var machineId: String?
     public var kind: String?
     public var pending: Bool?
     public struct Galopin: Decodable, Sendable {
-        public struct Upgrade: Decodable, Sendable { public var how: String? }
+        public struct Upgrade: Decodable, Sendable {
+            public struct Run: Decodable, Sendable {
+                public var state: String
+                public var targetVersion: String?
+            }
+            public var available: Bool?
+            public var possible: Bool?
+            public var how: String?
+            @Soft public var run: Run?
+        }
+        public var version: String?
         public var upgrade: Upgrade?
+
+        public var info: GalopinInfo {
+            var run: GalopinInfo.Run?
+            if let found = upgrade?.run {
+                // A state a newer server made up is not shown.
+                let state: GalopinInfo.Run.State? = switch found.state {
+                case "running": .running
+                case "done": .done
+                case "failed": .failed
+                default: nil
+                }
+                run = state.map { GalopinInfo.Run(state: $0, target: found.targetVersion ?? "") }
+            }
+            return GalopinInfo(version: version, outdated: upgrade?.available == true,
+                               possible: upgrade?.possible == true, how: upgrade?.how, run: run)
+        }
     }
     public var enrollAgain: String?
     public var galopin: Galopin?

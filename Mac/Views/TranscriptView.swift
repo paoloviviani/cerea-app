@@ -1,3 +1,4 @@
+import AppKit
 import CereaCore
 import SwiftUI
 
@@ -12,6 +13,9 @@ struct TranscriptView: View {
     @State private var jumps = 0
     @State private var holds = 0
     @State private var scroller = TranscriptScroller()
+    @State private var rail = RailTracker()
+    /// Until then the view is on its way to a message of the rail.
+    @State private var jumpingUntil = Date.distantPast
     @Environment(\.textScale) private var scale
 
     private static let end = "end"
@@ -37,6 +41,10 @@ struct TranscriptView: View {
         case .beside?: store.besideToBottom
         }
     }
+    /// The chat has a rail; a session has none.
+    private var railed: Bool { place == nil }
+    /// The bar of a scroller that is always there takes room at the edge.
+    private var railInset: CGFloat { NSScroller.preferredScrollerStyle == .legacy ? 19 : 4 }
     private var gutter: CGFloat { place == .beside ? 14 : Metrics.gutter }
 
     /// What has arrived; a fold the user opens is not in it.
@@ -96,6 +104,7 @@ struct TranscriptView: View {
                 .frame(maxWidth: .infinity)
                 .background(ScrollFollower(jump: jumps + sent, live: live, stamp: stamp, hold: holds,
                                            earlier: asksEarlier, onNearTop: { loadEarlier() }, scroller: scroller,
+                                           rail: railed ? rail : nil,
                                            onResized: { proxy.scrollTo(Self.end, anchor: .bottom) }) { offersJump = $0 })
             }
             .environment(\.findMarks, marks)
@@ -128,6 +137,13 @@ struct TranscriptView: View {
                 .padding(.bottom, 8)
             }
         }
+        .overlay(alignment: .trailing) {
+            if railed {
+                MessageRailView(ticks: state.rail, tracker: rail, answer: { store.actions.railAnswer($0) },
+                                jump: { jump(to: $0) }, shownAtStart: store.sampleRail)
+                    .padding(.trailing, railInset)
+            }
+        }
         .accessibilityLabel(L("Transcript"))
     }
 
@@ -146,11 +162,23 @@ struct TranscriptView: View {
         }
     }
 
+    /// Goes to a message the user wrote, listing it first when it is on a page not shown yet.
+    private func jump(to id: String) {
+        rail.jumped = id
+        if !state.messages.contains(where: { $0.id == id }) && !store.actions.revealRail(id) {
+            rail.jumped = nil
+            return
+        }
+        jumpingUntil = Date().addingTimeInterval(0.8)
+        store.scrollTarget = id
+    }
+
     @ViewBuilder private var rows: some View {
         if state.hasEarlier { earlier }
         else if place == nil, state.instructions != nil { InstructionsPill(store: store) }
         ForEach(state.messages) { message in
             MessageView(message: message, isLast: message.id == state.messages.last?.id, store: store)
+                .background { if railed && message.role == .user { RailAnchor(id: message.id, tracker: rail) } }
                 .id(message.id)
         }
         // A turn that has not answered yet has no reply to carry the ridge.
@@ -176,7 +204,7 @@ struct TranscriptView: View {
     /// Older messages were put above `first`: what was on screen stays there. A view that follows
     /// the end stays at the end.
     private func keep(_ first: String, _ proxy: ScrollViewProxy) {
-        guard let view = scroller.view, !view.following, let offset = view.offset else { return }
+        guard Date() >= jumpingUntil, let view = scroller.view, !view.following, let offset = view.offset else { return }
         let stood = Double(Self.top + Self.earlierHeight)
         let place = {
             proxy.scrollTo(first, anchor: .top)

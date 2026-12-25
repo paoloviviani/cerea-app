@@ -15,6 +15,7 @@ struct ScrollFollower: NSViewRepresentable {
     var earlier: String? = nil
     var onNearTop: () -> Void = {}
     var scroller: TranscriptScroller? = nil
+    var rail: RailTracker? = nil
     /// The window has a new size and the view is following: the list is asked to show its end.
     var onResized: () -> Void
     var onJumpOffer: (Bool) -> Void
@@ -29,6 +30,7 @@ struct ScrollFollower: NSViewRepresentable {
         view.onJumpOffer = onJumpOffer
         view.earlier = earlier
         view.onNearTop = onNearTop
+        view.rail = rail
         scroller?.view = view
         return view
     }
@@ -37,6 +39,7 @@ struct ScrollFollower: NSViewRepresentable {
         view.onResized = onResized
         view.onJumpOffer = onJumpOffer
         view.onNearTop = onNearTop
+        view.rail = rail
         scroller?.view = view
         if view.earlier != earlier {
             view.earlier = earlier
@@ -53,6 +56,7 @@ struct ScrollFollower: NSViewRepresentable {
         view.stamp = stamp
         if view.jumps != jump {
             view.jumps = jump
+            rail?.userMoved()
             view.expectGrowth()
             DispatchQueue.main.async { view.jumpToEnd() }
         }
@@ -78,6 +82,7 @@ struct ScrollFollower: NSViewRepresentable {
         private var revealed: Set<String> = []
         var earlier: String?
         var onNearTop: () -> Void = {}
+        weak var rail: RailTracker?
         var askedEarlier = false
         /// A chat that was just opened has not gone to its end yet: its top is not where the user is.
         private var settled = Date.distantFuture
@@ -177,6 +182,7 @@ struct ScrollFollower: NSViewRepresentable {
                 guard inside() else { return }
             }
             userUntil = Date().addingTimeInterval(0.4)
+            rail?.userMoved()
         }
 
         /// How far down, and how tall, counting the insets the toolbar adds.
@@ -227,6 +233,9 @@ struct ScrollFollower: NSViewRepresentable {
             }
             offer()
             checkTop()
+            if let rail, let scrollView = enclosingScrollView {
+                rail.moved(in: scrollView.documentView, visible: scrollView.documentVisibleRect, following: stick.following)
+            }
         }
 
         /// Something that waits for the user and is taller than the view shows its top, once.

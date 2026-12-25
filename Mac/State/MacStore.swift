@@ -72,6 +72,12 @@ struct MacActions {
     var removeAttachment: (String) -> Void = { _ in }
 
     var openLink: (URL) -> Void = { _ in }
+    /// For a link into the app: the branch that holds a message, and the model of a new chat.
+    var showLinkedBranch: (_ message: String, _ chat: String) -> Void = { _, _ in }
+    /// Lists a message of the rail that is on a page not shown yet.
+    var revealRail: (String) -> Bool = { _ in false }
+    var railAnswer: (String) -> String = { _ in "" }
+    var selectLinkedModel: (String) -> Bool = { _ in true }
     var openSystemNotifications: () -> Void = {}
     /// One notification now, to see that they arrive.
     var testNotification: () -> Void = {}
@@ -346,6 +352,8 @@ final class MacStore {
     var chatsTab: ChatsModel.Tab? = nil
     /// A message the transcript is to scroll to, once it is there.
     var scrollTarget: String? = nil
+    /// The mark whose preview the pictures show.
+    var sampleRail: Int? = nil
     /// ⌘F in the chat.
     let find = TranscriptFind()
     /// The chat's instructions are being read.

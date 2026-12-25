@@ -185,6 +185,7 @@ final class Account {
                 engine.accountInfo.caveat = me.caveat.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
                 if pages.features != me.features { pages.features = me.features }
                 pages.limits = me.limits
+                pages.version = me.version
                 pages.webPages = me.webPages
                 pages.revision = (try? await client.session.discovery().revision) ?? pages.revision
                 if let user = me.user { engine.apply(user) }

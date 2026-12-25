@@ -115,6 +115,8 @@ public struct LiveTranscript: Equatable, Sendable {
     public var items = ChatItems()
     /// The last message of the branch that the server has.
     public var leaf: String? = nil
+    /// The messages the user wrote on the branch, listed or not.
+    public var rail: [RailTick] = []
 }
 
 public struct LiveMessage: Identifiable, Equatable, Sendable {

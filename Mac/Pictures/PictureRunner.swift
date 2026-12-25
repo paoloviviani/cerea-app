@@ -41,6 +41,18 @@ enum PictureRunner {
         store.agents = SampleAgents.agents
     }
 
+    /// The sidebar's first computer with this galopin, and its sheet when `sheet`.
+    private static func galopin(_ info: GalopinInfo, sheet: Bool, thisMac: Bool = false) -> (MacStore) -> Void {
+        { store in
+            agents(store); store.select("markdown"); store.computersOpen = true
+            guard !store.agents.computers.isEmpty else { return }
+            store.agents.computers[0].galopin = info
+            store.agents.computers[0].machineID = "m-sample"
+            store.computer.machineID = thisMac ? "m-sample" : nil
+            if sheet { store.code.sheet = .upgrade(computer: store.agents.computers[0].id) }
+        }
+    }
+
     static func session(_ ref: AgentRef, _ then: @escaping (MacStore) -> Void = { _ in }) -> (MacStore) -> Void {
         { store in
             agents(store)
@@ -54,6 +66,15 @@ enum PictureRunner {
         Shot(name: "70-computers") { store in
             agents(store); store.select("markdown"); store.computersOpen = true
         },
+        Shot(name: "353-galopin-outdated", prepare: galopin(
+            GalopinInfo(version: "0.90.0", outdated: true, possible: true, how: "button"), sheet: false)),
+        Shot(name: "354-galopin-upgrade", settle: 1.4, sheet: true, prepare: galopin(
+            GalopinInfo(version: "0.90.0", outdated: true, possible: true, how: "button"), sheet: true)),
+        Shot(name: "355-galopin-failed", both: false, settle: 1.4, sheet: true, prepare: galopin(
+            GalopinInfo(version: "0.90.0", outdated: true, how: "foreground",
+                        run: .init(state: .failed, target: "0.100.0")), sheet: true)),
+        Shot(name: "356-galopin-this-mac", both: false, settle: 1.4, sheet: true, prepare: galopin(
+            GalopinInfo(version: "0.90.0", outdated: true, how: "desktop_app"), sheet: true, thisMac: true)),
         Shot(name: "71-session-working", prepare: session(SampleAgents.working)),
         Shot(name: "71-session-plan-open", both: false, prepare: session(SampleAgents.working) { store in
             store.folds["/" + SampleAgents.session(SampleAgents.working).draftKey + "/plan", otherwise: false] = true
@@ -224,6 +245,13 @@ enum PictureRunner {
         }),
         Shot(name: "224-undo", both: false, settle: 1.4, sheet: true, prepare: code { store, _ in
             store.code.sheet = .undo(SampleAgents.working, message: "u1", text: "Add a discount code field to the checkout.")
+        }),
+        Shot(name: "357-delegate-profiles", settle: 1.6, sheet: true, prepare: code { store, _ in
+            store.agents.computers[0].abilities.delegateProfiles = true
+            store.code.sheet = .profiles(computer: SampleAgents.laptop)
+        }),
+        Shot(name: "358-delegate-profiles-too-old", both: false, settle: 1.4, sheet: true, prepare: code { store, _ in
+            store.code.sheet = .profiles(computer: SampleAgents.laptop)
         }),
         Shot(name: "225-slash-commands", both: false, settle: 1.4, prepare: code { store, _ in
             store.drafts[SampleAgents.working.draftKey] = "/"
@@ -445,6 +473,10 @@ enum PictureRunner {
         Shot(name: "01-new-chat") { $0.select(nil) },
         Shot(name: "02-markdown", prepare: open("markdown")),
         Shot(name: "03-markdown-top", prepare: open("markdown"), after: { scroll($0, to: 0) }),
+        Shot(name: "350-rail", prepare: open("rail")),
+        Shot(name: "351-rail-preview", prepare: { store in store.select("rail"); store.sampleRail = 4 },
+             after: { scroll($0, to: 0.3) }),
+        Shot(name: "352-rail-500-messages", settle: 2, timed: true, prepare: open("rail-long")),
         Shot(name: "04-code", settle: 1.2, prepare: open("code")),
         Shot(name: "05-wide-table", prepare: open("table")),
         Shot(name: "06-right-to-left", prepare: open("rtl")),

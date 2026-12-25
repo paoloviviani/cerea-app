@@ -243,6 +243,20 @@ final class LiveDriver {
             self?.apply()
         }
         actions.selectModel = { engine.selectModel($0) }
+        actions.revealRail = { [weak self] id in
+            let found = engine.revealRail(id)
+            self?.apply()
+            return found
+        }
+        actions.railAnswer = { engine.railAnswer($0) }
+        actions.selectLinkedModel = { [weak self] id in
+            let taken = engine.selectModel(fromLink: id)
+            self?.apply()
+            return taken
+        }
+        actions.showLinkedBranch = { message, chat in
+            Task { @MainActor in _ = await engine.reveal(message, in: chat) }
+        }
         actions.selectEffort = { engine.selectEffort($0) }
         actions.toggleConnector = { engine.toggleConnector($0) }
         actions.loadEarlier = { [weak self] in engine.loadEarlier(); self?.apply() }

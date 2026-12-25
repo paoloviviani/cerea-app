@@ -113,6 +113,19 @@ final class SendFixTests: LiveFixCase {
         XCTAssertEqual(chats.made, ["custom:c9"])
     }
 
+    func testALinksModelIsTakenForTheNewChatOnlyWhenItIsOne() async throws {
+        await signIn()
+        engine.open(nil)
+        XCTAssertFalse(engine.selectModel(fromLink: "gone"))
+        XCTAssertEqual(engine.state.composer.modelID, "m1")
+        XCTAssertTrue(engine.selectModel(fromLink: "m1"))
+        // An open chat's model is never changed by a link.
+        engine.open("a")
+        XCTAssertFalse(engine.selectModel(fromLink: "m1"))
+        XCTAssertEqual(count("PATCH /conversations/a"), 0)
+        XCTAssertEqual(count("POST /conversations"), 0)
+    }
+
     /// B1: and the same for the first message of a new chat.
     func testAFailedFirstMessageDoesNotBlockTheNewChat() async throws {
         await signIn()

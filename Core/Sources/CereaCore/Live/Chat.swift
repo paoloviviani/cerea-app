@@ -29,6 +29,25 @@ final class Chat {
     var again = false
     var loadingEarlier = false
     var earlierFailed = false
+    /// Older messages read for the rail only, and where the next page of them starts.
+    var beyond = MessageTree()
+    var beyondCursor: String?
+    var railPagesRead = 0
+    var readingRail = false
+    /// A page did not come: tried again when the chat is opened again.
+    var railFailed = false
+    /// Raised when the chat is read anew: a page on its way for the rail is dropped.
+    var railEpoch = 0
+    var ticks: [String: RailTick] = [:]
+
+    func forgetRail() {
+        beyond = MessageTree()
+        beyondCursor = nil
+        railPagesRead = 0
+        readingRail = false
+        railFailed = false
+        railEpoch += 1
+    }
 
     /// Sends not accepted yet, by reply id.
     var pending: [String: PendingSend] = [:]
@@ -172,6 +191,7 @@ extension Account {
             forgetOldChats()
             chat.failed = false
             chat.stale = false
+            if chat.railFailed { chat.railFailed = false }
             if !chat.isNew {
                 follow(chat)
                 refresh(chat)
@@ -286,6 +306,7 @@ extension Account {
             }
             chat.tree = tree
             chat.cursor = nil
+            chat.forgetRail()
         } else {
             chat.tree.insert(messages)
             if !chat.loaded { chat.cursor = page.nextCursor }
@@ -370,7 +391,7 @@ extension Account {
                 chat.tree.insert(keepingNewer(page.items, in: chat))
                 chat.cursor = page.nextCursor
             case .failure(let error):
-                if (error as? APIError)?.code.known == .invalid_cursor { chat.loaded = false; chat.cursor = nil; refresh(chat) }
+                if (error as? APIError)?.code.known == .invalid_cursor { chat.loaded = false; chat.cursor = nil; chat.forgetRail(); refresh(chat) }
                 else { _ = engine.problem(error); chat.earlierFailed = true }
             case nil: return
             }

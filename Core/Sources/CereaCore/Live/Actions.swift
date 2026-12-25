@@ -38,6 +38,8 @@ extension ChatEngine {
     public func showBranch(_ message: String, _ offset: Int) { account?.showBranch(message, offset) }
     public func answer(_ ask: String, action: String, values: [String: [String]]) { account?.answer(ask, action, values) }
     public func selectModel(_ id: String) { account?.selectModel(id) }
+    @discardableResult
+    public func selectModel(fromLink id: String) -> Bool { account?.selectModel(fromLink: id) ?? false }
     public func selectEffort(_ level: String) { account?.selectEffort(level) }
     public func toggleConnector(_ id: String) { account?.toggleConnector(id) }
     /// `temporary`: a file the app made, removed once it is not needed.

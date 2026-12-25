@@ -31,6 +31,10 @@ public struct AgentComputer: Identifiable, Equatable, Sendable {
     public var cloud = false
     /// How galopin is kept running there, when it says.
     public var runMode: String?
+    /// The computer's galopin, when the server says.
+    public var galopin: GalopinInfo?
+    /// Tells this Mac's own computer apart.
+    public var machineID: String?
     /// Set when only its sign-in ran out: the command that renews it, run on that computer.
     public var signInCommand: String?
     public var folders: [AgentFolder] = []
@@ -69,6 +73,10 @@ public struct ComputerAbilities: Equatable, Sendable {
     public var delete = true
     public var git = true
     public var terminal = true
+    /// Its galopin keeps profiles for delegated work.
+    public var delegateProfiles = false
+    /// False where it was enrolled without agent tools.
+    public var agentTools = true
     /// The folders under which folders may be opened; empty while not told.
     public var roots: [String] = []
     /// The reviewer never answers for this computer.

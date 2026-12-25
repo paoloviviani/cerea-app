@@ -29,6 +29,8 @@ extension Samples {
         case "browser": browser
         case "schedule": schedule
         case "long": long
+        case "rail": railChat
+        case "rail-long": longRailChat
         case "launch-1": attachmentsChat
         case "delegated": delegatedChat
         case SampleArtifacts.chat: SampleArtifacts.transcript
@@ -44,6 +46,24 @@ extension Samples {
                 reply("\(chat)-a", [.markdown("Sure. Three parts:\n\n1. What changes\n2. Who it affects\n3. What to do next")]),
             ])
         }
+    }
+
+    /// Enough messages of the user for the rail at the edge.
+    static var railChat: TranscriptState { rail(turns: 14) }
+    /// Five hundred messages.
+    static var longRailChat: TranscriptState { rail(turns: 250) }
+
+    private static func rail(turns: Int) -> TranscriptState {
+        let asks = ["What should the menu of the offsite be?", "Make it vegetarian", "Add the prices",
+                    "Which dishes can be made the day before?", "Write the shopping list", "Shorten it",
+                    "And for thirty people?"]
+        var messages: [MessageState] = []
+        for turn in 0..<turns {
+            messages.append(user("r\(turn)-u", asks[turn % asks.count], Double(turns - turn)))
+            messages.append(reply("r\(turn)-a", [.markdown("Here is what I'd do for turn \(turn + 1):\n\n- A **soup** first\n- Then the roasted vegetables\n- Fruit at the end")],
+                                  Double(turns - turn)))
+        }
+        return TranscriptState(messages: messages)
     }
 
     /// A chat that started a session on a computer.

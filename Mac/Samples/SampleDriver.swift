@@ -33,6 +33,7 @@ final class SampleDriver {
         store.shownBackground = nil
         store.sampleWork = nil
         store.sampleDictating = false
+        store.sampleRail = nil
         store.sampleRidge = nil
         store.sampleStill = false
         store.notifications = NotificationSettings()
@@ -87,6 +88,8 @@ final class SampleDriver {
         guard let id else { store.transcript = TranscriptState(); store.composer.streaming = false; return }
         var shown = transcripts[id] ?? Samples.transcript(id)
         shown.chat = id
+        shown.rail = shown.messages.filter { $0.role == .user && $0.origin != "wake" }
+            .map { RailTick(id: $0.id, question: MessageRail.collapse($0.text)) }
         store.transcript = shown
         store.composer.streaming = store.transcript.messages.last?.streaming == true
         store.composer.canQueue = store.composer.streaming
@@ -246,6 +249,11 @@ final class SampleDriver {
                 }
             }
             if let id = store.selection { chat(id) { $0.mark = .none } }
+        }
+        actions.railAnswer = { [weak self] id in
+            let messages = self?.store.transcript.messages ?? []
+            guard let at = messages.firstIndex(where: { $0.id == id }), at + 1 < messages.count else { return "" }
+            return MessageRail.preview(messages[at + 1].text)
         }
         actions.selectModel = { [weak self] id in
             self?.store.composer.modelID = id
