@@ -59,6 +59,8 @@ extension LiveMapping {
         out.queued = session.queued
         out.plan = session.plan
         out.contextUsed = session.contextUsed
+        out.tokens = session.tokens
+        out.background = session.background
         out.permissions = session.permissions
         out.models = session.models.map {
             ModelState(id: $0.id, name: $0.name, detail: $0.detail, efforts: $0.efforts)

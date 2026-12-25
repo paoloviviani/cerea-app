@@ -583,6 +583,12 @@ private struct SessionListRow: View {
         if store.canScheduleSessions {
             Button(L("Schedule this…")) { store.scheduleSession(row) }
         }
+        if store.pages != nil {
+            Button(L("Permissions…")) {
+                store.openSession(row.id)
+                store.code.sheet = .permissions(row.id)
+            }
+        }
         Divider()
         Button(L("Delete…"), role: .destructive) { store.confirmingSessionDelete = row.id }
     }

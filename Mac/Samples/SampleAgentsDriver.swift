@@ -23,6 +23,10 @@ extension SampleDriver: AgentsActions {
         store.agents.notice = notice
     }
 
+    func tryAgain(_ message: String, text: String, of ref: AgentRef) {
+        _ = send(text, to: ref)
+    }
+
     func watch(_ refs: Set<AgentRef>) {
         let found = Dictionary(uniqueKeysWithValues: refs.map { ref in
             (ref, ref == SampleAgents.delegated ? SampleAgents.waitingCard : ChatSessionState(state: .idle))

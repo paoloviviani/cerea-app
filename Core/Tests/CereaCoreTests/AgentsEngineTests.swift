@@ -1331,3 +1331,44 @@ final class AgentsCardTests: AgentsEngineCase {
         await until { $0.chatSessions.values.first?.state == .missing }
     }
 }
+
+/// Trying a turn again, and what the session says it holds.
+@MainActor
+final class AgentsTurnTests: AgentsEngineCase {
+    private func reverting(_ status: Int) {
+        agents.edit { fake in
+            fake.other = { route, _, _ in
+                route == "POST /agents/revert"
+                    ? (status == 204 ? .json("", status: 204) : .json(#"{"code":"forbidden","detail":"No."}"#, status: status))
+                    : nil
+            }
+        }
+    }
+
+    func testTryingAgainTakesTheTurnBackAndThenSends() async throws {
+        reverting(204)
+        serve(); make()
+        await openSession()
+        engine.tryAgain("u1", text: "Once more", of: ref)
+        await wait("sent after the revert") { sends.count == 1 }
+        XCTAssertEqual(agents.calls("POST /agents/revert")[0].body["messageId"] as? String, "u1")
+        XCTAssertEqual(sends[0].body["text"] as? String, "Once more")
+    }
+
+    func testNothingIsSentWhenTheTurnCannotBeTakenBack() async throws {
+        reverting(403)
+        serve(); make()
+        await openSession()
+        engine.tryAgain("u1", text: "Once more", of: ref)
+        await until { $0.notice != nil }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(sends.isEmpty)
+    }
+
+    func testTokensAreKeptByKind() async throws {
+        serve(); make()
+        await openSession(extra: Frames.text("usage", ["used": 900, "max": 2000, "input": 700, "output": 200], id: "e:0"))
+        await until { $0.open?.tokens != nil }
+        XCTAssertEqual(engine.state.open?.tokens, AgentTokens(input: 700, output: 200))
+    }
+}

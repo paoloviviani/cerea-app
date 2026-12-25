@@ -73,6 +73,7 @@ enum CodeSheet: Identifiable, Equatable {
     case fork(AgentRef, upto: String?)
     /// `text` is the message that will be taken back.
     case undo(AgentRef, message: String, text: String)
+    case tryAgain(AgentRef, message: String, text: String, files: Bool)
     case addFolder(computer: String)
     case worktree(computer: String, folder: String)
     case renameFolder(computer: String, folder: String)
@@ -86,6 +87,7 @@ enum CodeSheet: Identifiable, Equatable {
         case .connectors(let ref): "connectors/" + ref.draftKey
         case .fork(let ref, let upto): "fork/" + ref.draftKey + "/" + (upto ?? "")
         case .undo(let ref, let message, _): "undo/" + ref.draftKey + "/" + message
+        case .tryAgain(let ref, let message, _, _): "again/" + ref.draftKey + "/" + message
         case .addFolder(let computer): "add/" + computer
         case .worktree(let computer, let folder): "worktree/" + computer + "/" + folder
         case .renameFolder(let computer, let folder): "rename/" + computer + "/" + folder

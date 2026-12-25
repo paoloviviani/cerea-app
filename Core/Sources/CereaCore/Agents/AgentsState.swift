@@ -180,6 +180,24 @@ public struct AgentCommandConfirm: Identifiable, Equatable, Sendable {
     public var mayBeShortened: Bool { shell.count >= 10 || shell.contains { $0.utf8.count >= 200 } }
 }
 
+/// The engine's own count of what the session holds, by kind.
+public struct AgentTokens: Equatable, Sendable {
+    public var input: Int?
+    public var output: Int?
+    public var cacheRead: Int?
+    public var reasoning: Int?
+    public init(input: Int? = nil, output: Int? = nil, cacheRead: Int? = nil, reasoning: Int? = nil) {
+        self.input = input; self.output = output; self.cacheRead = cacheRead; self.reasoning = reasoning
+    }
+}
+
+/// Sub-agents still at work after the session's own turn ended.
+public struct AgentBackground: Equatable, Sendable {
+    public var running: Int
+    public var waiting: Int
+    public init(running: Int, waiting: Int = 0) { self.running = running; self.waiting = waiting }
+}
+
 /// A session on screen: in the window, or beside a chat.
 public struct AgentSession: Equatable, Sendable {
     public enum Turn: Equatable, Sendable {
@@ -227,6 +245,9 @@ public struct AgentSession: Equatable, Sendable {
     public var startedBy: AgentStarter? = nil
     public var usedTokens: Int? = nil
     public var maxTokens: Int? = nil
+    public var tokens: AgentTokens? = nil
+    /// Nil while the turn runs or nothing works on.
+    public var background: AgentBackground? = nil
     /// Nil until asked for.
     public var commands: [AgentSlash]? = nil
     public var attachments: [LiveAttachment] = []
@@ -412,6 +433,8 @@ public protocol AgentsActions: AnyObject {
     func compact(_ ref: AgentRef)
     /// Back to just before the user's message; nil takes the last undo back.
     func undo(_ message: String?, of ref: AgentRef)
+    /// Back to just before the user's message, which is then sent again.
+    func tryAgain(_ message: String, text: String, of ref: AgentRef)
     func loadCommands(_ ref: AgentRef)
     func setModel(_ id: String, of ref: AgentRef)
     func setEffort(_ effort: String?, of ref: AgentRef)

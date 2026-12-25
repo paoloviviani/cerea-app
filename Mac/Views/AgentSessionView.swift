@@ -182,6 +182,7 @@ struct AgentSessionView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 TurnStatus(turn: session.turn)
+                if let background = session.background { BackgroundWork(background: background) }
                 if !session.plan.isEmpty { PlanView(plan: session.plan).foldPlace(session.draftKey) }
                 if !session.queued.isEmpty {
                     QueuedView(queued: session.queued) { store.agentsActions?.withdraw($0, of: session.ref) }
@@ -223,6 +224,24 @@ private struct TurnStatus: View {
             mark()
             Text(verbatim: text()).textFont(12).foregroundStyle(Color.inkMuted).lineLimit(3)
                 .textSelection(.enabled)
+        }
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Sub-agents still at work although the turn is over.
+private struct BackgroundWork: View {
+    let background: AgentBackground
+
+    var body: some View {
+        let running = String(background.running), waiting = String(background.waiting)
+        HStack(spacing: 8) {
+            LiveDot()
+            Text(verbatim: background.waiting > 0
+                 ? L("Sub-agents still working in the background: \(running), waiting for you: \(waiting)")
+                 : L("Sub-agents still working in the background: \(running)"))
+                .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 4)
         .accessibilityElement(children: .combine)

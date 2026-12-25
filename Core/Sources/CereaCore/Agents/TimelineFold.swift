@@ -31,6 +31,10 @@ public struct TimelineFold: Equatable, Sendable {
     public struct Usage: Decodable, Equatable, Sendable {
         public var used: Double?
         public var max: Double?
+        public var input: Double?
+        public var output: Double?
+        public var cacheRead: Double?
+        public var reasoning: Double?
     }
 
     /// Oldest first.

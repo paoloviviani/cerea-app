@@ -12,6 +12,12 @@ struct SessionActionsMenu: View {
             Button(L("Compact Now")) { store.agentsDo { $0.compact(ref) } }.disabled(session.busy)
         }
         if session.abilities.undo {
+            Button(L("Try Last Turn Again…")) {
+                if let last = session.lastSent {
+                    store.code.sheet = .tryAgain(ref, message: last.id, text: last.text, files: session.hasFiles(last.id))
+                }
+            }
+            .disabled(session.busy || session.lastSent == nil)
             Button(L("Undo Last Turn…")) {
                 if let last = session.lastSent { store.code.sheet = .undo(ref, message: last.id, text: last.text) }
             }
@@ -42,11 +48,30 @@ struct SessionMessageMenu: View {
                 Button(L("Changes of This Turn")) { store.showTurnChanges(message.id) }
             }
             if session.abilities.undo {
+                if !text.isEmpty {
+                    Button(L("Try Again From Here…")) {
+                        store.code.sheet = .tryAgain(ref, message: message.id, text: text,
+                                                     files: session.hasFiles(message.id))
+                    }
+                    .disabled(session.busy)
+                }
                 Button(L("Undo From Here…")) { store.code.sheet = .undo(ref, message: message.id, text: text) }
                     .disabled(session.busy)
             }
             Button(L("Fork From Here…")) { store.code.sheet = .fork(ref, upto: message.id) }
         }
+    }
+}
+
+extension SessionState {
+    /// Whether the user's message had files with it.
+    /// Earlier messages were summarised at some point of what is loaded.
+    var compacted: Bool {
+        transcript.messages.contains { $0.blocks.contains { if case .compaction = $0 { true } else { false } } }
+    }
+
+    func hasFiles(_ message: String) -> Bool {
+        transcript.messages.first { $0.id == message }?.blocks.contains { if case .files = $0 { true } else { false } } ?? false
     }
 }
 
@@ -210,6 +235,15 @@ private struct ContextPopover: View {
             if let used = session.usedTokens, let max = session.maxTokens {
                 let had = used.formatted(), of = max.formatted()
                 row(L("Context"), L("\(had) of \(of) tokens"))
+            }
+            if let tokens = session.tokens {
+                if let n = tokens.input { row(L("Input"), n.formatted()) }
+                if let n = tokens.output { row(L("Output"), n.formatted()) }
+                if let n = tokens.cacheRead { row(L("Cache read"), n.formatted()) }
+                if let n = tokens.reasoning { row(L("Reasoning"), n.formatted()) }
+            }
+            if session.compacted {
+                Text(L("Earlier messages were compacted.")).textFont(11).foregroundStyle(Color.inkMuted)
             }
             if let model {
                 cost(model)

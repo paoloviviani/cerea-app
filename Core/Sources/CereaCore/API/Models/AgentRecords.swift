@@ -79,6 +79,13 @@ public struct AgentRecord: Decodable, Hashable, Sendable, Identifiable {
     public var parentId: String?
     public var rootId: String?
     public var startedBy: Starter?
+    /// Of the session's sub-agents, while it has any.
+    public var subagents: Children?
+    public struct Children: Decodable, Hashable, Sendable {
+        public var total: Int?
+        public var running: Int?
+        public var waiting: Int?
+    }
     /// Limits from before the permissions last changed still hold.
     public var staleDeny: Bool?
     public var stalePolicy: Bool?

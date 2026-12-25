@@ -76,14 +76,26 @@ extension AgentsSpace {
         }
     }
 
+    func tryAgain(_ message: String, text: String, of ref: AgentRef) {
+        takeBack(message, of: ref) { [weak self] in _ = self?.send(text, to: ref) }
+    }
+
     func undo(_ message: String?, of ref: AgentRef) {
+        takeBack(message, of: ref, then: {})
+    }
+
+    /// `then` runs only when the history was taken back.
+    private func takeBack(_ message: String?, of ref: AgentRef, then: @escaping @MainActor () -> Void) {
         guard !lapsed, let view = views[ref] else { return }
         let client = client
         Task { [weak self, weak view] in
             guard let self, let view else { return }
             let done = await attempt { try await client.revertAgent(ref, message: message) }
+            var taken = false
             switch done {
-            case .success: view.undone = message != nil
+            case .success:
+                view.undone = message != nil
+                taken = true
             case .failure(let error): show(.undo, error: error)
             case nil: return
             }
@@ -94,6 +106,7 @@ extension AgentsSpace {
             follow(view)
             if ref == changesRef { readChanges() }
             changed()
+            if taken { then() }
         }
     }
 

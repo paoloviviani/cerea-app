@@ -83,6 +83,8 @@ struct SessionState: Equatable {
     var queued: [AgentQueued] = []
     var plan: [AgentPlanItem] = []
     var contextUsed: Double? = nil
+    var tokens: AgentTokens? = nil
+    var background: AgentBackground? = nil
     var permissions: AgentPermissions? = nil
     var models: [ModelState] = []
     var modelID: String? = nil
