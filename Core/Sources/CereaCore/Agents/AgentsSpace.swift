@@ -73,6 +73,8 @@ final class AgentsSpace {
 
     var phase = AgentsState.Phase.loading
     var machines: [AgentMachine] = []
+    /// Of the same list, those that run no coding agents.
+    var others: [AgentMachine] = []
     var trees: [String: ComputerTree] = [:]
     let machineReads = Coalesced()
 
@@ -302,6 +304,21 @@ final class AgentsSpace {
         return machine.online ? .online : .offline
     }
 
+    private static func runsAgents(_ machine: AgentMachine) -> Bool {
+        machine.agents?.used == true && machine.kind != "browser"
+    }
+
+    /// What the screens show of a computer, whatever it is used for.
+    private static func listed(_ machine: AgentMachine) -> AgentComputer {
+        var computer = AgentComputer(
+            id: machine.id, name: machine.name, status: status(machine),
+            cloud: machine.kind == "cloud_environment" || machine.agents?.detail?.cloudEnvironmentId != nil)
+        computer.browser = machine.kind == "browser"
+        computer.lastSeen = parseDate(machine.lastSeenAt)
+        computer.machineID = machine.machineId
+        return computer
+    }
+
     func isOnline(_ computer: String) -> Bool {
         machines.first { $0.id == computer }.map { Self.status($0) == .online } ?? false
     }
@@ -329,7 +346,8 @@ final class AgentsSpace {
             sessionsWanted = false
             switch await attempt({ try await self.allMachines() }) {
             case .success(let found):
-                machines = found.filter { $0.agents?.used == true && $0.kind != "browser" }
+                machines = found.filter(Self.runsAgents)
+                others = found.filter { !Self.runsAgents($0) }
                 phase = machines.isEmpty ? .hidden : .ready
                 for id in trees.keys where !machines.contains(where: { $0.id == id }) {
                     trees[id] = nil
@@ -354,7 +372,7 @@ final class AgentsSpace {
                 if all { sessionsWanted = true }
                 switch (error as? APIError)?.code.known {
                 case .forbidden?, .not_found?:
-                    machines = []; trees = [:]; asks = [:]
+                    machines = []; others = []; trees = [:]; asks = [:]
                     phase = .hidden
                 default:
                     if phase == .loading, !lapsed { phase = .failed }
@@ -806,16 +824,16 @@ final class AgentsSpace {
             return out
         }
         out.phase = phase
+        out.others = others.map(Self.listed)
         guard phase != .hidden else { return out }
         out.computers = machines.map { machine in
             let tree = trees[machine.id]
-            var computer = AgentComputer(
-                id: machine.id, name: machine.name, status: Self.status(machine),
-                cloud: machine.kind == "cloud_environment" || machine.agents?.detail?.cloudEnvironmentId != nil,
-                folders: tree?.folders.map {
-                    AgentFolder(id: $0.id, name: $0.name, path: $0.path, isGitRepo: $0.isGitRepo != false,
-                                branch: $0.branch, worktreeOf: $0.worktreeOf)
-                } ?? [])
+            var computer = Self.listed(machine)
+            computer.folders = tree?.folders.map {
+                AgentFolder(id: $0.id, name: $0.name, path: $0.path, isGitRepo: $0.isGitRepo != false,
+                            branch: $0.branch, worktreeOf: $0.worktreeOf)
+            } ?? []
+            computer.reading = computer.status == .online && tree?.loaded != true && tree?.failed != true
             computer.abilities = Self.abilities(machine)
             let detail = machine.agents?.detail
             // An older galopin says `terminal` where the desktop app runs it.
@@ -824,7 +842,6 @@ final class AgentsSpace {
             if machine.enrollAgain == nil, detail?.credential == "expired" { computer.signInCommand = "galopin auth login" }
             computer.failed = tree?.failed ?? false
             computer.galopin = machine.galopin?.info
-            computer.machineID = machine.machineId
             return computer
         }
         out.sessions = rows()

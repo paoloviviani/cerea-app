@@ -371,8 +371,8 @@ enum PictureRunner {
         }
     }
 
-    /// The start page of agents, with sample sessions or none.
-    private static func agentsStart(paired: Bool, _ then: @escaping (MacStore) -> Void = { _ in }) -> (MacStore) -> Void {
+    /// The page of computers, with sample ones or none.
+    private static func computers(paired: Bool, _ then: @escaping (MacStore) -> Void = { _ in }) -> (MacStore) -> Void {
         { store in
             guard let context = SamplePages.context() else { return }
             store.pages = context
@@ -383,10 +383,27 @@ enum PictureRunner {
     }
 
     private static let resourceShots: [Shot] = [
-        Shot(name: "343-agents-start", prepare: agentsStart(paired: true)),
-        Shot(name: "344-agents-first-run", prepare: agentsStart(paired: false)),
+        Shot(name: "343-computers", prepare: computers(paired: true)),
+        // A cloud environment without folders, and a folder with more sessions than it shows.
+        Shot(name: "343-computers-more", prepare: computers(paired: true) { store in
+            store.agents.computers.removeAll { $0.id == SampleAgents.server }
+            store.agents.computers.append(AgentComputer(id: "c-empty", name: "cloud-large", status: .online,
+                                                        cloud: true))
+            store.agents.sessions.removeAll { $0.mark != .none }
+            store.agents.sessions += (1...7).map { n in
+                AgentRow(id: AgentRef(computer: SampleAgents.laptop, agent: "s-old\(n)"),
+                         title: "Tidy up the order pages, part \(n)", computer: "Ada's laptop", folder: "shop-app",
+                         folderID: "w-app", updated: Date().addingTimeInterval(Double(n) * -86400))
+            }
+        }),
+        Shot(name: "343-computers-connectors-only", prepare: computers(paired: true) { store in
+            let others = store.agents.others
+            store.agents = AgentsViewState()
+            store.agents.others = others
+        }),
+        Shot(name: "344-computers-first-run", prepare: computers(paired: false)),
         Shot(name: "345-pair-computer", both: false, settle: 1.4, sheet: true,
-             prepare: agentsStart(paired: true) { $0.pairingShown = true }),
+             prepare: computers(paired: true) { $0.pairingShown = true }),
         Shot(name: "160-models", prepare: resources(.models)),
         Shot(name: "161-model-settings", prepare: resources(.models) { store, _ in
             store.resourceView.openModel = "example/careful"

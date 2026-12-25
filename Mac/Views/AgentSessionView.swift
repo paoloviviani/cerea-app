@@ -106,7 +106,7 @@ struct AgentSessionView: View {
                         .textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Button(L("Open in Agents")) { store.openSession(session.ref) }.buttonStyle(AppButtonStyle())
+                Button(L("Open Session")) { store.openSession(session.ref) }.buttonStyle(AppButtonStyle())
                     .fixedSize()
                 IconButton(symbol: "xmark", label: L("Close Panel"), size: 11) { store.closeBeside() }
             }

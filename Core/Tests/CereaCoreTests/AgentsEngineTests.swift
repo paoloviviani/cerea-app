@@ -79,7 +79,22 @@ final class AgentsListTests: AgentsEngineCase {
         agents.computers = [["id": "c1", "name": "Tools only", "online": true, "agents": ["used": false]]]
         serve(); make()
         await until { _ in !agents.calls("GET /computers").isEmpty }
-        await until { $0.phase == .hidden }
+        // It is listed all the same, apart from those with sessions.
+        await until { $0.phase == .hidden && $0.others.map(\.id) == ["c1"] }
+        XCTAssertEqual(engine.state.computers, [])
+    }
+
+    func testBrowsersAndConnectorComputersAreListedApartOnce() async throws {
+        agents.computers.append(["id": "c2", "name": "Tools only", "online": false, "kind": "computer",
+                                 "lastSeenAt": "2026-12-24T09:00:00.000Z", "agents": ["used": false]])
+        agents.computers.append(["id": "c3", "name": "Chrome", "online": true, "kind": "browser",
+                                 "agents": ["used": true]])
+        serve(); make()
+        await until { $0.phase == .ready && $0.others.map(\.id) == ["c2", "c3"] }
+        XCTAssertFalse(engine.state.computers.contains { $0.id == "c2" || $0.id == "c3" })
+        XCTAssertEqual(engine.state.others[0].status, .offline)
+        XCTAssertNotNil(engine.state.others[0].lastSeen)
+        XCTAssertTrue(engine.state.others[1].browser)
     }
 
     func testALateAnswerWritesNothingToTheNextAccount() async throws {
