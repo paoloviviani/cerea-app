@@ -58,6 +58,23 @@ final class CodeFilesTests: CodeModelCase {
         XCTAssertFalse(files.unsaved)
     }
 
+    func testTypedWordsThrownAwayAreNeverSentWithAnotherSignIn() async {
+        server.on("GET /workspaces/files/content", text("one", revision: "r1"))
+        server.on("PUT /workspaces/files/content", saved("r2"))
+        let files = model()
+        await files.open("a.txt")
+        files.type("a.txt", "two")
+        context.close()
+        // Another account signs in: the app throws the words away before anything is rebound.
+        files.discardAll()
+        XCTAssertFalse(files.unsaved)
+        XCTAssertNil(files.currentFile?.draft)
+        files.rebind(PageContext(client: context.client, engine: nil))
+        let saved = await files.saveAll()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(server.calls("PUT /workspaces/files/content").count, 0)
+    }
+
     func testAChangedFileIsNotOverwrittenWithoutTheUsersWord() async {
         server.on("GET /workspaces/files/content", text("one", revision: "r1"), text("theirs", revision: "r9"))
         server.on("PUT /workspaces/files/content", Scripted.problem(409, "file_changed"), saved("r10"))
