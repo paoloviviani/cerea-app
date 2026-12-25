@@ -8,7 +8,7 @@ struct ResourcesPage: View {
     let kind: ResourcePage
 
     var body: some View {
-        PageFrame(title: L("Resources")) {
+        PageFrame(title: L("Resources"), width: Metrics.settingsPage) {
         } content: {
             VStack(alignment: .leading, spacing: 14) {
                 picker

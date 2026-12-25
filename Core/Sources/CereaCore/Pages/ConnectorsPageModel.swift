@@ -194,6 +194,7 @@ public final class ConnectorsPageModel {
         var kept = draft
         kept.key = ""
         kept.clientSecret = ""
+        kept.noSecret = false
         return kept
     }
 

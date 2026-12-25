@@ -41,6 +41,23 @@ final class CodeFilesTests: CodeModelCase {
         XCTAssertEqual(files.currentFile?.revision, "r2")
     }
 
+    func testTypedWordsAreSavedAfterAnotherSignIn() async {
+        server.on("GET /workspaces/files/content", text("one", revision: "r1"))
+        server.on("PUT /workspaces/files/content", saved("r2"))
+        let files = model()
+        await files.open("a.txt")
+        files.type("a.txt", "two")
+        context.close()
+        XCTAssertTrue(files.orphaned)
+        let refused = await files.saveAll()
+        XCTAssertFalse(refused)
+        files.rebind(PageContext(client: context.client, engine: nil))
+        XCTAssertFalse(files.orphaned)
+        let saved = await files.saveAll()
+        XCTAssertTrue(saved)
+        XCTAssertFalse(files.unsaved)
+    }
+
     func testAChangedFileIsNotOverwrittenWithoutTheUsersWord() async {
         server.on("GET /workspaces/files/content", text("one", revision: "r1"), text("theirs", revision: "r9"))
         server.on("PUT /workspaces/files/content", Scripted.problem(409, "file_changed"), saved("r10"))

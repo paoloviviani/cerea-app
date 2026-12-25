@@ -39,7 +39,6 @@ struct AgentsPageView: View {
                 AgentConnectorsSection(page: page)
                 relay(page)
             }
-            .frame(maxWidth: 640, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 20)
         }

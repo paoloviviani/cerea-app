@@ -244,7 +244,8 @@ extension Account {
         var message = OutgoingMessage(conversationID: chat.id, text: text, parentID: chat.path.last?.id,
                                       uploadIDs: held.compactMap(\.uploadID))
         if !bare {
-            message.dictated = dictatedIn != nil && dictatedIn == (chat.isNew ? "" : chat.id)
+            // Spoken before the chat was started ("") or in this one.
+            message.dictated = dictatedIn == chat.id || chat.isNew && dictatedIn == ""
             dictatedIn = nil
         }
         let files = held.map {
@@ -493,7 +494,7 @@ extension Account {
         defer { chat.creating = false }
         // What the chat is made with. A choice changed while it is being made is applied afterwards.
         let knowledge = draftKnowledge.map(\.id), approval = draftApproval
-        var search: Bool?, effort: String?
+        let search = draftWebSearch, effort = draftEffort
         func create() async -> Result<Conversation, any Error>? {
             await attempt({ try await self.client.createConversation(model: model, knowledgeBaseIDs: knowledge,
                                                                      toolApproval: approval, idempotencyKey: key) })
@@ -510,7 +511,6 @@ extension Account {
                 refreshList()
                 return .gone
             }
-            effort = draftEffort
             if let level = effort, efforts(of: model).contains(level) {
                 var patch = ConversationPatch()
                 patch.setReasoningEffort(level)
@@ -518,7 +518,6 @@ extension Account {
                     conversation = changed
                 }
             }
-            search = draftWebSearch
             if let on = search {
                 var patch = ConversationPatch()
                 patch.setWebSearch(on)
@@ -537,14 +536,15 @@ extension Account {
             chat.conversation = conversation
             chats[old] = nil
             chats[chat.id] = chat
+            madeAs[old] = chat.id
+            if dictatedIn == old { dictatedIn = chat.id }
             let shown = openID == old
             if shown { openID = chat.id }
             engine.env.chatMade(old, chat.id)
             // Deleted while the choices were being set.
             if chat.deleted { delete(chat.id); return .gone }
             // Still on this chat: what was chosen since it was sent is this chat's. Elsewhere the
-            // choices are of what is composed there now.
-            let unchanged = draftApproval == approval && draftKnowledge.map(\.id) == knowledge
+            // choices are of what is composed there now, and only those this chat took go.
             if shown {
                 if let policy = draftApproval, policy != approval { setApproval(policy) }
                 if let on = draftWebSearch, on != search { setWebSearch(on) }
@@ -554,7 +554,9 @@ extension Account {
                 }
                 if let chosen = defaultModel, chosen != model { selectModel(chosen) }
             }
-            if shown || unchanged { (draftApproval, draftWebSearch, draftKnowledge) = (nil, nil, []) }
+            if shown || draftApproval == approval { draftApproval = nil }
+            if shown || draftWebSearch == search { draftWebSearch = nil }
+            if shown || draftKnowledge.map(\.id) == knowledge { draftKnowledge = [] }
             return nil
         case .failure(let error):
             return engine.problem(error)

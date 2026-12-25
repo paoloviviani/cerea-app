@@ -26,7 +26,8 @@ extension ChatEngine {
         case .success(let written):
             let text = written.trimmingCharacters(in: .whitespacesAndNewlines)
             if Task.isCancelled { return nil }
-            if !text.isEmpty { account.dictatedIn = chat ?? "" }
+            // A new chat may have got its id while the words were written down.
+            if !text.isEmpty { account.dictatedIn = chat.map { account.madeAs[$0] ?? $0 } ?? "" }
             return text
         case .failure(let error):
             show(.dictation, problem(error))
@@ -74,7 +75,7 @@ extension Account {
         Task { [weak self] in
             guard let self else { return }
             switch await attempt({ try await self.client.changeSettings(patch) }) {
-            case .success(let found): settings = found
+            case .success(let found): (settings, settingsSaves) = (found, settingsSaves + 1)
             case .failure(let error): engine.show(.setting, engine.problem(error))
             case nil: return
             }

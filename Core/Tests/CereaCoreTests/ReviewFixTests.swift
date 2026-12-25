@@ -49,6 +49,14 @@ final class SharingAndSecretTests: EngineTestCase {
             XCTAssertFalse(draft.secretNeeded(from: before))
             XCTAssertTrue(draft.complete(new: false, from: before))
         }
+        // A client that has none is sent without one, which drops the stored one.
+        var none = before
+        none.noSecret = true
+        none.clientSecret = "typed before"
+        XCTAssertFalse(none.secretNeeded(from: before))
+        XCTAssertTrue(none.complete(new: false, from: before))
+        XCTAssertEqual(none.change(from: before)["auth"],
+                       .object(["type": .string("oauth_client"), "clientId": .string("me")]))
         // Another way to sign in replaces the client, so there is no secret to keep.
         var other = before
         other.url = "https://b.example/mcp"

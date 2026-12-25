@@ -38,7 +38,6 @@ struct ConnectorFormView: View {
                                 onSave: { save() }, discard: form.dirty ? L("Discard") : L("Close"),
                                 onDiscard: { close() })
             }
-            .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 16)
         }
@@ -82,12 +81,17 @@ struct ConnectorFormView: View {
                     .autocorrectionDisabled()
             }
             let secretNeeded = !adding && form.value.secretNeeded(from: open.before)
-            ResourceFormField(title: secretNeeded ? L("Client secret") : L("Client secret (if it has one)"),
-                              help: adding || secretNeeded ? nil : L("Leave blank to keep the stored one."),
-                              problem: secretNeeded
-                                  ? L("Enter the client secret again: a new address or client ID drops the stored one.")
-                                  : nil) {
-                SecureField(L("Client secret"), text: $form.value.clientSecret).textFieldStyle(.roundedBorder).labelsHidden()
+            if !form.value.noSecret {
+                ResourceFormField(title: secretNeeded ? L("Client secret") : L("Client secret (if it has one)"),
+                                  help: adding || secretNeeded ? nil : L("Leave blank to keep the stored one."),
+                                  problem: secretNeeded
+                                      ? L("Enter the client secret again: a new address or client ID drops the stored one.")
+                                      : nil) {
+                    SecureField(L("Client secret"), text: $form.value.clientSecret).textFieldStyle(.roundedBorder).labelsHidden()
+                }
+            }
+            if !adding && open.before.secretStored {
+                Toggle(L("This client has no secret"), isOn: $form.value.noSecret)
             }
         default: EmptyView()
         }

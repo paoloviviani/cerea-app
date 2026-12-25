@@ -182,6 +182,27 @@ enum SampleAgents {
         return AgentHunk(lines: lines)
     }
 
+    /// Both sides of a change, as a computer sends them, from its hunks: the review cuts its own
+    /// differences out of these. What lies between two hunks is blank lines.
+    private static func sides(_ change: AgentFileChange) -> AgentFileChange {
+        var old: [String] = [], new: [String] = []
+        for hunk in change.hunks {
+            let start = hunk.lines.first?.old ?? hunk.lines.first?.new ?? 1
+            while old.count < start - 1 {
+                old.append("")
+                new.append("")
+            }
+            for line in hunk.lines {
+                if line.kind != .added { old.append(line.text) }
+                if line.kind != .removed { new.append(line.text) }
+            }
+        }
+        var out = change
+        out.oldText = old.map { $0 + "\n" }.joined()
+        out.newText = new.map { $0 + "\n" }.joined()
+        return out
+    }
+
     static var changes: AgentChanges {
         var out = AgentChanges()
         out.phase = .ready
@@ -197,6 +218,7 @@ enum SampleAgents {
             AgentFileChange(path: "data/all-orders.json", kind: .modified, hidden: .large, added: 9000, removed: 8000),
             AgentFileChange(path: ".env", kind: .modified, hidden: .protected),
         ]
+        out.files = out.files.map { sides($0) }
         return out
     }
 
@@ -262,6 +284,7 @@ enum SampleAgents {
             return AgentFileChange(path: "src/generated/catalogue-\(n).ts", kind: .modified, added: third,
                                    removed: third, hunks: [AgentHunk(lines: lines)])
         }
+        out.files = out.files.map { sides($0) }
         return out
     }
 }

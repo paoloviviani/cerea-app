@@ -135,6 +135,8 @@ enum Radius {
 enum Metrics {
     static let column: CGFloat = 720
     static let gutter: CGFloat = 24
+    /// What a Resources or Tools page shows is this wide at most: its lists and its forms alike.
+    static let settingsPage: CGFloat = 720
 }
 
 extension View {

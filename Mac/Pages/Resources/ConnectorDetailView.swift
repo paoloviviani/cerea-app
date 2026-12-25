@@ -31,7 +31,6 @@ struct ConnectorDetailView: View {
                 actions
                 tools
             }
-            .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 16)
         }

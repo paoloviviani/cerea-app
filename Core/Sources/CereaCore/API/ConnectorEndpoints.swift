@@ -80,6 +80,8 @@ public struct ConnectorDraft: Equatable, Sendable, Redacted {
     public var appsAllowed = true
     /// A client secret is stored on the server. It is never read back.
     public private(set) var secretStored = false
+    /// The client has no secret: the stored one is dropped, and none is sent.
+    public var noSecret = false
     public init() {}
 
     /// As it stands, to change it. Secrets are never read back.
@@ -106,7 +108,7 @@ public struct ConnectorDraft: Equatable, Sendable, Redacted {
     /// The server replaces the whole client when the address or the client ID changes: a secret it
     /// has stored would be lost unless it is typed again.
     public func secretNeeded(from before: ConnectorDraft) -> Bool {
-        kind == .ownApp && before.kind == .ownApp && before.secretStored && clientSecret.isEmpty
+        kind == .ownApp && before.kind == .ownApp && before.secretStored && !noSecret && clientSecret.isEmpty
             && (clientID.trimmingCharacters(in: .whitespacesAndNewlines) != before.clientID || address != before.url)
     }
 
@@ -129,7 +131,8 @@ public struct ConnectorDraft: Equatable, Sendable, Redacted {
     private var client: [String: JSONValue] {
         var auth: [String: JSONValue] = ["type": .string("oauth_client"),
                                          "clientId": .string(clientID.trimmingCharacters(in: .whitespacesAndNewlines))]
-        if !clientSecret.isEmpty { auth["clientSecret"] = .string(clientSecret) }
+        // A client sent without one replaces the stored client and its secret.
+        if !noSecret, !clientSecret.isEmpty { auth["clientSecret"] = .string(clientSecret) }
         return auth
     }
 
@@ -170,7 +173,8 @@ public struct ConnectorDraft: Equatable, Sendable, Redacted {
             if !prefix.isEmpty { auth["prefix"] = .string(prefix) }
             body["auth"] = .object(auth)
         // A new address for a client given by hand must come with it.
-        case .ownApp where clientID != before.clientID || !clientSecret.isEmpty || address != before.url:
+        case .ownApp where clientID != before.clientID || !clientSecret.isEmpty || address != before.url
+            || (noSecret && before.secretStored):
             body["auth"] = .object(client)
         default: break
         }

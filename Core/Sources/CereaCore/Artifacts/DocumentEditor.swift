@@ -81,8 +81,9 @@ public final class DocumentEditor {
         beating = nil
     }
 
-    /// Goes on with the account signed in now, after the one it was made with was closed.
-    func rebind(_ context: PageContext) {
+    /// Goes on with the sign-in that holds now, after the one it was made with was closed. The
+    /// caller sees to it that the account is the same: another account's edits are thrown away first.
+    public func rebind(_ context: PageContext) {
         if self.context?.closed == true { self.context = context }
     }
 
@@ -139,11 +140,18 @@ public final class DocumentEditor {
         }
     }
 
-    /// True when there is nothing left unsaved. A save under way is waited for first.
+    /// True when there is nothing left unsaved. A save under way is waited for first; who stops
+    /// waiting stops that save too.
     /// `beforeAssistant`: the last words before the assistant's turn.
     @discardableResult
     public func save(beforeAssistant: Bool = false) async -> Bool {
-        while let running = sending { _ = await running.value }
+        while let running = sending {
+            await withTaskCancellationHandler { _ = await running.value } onCancel: { running.cancel() }
+            if Task.isCancelled {
+                takePending()
+                return !dirty
+            }
+        }
         takePending()
         guard dirty else { return true }
         guard context != nil else { return false }
@@ -219,7 +227,11 @@ public final class UnsavedEdits {
 
     public var hasUnsaved: Bool { kept.values.contains { $0.dirty } }
 
-    /// Keeps the edit and saves it; once saved it is closed. False when it could not be saved.
+    /// The chat or the document is deleted: no save of this can ever be taken, so it is not kept.
+    private func lost(_ editor: DocumentEditor) -> Bool { editor.state == .failed(.gone) }
+
+    /// Keeps the edit and saves it; once saved it is closed. False when it could not be saved and
+    /// is kept for later.
     @discardableResult
     public func leave(_ editor: DocumentEditor) -> Task<Bool, Never> {
         editor.pause()
@@ -229,11 +241,16 @@ public final class UnsavedEdits {
             let saved = await editor.save()
             // Taken up again meanwhile: it is the panel's.
             guard kept[place] === editor else { return true }
-            guard saved else { return false }
+            guard saved || lost(editor) else { return false }
             kept[place] = nil
             _ = await editor.close(saving: false)
             return true
         }
+    }
+
+    /// Another sign-in of the same account: what is kept is saved with it.
+    public func rebind(_ context: PageContext) {
+        for editor in kept.values { editor.rebind(context) }
     }
 
     /// The kept edit of this artifact, to go on with.
@@ -246,7 +263,8 @@ public final class UnsavedEdits {
     /// True when nothing is left unsaved.
     public func saveAll() async -> Bool {
         for (place, editor) in kept {
-            guard await editor.save(), kept[place] === editor else { continue }
+            let saved = await editor.save()
+            guard saved || lost(editor), kept[place] === editor else { continue }
             kept[place] = nil
             _ = await editor.close(saving: false)
         }

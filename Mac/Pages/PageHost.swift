@@ -60,6 +60,8 @@ struct PageRows: View {
 struct PageFrame<Actions: View, Content: View>: View {
     let title: String
     var subtitle: String? = nil
+    /// The widest the content gets; pages of one kind share it.
+    var width: CGFloat = 872
     @ViewBuilder var actions: () -> Actions
     @ViewBuilder var content: () -> Content
 
@@ -77,7 +79,7 @@ struct PageFrame<Actions: View, Content: View>: View {
             content().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(.horizontal, 24).padding(.top, 18)
-        .frame(maxWidth: 920, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: width + 48, maxHeight: .infinity, alignment: .topLeading)
         .frame(maxWidth: .infinity)
     }
 }

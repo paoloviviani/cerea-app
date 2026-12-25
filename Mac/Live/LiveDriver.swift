@@ -20,6 +20,8 @@ final class LiveDriver {
     /// When the screens were last redrawn, and whether a redraw is waiting.
     private var drawn = ContinuousClock.now
     private var due = false
+    /// Edits are being saved, or the user is asked about them, before something that would lose them.
+    private var settling = false
     /// What has been said aloud: the chat that was replying, and the asks announced.
     private var replying: String??
     private var announced: Set<String> = []
@@ -158,9 +160,14 @@ final class LiveDriver {
         actions.cancelSetup = { engine.cancelSetup() }
         actions.reopenSignIn = { engine.reopenSignIn() }
         actions.cancelSignIn = { engine.cancelSignIn() }
-        actions.switchAccount = { [weak self] in self?.afterEdits(L("Switch Account")) { engine.switchAccount() } }
+        // Both can still be given up, so nothing is thrown away yet: another account's sign-in does that.
+        actions.switchAccount = { [weak self] in
+            self?.afterEdits(L("Switch Account"), keeping: true) { engine.switchAccount() }
+        }
         actions.trustCertificate = { engine.trustCertificate() }
-        actions.changeServer = { [weak self] in self?.afterEdits(L("Change Server")) { engine.changeServer() } }
+        actions.changeServer = { [weak self] in
+            self?.afterEdits(L("Change Server"), keeping: true) { engine.changeServer() }
+        }
         actions.signOut = { [weak self] in
             self?.afterEdits(L("Sign Out")) {
                 self?.forget()
@@ -283,10 +290,15 @@ final class LiveDriver {
     }
 
     /// Runs what would lose edits once they are saved, or the user has given them up.
-    private func afterEdits(_ goOn: String, _ then: @escaping @MainActor () -> Void) {
+    private func afterEdits(_ goOn: String, keeping: Bool = false, _ then: @escaping @MainActor () -> Void) {
+        // Saving or asking already: a second press adds nothing.
+        guard !settling else { return }
         guard store.hasUnsavedEdits else { return then() }
+        settling = true
         Task { [weak self] in
-            if await self?.store.settleEdits(goOn: goOn) == true { then() }
+            let goes = await self?.store.settleEdits(goOn: goOn, keeping: keeping) == true
+            self?.settling = false
+            if goes { then() }
         }
     }
 
@@ -356,6 +368,8 @@ final class LiveDriver {
         files = mapping.files
 
         if store.pages !== engine.pages { store.pages = engine.pages }
+        // Once it is known whose sign-in this is: another account's edits went above.
+        if !state.accountKey.isEmpty, let pages = engine.pages { store.rebindEdits(pages) }
         if store.account != account { store.account = account }
         if store.connection != connection { store.connection = connection }
         if store.sidebar != sidebar { store.sidebar = sidebar }

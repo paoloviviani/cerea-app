@@ -29,7 +29,6 @@ struct SpeechToolView: View {
                             : L("The speech service could not be reached just now. Try again in a moment."))
                 }
             }
-            .frame(maxWidth: 640, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 16)
         }
@@ -152,10 +151,13 @@ struct AudioBar: View {
         .card(radius: Radius.md)
         .task(id: data) {
             player?.stop()
-            player = try? AVAudioPlayer(data: data)
-            player?.prepareToPlay()
+            player = nil
             playing = false
             at = 0
+            let made = await Self.prepare(data)
+            // Newer audio has come meanwhile: this player is not for it.
+            guard !Task.isCancelled else { return }
+            player = made?.player
         }
         .task(id: playing) {
             while playing && !Task.isCancelled {
@@ -166,6 +168,21 @@ struct AudioBar: View {
             }
         }
         .onDisappear { player?.stop() }
+    }
+
+    private struct Prepared: @unchecked Sendable {
+        let player: AVAudioPlayer
+    }
+
+    /// Made away from the main thread: the first start of the sound system can take very long.
+    private nonisolated static func prepare(_ data: Data) async -> Prepared? {
+        await withCheckedContinuation { (waiting: CheckedContinuation<Prepared?, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let player = try? AVAudioPlayer(data: data)
+                player?.prepareToPlay()
+                waiting.resume(returning: player.map { Prepared(player: $0) })
+            }
+        }
     }
 
     private func toggle() {

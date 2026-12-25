@@ -84,8 +84,6 @@ enum PanelContent: Equatable {
 extension MacStore {
     /// Ends the edit in the panel. `saving` true saves it, and keeps what cannot be saved for when
     /// the document is opened again.
-    /// Ends the edit in the panel. `saving` true saves it, and keeps what cannot be saved for when
-    /// the document is opened again.
     func endEditing(saving: Bool) {
         // The store is the window's: all that changes it is on the main thread.
         MainActor.assumeIsolated {
@@ -119,6 +117,14 @@ extension MacStore {
         }
     }
 
+    /// The same account signed in again: the edit on screen, those kept and the files with typed
+    /// words are saved with the new sign-in.
+    @MainActor func rebindEdits(_ context: PageContext) {
+        editor?.rebind(context)
+        unsavedEdits.rebind(context)
+        code.rebindFiles(context)
+    }
+
     /// Edits of documents, and of files on a computer.
     @MainActor var hasUnsavedEdits: Bool { editor?.dirty == true || unsavedEdits.hasUnsaved || code.hasUnsavedFiles }
 
@@ -129,8 +135,9 @@ extension MacStore {
     }
 
     /// Before something that would lose edits: saves them, and asks when that fails. False when
-    /// the user would rather not go on.
-    @MainActor func settleEdits(goOn: String) async -> Bool {
+    /// the user would rather not go on. `keeping`: what comes next can be given up, so what could
+    /// not be saved stays.
+    @MainActor func settleEdits(goOn: String, keeping: Bool = false) async -> Bool {
         guard hasUnsavedEdits else { return true }
         let saving = Task { @MainActor () -> Bool in
             var saved = true
@@ -149,12 +156,31 @@ extension MacStore {
         if saved { return true }
         let alert = NSAlert()
         alert.messageText = L("Your edits couldn't be saved.")
-        alert.informativeText = L("If you go on, they are lost.")
+        alert.informativeText = keeping ? L("If you sign in as another user, they are lost.")
+            : L("If you go on, they are lost.")
         alert.addButton(withTitle: L("Cancel"))
         alert.addButton(withTitle: goOn).hasDestructiveAction = true
-        guard alert.runModal() == .alertSecondButtonReturn else { return false }
-        discardAllEdits()
+        guard await answer(alert) == .alertSecondButtonReturn else { return false }
+        if !keeping { discardAllEdits() }
         return true
+    }
+
+    /// Asks without holding the main actor, so that replies and the editor's heartbeats go on: on
+    /// the window as a sheet, or in a dialog of its own where there is none. Also while the app
+    /// waits to quit.
+    @MainActor private func answer(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        let window = [NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 }
+            .first { $0.isVisible && $0.canBecomeMain && $0.attachedSheet == nil }
+        return await withCheckedContinuation { (waiting: CheckedContinuation<NSApplication.ModalResponse, Never>) in
+            if let window {
+                alert.beginSheetModal(for: window) { waiting.resume(returning: $0) }
+            } else {
+                // Run from the run loop, not from a task of the main actor's: it would stop the others.
+                RunLoop.main.perform(inModes: [.common]) {
+                    MainActor.assumeIsolated { waiting.resume(returning: alert.runModal()) }
+                }
+            }
+        }
     }
 
     /// The panel's item, when it is one of the chat's.

@@ -39,7 +39,6 @@ struct ScheduleEditorView: View {
                 timetable
                 buttons
             }
-            .frame(maxWidth: 600, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 16)
         }

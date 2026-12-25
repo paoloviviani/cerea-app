@@ -64,6 +64,10 @@ final class Account {
     var draftKnowledge: [LiveChoices.Base] = []
     /// The chat ("" for a new one) whose text holds spoken words.
     var dictatedIn: String?
+    /// Raised when a save of the settings is answered: a read under way by then is older.
+    var settingsSaves = 0
+    /// The id each new chat had here before the server gave it one, to that one.
+    var madeAs: [String: String] = [:]
     var draftAttachments: [PendingFile] = []
 
     let thumbnails: ByteCache
@@ -183,9 +187,14 @@ final class Account {
             customModelsRead = true
             changed()
         }
-        if case .success(let found) = await attempt({ try await self.client.settings() }) {
+        // Read again where a save was answered meanwhile: the older answer would undo it.
+        for _ in 0..<3 {
+            let saves = settingsSaves
+            guard case .success(let found) = await attempt({ try await self.client.settings() }) else { break }
+            guard saves == settingsSaves else { continue }
             settings = found
             changed()
+            break
         }
         await readProjects()
         if case .success(let page) = await attempt({ try await self.all { try await self.client.connectors(cursor: $0) } }) {
@@ -213,7 +222,9 @@ final class Account {
             case nil: return .other
             }
         }
-        if settings == nil, case .success(let found) = await attempt({ try await self.client.settings() }) { settings = found }
+        // A save answered meanwhile has brought newer ones.
+        if settings == nil, case .success(let found) = await attempt({ try await self.client.settings() }),
+           settings == nil { settings = found }
         changed()
         return models.isEmpty && defaultModel == nil ? problem : nil
     }

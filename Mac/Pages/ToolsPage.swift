@@ -12,7 +12,7 @@ struct ToolsPage: View {
     }
 
     var body: some View {
-        PageFrame(title: L("Tools")) {
+        PageFrame(title: L("Tools"), width: Metrics.settingsPage) {
             picker
         } content: {
             content

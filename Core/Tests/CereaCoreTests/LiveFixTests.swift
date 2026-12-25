@@ -294,6 +294,41 @@ final class SendFixTests: LiveFixCase {
         XCTAssertEqual(chats.posts.count, 0)
     }
 
+    func testChoicesForTheNextNewChatStayWithIt() async throws {
+        await signIn()
+        engine.open(nil)
+        let gate = await held("create") { self.engine.send("first") }
+        engine.open(nil)
+        engine.setWebSearch(true)
+        engine.selectEffort("high")
+        gate.signal()
+        await eventually { self.chats.posts.count == 1 }
+        XCTAssertEqual(count("PATCH /conversations/new1"), 0, "chosen for the next chat")
+        XCTAssertEqual(engine.account?.draftWebSearch, true)
+        XCTAssertEqual(engine.account?.draftEffort, "high")
+    }
+
+    func testWordsSpokenWhileANewChatIsMadeAreMarkedAsDictated() async throws {
+        await signIn()
+        fake.set { [chats] server in
+            server.routes = { request in
+                request.path.hasSuffix("/transcriptions") ? .json(#"{"text":"spoken"}"#) : chats.handle(request)
+            }
+        }
+        engine.open(nil)
+        let gate = await held("create") { self.engine.send("first") }
+        let was = engine.state.openID!
+        gate.signal()
+        await replied()
+        let file = URL(fileURLWithPath: dir + "/spoken.m4a")
+        try Data("sound".utf8).write(to: file)
+        let words = await engine.transcribe(file, type: "audio/mp4", chat: was)
+        XCTAssertEqual(words, "spoken")
+        engine.send("spoken")
+        await eventually { self.chats.posts.count == 2 }
+        XCTAssertEqual(body(chats.posts[1])["dictated"] as? Bool, true)
+    }
+
     func testANameGivenBeforeTheChatExistsIsKept() async throws {
         var made: [[String]] = []
         configure = { $0.chatMade = { made.append([$0, $1]) } }
@@ -522,6 +557,30 @@ final class SignInFixTests: LiveFixCase {
 
 @MainActor
 final class ChatFixTests: LiveFixCase {
+    func testASettingSavedWhileTheSettingsAreReadStays() async throws {
+        await signIn()
+        await eventually { self.engine.account?.settings != nil }
+        let gate = DispatchSemaphore(value: 0)
+        let reads = Counter()
+        fake.set { [chats] server in
+            server.routes = { request in
+                guard request.method == "GET", request.path.hasSuffix("/settings") else { return chats.handle(request) }
+                guard reads.next() > 1 else {
+                    gate.wait()
+                    return .json("{}")
+                }
+                return .json(#"{"toolApprovalPolicy":"always-allow"}"#)
+            }
+        }
+        engine.rereadChoices()
+        await eventually { reads.value == 1 }
+        engine.adopt(try JSONDecoder().decode(Settings.self, from: Data(#"{"toolApprovalPolicy":"always-allow"}"#.utf8)))
+        gate.signal()
+        await eventually { reads.value == 2 }
+        await roundTrip()
+        XCTAssertEqual(engine.account?.settings?.toolApprovalPolicy?.known, .alwaysAllow)
+    }
+
     private func withPicture() {
         chats.add("p", title: "Pictures", turns: [])
         chats.put(.init(id: "p-u", parent: nil, role: "user", text: "look", status: nil,

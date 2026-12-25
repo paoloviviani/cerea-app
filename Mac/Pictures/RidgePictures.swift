@@ -10,7 +10,7 @@ extension PictureRunner {
             store.transcript = TranscriptState(messages: [
                 MessageState(id: "w-u", role: .user, blocks: [.markdown("Draft the launch announcement.")]),
                 MessageState(id: "w-a", role: .assistant, blocks: blocks, streaming: true),
-            ])
+            ], chat: "markdown")
             store.composer.streaming = true
             store.sampleRidge = seconds
             store.sampleStill = still

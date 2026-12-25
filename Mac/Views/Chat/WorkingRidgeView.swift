@@ -23,8 +23,8 @@ struct WorkingRidgeView: View {
     var body: some View {
         Group {
             if moving {
-                // Twice as often as the columns come: the fade has shorter steps.
-                TimelineView(.animation(minimumInterval: 1.0 / 48, paused: !(onScreen && inView))) { context in
+                // Drawn when the frame changes, not at every refresh of the screen.
+                TimelineView(RidgeSchedule(start: start, paused: !(onScreen && inView))) { context in
                     ridge(WorkingRidge.frame(at: context.date.timeIntervalSince(start)))
                 }
             } else {
@@ -58,5 +58,29 @@ struct WorkingRidgeView: View {
             }
             context.fill(path, with: .color(color), style: FillStyle(antialiased: false))
         }
+    }
+}
+
+/// The times at which the ridge looks different. Paused: what is there stays.
+private struct RidgeSchedule: TimelineSchedule {
+    var start: Date
+    var paused: Bool
+
+    struct Entries: Sequence, IteratorProtocol {
+        let start: Date
+        let paused: Bool
+        var date: Date?
+
+        mutating func next() -> Date? {
+            guard let now = date else { return nil }
+            // A millisecond into the new frame, so that rounding never asks for the one before.
+            date = paused ? nil
+                : start.addingTimeInterval(WorkingRidge.change(after: now.timeIntervalSince(start)) + 0.001)
+            return now
+        }
+    }
+
+    func entries(from startDate: Date, mode: TimelineScheduleMode) -> Entries {
+        Entries(start: start, paused: paused, date: startDate)
     }
 }

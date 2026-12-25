@@ -91,7 +91,7 @@ public final class CodeFilesModel {
     /// Files that are there already, waiting for the user's word.
     public private(set) var clash: [String] = []
 
-    @ObservationIgnored private let context: PageContext
+    @ObservationIgnored private var context: PageContext
     @ObservationIgnored public let computer: String
     @ObservationIgnored public let folder: String
     @ObservationIgnored private var searchNumber = 0
@@ -104,6 +104,15 @@ public final class CodeFilesModel {
 
     public init(_ context: PageContext, computer: String, folder: String, pacing: Pacing = .real) {
         self.context = context; self.computer = computer; self.folder = folder; self.pacing = pacing
+    }
+
+    /// The sign-in it was made with is over.
+    public var orphaned: Bool { context.closed }
+
+    /// Goes on with the sign-in that holds now, so that what is typed can still be saved. The
+    /// caller sees to it that the account is the same.
+    public func rebind(_ context: PageContext) {
+        if self.context.closed { self.context = context }
     }
 
     // MARK: The tree

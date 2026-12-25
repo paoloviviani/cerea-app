@@ -6,6 +6,7 @@ extension ChatEngine {
     func adopt(_ settings: Settings) {
         guard let account else { return }
         account.settings = settings
+        account.settingsSaves += 1
         if settings.locationMode != "device" { env.forgetLocation() }
         changed()
     }

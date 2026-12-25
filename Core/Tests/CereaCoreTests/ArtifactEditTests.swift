@@ -233,6 +233,67 @@ final class ArtifactEditTests: APITestCase {
         XCTAssertFalse(editor.dirty)
     }
 
+    func testAnEditOfADeletedChatIsNotKept() async {
+        let versions = Versions()
+        versions.failing = true
+        let (editor, _) = editor(versions)
+        let edits = UnsavedEdits()
+        editor.text = "typed"
+        _ = await edits.leave(editor).value
+        XCTAssertTrue(edits.hasUnsaved)
+        // The chat was deleted meanwhile.
+        routes { _ in Scripted.problem(404, "not_found") }
+        let all = await edits.saveAll()
+        XCTAssertTrue(all)
+        XCTAssertFalse(edits.hasUnsaved)
+    }
+
+    func testAfterAnotherSignInTheEditIsSavedWithIt() async {
+        let versions = Versions()
+        let (editor, context) = editor(versions)
+        let kept = UnsavedEdits()
+        editor.text = "typed"
+        context.close()
+        let refused = await editor.save()
+        XCTAssertFalse(refused)
+        // The one on screen.
+        editor.rebind(PageContext(client: client, engine: nil))
+        let saved = await editor.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(versions.all, ["one", "typed"])
+
+        // One kept meanwhile is saved too, without being opened again.
+        let others = Versions()
+        let (left, old) = self.editor(others)
+        left.text = "left"
+        old.close()
+        _ = await kept.leave(left).value
+        XCTAssertTrue(kept.hasUnsaved)
+        kept.rebind(PageContext(client: client, engine: nil))
+        let all = await kept.saveAll()
+        XCTAssertTrue(all)
+        XCTAssertEqual(others.all, ["one", "left"])
+    }
+
+    func testWhoStopsWaitingStopsTheSaveUnderWay() async {
+        let versions = Versions()
+        versions.slow = 3
+        let (editor, _) = editor(versions)
+        editor.text = "a"
+        let first = Task { await editor.save() }
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(editor.state, .saving)
+        let second = Task { await editor.save() }
+        try? await Task.sleep(for: .milliseconds(100))
+        let started = Date()
+        second.cancel()
+        let saved = await second.value
+        XCTAssertFalse(saved)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.5)
+        _ = await first.value
+        XCTAssertTrue(editor.dirty)
+    }
+
     func testWhatIsStillTypedCountsAndIsSaved() async {
         let versions = Versions()
         let (editor, _) = editor(versions)

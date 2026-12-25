@@ -250,6 +250,10 @@ extension CereaClient {
     /// The WebSocket of a ticket: the server's own address with `ws` or `wss`. It carries no token;
     /// the ticket is the pass.
     public func terminalSocket(ticket: String, from: UInt64?) async throws -> URL {
+        #if DEBUG
+        // Pictures have no server to ask for its API, and their stand-in terminal reads no address.
+        if stand != nil { return session.server }
+        #endif
         let request = try await self.request(Call(path: ["terminals", "connect"], query: [
             ("ticket", ticket), ("from", from.map { String($0) }),
         ]))
