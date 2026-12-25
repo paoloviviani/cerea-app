@@ -27,7 +27,7 @@ public struct AgentComputer: Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
     public var status: Status
-    /// A cloud environment. It is started and stopped in the web interface.
+    /// A cloud environment.
     public var cloud = false
     public var folders: [AgentFolder] = []
     /// Its folders or sessions could not be read; what is shown is the last heard.

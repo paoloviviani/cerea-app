@@ -736,7 +736,7 @@ private struct ComputersSection: View {
             .padding(.horizontal, 6).frame(minHeight: 28)
         }
         .buttonStyle(RowButtonStyle(selected: false))
-        .help(computer.cloud ? L("A cloud environment. It is started and stopped in the web interface.") : computer.name)
+        .help(computer.cloud ? L("A cloud environment. Right-click to start or stop it.") : computer.name)
         .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
         .contextMenu { ComputerMenu(store: store, computer: computer) }
         if open {

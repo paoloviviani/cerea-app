@@ -75,6 +75,8 @@ struct CloudSheet: View {
                 .buttonStyle(AppButtonStyle(kind: .primary)).disabled(!model.canCreate)
             }
             if model.creating {
+                // Until the server answers, the list may not have it yet.
+                if !model.environments.contains(where: { $0.step != nil }) { CloudSteps(step: .creating) }
                 Text(L("This can take some minutes.")).textFont(11).foregroundStyle(Color.inkFaint)
             }
         }
@@ -113,6 +115,7 @@ struct CloudSheet: View {
                 .disabled(busy != nil)
                 .accessibilityLabel(L("Actions for \(PlainText.visible(environment.name))"))
             }
+            if let step = environment.step { CloudSteps(step: step) }
             if let error = environment.error, !error.isEmpty {
                 Text(verbatim: PlainText.visible(error)).textFont(11).foregroundStyle(Color.danger)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -171,5 +174,37 @@ struct CloudSheet: View {
             parts.append(L("Stops after \(count) idle minutes"))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+/// Creating, starting, connecting, ready: the steps done are ticked, the current one is named in bold.
+private struct CloudSteps: View {
+    let step: CloudStep
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ForEach(CloudStep.allCases, id: \.rawValue) { one in
+                HStack(spacing: 4) {
+                    Image(systemName: one.rawValue < step.rawValue ? "checkmark.circle.fill"
+                          : one == step ? "circle.inset.filled" : "circle")
+                        .textFont(10)
+                        .foregroundStyle(one.rawValue <= step.rawValue ? Color.inkMuted : Color.inkFaint)
+                        .accessibilityHidden(true)
+                    Text(name(one)).textFont(11, one == step ? .semibold : .regular)
+                        .foregroundStyle(one == step ? Color.ink : Color.inkFaint)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L("Step \(step.rawValue + 1) of \(CloudStep.allCases.count): \(name(step))"))
+    }
+
+    private func name(_ step: CloudStep) -> String {
+        switch step {
+        case .creating: L("Creating")
+        case .starting: L("Starting")
+        case .pairing: L("Connecting")
+        case .ready: L("Ready")
+        }
     }
 }

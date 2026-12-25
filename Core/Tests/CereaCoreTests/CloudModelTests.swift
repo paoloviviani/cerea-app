@@ -11,6 +11,18 @@ final class CloudModelTests: CodeModelCase {
                        "environments": states.enumerated().map { ["id": "e\($0)", "name": "box\($0)", "state": $1] }])
     }
 
+    func testTheStepOfAnEnvironmentOnItsWayUp() {
+        func step(_ state: String, computer: String? = nil, machine: String? = nil) -> CloudStep? {
+            CodeCloudEnvironment(id: "e", name: "n", state: state, computerId: computer,
+                                 machine: machine.map { .init(state: $0) }).step
+        }
+        XCTAssertEqual(step("creating"), .creating)
+        XCTAssertEqual(step("starting", machine: "running"), .starting)
+        XCTAssertEqual(step("starting", computer: "c", machine: "running"), .pairing)
+        XCTAssertNil(step("ready", computer: "c"))
+        XCTAssertNil(step("stopped"))
+    }
+
     func testLimitAndSignInStopCreating() async {
         server.on("GET /cloud-environments", listing(["ready"], limit: 1), listing([], access: "sign_in_again"))
         let model = CloudModel(context)
