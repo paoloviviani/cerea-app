@@ -319,6 +319,14 @@ const actions = {
 		if (!set.matchedCount) await db.collection("settings").insertOne({ userId: user._id, toolApprovalPolicy: "manual" });
 		return {};
 	},
+	/** Another user of this server, who can be shared with. */
+	async otherUser({ email }) {
+		await db.collection("users").insertOne({
+			_id: new ObjectId(), hfUserId: `other-${randomUUID()}`, name: "Friend", username: "friend", email,
+			avatarUrl: "", createdAt: new Date(), updatedAt: new Date(),
+		});
+		return {};
+	},
 	/** The reply after a tool call is what the tool returned. */
 	echo({ on }) {
 		echoing = on;
