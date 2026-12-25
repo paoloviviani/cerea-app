@@ -115,6 +115,8 @@ public struct AgentRow: Identifiable, Equatable, Sendable {
     public var mark: Mark = .none
     /// The chat that started it: that chat's row carries the mark, and this has no row of its own.
     public var chatID: String? = nil
+    /// The session that started it, when one did.
+    public var startedBy: AgentRef? = nil
     public init(id: AgentRef, title: String, computer: String, folder: String, folderID: String,
                 updated: Date? = nil, mark: Mark = .none, chatID: String? = nil) {
         self.id = id; self.title = title; self.computer = computer; self.folder = folder
@@ -360,6 +362,7 @@ public struct AgentsState: Equatable, Sendable {
     public var computers: [AgentComputer] = []
     /// Newest first.
     public var sessions: [AgentRow] = []
+    public var subagents: [AgentSubRow] = []
     /// What each chat's own sessions are doing.
     public var chatMarks: [String: AgentRow.Mark] = [:]
     /// The sessions of the cards on screen (`watch`).

@@ -157,3 +157,40 @@ final class AgentTimelineTests: XCTestCase {
     }
 }
 #endif
+
+/// Sub-agents and started sessions under their session, per folder.
+final class AgentNestingTests: XCTestCase {
+    private func ref(_ id: String) -> AgentRef { AgentRef(computer: "c", agent: id) }
+    private func row(_ id: String, folder: String = "f", by: String? = nil) -> AgentRow {
+        var row = AgentRow(id: ref(id), title: id, computer: "laptop", folder: folder, folderID: folder)
+        row.startedBy = by.map { ref($0) }
+        return row
+    }
+    private func sub(_ id: String, of parent: String, folder: String = "f") -> AgentSubRow {
+        AgentSubRow(id: ref(id), title: id, folderID: folder, parent: ref(parent))
+    }
+    private func tree(_ rows: [AgentRow], _ subs: [AgentSubRow], folder: String = "f", show: Bool = true) -> [AgentNode] {
+        AgentNesting.folder(folder, computer: "c", rows: rows, subagents: subs, showSubagents: show)
+    }
+
+    func testAChainIsFlattenedUnderItsFirstAndAStrayKeepsItsFolderAndSaysWhoseItIs() {
+        let rows = [row("a"), row("b", by: "a"), row("other", folder: "g")]
+        let subs = [sub("s", of: "b"), sub("away", of: "other"), sub("lost", of: "nobody")]
+        let nodes = tree(rows, subs)
+        XCTAssertEqual(nodes.map(\.id.agent), ["a", "away", "lost"])
+        XCTAssertEqual(nodes[0].children.map(\.id.agent), ["b", "s"])
+        XCTAssertEqual(nodes[0].children.map(\.kind), [.started, .subagent])
+        XCTAssertEqual([nodes[1].from, nodes[2].from], ["other", ""])
+    }
+
+    func testHiddenSubagentsAreLeftOutAndSessionsThatStartedEachOtherStayOnTheirOwn() {
+        let rows = [row("a", by: "b"), row("b", by: "a")]
+        XCTAssertEqual(tree(rows, [sub("s", of: "a")], show: false).map(\.id.agent), ["a", "b"])
+    }
+
+    func testOnlyTheFirstOnesAndTheOneOnScreenAreShown() {
+        let node = tree([row("a")], (1...5).map { sub("s\($0)", of: "a") })[0]
+        XCTAssertEqual(AgentNesting.visible(node, all: false, current: ref("s4")).map(\.id.agent), ["s1", "s2", "s4"])
+        XCTAssertEqual(AgentNesting.visible(node, all: true, current: nil).count, 5)
+    }
+}

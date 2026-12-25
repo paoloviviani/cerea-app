@@ -27,7 +27,8 @@ extension ChatEngine {
             let text = written.trimmingCharacters(in: .whitespacesAndNewlines)
             if Task.isCancelled { return nil }
             // A new chat may have got its id while the words were written down.
-            if !text.isEmpty { account.dictatedIn = chat.map { account.madeAs[$0] ?? $0 } ?? "" }
+            // Words for an agent session are no chat's: they leave no mark.
+            if !text.isEmpty, chat?.hasPrefix("agent/") != true { account.dictatedIn = chat.map { account.madeAs[$0] ?? $0 } ?? "" }
             return text
         case .failure(let error):
             show(.dictation, problem(error))

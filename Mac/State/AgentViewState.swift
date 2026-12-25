@@ -34,6 +34,7 @@ struct AgentsViewState: Equatable {
     var computers: [AgentComputer] = []
     /// Newest first.
     var sessions: [AgentRow] = []
+    var subagents: [AgentSubRow] = []
     var chatMarks: [String: AgentRow.Mark] = [:]
     var chatSessions: [AgentRef: ChatSessionState] = [:]
     var start: AgentStart? = nil
@@ -212,10 +213,17 @@ enum AgentSidebar {
     }
 
     /// The sessions the open "Computers" section shows, top to bottom.
-    static func tree(_ computers: [AgentComputer], _ all: [AgentRow], closed: Set<String>) -> [AgentRef] {
+    static func tree(_ computers: [AgentComputer], _ all: [AgentRow], closed: Set<String>,
+                     opened: Set<AgentRef>) -> [AgentRef] {
         computers.flatMap { computer -> [AgentRef] in
             guard !closed.contains(computer.id) else { return [] }
-            return computer.folders.flatMap { sessions(all, computer: computer.id, folder: $0.id).map(\.id) }
+            return computer.folders.flatMap { folder -> [AgentRef] in
+                // Sub-agents are not stepped over: the list's selection is their session.
+                AgentNesting.folder(folder.id, computer: computer.id, rows: all, subagents: [], showSubagents: false)
+                    .flatMap { node in
+                        [node.id] + AgentNesting.visible(node, all: opened.contains(node.id), current: nil).map(\.id)
+                    }
+            }
         }
     }
 

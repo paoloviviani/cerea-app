@@ -219,6 +219,12 @@ final class MacStore {
         didSet { if persists, computersOpen != oldValue { AppDefaults.current.set(computersOpen, forKey: "computersOpen") } }
     }
     var closedComputers: Set<String> = []
+    /// Sessions whose nested rows are all shown.
+    var openSessionChildren: Set<AgentRef> = []
+    /// Sub-agents are listed under their sessions unless the user hides them.
+    var showSubagents = true {
+        didSet { if persists, showSubagents != oldValue { AppDefaults.current.set(!showSubagents, forKey: "hideSubagents") } }
+    }
     var renamingSession: SessionRename? = nil
     var confirmingSessionDelete: AgentRef? = nil
     /// The first message of the new-session sheet.
@@ -329,6 +335,7 @@ final class MacStore {
         }
         let last = AppDefaults.current.string(forKey: "selectedChat")
         computersOpen = AppDefaults.current.bool(forKey: "computersOpen")
+        showSubagents = !AppDefaults.current.bool(forKey: "hideSubagents")
         persists = true
         // A chat that was still being made when the app quit is not there.
         guard let last, !last.hasPrefix("new-") else { return }

@@ -57,6 +57,13 @@ enum SampleAgents {
         out.phase = .ready
         out.computers = computers
         out.sessions = rows
+        out.subagents = [
+            AgentSubRow(id: sub, title: "Find where the total is computed", folderID: "w-app", parent: working),
+            AgentSubRow(id: AgentRef(computer: laptop, agent: "s-sub2"), title: "Write tests for expired codes",
+                        folderID: "w-app", parent: working, mark: .working),
+            AgentSubRow(id: AgentRef(computer: laptop, agent: "s-sub3"), title: "Check the server's list",
+                        folderID: "w-app", parent: working),
+        ]
         out.chatMarks = ["delegated": .working]
         return out
     }

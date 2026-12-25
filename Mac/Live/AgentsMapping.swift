@@ -13,6 +13,11 @@ extension LiveMapping {
             if row.title.isEmpty { row.title = L("New Session") }
             return row
         }
+        out.subagents = state.subagents.map { sub in
+            var sub = sub
+            if sub.title.isEmpty { sub.title = L("Sub-agent") }
+            return sub
+        }
         out.chatMarks = state.chatMarks
         out.chatSessions = state.chatSessions.mapValues { found in
             ChatSessionState(state: found.state, asks: found.asks.map { ask($0) })

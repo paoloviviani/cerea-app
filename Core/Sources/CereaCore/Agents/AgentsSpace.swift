@@ -698,15 +698,47 @@ final class AgentsSpace {
             for record in tree.agents.values where record.parentId == nil {
                 let ref = AgentRef(computer: machine.id, agent: record.id)
                 guard linksFailed || linksAsked.contains(ref) else { continue }
-                out.append(AgentRow(id: ref, title: record.title, computer: machine.name,
-                                    folder: tree.folder(record.workspaceId)?.name ?? "", folderID: record.workspaceId,
-                                    updated: record.updatedAt?.date, mark: mark(record, ref), chatID: chat(of: ref)))
+                var row = AgentRow(id: ref, title: record.title, computer: machine.name,
+                                   folder: tree.folder(record.workspaceId)?.name ?? "", folderID: record.workspaceId,
+                                   updated: record.updatedAt?.date, mark: mark(record, ref), chatID: chat(of: ref))
+                if let starter = record.startedBy {
+                    row.startedBy = AgentRef(computer: starter.computerId ?? machine.id, agent: starter.agentId)
+                }
+                out.append(row)
             }
         }
         return out.sorted {
             let a = $0.updated ?? .distantPast, b = $1.updated ?? .distantPast
             return a != b ? a > b : ($0.id.computer, $0.id.agent) < ($1.id.computer, $1.id.agent)
         }
+    }
+
+    private func subRows() -> [AgentSubRow] {
+        var out: [AgentSubRow] = []
+        for machine in machines {
+            guard let tree = trees[machine.id] else { continue }
+            let waiting = Set((asks[machine.id] ?? []).map(\.agentId))
+            let records = tree.agents.values.filter { $0.parentId != nil }.sorted {
+                let a = $0.updatedAt?.date ?? .distantPast, b = $1.updatedAt?.date ?? .distantPast
+                return a != b ? a > b : $0.id < $1.id
+            }
+            for record in records {
+                var mark = AgentRow.Mark.none
+                if isOnline(machine.id) {
+                    switch record.state.known {
+                    case .running: mark = .working
+                    case .waiting_approval: mark = .needsYou
+                    case .error: mark = .failed
+                    default: break
+                    }
+                    if waiting.contains(record.id) { mark = .needsYou }
+                }
+                out.append(AgentSubRow(id: AgentRef(computer: machine.id, agent: record.id), title: record.title,
+                                       folderID: record.workspaceId,
+                                       parent: AgentRef(computer: machine.id, agent: record.parentId ?? ""), mark: mark))
+            }
+        }
+        return out
     }
 
     var state: AgentsState {
@@ -738,6 +770,7 @@ final class AgentsSpace {
             return computer
         }
         out.sessions = rows()
+        out.subagents = subRows()
         for row in out.sessions {
             guard let chat = row.chatID, row.mark != .none else { continue }
             if Self.strength.firstIndex(of: row.mark)! > Self.strength.firstIndex(of: out.chatMarks[chat] ?? .none)! {
