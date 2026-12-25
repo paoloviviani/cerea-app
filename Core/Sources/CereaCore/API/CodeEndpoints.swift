@@ -128,11 +128,13 @@ extension CereaClient {
         ])
     }
 
+    #if os(macOS) || os(Linux)
     /// Where the bytes of a file, or a folder as a zip, come from.
     func agentArtifacts(_ ref: AgentRef, cursor: String?) async throws -> CodeAgentArtifacts {
         try await read(["agents", "artifacts"], [("computerId", ref.computer), ("sessionId", ref.agent),
                                                  ("cursor", cursor)])
     }
+    #endif
 
     func downloadCall(computer: String, workspace: String, path: String, zip: Bool) -> Call {
         Call(path: ["workspaces", "files", "download"], query: Self.of(computer, workspace)

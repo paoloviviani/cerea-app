@@ -1,3 +1,4 @@
+#if os(macOS) || os(Linux)
 import Foundation
 
 /// What is still to be told about scheduled runs and background work.
@@ -82,3 +83,4 @@ extension ChatEngine {
         return out
     }
 }
+#endif
