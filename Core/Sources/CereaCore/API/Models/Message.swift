@@ -134,6 +134,14 @@ public struct Message: Decodable, Hashable, Sendable, Identifiable {
         return status.known?.isUnfinished ?? (eventNumber != nil)
     }
 
+    /// Unfinished and parked on a wait or a question: nothing writes it now. The last turn state is
+    /// newer than the status of a reply that is followed.
+    public var isResting: Bool {
+        guard isUnfinished else { return false }
+        let state = updates.last { $0.turnState != nil }?.turnState?.state ?? status?.raw
+        return state == "waiting" || state == "awaiting_input"
+    }
+
     public init(id: String, parentId: String? = nil, children: [String] = [], role: MessageRole,
                 parts: [MessagePart] = [], status: ReplyStatus? = nil, eventNumber: Int? = nil) {
         self.id = id; self.parentId = parentId; self.role = Open(role)

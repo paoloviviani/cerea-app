@@ -42,14 +42,19 @@ public struct ChatItems: Equatable, Sendable {
     /// When each message was made, for the dates of what it holds.
     private var made: [String: String] = [:]
     /// False while earlier messages of the branch are not loaded: versions may then be missing.
-    public var whole = true
+    public var whole: Bool {
+        get { artifacts.whole }
+        set { artifacts.whole = newValue }
+    }
     /// Identifiers that other branches of the chat hold too.
     public var elsewhere: Set<String> = []
     /// The server counts an artifact's versions on the branch it is asked about. An older one counts
     /// them over all branches, so for what other branches hold its numbers are not these.
     public var countsByBranch = false
-    /// Replies still being written, on any branch.
+    /// Replies being written now, or on their way, on any branch.
     public var writing: Set<String> = []
+    /// Unfinished replies that wait for an answer or a time, which can take days.
+    public var resting: Set<String> = []
     /// Messages of the chat, of any branch, are not loaded yet: what other branches hold is not known.
     public var unread = false
     public init() {}
@@ -57,13 +62,16 @@ public struct ChatItems: Equatable, Sendable {
     /// The newest version of an artifact, when it builds on a deleted one and the server may be asked
     /// for its whole text. The server folds every branch into that answer, and an update there can
     /// land on another identifier than its own: only where no other branch holds any artifact or hand
-    /// edit and nothing is being written. While the chat is `unread` that is not known: it is read
+    /// edit, nothing is being written and the version's own reply is not resting. While the chat is `unread` that is not known: it is read
     /// whole before the text is asked for.
     public func wholeKey(_ identifier: String) -> ArtifactWholeKey? {
         guard elsewhere.isEmpty, writing.isEmpty, let latest = artifact(identifier)?.latest, latest.partial,
-              latest.complete, !latest.deleted else { return nil }
+              latest.complete, !latest.deleted, !resting.contains(latest.messageID) else { return nil }
         return ArtifactWholeKey(identifier: identifier, number: latest.number, messageID: latest.messageID)
     }
+
+    /// A card's change that fits none of the loaded versions, while earlier messages may hold its base.
+    public func awaitsHistory(_ version: Int) -> Bool { version == -1 && !whole }
 
     /// Whether the server can be asked for a version of this artifact by its number.
     public func numbersMatch(_ identifier: String) -> Bool {

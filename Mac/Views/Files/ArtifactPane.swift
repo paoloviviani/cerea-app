@@ -8,11 +8,11 @@ struct ArtifactPane: View {
     let store: MacStore
     let artifact: Artifact
     /// Nil follows the latest.
-    let chosen: Int?
+    let chosen: ArtifactPick?
     @State private var source = false
     /// What changed since `against`, or since the version before, in place of the version.
     @State private var changes = false
-    @State private var against: Int? = nil
+    @State private var against: ArtifactPick? = nil
     @State private var page = SealedPageHandle()
     /// The errors of the page on screen.
     @State private var problems = PageProblems()
@@ -31,7 +31,7 @@ struct ArtifactPane: View {
     @State private var unread: ArtifactWholeKey? = nil
     @State private var tries = 0
 
-    private var version: ArtifactVersion { chosen.flatMap { artifact.version($0) } ?? artifact.latest }
+    private var version: ArtifactVersion { artifact.shown(chosen) }
     private var count: Int { artifact.versions.count }
     private var linked: Bool { !artifact.identifier.isEmpty }
     /// There is no text of this version to hand out: it was deleted, or builds on one that was.
@@ -56,7 +56,7 @@ struct ArtifactPane: View {
 
     /// The versions this one can be compared with: the earlier ones that have their text.
     private var earlier: [ArtifactVersion] { artifact.versions.filter { $0.number < version.number && !$0.deleted && !$0.partial } }
-    private var compared: ArtifactVersion? { earlier.first { $0.number == against } ?? earlier.last }
+    private var compared: ArtifactVersion? { earlier.first { $0.pick == against } ?? earlier.last }
     private var comparable: Bool { version.complete && !textless && compared != nil }
 
     private func author(_ version: ArtifactVersion) -> String {
@@ -222,7 +222,7 @@ struct ArtifactPane: View {
                 if changes, earlier.count > 1, let compared {
                     Menu(L("Since version \(String(compared.number))")) {
                         ForEach(earlier.reversed(), id: \.number) { each in
-                            Button(L("Version \(String(each.number)): \(author(each))")) { against = each.number }
+                            Button(L("Version \(String(each.number)): \(author(each))")) { against = each.pick }
                         }
                     }
                     .controlSize(.small).fixedSize()
@@ -333,6 +333,8 @@ struct ArtifactPane: View {
                     || store.transcript.leaf.map(store.transcript.items.writing.contains) == true) {
             // It is asked for once the reply has ended.
             ProgressView(L("Opening…")).controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if version.number == count && store.transcript.items.resting.contains(version.messageID) {
+            PanelMessage(text: L("This version can be shown once the reply has finished."), symbol: "clock")
         } else {
             PanelMessage(text: L("This version can't be shown because it builds on a deleted one."),
                          symbol: "exclamationmark.triangle") {
@@ -350,7 +352,7 @@ struct ArtifactPane: View {
 
     private func show(_ number: Int) {
         guard number >= 1, number <= count else { return }
-        store.present(.artifact(artifact.identifier, version: number == count ? nil : number))
+        store.present(.artifact(artifact.identifier, version: artifact.pick(number)))
     }
 
     private func startEditing() {

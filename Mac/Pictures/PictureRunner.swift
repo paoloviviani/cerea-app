@@ -326,7 +326,10 @@ enum PictureRunner {
         Shot(name: "106-slides", settle: 6, prepare: panel(.artifact("review", version: nil))),
         Shot(name: "107-web-page", settle: 3, prepare: panel(.artifact("offsite", version: nil))),
         Shot(name: "108-react", settle: 6, prepare: panel(.artifact("counter", version: nil))),
-        Shot(name: "109-earlier-version", prepare: panel(.artifact("notes", version: 1))),
+        Shot(name: "109-earlier-version", prepare: { store in
+            panel(.artifact("notes", version: nil))(store)
+            store.panel = .artifact("notes", version: store.transcript.items.artifact("notes")?.pick(1))
+        }),
         Shot(name: "110-in-this-chat", prepare: panel(.list)),
         Shot(name: "111-pdf", settle: 2, prepare: file("forecast.pdf")),
         Shot(name: "365-word-server-preview", settle: 2, prepare: file("brief.docx")),

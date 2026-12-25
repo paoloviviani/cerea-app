@@ -16,4 +16,14 @@ public enum TranscriptWindow {
         }
         return start
     }
+
+    /// Where to begin when the first listed message, `first`, has left the branch, as when its
+    /// version is switched: at the first message that was not on the `previous` path, so that the
+    /// chosen one is listed. `count` were listed.
+    public static func start(at first: String, count: Int, previous: [String], now: [String]) -> Int {
+        if let same = now.firstIndex(of: first) { return same }
+        let known = Set(previous)
+        return now.indices.first { !known.contains(now[$0]) && ($0 == 0 || known.contains(now[$0 - 1])) }
+            ?? max(0, now.count - count)
+    }
 }

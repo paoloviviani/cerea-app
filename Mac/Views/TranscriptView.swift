@@ -26,6 +26,8 @@ struct TranscriptView: View {
         var chat: String?
         var first: String
         var count: Int
+        /// All the branch's messages, listed or not.
+        var path: [String]
     }
 
     private static let end = "end"
@@ -64,7 +66,8 @@ struct TranscriptView: View {
         let messages = state.messages
         var start: Int
         if let listed, listed.chat == state.chat {
-            start = messages.firstIndex { $0.id == listed.first } ?? max(0, messages.count - listed.count)
+            start = TranscriptWindow.start(at: listed.first, count: listed.count, previous: listed.path,
+                                           now: messages.map(\.id))
         } else {
             start = TranscriptWindow.start(before: messages.count, weight: TranscriptWindow.opening) {
                 Self.weight(messages[$0])
@@ -92,7 +95,8 @@ struct TranscriptView: View {
     private var listing: Listed? {
         let messages = state.messages, start = self.start
         guard start < messages.count else { return nil }
-        return Listed(chat: state.chat, first: messages[start].id, count: messages.count - start)
+        return Listed(chat: state.chat, first: messages[start].id, count: messages.count - start,
+                      path: messages.map(\.id))
     }
 
     /// Lays out some more of what is already there.
@@ -100,7 +104,8 @@ struct TranscriptView: View {
         let messages = state.messages
         let from = TranscriptWindow.start(before: start, weight: TranscriptWindow.step) { Self.weight(messages[$0]) }
         guard from < messages.count else { return }
-        listed = Listed(chat: state.chat, first: messages[from].id, count: messages.count - from)
+        listed = Listed(chat: state.chat, first: messages[from].id, count: messages.count - from,
+                        path: messages.map(\.id))
     }
 
     /// What has arrived; a fold the user opens is not in it.
@@ -147,9 +152,10 @@ struct TranscriptView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 // Rows laid out lazily only estimate their height, and a view at the end of an
-                // estimate can be blank: a chat of a usual length is laid out whole.
+                // estimate can be blank: a chat of a usual length is laid out whole. A chat grows by
+                // steps as it is scrolled up, so its stack changes only far up: the change moves the view.
                 VStack(spacing: 0) {
-                    if state.messages.count - start > 40 {
+                    if state.messages.count - start > (place == nil ? 200 : 40) {
                         LazyVStack(alignment: .leading, spacing: 0) { rows }
                     } else {
                         VStack(alignment: .leading, spacing: 0) { rows }

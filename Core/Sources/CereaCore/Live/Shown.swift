@@ -65,6 +65,8 @@ extension Account {
         builder.apps = true
         builder.cache = chat.built
         builder.wholes = chat.wholes
+        let hasEarlier = chat.cursor != nil && !(chat.leaf.map { chat.tree.path(to: $0).complete } ?? true)
+        builder.whole = !hasEarlier
         builder.replying = streaming
         builder.modelNames = Dictionary((models.map { ($0.id, $0.name) } + customModels.map { ($0.id, $0.name) }),
                                         uniquingKeysWith: { a, _ in a })
@@ -83,14 +85,16 @@ extension Account {
         let built = builder.build(tree: chat.tree, path: path + unsent.map(Account.asShown))
         out.messages = built.messages
         out.items = built.items
-        out.hasEarlier = chat.cursor != nil && !(chat.leaf.map { chat.tree.path(to: $0).complete } ?? true)
-        out.items.whole = !out.hasEarlier
+        out.hasEarlier = hasEarlier
         out.rail = railTicks(chat, partial: out.hasEarlier, unsent: unsent.map(Account.asShown))
         out.items.elsewhere = ChatItems.identifiers(in: chat.tree.all, outside: Set(path.map(\.id)))
         out.items.countsByBranch = countsByBranch == true
         out.items.unread = chat.cursor != nil || !chat.loaded
-        out.items.writing = Set(chat.tree.all.filter { $0.isUnfinished && chat.pending[$0.id]?.problem == nil }.map(\.id))
-            .union(chat.pending.filter { $0.value.problem == nil }.keys).union(chat.wanted.map { [$0] } ?? [])
+        let unfinished = chat.tree.all.filter { $0.isUnfinished && chat.pending[$0.id]?.problem == nil }
+        let sent = Set(chat.pending.filter { $0.value.problem == nil }.keys)
+        out.items.writing = Set(unfinished.filter { !$0.isResting }.map(\.id))
+            .union(sent).union(chat.wanted.map { [$0] } ?? [])
+        out.items.resting = Set(unfinished.filter(\.isResting).map(\.id)).subtracting(sent)
         if !out.items.elsewhere.isEmpty { readCountsByBranch() }
         out.leaf = path.last?.id
         out.instructions = chat.conversation?.systemPrompt.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }

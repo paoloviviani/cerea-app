@@ -42,12 +42,15 @@ struct TranscriptBuilder {
     var cache: TranscriptCache?
     /// Whole texts read for versions that build on a deleted one.
     var wholes: [ArtifactWholeKey: String] = [:]
+    /// False while earlier messages of the branch are not loaded.
+    var whole = true
 
     func messages(tree: MessageTree, path: [Message]) -> [LiveMessage] { build(tree: tree, path: path).messages }
 
     func build(tree: MessageTree, path: [Message]) -> (messages: [LiveMessage], items: ChatItems) {
         var items = ChatItems()
         items.artifacts.wholes = wholes
+        items.whole = whole
         var out: [LiveMessage] = []
         let shown = path.filter { $0.role.known != .system }
         // Only those that an edit names: the whole path would change with every message.

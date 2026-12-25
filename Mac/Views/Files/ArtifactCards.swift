@@ -37,8 +37,10 @@ struct ArtifactCard: View {
     let open: () -> Void
 
     private var kind: ArtifactKind { ArtifactKind.normalize(artifact.kind) }
-    // One still being written has no number yet.
-    private var linked: Bool { artifact.version != -1 || !artifact.complete }
+    // One still being written has no number yet; earlier messages may hold what a change is of.
+    private var linked: Bool {
+        artifact.version != -1 || !artifact.complete || store.transcript.items.awaitsHistory(artifact.version)
+    }
 
     /// The version this card is of, when it is one of the open chat's.
     private var version: ArtifactVersion? {

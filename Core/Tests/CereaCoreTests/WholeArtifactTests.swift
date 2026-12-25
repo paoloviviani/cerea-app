@@ -71,6 +71,51 @@ final class WholeArtifactTests: EngineTestCase {
         XCTAssertFalse(chats.logged.contains { $0.hasSuffix("/artifacts/content") })
     }
 
+    func testAReplyThatWaitsForAnAnswerDoesNotHoldTheTextBack() async {
+        versions()
+        chats.put(.init(id: "v3-u", parent: "v2", role: "user", text: "and", status: nil), in: "a")
+        chats.put(.init(id: "v3", parent: "v3-u", role: "assistant", text: "Which?", status: "awaiting_input"), in: "a")
+        await opened()
+        await until { $0.transcript.leaf == "v3" }
+        XCTAssertEqual(engine.state.transcript.items.resting, ["v3"])
+        XCTAssertNotNil(engine.state.transcript.items.wholeKey("doc"))
+    }
+
+    func testTheVersionsOwnReplyHoldsItBackWhileItWaits() async {
+        reply("v1", after: "a-a0", part("create", ["deleted": true]))
+        chats.put(.init(id: "v2-u", parent: "v1", role: "user", text: "on", status: nil), in: "a")
+        chats.put(.init(id: "v2", parent: "v2-u", role: "assistant", text: "", status: "awaiting_input",
+                        parts: [part("update", ["edits": []])]), in: "a")
+        await opened()
+        await until { $0.transcript.leaf == "v2" }
+        XCTAssertNil(engine.state.transcript.items.wholeKey("doc"))
+    }
+
+    func testAChangeToAnArtifactOfAnEarlierPageIsLinkedOnceThatPageIsRead() async throws {
+        reply("v1", after: "a-a0", part("create", ["text": "one"]))
+        var other = part("create", ["text": "one more"])
+        other["identifier"] = "other"
+        reply("v2", after: "v1", other)
+        reply("v3", after: "v2", part("update", ["edits": [["old": "one", "new": "two"]]]))
+        chats.pageSize = 4
+        await signIn()
+        engine.open("a")
+        func card(_ state: LiveState) -> LiveArtifact? {
+            state.transcript.messages.first { $0.id == "v3" }?.blocks
+                .compactMap { if case .artifact(let card) = $0 { card } else { nil } }.first
+        }
+        await until { card($0) != nil }
+        XCTAssertFalse(engine.state.transcript.items.whole)
+        XCTAssertEqual(card(engine.state)?.identifier, "doc")
+        XCTAssertEqual(card(engine.state)?.version, -1)
+        XCTAssertTrue(engine.state.transcript.items.awaitsHistory(-1))
+        XCTAssertEqual(engine.state.transcript.items.artifact("other")?.versions.count, 1)
+        engine.loadEarlier()
+        await until { $0.transcript.items.whole }
+        XCTAssertEqual(card(engine.state)?.version, 2)
+        XCTAssertEqual(engine.state.transcript.items.artifact("doc")?.latest.content, "two")
+    }
+
     private func contentReads() -> Int { chats.logged.filter { $0.hasSuffix("/artifacts/content") }.count }
     private func messageReads() -> Int { chats.logged.filter { $0 == "GET /conversations/a/messages" }.count }
 

@@ -155,6 +155,43 @@ final class ArtifactsTests: XCTestCase {
         XCTAssertEqual(out.artifact("chart")?.versions.count, 1)
     }
 
+    func testWithEarlierMessagesMissingAnUnknownUpdateIsNotGivenToTheLastWritten() {
+        var fold = ArtifactFold()
+        fold.whole = false
+        fold.apply(message("m2", [create("other", "alpha")]))
+        let ref = fold.apply(message("m3", [update("app", [("alpha", "gamma")])])).values.first
+        XCTAssertEqual(ref, ArtifactRef(identifier: "app", version: -1))
+        XCTAssertEqual(fold.artifact("other")?.versions.count, 1)
+    }
+
+    func testAChosenVersionStaysWhenEarlierOnesArrive() throws {
+        let first = message("m1", [create("app", "one")])
+        // An old reply keeps one version for each write.
+        let shown = message("m2", [create("app", "two"), create("app", "three")])
+        let partial = try XCTUnwrap(fold([shown]).0.artifact("app"))
+        let pick = try XCTUnwrap(partial.pick(1))
+        XCTAssertNil(partial.pick(2), "the latest is followed")
+        let whole = try XCTUnwrap(fold([first, shown]).0.artifact("app"))
+        XCTAssertEqual(whole.shown(pick).content, "two")
+        XCTAssertEqual(whole.shown(pick).number, 2)
+        XCTAssertEqual(whole.shown(nil).content, "three")
+        // One that is not on the branch: the latest.
+        XCTAssertEqual(fold([first]).0.artifact("app")?.shown(pick).content, "one")
+    }
+
+    func testAnArtifactClosedWhileWrittenStaysClosedWhenEarlierVersionsArrive() {
+        let first = message("m1", [create("app", "one")])
+        let live = message("m2", [create("app", "tw", complete: false)], live: true)
+        var auto = AutoOpen()
+        var partial = ChatItems()
+        partial.apply(live)
+        XCTAssertEqual(auto.next(partial, allowed: true), "app")
+        var whole = ChatItems()
+        whole.apply(first)
+        whole.apply(live)
+        XCTAssertNil(auto.next(whole, allowed: true))
+    }
+
     func testUpdatesApplyWhileTheyArrive() {
         var (out, _) = fold([message("m1", [create("app", "alpha beta")]),
                              message("m2", [update("app", [("alpha", "gamma")], complete: false)], live: true)])

@@ -90,7 +90,7 @@ struct FilePanel: View {
         switch content {
         case .artifact(let identifier, let version):
             let artifact = items.artifact(identifier)
-            return (version.flatMap { artifact?.version($0) } ?? artifact?.latest)?.title ?? L("Artifact")
+            return artifact?.shown(version).title ?? L("Artifact")
         case .loose(let card): return card.title
         case .file(let name, _): return (name as NSString).lastPathComponent
         case .attached(let file): return file.name
@@ -164,10 +164,10 @@ struct FilePanel: View {
 
     /// An artifact drags out of its title as the file it would be saved as.
     private func drag() -> NSItemProvider {
-        guard case .artifact(let identifier, let number) = content, let artifact = items.artifact(identifier) else {
+        guard case .artifact(let identifier, let pick) = content, let artifact = items.artifact(identifier) else {
             return NSItemProvider()
         }
-        let version = number.flatMap { artifact.version($0) } ?? artifact.latest
+        let version = artifact.shown(pick)
         guard version.complete, !version.deleted, !version.partial else { return NSItemProvider() }
         let name = artifactFileName(identifier: identifier, kind: version.type, language: version.language,
                                     content: version.content)

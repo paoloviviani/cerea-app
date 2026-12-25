@@ -5,7 +5,7 @@ import Foundation
 /// What the side panel holds of a chat.
 enum PanelContent: Equatable {
     /// `version` nil follows the latest.
-    case artifact(String, version: Int?)
+    case artifact(String, version: ArtifactPick?)
     /// A file a tool made, by its name; `version` nil follows the latest.
     case file(String, version: String?)
     case attached(LiveFile)
@@ -75,7 +75,10 @@ enum PanelContent: Equatable {
         let artifact = card.identifier.isEmpty ? nil : transcript.items.artifact(card.identifier)
         // By its content too: a session can name an artifact as the chat does.
         if openHead == nil, let artifact, let version = artifact.version(card.version), version.content == card.content {
-            present(.artifact(artifact.identifier, version: card.version == artifact.latest.number ? nil : card.version))
+            present(.artifact(artifact.identifier, version: artifact.pick(card.version)))
+        } else if openHead == nil, !card.identifier.isEmpty, transcript.items.awaitsHistory(card.version) {
+            // The panel reads the earlier messages, which hold what it changes.
+            present(.artifact(card.identifier, version: nil))
         } else {
             present(.loose(card))
         }
