@@ -388,9 +388,9 @@ final class TerminalGrid: NSView, NSTextInputClient, NSUserInterfaceValidations 
         alert.addButton(withTitle: L("Cancel"))
         alert.addButton(withTitle: L("Copy"))
         guard let window else { return }
-        alert.beginSheetModal(for: window) { [weak self] answer in
+        alert.beginSheetModal(for: window) { answer in
             if answer == .alertFirstButtonReturn { NSWorkspace.shared.open(link) }
-            else if answer == .alertThirdButtonReturn { self?.copyToPasteboard(link.absoluteString) }
+            else if answer == .alertThirdButtonReturn { copyToPasteboard(link.absoluteString) }
         }
     }
 
