@@ -4,12 +4,20 @@ import SwiftUI
 /// The one place in the toolbar for what can be done with the chat on screen.
 struct ChatActionsMenu: View {
     @Bindable var store: MacStore
+    /// The title being typed for a chat that has no row in the list to edit it in.
+    @State private var newTitle = ""
+    @State private var renaming: ChatRowState? = nil
 
     var body: some View {
         Menu {
             if let row = store.selectedRow {
-                ChatMenu(store: store, chat: row)
+                ChatMenu(store: store, chat: row, rename: listed(row) ? nil : {
+                    newTitle = row.title
+                    renaming = row
+                })
                 Divider()
+            }
+            if store.selection != nil {
                 Button(L("Helpers and Background Work…")) { store.shownBackground = store.selection }
                 ChatExportMenu(store: store)
                 if store.transcript.instructions != nil {
@@ -21,12 +29,23 @@ struct ChatActionsMenu: View {
         }
         .menuIndicator(.hidden)
         .tint(.ink)
-        .disabled(store.selectedRow == nil)
+        .disabled(store.selection == nil)
         .help(L("Chat actions"))
+        .alert(L("Rename"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+               presenting: renaming) { chat in
+            TextField(L("Title"), text: $newTitle)
+            Button(L("Rename")) {
+                let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !title.isEmpty, title != chat.title { store.actions.rename(chat.id, title) }
+            }
+            Button(L("Cancel"), role: .cancel) {}
+        }
         .sheet(isPresented: $store.instructionsShown) {
             InstructionsSheet(text: store.transcript.instructions ?? "") { store.instructionsShown = false }
         }
     }
+
+    private func listed(_ row: ChatRowState) -> Bool { store.sidebar.chats.contains { $0.id == row.id } }
 }
 
 /// Opens and closes "In This Chat", also while no panel is open.

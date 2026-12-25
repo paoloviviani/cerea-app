@@ -78,12 +78,17 @@ public struct LiveChatRow: Identifiable, Equatable, Sendable {
     public var unread = false
     /// The user typed the title: it is not written again.
     public var titleByUser = false
+    public var archived = false
 }
 
 public struct LiveSidebar: Equatable, Sendable {
     public var phase: LiveListPhase = .loading
     public var projects: [LiveProject] = []
     public var chats: [LiveChatRow] = []
+    /// The chat on screen, also one that is archived or on a page not loaded; nil while it isn't read.
+    public var open: LiveChatRow? = nil
+    /// How many chats wait for the user, listed or not.
+    public var waiting = 0
     public var hasMore = false
     /// The older ones could not be read: asked for again with a button.
     public var moreFailed = false

@@ -125,7 +125,8 @@ struct WaitingRow: View {
     @Bindable var store: MacStore
 
     private var count: Int {
-        store.sidebar.chats.filter { $0.mark == .waiting }.count
+        // The engine counts the chats that aren't listed here too.
+        (store.sidebar.waiting ?? store.sidebar.chats.filter { $0.mark == .waiting }.count)
             + store.knownSessions.filter { $0.mark == .needsYou }.count
     }
 

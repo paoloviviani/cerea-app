@@ -38,6 +38,14 @@ extension Account {
                         mark: live.contains($0.id) ? .live : .none)
         } + rows.map(row)
         out.results = searchResults.map { $0.map(row) }
+        out.waiting = waiting.count
+        if let id = openID {
+            out.open = out.chats.first { $0.id == id } ?? chats[id]?.conversation.map { chat in
+                LiveChatRow(id: id, title: chat.title, projectID: chat.projectId, updated: chat.lastActivity,
+                            mark: waiting.contains(id) ? .waiting : live.contains(id) ? .live : .none,
+                            titleByUser: chat.titleByUser == true, archived: chat.archivedAt != nil)
+            }
+        }
         return out
     }
 

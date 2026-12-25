@@ -61,6 +61,8 @@ struct LiveMapping {
         }
         out.projects = sidebar.projects.map { ProjectState(id: $0.id, name: $0.name) }
         out.chats = sidebar.chats.map(row)
+        out.open = sidebar.open.map(row)
+        out.waiting = sidebar.waiting
         out.hasMore = sidebar.hasMore
         out.moreFailed = sidebar.moreFailed
         out.results = sidebar.results.map { $0.map(row) }
@@ -75,7 +77,7 @@ struct LiveMapping {
         }
         return ChatRowState(id: row.id, title: row.title.isEmpty ? L("New Chat") : row.title,
                             projectID: row.projectID, updated: row.updated, mark: mark,
-                            unread: row.unread, titleByUser: row.titleByUser)
+                            unread: row.unread, titleByUser: row.titleByUser, archived: row.archived)
     }
 
     // MARK: Transcript

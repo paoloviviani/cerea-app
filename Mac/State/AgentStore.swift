@@ -182,6 +182,7 @@ extension MacStore {
 
     func openSessionChanged(_ old: SessionHead?) {
         guard old?.ref != openHead?.ref else { return }
+        find.close()
         panel = nil
         editing = nil
         hint = nil
