@@ -10,6 +10,8 @@ struct OpenBrowserSheet: View {
     @State private var address = ""
     @State private var opening: String?
     @State private var failure: String?
+    /// The request under way: its answer is for this sheet only.
+    @State private var request: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -46,11 +48,16 @@ struct OpenBrowserSheet: View {
                 .textFont(11).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button(L("Cancel"), action: close).keyboardShortcut(.cancelAction)
+                Button(L("Cancel")) {
+                    request?.cancel()
+                    close()
+                }
+                .keyboardShortcut(.cancelAction)
             }
         }
         .padding(20)
         .frame(width: 380)
+        .onDisappear { request?.cancel() }
     }
 
     private func title(_ computer: BrowserChoice) -> String {
@@ -62,8 +69,9 @@ struct OpenBrowserSheet: View {
         guard opening == nil else { return }
         opening = computer.id
         failure = nil
-        Task {
+        request = Task {
             let problem = await store.chatActions.openBrowser(computer.id, address)
+            guard !Task.isCancelled else { return }
             opening = nil
             guard let problem else { return close() }
             failure = problem.isEmpty ? L("Could not open the browser.") : problem

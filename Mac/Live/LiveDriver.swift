@@ -47,6 +47,7 @@ final class LiveDriver {
             LiveDriver.say(L("Put back into the message box"))
         }
         environment.keepUnsent = { store.drafts.kept = $0.isEmpty ? nil : $0 }
+        store.apps.announce = { LiveDriver.say(L("Something waits for your approval")) }
         environment.savedUnsent = { store.drafts.saved(for: $0) }
         environment.chatLost = { store.drafts.abandon($0) }
         environment.chatMade = { was, id in
@@ -420,7 +421,7 @@ final class LiveDriver {
         if asks.contains(where: { announced.insert($0).inserted }) { Self.say(L("Something waits for your approval")) }
     }
 
-    private static func say(_ words: String) {
+    static func say(_ words: String) {
         NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested,
                              userInfo: [.announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }

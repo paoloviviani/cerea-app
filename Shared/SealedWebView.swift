@@ -78,6 +78,7 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.preferences.isElementFullscreenEnabled = false
         configuration.allowsAirPlayForMediaPlayback = false
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.userContentController.add(try await ruleList(policy))
         // A proxy nothing can connect to (a multicast address refuses TCP), with no way round it.
         // Connections to this computer's own addresses do not go through it, nor do the declared hosts.
@@ -109,6 +110,7 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
             // An app's page stands in a frame of the wrapper; only this script, which no page script
             // reaches, speaks to the app. `html` is then `McpAppDocument.wrapper`.
             configuration.userContentController.add(view, contentWorld: relayWorld, name: "mcp")
+            configuration.userContentController.add(view, contentWorld: relayWorld, name: "mcpRoom")
             configuration.userContentController.addUserScript(
                 WKUserScript(source: McpAppDocument.relayScript, injectionTime: .atDocumentStart, forMainFrameOnly: false,
                              in: relayWorld))
@@ -119,6 +121,8 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         webView.uiDelegate = view
         webView.allowsBackForwardNavigationGestures = false
         webView.allowsLinkPreview = false
+        // Files dropped on an app's page are for the message box, never for the page.
+        webView.refusesDrags = app != nil
         view.webView = webView
         #if DEBUG
         latest = view
@@ -130,9 +134,46 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     private final class PageView: WKWebView {
         var letsScrollThrough = false
         var escape: (@MainActor () -> Void)?
+        /// Whether what is under the pointer in an app's page can be scrolled.
+        var room: McpAppScroll.Room = []
+        /// Where the trackpad gesture under way goes, once it has moved.
+        private var gestureToPage: Bool?
+        var refusesDrags = false {
+            didSet { if refusesDrags { unregisterDraggedTypes() } }
+        }
+
+        override func registerForDraggedTypes(_ newTypes: [NSPasteboard.PasteboardType]) {
+            if !refusesDrags { super.registerForDraggedTypes(newTypes) }
+        }
 
         override func scrollWheel(with event: NSEvent) {
-            if letsScrollThrough { nextResponder?.scrollWheel(with: event) } else { super.scrollWheel(with: event) }
+            if letsScrollThrough, !goesToPage(event) {
+                nextResponder?.scrollWheel(with: event)
+            } else {
+                super.scrollWheel(with: event)
+            }
+        }
+
+        private func goesToPage(_ event: NSEvent) -> Bool {
+            let dx = Double(event.scrollingDeltaX), dy = Double(event.scrollingDeltaY)
+            // A mouse wheel: each turn by itself.
+            if event.phase.isEmpty && event.momentumPhase.isEmpty {
+                return McpAppScroll.goesToPage(dx: dx, dy: dy, room: room)
+            }
+            if event.phase.contains(.began) || event.phase.contains(.mayBegin) { gestureToPage = nil }
+            if gestureToPage == nil, dx != 0 || dy != 0 {
+                gestureToPage = McpAppScroll.goesToPage(dx: dx, dy: dy, room: room)
+            }
+            return gestureToPage ?? false
+        }
+
+        override func keyDown(with event: NSEvent) {
+            // Before the page gets the key, whatever it does with it.
+            if event.keyCode == 53, let escape {
+                escape()
+                return
+            }
+            super.keyDown(with: event)
         }
 
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -329,6 +370,10 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         if message.name == PageLink.messageName {
             if let href = message.body as? String, let url = ExternalLink(href)?.url { linkClicked?(url) }
+            return
+        }
+        if message.name == "mcpRoom" {
+            if let bits = message.body as? Int { (webView as? PageView)?.room = McpAppScroll.Room(rawValue: bits) }
             return
         }
         guard message.name == "mcp", let app, let text = message.body as? String else { return }

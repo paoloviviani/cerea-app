@@ -50,4 +50,87 @@ final class AppPageSealTests: XCTestCase {
         XCTAssertTrue(answer.contains(#""handler":false"#), answer)
         XCTAssertFalse(heard.contains { $0.contains("from-inside") || $0.contains("navigated") }, "\(heard)")
     }
+
+    /// An app's page in a window, once it has spoken to the app.
+    private func shown(_ page: String, in window: NSWindow, heard: @escaping @MainActor (String) -> Void) async throws -> SealedWebView {
+        let html = McpAppDocument.wrapper(page, contentSecurityPolicy: "default-src 'none'; script-src 'unsafe-inline'")
+        let made = try await SealedWebView.make(html: html, policy: SealedPolicy(kind: .mcpApp), app: { text, _ in heard(text) })
+        window.contentView?.addSubview(made.webView)
+        made.load()
+        return made
+    }
+
+    private func aWindow() -> NSWindow {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 360),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.makeKeyAndOrderFront(nil)
+        return window
+    }
+
+    private static let hello = "window.parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/initialize',params:{}},'*');"
+
+    private func wait(_ done: () -> Bool) async throws {
+        for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    func testEscapeLeavesFullScreenWhateverThePageDoesWithTheKey() async throws {
+        let window = aWindow()
+        defer { window.close() }
+        var heard: [String] = []
+        let page = "<script>window.addEventListener('keydown',function(e){e.preventDefault();e.stopPropagation()},true);"
+            + Self.hello + "</script><input autofocus>"
+        let made = try await shown(page, in: window) { heard.append($0) }
+        defer { made.close() }
+        try await wait { !heard.isEmpty }
+        var left = 0
+        made.onEscape { left += 1 }
+        XCTAssertTrue(window.makeFirstResponder(made.webView))
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                    windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                                                    charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        window.sendEvent(escape)
+        XCTAssertEqual(left, 1)
+    }
+
+    func testANormalPageLoadsOnceAndIsNotClosed() async throws {
+        let window = aWindow()
+        defer { window.close() }
+        var heard: [String] = []
+        let made = try await shown("<p>page</p><script>" + Self.hello + "</script>", in: window) { heard.append($0) }
+        defer { made.close() }
+        try await wait { !heard.isEmpty && made.progress == .loaded }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(made.progress, .loaded)
+        XCTAssertEqual(heard.filter { $0.contains("ui/initialize") }.count, 1, "\(heard)")
+        XCTAssertFalse(heard.contains { $0.contains("navigated") || $0.contains("flood") }, "\(heard)")
+    }
+
+    func testAPageThatSendsTooMuchIsStoppedInTheWebView() async throws {
+        let window = aWindow()
+        defer { window.close() }
+        var heard: [String] = []
+        let page = "<script>for(var i=0;i<2000;i++) window.parent.postMessage({jsonrpc:'2.0',id:i,method:'ping'},'*');</script>"
+        let made = try await shown(page, in: window) { heard.append($0) }
+        defer { made.close() }
+        try await wait { heard.contains { $0.contains("flood") } }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(heard.filter { $0.contains("flood") }.count, 1)
+        // The burst, what refills while they arrive, and the word that it was cut off.
+        XCTAssertLessThan(heard.count, 600)
+    }
+
+    func testNothingCanBeDraggedOntoAnAppsPage() async throws {
+        let window = aWindow()
+        defer { window.close() }
+        let other = try await SealedWebView.make(html: "", policy: SealedPolicy(kind: .artifact))
+        defer { other.close() }
+        XCTAssertFalse(other.webView.registeredDraggedTypes.isEmpty, "nothing is proven otherwise")
+        var heard: [String] = []
+        let made = try await shown("<script>" + Self.hello + "</script>", in: window) { heard.append($0) }
+        defer { made.close() }
+        try await wait { !heard.isEmpty }
+        XCTAssertEqual(made.webView.registeredDraggedTypes, [])
+    }
 }

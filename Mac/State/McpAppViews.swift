@@ -9,8 +9,8 @@ struct McpAppSuggestion: Equatable {
     var text: String
 }
 
-/// One tool's page on screen: its session and its web view. Kept while its chat is open, so that
-/// scrolling past it does not load it again.
+/// One tool's page that runs: its session and its web view. Kept while it is near what is seen of
+/// its chat, while it asks something, and among the few seen last.
 @MainActor @Observable
 final class McpAppView {
     let session: McpAppSession
@@ -21,7 +21,11 @@ final class McpAppView {
     @ObservationIgnored private var making = false
     @ObservationIgnored private var made = -1
 
-    init(session: McpAppSession) { self.session = session }
+    init(session: McpAppSession) {
+        self.session = session
+        // Also while no card shows it.
+        session.ended = { [weak self] in self?.closeWeb() }
+    }
 
     static var canSeal: Bool {
         SealedPolicy.canSeal(webRTCSwitch: SealedWebView.hasWebRTCSwitch, hostList: SealedWebView.hasHostList)
@@ -38,12 +42,15 @@ final class McpAppView {
         let generation = session.generation
         let session = session
         let view = try? await SealedWebView.make(html: document, policy: session.policy, app: { text, mainFrame in
-            Task { @MainActor in await session.receive(text, mainFrame: mainFrame) }
+            Task { @MainActor in await session.receive(text, mainFrame: mainFrame, generation: generation) }
         })
         guard let view else { failed = true; return }
         guard session.phase == .ready, generation == session.generation else { return view.close() }
         made = generation
         session.post = { [weak view] in view?.post($0) }
+        view.progressChanged = { [weak session] progress in
+            if progress == .failed || progress == .stopped { session?.stopped() }
+        }
         web = view
         view.load()
     }
@@ -64,22 +71,48 @@ final class McpAppViews {
     /// The page that fills the window.
     private(set) var fullScreen: String?
     private(set) var suggestion: McpAppSuggestion?
-    @ObservationIgnored private var views: [String: McpAppView] = [:]
+    /// The pages that run, by their card.
+    private var views: [String: McpAppView] = [:]
+    @ObservationIgnored private var keeper = McpAppKeeper()
+    /// How tall each card was, to keep its place while its page does not run.
+    @ObservationIgnored private var heights: [String: CGFloat] = [:]
     @ObservationIgnored private var gate = McpAppSuggestionGate()
+    /// Says aloud that a page asks something.
+    @ObservationIgnored var announce: (@MainActor () -> Void)?
 
-    /// The page of a call, made once. `chat`: the one it is shown in.
-    func view(_ app: LiveApp, chat: String?, make: (LiveApp) -> McpAppSession?) -> McpAppView? {
-        if let held = views[app.id], held.session.app == app { return held }
-        views[app.id]?.close()
-        guard let session = make(app) else { return nil }
+    /// A card came near what is seen of its chat, or left it.
+    func seen(_ id: String, near: Bool) {
+        keeper.seen(id, near: near)
+        release()
+    }
+
+    /// Makes the page of a call run, once. `chat`: the one it is shown in.
+    func start(_ app: LiveApp, chat: String?, make: @MainActor (LiveApp) -> McpAppSession?) {
+        // Kept when only what is stored of its data changed, as when the reply ends.
+        if let held = views[app.id], held.session.app.samePage(as: app) { return }
+        views.removeValue(forKey: app.id)?.close()
+        guard let session = make(app) else { return }
         session.suggest = { [weak self] text, server in
             guard let self, self.gate.allow(at: Date()) else { return false }
             self.suggestion = McpAppSuggestion(chat: chat, from: server, text: text)
             return true
         }
-        let view = McpAppView(session: session)
-        views[app.id] = view
-        return view
+        session.asked = { [weak self] in self?.announce?() }
+        views[app.id] = McpAppView(session: session)
+        keeper.started(app.id)
+        release()
+    }
+
+    private func release() {
+        var holding = Set(views.filter { !$0.value.session.asks.isEmpty || $0.value.session.link != nil }.keys)
+        if let fullScreen { holding.insert(fullScreen) }
+        for id in keeper.release(holding: holding) { views.removeValue(forKey: id)?.close() }
+    }
+
+    func height(_ id: String) -> CGFloat { heights[id] ?? CGFloat(McpAppSession.initialHeight) }
+
+    func remember(height: CGFloat, of id: String) {
+        if views[id] != nil, height > 0 { heights[id] = height }
     }
 
     subscript(id: String) -> McpAppView? { views[id] }
@@ -96,6 +129,8 @@ final class McpAppViews {
     func closeAll() {
         for view in views.values { view.close() }
         views = [:]
+        keeper = McpAppKeeper()
+        heights = [:]
         fullScreen = nil
         suggestion = nil
         gate = McpAppSuggestionGate()

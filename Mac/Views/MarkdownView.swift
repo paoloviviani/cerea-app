@@ -10,19 +10,22 @@ struct MarkdownText: View {
     @Environment(\.textScale) private var scale
 
     var body: some View {
-        let groups = MarkdownCache.groups(text, growing: streaming)
+        let read = MarkdownCache.groups(text, growing: streaming)
+        let groups = read.groups
         // A code block is coloured when it closes.
-        let open = streaming && MarkdownBlock.endsInCode(text)
+        let open = read.openCode
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-                view(for: group, at: index, open: open && index == groups.count - 1)
+                view(for: group, at: index, open: open && index == groups.count - 1,
+                     growing: streaming && index == groups.count - 1)
             }
         }
         .foregroundStyle(color)
     }
 
-    private func inline(_ s: String) -> AttributedString {
-        InlineMarkdown.attributed(s, codeSize: ((size - 1) * scale).rounded())
+    /// `keep`: false for words still being written, which are different the next moment.
+    private func inline(_ s: String, keep: Bool = true) -> AttributedString {
+        InlineMarkdown.attributed(s, codeSize: ((size - 1) * scale).rounded(), keep: keep)
     }
 
     /// A list item's words, and the box of a task in place of its marker.
@@ -34,22 +37,24 @@ struct MarkdownText: View {
         return (text, nil)
     }
 
-    private func paragraph(_ s: String, at place: String) -> some View {
-        let text = inline(s)
+    private func paragraph(_ s: String, at place: String, growing: Bool = false) -> some View {
+        let text = inline(s, keep: !growing)
         return FindableText(text: text, place: place).textFont(size).lineSpacing(4)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .linkHelp(text)
     }
 
-    @ViewBuilder private func view(for group: MarkdownGroup, at index: Int, open: Bool) -> some View {
+    @ViewBuilder private func view(for group: MarkdownGroup, at index: Int, open: Bool, growing: Bool) -> some View {
         switch group {
         case .list(let items):
             VStack(alignment: .leading, spacing: 5) {
-                ForEach(Array(items.enumerated()), id: \.offset) { i, item in row(item, at: "\(index)/\(i)") }
+                ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                    row(item, at: "\(index)/\(i)", growing: growing && i == items.count - 1)
+                }
             }
         case .quote(let s):
-            paragraph(s, at: "\(index)")
+            paragraph(s, at: "\(index)", growing: growing)
                 .foregroundStyle(Color.inkMuted)
                 .padding(.leading, 14)
                 .overlay(alignment: .leading) { Capsule().fill(Color.lineStrong).frame(width: 3) }
@@ -57,9 +62,9 @@ struct MarkdownText: View {
         case .block(let block):
             switch block {
             case .paragraph(let s):
-                paragraph(s, at: "\(index)").directed(by: s)
+                paragraph(s, at: "\(index)", growing: growing).directed(by: s)
             case .heading(let level, let s):
-                FindableText(text: inline(s), place: "\(index)")
+                FindableText(text: inline(s, keep: !growing), place: "\(index)")
                     .textFont(level == 1 ? 20 : level == 2 ? 17 : 15, .semibold)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -75,7 +80,7 @@ struct MarkdownText: View {
         }
     }
 
-    private func row(_ item: MarkdownGroup.Item, at place: String) -> some View {
+    private func row(_ item: MarkdownGroup.Item, at place: String, growing: Bool) -> some View {
         let (text, box) = Self.listText(item)
         var marker = item.marker
         if marker == "•" { marker = ["•", "◦", "▪"][min(item.depth, 2)] }
@@ -90,7 +95,7 @@ struct MarkdownText: View {
             }
             .foregroundStyle(Color.inkFaint)
             .frame(minWidth: 16 * scale, alignment: .trailing)
-            paragraph(text, at: place)
+            paragraph(text, at: place, growing: growing)
         }
         .padding(.leading, CGFloat(item.depth) * 22)
         .directed(by: item.text)
@@ -111,15 +116,25 @@ enum MarkdownCache {
     private final class Box<T>: NSObject { let value: T; init(_ value: T) { self.value = value } }
     private static let blocks = NSCache<NSString, Box<[MarkdownGroup]>>()
 
-    static func groups(_ text: String, growing: Bool) -> [MarkdownGroup] {
-        if let found = blocks.object(forKey: text as NSString) { return found.value }
-        let parsed = MarkdownGroup.group(MarkdownBlock.parse(text))
-        // Each step of a growing text is not worth keeping.
-        if !growing {
-            blocks.countLimit = 500
-            blocks.setObject(Box(parsed), forKey: text as NSString)
+    /// The texts being written, whose finished parts are read once: a chat's and a session's.
+    private static var written: [GrowingMarkdown] = []
+
+    static func groups(_ text: String, growing: Bool) -> (groups: [MarkdownGroup], openCode: Bool) {
+        if growing {
+            // The one that has read most of this text.
+            let index = written.indices.filter { written[$0].continues(in: text) }
+                .max { written[$0].settled.utf8.count < written[$1].settled.utf8.count }
+            var reading = index.map { written.remove(at: $0) } ?? GrowingMarkdown()
+            let read = reading.read(text)
+            written.append(reading)
+            if written.count > 4 { written.removeFirst() }
+            return (MarkdownGroup.group(read.blocks), read.openCode)
         }
-        return parsed
+        if let found = blocks.object(forKey: text as NSString) { return (found.value, false) }
+        let parsed = MarkdownGroup.group(MarkdownBlock.parse(text))
+        blocks.countLimit = 500
+        blocks.setObject(Box(parsed), forKey: text as NSString)
+        return (parsed, false)
     }
 }
 
@@ -135,10 +150,11 @@ extension View {
 enum InlineMarkdown {
     @MainActor private static var made: [String: AttributedString] = [:]
 
-    @MainActor static func attributed(_ s: String, codeSize: CGFloat) -> AttributedString {
+    @MainActor static func attributed(_ s: String, codeSize: CGFloat, keep: Bool = true) -> AttributedString {
         let key = "\(codeSize) " + s
         if let found = made[key] { return found }
         let out = parse(s, codeSize: codeSize)
+        if !keep { return out }
         if made.count > 600 { made = [:] }
         made[key] = out
         return out

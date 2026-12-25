@@ -35,7 +35,8 @@ struct SmoothMarkdown: View {
             written = next.step(text, at: ProcessInfo.processInfo.systemUptime)
             pacer = next
             if next.done { return }
-            try? await Task.sleep(for: .milliseconds(33))
+            // A long text takes longer to lay out: fewer steps for it.
+            try? await Task.sleep(for: .milliseconds(33 + min(text.utf8.count / 1000, 200)))
         } while !Task.isCancelled
     }
 }
