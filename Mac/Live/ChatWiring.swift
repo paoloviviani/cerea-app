@@ -5,6 +5,7 @@ import Foundation
 enum ChatWiring {
     static func actions(_ engine: ChatEngine) -> ChatActions {
         var actions = ChatActions()
+        actions.appSession = { engine.appSession($0) }
         actions.wholeTool = { await engine.wholeTool(message: $0, tool: $1).map { ToolWhole(arguments: $0.arguments, result: $0.result) } }
         actions.continueReply = { engine.continueReply($0, saying: $1) }
         actions.retryModel = { engine.retry($0, model: $1) }
@@ -14,6 +15,8 @@ enum ChatWiring {
         actions.setNewChatsAsk = { engine.setNewChatsAsk($0) }
         actions.setWebSearch = { engine.setWebSearch($0) }
         actions.setKnowledge = { engine.setKnowledge($0) }
+        actions.browserComputers = { await engine.browserComputers() }
+        actions.openBrowser = { await engine.openBrowser(on: $0, address: $1) }
         actions.knowledgeChoices = { await engine.knowledgeChoices() }
         actions.defaultEffort = { engine.defaultEffort() }
         actions.transcribe = { await engine.transcribe($0, type: $1, chat: $2) }

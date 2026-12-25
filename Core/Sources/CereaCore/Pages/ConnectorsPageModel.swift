@@ -283,7 +283,7 @@ public final class ConnectorsPageModel {
     public func openBrowser(computer id: String) async {
         openedBrowser = nil
         await onComputer(id) { [weak self] client in
-            try await client.openBrowser(computer: id)
+            try await client.openBrowser(computer: id, address: nil, conversation: nil)
             self?.openedBrowser = id
         }
     }

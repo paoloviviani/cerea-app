@@ -94,6 +94,16 @@ extension PictureRunner {
                 LiveWaiting(id: "q2", text: "And round to thousands", unconfirmed: true),
             ]
         }),
+        Shot(name: "312-tool-page", settle: 3, prepare: { store in
+            if let app = McpAppSession.sampleApp(asks: false) {
+                reply([.markdown("The forecast:"), .app(app)])(store)
+            }
+        }),
+        Shot(name: "313-tool-page-asks", settle: 3, prepare: { store in
+            if let app = McpAppSession.sampleApp(asks: true) {
+                reply([.app(app)])(store)
+            }
+        }),
         Shot(name: "269-needs-you", settle: 1.6, sheet: true, prepare: { store in
             store.select("markdown")
             var ask = LiveAsk(id: "w1", title: "Delete the old report?")

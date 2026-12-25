@@ -16,21 +16,25 @@ enum FoldedBlocks {
     static func of(_ blocks: [(key: String, block: BlockState)], streaming: Bool) -> [Item] {
         var items = blocks.map { Item(id: $0.key, kind: .block($0.block, fold: nil)) }
         guard !streaming else { return items }
-        let foldable = blocks.map { item in
-            switch item.block {
+        // A tool's page is never folded away, and does not end the run of rows it stands in.
+        let rows = blocks.indices.filter { if case .app = blocks[$0].block { false } else { true } }
+        let foldable = rows.map { index in
+            switch blocks[index].block {
             case .reasoning: true
             case .tool(let tool): tool.state != .waiting
             default: false
             }
         }
         for run in ToolRuns.runs(foldable).reversed() {
-            let fold = "run/" + blocks[run.lowerBound].key
+            let first = rows[run.lowerBound]
+            let fold = "run/" + blocks[first].key
             var tools = 0
-            for index in run {
+            for position in run {
+                let index = rows[position]
                 if case .tool = blocks[index].block { tools += 1 }
                 items[index] = Item(id: blocks[index].key, kind: .block(blocks[index].block, fold: fold))
             }
-            items.insert(Item(id: fold, kind: .summary(tools: tools)), at: run.lowerBound)
+            items.insert(Item(id: fold, kind: .summary(tools: tools)), at: first)
         }
         return items
     }

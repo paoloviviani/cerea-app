@@ -19,6 +19,7 @@ extension Samples {
     /// Buttons that are only shown where something can answer them.
     static var chatActions: ChatActions {
         var actions = ChatActions()
+        actions.appSession = { McpAppSession.sample($0) }
         actions.continueReply = { _, _ in }
         actions.retryModel = { _, _ in }
         actions.retryEffort = { _, _ in }

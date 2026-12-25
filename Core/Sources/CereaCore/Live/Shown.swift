@@ -58,6 +58,7 @@ extension Account {
         }
         var builder = TranscriptBuilder()
         builder.conversationID = chat.id
+        builder.apps = true
         builder.cache = chat.built
         builder.replying = streaming
         builder.modelNames = Dictionary((models.map { ($0.id, $0.name) } + customModels.map { ($0.id, $0.name) }),

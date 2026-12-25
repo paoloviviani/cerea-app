@@ -174,7 +174,7 @@ private enum FindText {
             out.append(FindSegment(message: message, place: place + "/" + part, text: shown, opens: opens))
         }
         func inline(_ s: String) -> String { InlineMarkdown.characters(s) }
-        for (index, group) in MarkdownCache.groups(text, growing: growing).enumerated() {
+        for (index, group) in MarkdownCache.groups(text, growing: growing).groups.enumerated() {
             switch group {
             case .list(let items):
                 for (i, item) in items.enumerated() { add("\(index)/\(i)", inline(MarkdownText.listText(item).text)) }

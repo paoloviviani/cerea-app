@@ -25,9 +25,10 @@ struct BlockView: View {
 
     var body: some View {
         switch block {
-        case .markdown(let text): MarkdownText(text: text, streaming: streaming)
+        case .markdown(let text): SmoothMarkdown(text: text, streaming: streaming)
         case .reasoning(let reasoning): ReasoningView(state: reasoning)
         case .tool(let tool): ToolRow(tool: tool).environment(\.toolMessage, messageID)
+        case .app(let app): McpAppCard(app: app, store: store).id(app.id)
         case .shown(let file): ShownFileCard(file: file, store: store)
         case .sources(let sources): SourcesView(sources: sources)
         case .images(let images): MadePicturesView(images: images, actions: actions)

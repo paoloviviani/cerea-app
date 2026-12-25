@@ -25,6 +25,8 @@ public struct ToolUpdate: Decodable, Hashable, Sendable {
         public var outputs: [JSONValue]?
         public var display: Bool?
         public var message: String?
+        /// A page of the connector's to show.
+        @Soft public var app: McpApp?
     }
     public var uuid: String
     public var call: ToolCall?

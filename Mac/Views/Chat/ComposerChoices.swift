@@ -8,6 +8,9 @@ struct AddMenu: View {
     @Binding var draft: String
 
     private var choices: LiveChoices { store.composer.choices }
+    /// The computers whose browser is ready; "Open Browser…" is offered only with one.
+    @State private var browsers: [BrowserChoice] = []
+    @State private var browserSheet = false
 
     var body: some View {
         Menu {
@@ -26,12 +29,23 @@ struct AddMenu: View {
                 Divider()
                 Toggle(L("Web Search"), isOn: Binding(get: { search }, set: { store.chatActions.setWebSearch($0) }))
             }
+            if !browsers.isEmpty {
+                Divider()
+                Button(L("Open Browser…")) { browserSheet = true }
+            }
         } label: {
             Image(systemName: "plus").textFont(14).frame(width: 26, height: 26)
         }
         .menuStyle(.button).buttonStyle(QuietButtonStyle()).menuIndicator(.hidden).fixedSize()
         .help(L("Attach files (⌘O)"))
         .accessibilityLabel(L("Add to the message"))
+        .task(id: store.selection) { browsers = await store.chatActions.browserComputers() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { browsers = await store.chatActions.browserComputers() }
+        }
+        .sheet(isPresented: $browserSheet) {
+            OpenBrowserSheet(store: store, computers: browsers) { browserSheet = false }
+        }
     }
 }
 
