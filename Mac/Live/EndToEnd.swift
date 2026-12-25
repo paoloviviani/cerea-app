@@ -1,7 +1,9 @@
 #if DEBUG
 import AppKit
 import CereaCore
+import PDFKit
 import SwiftUI
+import Vision
 import WebKit
 
 /// Debug builds only, for runs against a test server:
@@ -11,7 +13,9 @@ import WebKit
 /// run, which starts from what the first one left; `--keys on|off` is a relaunch that checks where the
 /// keyboard goes, with macOS keyboard navigation as said; `--certificate` walks through a self-signed server;
 /// `--this-computer` connects this Mac with the galopin in the app and uses a folder of it in a chat;
-/// `--agents` uses a coding agent on the computer that `run.mjs --agent` sets up.
+/// `--agents` uses a coding agent on the computer that `run.mjs --agent` sets up;
+/// `--real-data` looks at chats like a person's (`real-data.mjs`): Office files, a deck with deleted
+/// versions, a long chat and a question left unanswered.
 @MainActor
 enum EndToEnd {
     nonisolated static func value(_ name: String) -> String? {
@@ -48,6 +52,9 @@ enum EndToEnd {
                     } else if CommandLine.arguments.contains("--agents") {
                         try await walk.agentSessions(server: server)
                         print("e2e: agents done")
+                    } else if CommandLine.arguments.contains("--real-data") {
+                        try await walk.realData(server: server)
+                        print("e2e: real data done")
                     } else if CommandLine.arguments.contains("--certificate") {
                         try await walk.certificate(server: server)
                         print("e2e: certificate run done")
@@ -68,9 +75,10 @@ enum EndToEnd {
                     print("e2e: \(error)")
                     let computer = CommandLine.arguments.contains("--this-computer")
                     let agents = CommandLine.arguments.contains("--agents")
+                    let realData = CommandLine.arguments.contains("--real-data")
                     try? walk.picture(value("--keys").map { "99-keys-\($0)-stopped" }
                         ?? (again ? "99-again-stopped" : computer ? "99-this-computer-stopped"
-                            : agents ? "99-agents-stopped" : "99-where-it-stopped"))
+                            : agents ? "99-agents-stopped" : realData ? "99-real-data-stopped" : "99-where-it-stopped"))
                     // No galopin is left behind.
                     if computer { await MacDelegate.shutdown?() }
                     exit(1)
@@ -915,6 +923,189 @@ private struct Walk {
             // The second run starts on this chat.
             try await shown(main)
         }
+    }
+}
+
+// MARK: Real data
+
+extension Walk {
+    /// What is written in a picture of the window, as Vision reads it: a label of SwiftUI's has no
+    /// view to ask.
+    private func words(in name: String) throws -> String {
+        guard let image = NSImage(contentsOf: folder.appendingPathComponent("\(name).png"))?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil) else { throw Failure(description: "no picture \(name)") }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+    }
+
+    /// Pictures the window until what is written in it passes `holds`; the last picture stays.
+    @discardableResult
+    private func read(_ name: String, _ what: String, _ holds: (String) -> Bool) async throws -> String {
+        var seen = ""
+        for _ in 0..<12 {
+            await pause(1)
+            try picture(name)
+            seen = try words(in: name)
+            if holds(seen) { print("e2e: \(what)"); return seen }
+        }
+        throw Failure(description: "expected: \(what); the window reads: \(seen.prefix(1500))")
+    }
+
+    /// The text of every PDF on screen.
+    private var pdfText: String {
+        func find(_ view: NSView) -> [PDFView] { (view as? PDFView).map { [$0] } ?? view.subviews.flatMap(find) }
+        return (window?.contentView.map(find) ?? []).compactMap { $0.document?.string }.joined(separator: "\n")
+    }
+
+    /// Chats like a person's, in a sign-in of its own.
+    func realData(server: String) async throws {
+        giveUp(after: 240, "real data")
+        watchForFreezes("real-data")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSApp.setActivationPolicy(.regular)
+        await pause(2)
+        NSApp.activate(ignoringOtherApps: true)
+        window?.setFrame(NSRect(x: 0, y: 40, width: 1180, height: 760), display: true)
+        window?.makeKeyAndOrderFront(nil)
+        let seed = try await ask("realData")
+        guard let office = seed["office"] as? String, let slides = seed["slides"] as? String,
+              let long = seed["long"] as? String, let expired = seed["expired"] as? String else {
+            throw Failure(description: "real data: not seeded")
+        }
+        store.actions.submitServer(server)
+        try await wait("signed in through the browser step", 90) {
+            store.phase == .signedIn && store.sidebar.phase == .loaded && !store.composer.models.isEmpty
+        }
+        // First, while nothing else can have asked for anything.
+        try await nobodyWaits(expired)
+        try await officeFiles(office)
+        try await prunedDeck(slides)
+        try await longChat(long)
+    }
+
+    /// A reply still says it waits for an answer to a question whose time is over: nobody is needed.
+    private func nobodyWaits(_ id: String) async throws {
+        let server = try await ask("waitingState", ["id": id])
+        guard server["status"] as? String == "awaiting_input", server["asks"] as? Int == 0 else {
+            throw Failure(description: "expired question: the seed should leave a reply awaiting_input and no open ask, "
+                + "the server says \(server)")
+        }
+        try await shown(id)
+        // The feed and the list of asks arrive after the sign-in.
+        await pause(3)
+        try picture("90-expired-question")
+        let marked = store.sidebar.chats.filter { $0.mark == .waiting }.map(\.title)
+        let sessions = store.knownSessions.filter { $0.mark == .needsYou }.count
+        guard store.connection == .online, store.sidebar.waiting == 0, marked.isEmpty, sessions == 0 else {
+            throw Failure(description: "expired question: the sidebar should count nobody who needs you; it counts "
+                + "\(String(describing: store.sidebar.waiting)) chats and \(sessions) sessions, marked \(marked), "
+                + "connection \(store.connection)")
+        }
+        print("e2e: an expired question needs nobody")
+    }
+
+    /// Files a tool made open as the server's PDF of them, and as the Mac's preview where that fails.
+    private func officeFiles(_ id: String) async throws {
+        try await shown(id)
+        try await wait("the server makes previews, and the chat lists its three Office files", 30) {
+            store.offersPreviews
+                && ["report.docx", "figures.xlsx", "slides.pptx"].allSatisfy { store.transcript.items.file($0) != nil }
+        }
+        let made = "Converted by the Gotenberg stand-in"
+        store.open(.file("report.docx"))
+        try await wait("the Word file is shown as the server's PDF, holding the converter's text", 30) {
+            pdfText.contains(made) && pdfText.contains("document.docx")
+        }
+        try await read("91-word-preview", "the Word preview shows the converter's text and no note that it is simplified") {
+            $0.localizedCaseInsensitiveContains("stand-in") && !$0.localizedCaseInsensitiveContains("simplified")
+        }
+
+        try await ask("converter", ["fail": true])
+        store.open(.file("figures.xlsx"))
+        try await read("92-excel-simplified", "with the converter failing, the Excel file says its preview is simplified") {
+            $0.localizedCaseInsensitiveContains("simplified")
+        }
+        let asked = try await ask("converter", ["fail": false])["asked"] as? [String] ?? []
+        guard asked.contains("document.docx"), asked.contains("document.xlsx") else {
+            throw Failure(description: "the converter should have been asked for the Word and the Excel file, not \(asked)")
+        }
+
+        store.open(.file("slides.pptx"))
+        try await wait("the PowerPoint file is shown as the server's PDF", 30) {
+            pdfText.contains(made) && pdfText.contains("document.pptx")
+        }
+        await pause(1)
+        try picture("93-powerpoint-preview")
+        store.closePage()
+    }
+
+    /// The newest of twelve versions changes a deleted one: its whole text is read from the server.
+    private func prunedDeck(_ id: String) async throws {
+        try await shown(id)
+        var deck: Artifact? { store.transcript.items.artifact("harbour-deck") }
+        try await wait("the deck has 12 versions, the 11 before the newest deleted", 30) {
+            deck?.versions.count == 12 && deck?.versions.filter(\.deleted).count == 11 && deck?.latest.deleted == false
+        }
+        store.open(.artifact("harbour-deck"))
+        try await wait("the newest version, a change of a deleted one, has its whole text", 30) {
+            deck?.latest.partial == false && deck?.latest.content.contains("Revision 12") == true
+                && deck?.latest.content.contains("Next steps") == true
+        }
+        try await wait("the deck is drawn", 30) { SealedWebView.latest?.progress == .loaded }
+        var said: String?
+        SealedWebView.latest?.webView.callAsyncJavaScript(
+            "return document.querySelector('.reveal .slides').textContent", arguments: [:], in: nil, in: .page
+        ) { result in
+            switch result {
+            case .success(let value): said = "\(value)"
+            case .failure(let error): said = "error: \(error)"
+            }
+        }
+        try await wait("the deck's page says what it holds", 15) { said != nil }
+        guard said?.contains("Harbour deck") == true, said?.contains("Revision 12") == true else {
+            throw Failure(description: "the deck's preview should hold the newest text, not: \(said ?? "")")
+        }
+        print("e2e: the deck's preview holds the newest text")
+        try await read("94-pruned-deck", "no note that the newest version can't be shown") {
+            !$0.localizedCaseInsensitiveContains("builds on a deleted")
+                && !$0.localizedCaseInsensitiveContains("whole text of this")
+        }
+        store.closePage()
+    }
+
+    /// A long chat with another answer in the middle: it opens, scrolls to both ends, and its
+    /// artifact, made before the newest page of messages and changed twice since, is whole.
+    private func longChat(_ id: String) async throws {
+        try await shown(id)
+        try await read("95-long-chat", "the long chat opens on its end") { $0.localizedCaseInsensitiveContains("lighthouse") }
+        store.open(.artifact("tide-table"))
+        var tide: Artifact? { store.transcript.items.artifact("tide-table") }
+        try await wait("the earlier messages are read, and the artifact has its 3 versions", 60) {
+            !store.transcript.hasEarlier && tide?.versions.count == 3
+        }
+        let content = tide?.latest.content ?? ""
+        guard tide?.latest.partial == false, content.contains("# tide table"), content.contains("high = '06:40'"),
+              content.contains("low = '12:55'") else {
+            throw Failure(description: "the artifact's newest version should be whole, with both changes, not: \(content)")
+        }
+        print("e2e: the artifact's newest version is whole")
+        try await read("96-long-chat-artifact", "the panel shows the newest version") {
+            $0.localizedCaseInsensitiveContains("checked at the end")
+        }
+        store.closePage()
+        let messages = store.transcript.messages
+        guard messages.count >= 150, messages.contains(where: { $0.branch?.count == 2 }) else {
+            throw Failure(description: "the branch should have its 150 messages, one with another answer, not "
+                + "\(messages.count) with \(messages.filter { $0.branch != nil }.count) that have another")
+        }
+        print("e2e: all 150 messages of the branch are there, one with another answer")
+        store.scrollTarget = messages.first?.id
+        try await read("97-long-chat-top", "scrolled to the first message") { $0.localizedCaseInsensitiveContains("Marigold") }
+        store.scrollTarget = messages.last?.id
+        try await read("98-long-chat-back", "and back to the last one") { $0.localizedCaseInsensitiveContains("lighthouse") }
     }
 }
 

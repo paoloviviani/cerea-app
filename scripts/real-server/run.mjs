@@ -15,6 +15,7 @@
 // A second server runs behind a TLS proxy with a self-signed certificate, which `swap` replaces.
 // A control address lets the Swift test seed data and start a reply through the web's own routes.
 // The model sits behind a proxy too: the mock can't answer with what a tool returned, `echo` can.
+// With CEREA_GOTENBERG set, the server has a document converter too: the stand-in in gotenberg.mjs.
 // Only processes started here are stopped.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,6 +31,8 @@ import { E2E_MONGO_URL, MOCK_OPENAI_ORIGIN } from "./tests/fixtures.ts";
 import { startMockOidc } from "./tests/mock-oidc.ts";
 
 import { AGENT_MODEL, startAgentComputer } from "./agent.mjs";
+import { startGotenberg } from "./gotenberg.mjs";
+import { seedRealData } from "./real-data.mjs";
 
 const args = process.argv.slice(2);
 const withAgent = args.includes("--agent");
@@ -197,6 +200,9 @@ const model = httpServer(async (req, res) => {
 	upstream.end(body);
 });
 
+const GOTENBERG_PORT = BASE + 6;
+let gotenberg;
+
 let oidc, browser, control, web, app, serve, computer, stopAgent;
 let mongoClient, db;
 let code = 1;
@@ -307,6 +313,19 @@ const replies = [];
 let losses = 0;
 const actions = {
 	seed,
+	/** The chats of real-data.mjs; needs CEREA_GOTENBERG for the Office files' previews. */
+	realData: () => seedRealData({ db, create }),
+	/** Makes the stand-in converter fail, or not, and says what it was asked to convert. */
+	converter({ fail }) {
+		if (!gotenberg) throw new Error("run without CEREA_GOTENBERG");
+		if (fail !== undefined) gotenberg.state.fail = fail;
+		return { asked: gotenberg.state.asked };
+	},
+	/** What the server says of a chat's reply, and how many asks it lists as open anywhere. */
+	async waitingState({ id }) {
+		const [chat, asks] = await Promise.all([get(`/api/v3/conversations/${id}`), get("/api/v3/approvals?limit=100")]);
+		return { status: chat.reply?.status ?? "none", asks: asks.items.length };
+	},
 	/** Starts a slow reply through the web and answers at once. */
 	async reply({ conversationId, parentId }) {
 		const [userMessageId, assistantMessageId] = [randomUUID(), randomUUID()];
@@ -496,8 +515,10 @@ try {
 			...(withAgent ? { CODE_GATEWAY_ORIGIN: `http://127.0.0.1:${MODEL_PORT}/agent` } : {}),
 			OPENID_PROVIDER_URL: oidc.issuer, OPENID_SCOPES: "openid profile email", OPENID_NAME_CLAIM: "name",
 			CHAT_SECRET_KEY: "app-sign-in-e2e-secret-key",
+			...(gotenberg ? { CHAT_GOTENBERG_URL: `http://127.0.0.1:${GOTENBERG_PORT}` } : {}),
 		});
 	await new Promise((r) => model.listen(MODEL_PORT, "127.0.0.1", r));
+	if (process.env.CEREA_GOTENBERG) gotenberg = await startGotenberg(GOTENBERG_PORT);
 	serve = () => (app = server(APP_PORT, origin));
 	serve();
 	let chatOrigin = "";
@@ -586,6 +607,8 @@ try {
 	proxy.close();
 	model.close();
 	model.closeAllConnections();
+	gotenberg?.server.close();
+	gotenberg?.server.closeAllConnections();
 	for (const socket of sockets) socket.destroy();
 	await closeSecure();
 	rmSync(certificates, { recursive: true, force: true });

@@ -148,6 +148,11 @@ artifact, offline, edit, try again, versions, rename, projects, search, an attac
 approvals, then relaunches that must start signed in on the same chat (two check where the keyboard goes,
 with macOS keyboard navigation on and off), and one against a
 self-signed HTTPS proxy (asked, trusted, a streaming reply, then the certificate is swapped and refused).
+Between these, `--real-data` signs in afresh and opens chats like a person's, which `real-data.mjs` writes into
+the database (pictures 90 to 98): a question whose time is over (nobody is counted as needing you), a Word,
+an Excel and a PowerPoint file made by a tool (the server's PDF, from the stand-in converter `gotenberg.mjs`
+that `CEREA_GOTENBERG` starts; the simplified preview when it fails), a deck whose older versions are deleted,
+and a long chat with another answer in it. SwiftUI's words are read from the pictures with Vision.
 Last, `--this-computer` signs in afresh and connects the Mac with the galopin inside the app (Settings,
 This Computer): a folder shared read only, read from a chat through its approval card, a write to it refused,
 stop and start, disconnect, and a quit while connected, after which no galopin may be left. The stand-in model
