@@ -250,6 +250,21 @@ final class ParityRealWaitingTests: ParityRealCase {
         XCTAssertEqual(taken, ["Just sent"])
     }
 
+    /// Sent while the Stop is still on its way: it is a message of its own once the reply is over,
+    /// and what waited before the Stop comes back.
+    func testSendingRightAfterStop() async throws {
+        try await signIn()
+        let id = try await replying()
+        XCTAssertTrue(chat.send("Waited"))
+        try await wait("it waits") { waiting.map(\.text) == ["Waited"] && stored }
+        chat.stop()
+        XCTAssertTrue(chat.send("After the stop"))
+        try await ask("release")
+        try await wait("the one that waited is back") { taken == ["Waited"] }
+        try await settled(id, once: ["First question", "After the stop"], never: ["Waited"])
+        XCTAssertEqual(taken, ["Waited"])
+    }
+
     func testStopAndSend() async throws {
         try await signIn()
         let id = try await replying()
