@@ -114,10 +114,11 @@ public struct PDFCounts: Equatable, Sendable {
         self.pages = pages; self.fields = fields; self.annotations = annotations; self.hasForm = hasForm
     }
 
-    /// Whether `written`, the file read again, lost nothing of this.
+    /// Whether `written`, the file read again, lost nothing of this. A form without fields holds
+    /// nothing, and need not be there again.
     public func allKept(in written: PDFCounts) -> Bool {
         written.pages >= pages && written.fields >= fields && written.annotations >= annotations
-            && (!hasForm || written.hasForm)
+            && (!hasForm || fields == 0 || written.hasForm)
     }
 }
 

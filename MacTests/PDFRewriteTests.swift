@@ -77,6 +77,15 @@ final class PDFRewriteTests: XCTestCase {
         try XCTUnwrap(PDFDocument(data: try XCTUnwrap(marks.bytes())))
     }
 
+    func testAFormWithoutFieldsDoesNotStopASave() throws {
+        let marks = PDFMarks(try pdf(["<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] >> >>",
+                                      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                                      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] >>"]))
+        let page = try XCTUnwrap(marks.document.page(at: 0))
+        marks.write("Seen", at: CGPoint(x: 100, y: 200), on: page, color: .black, size: 12)
+        XCTAssertTrue(marks.keeps(try XCTUnwrap(marks.bytes())))
+    }
+
     func testAPictureAndTextStandUprightOnATurnedPage() throws {
         for rotation in [0, 90, 180, 270] {
             let marks = PDFMarks(try plain("/Rotate \(rotation)"))

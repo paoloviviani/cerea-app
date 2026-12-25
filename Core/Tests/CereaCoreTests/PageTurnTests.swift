@@ -70,6 +70,11 @@ final class PageTurnTests: XCTestCase {
         }
     }
 
+    func testAFormWithoutFieldsNeedNotBeThereAgain() {
+        let before = PDFCounts(pages: 1, fields: 0, annotations: 0, hasForm: true)
+        XCTAssertTrue(before.allKept(in: PDFCounts(pages: 1, fields: 0, annotations: 1, hasForm: false)))
+    }
+
     func testOnlyAPureXFAFormIsRefused() {
         XCTAssertTrue(PDFForm.isPureXFA(hasXFA: true, needsRendering: true, fields: 0))
         XCTAssertFalse(PDFForm.isPureXFA(hasXFA: true, needsRendering: true, fields: 4))
