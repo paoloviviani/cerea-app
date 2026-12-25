@@ -271,7 +271,14 @@ public final class KnowledgePageModel {
         guard let id = openID else { return false }
         let who = principal.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !who.isEmpty else { return false }
-        let done = await act { _ = try await $0.addKnowledgeShare(id, kind: kind, principal: who) }
+        let done = await act { client in
+            do {
+                _ = try await client.addKnowledgeShare(id, kind: kind, principal: who)
+            } catch let error as APIError where error.code.known == .not_found && !error.detail.isEmpty {
+                // "No such user": the server's words, not that something is gone.
+                throw APIError(status: error.status, code: Open(.invalid_request), detail: error.detail)
+            }
+        }
         if done { await readShares() }
         return done
     }

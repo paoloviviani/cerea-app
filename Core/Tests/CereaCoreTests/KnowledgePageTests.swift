@@ -46,6 +46,8 @@ final class FakeKnowledge: @unchecked Sendable {
             return .json(document("new", "pending"), status: 202)
         case ("DELETE", "/knowledge-bases/k1/documents/old"):
             return .json(#"{"code":"forbidden","detail":"Only the owner can change this."}"#, status: 403)
+        case ("POST", "/knowledge-bases/k1/shares"):
+            return .json(#"{"code":"not_found","detail":"No such user: nobody@example.org"}"#, status: 404)
         case ("POST", "/knowledge-bases/k1/documents/text"): return .json(document("note", "pending"), status: 202)
         default: return nil
         }
@@ -100,6 +102,12 @@ final class KnowledgePageTests: APITestCase {
         await page.remove(document: "old")
         XCTAssertNotNil(page.problem)
         XCTAssertEqual(page.documents.map(\.id), ["old"])
+    }
+
+    func testSharingWithSomeoneUnknownSaysSo() async {
+        let shared = await page.share(kind: "user", principal: "nobody@example.org")
+        XCTAssertFalse(shared)
+        XCTAssertEqual(page.problem, .server("No such user: nobody@example.org"))
     }
 
     func testANoteIsNamedByItsFirstLine() async {
