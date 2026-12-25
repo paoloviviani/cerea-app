@@ -1,0 +1,15 @@
+name: probe
+# Temporary: why two tests fail on a Mac only.
+on: { push: { branches: ["claude/app-mac-probe-2"] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - run: xcrun swift probe.swift
+      - run: |
+          swift build --build-tests --package-path Core 2>&1 | tail -2
+          for i in $(seq 25); do swift test --skip-build --package-path Core --filter WaitingTests 2>&1 | grep -E "error:|probe:|Executed" | sort -u; done
