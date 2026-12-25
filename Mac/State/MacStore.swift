@@ -134,6 +134,9 @@ final class MacStore {
     var sampleWork: WorkTranscriptState?
     /// For the pictures: the message box as while speaking.
     var sampleDictating = false
+    /// Sample screens: a page that failed, and a picture of a page being marked.
+    @ObservationIgnored var sampleProblems: PageProblems?
+    @ObservationIgnored var sampleMarking = false
     /// Pictures hold the working ridge at one time, or as with Reduce Motion.
     var sampleRidge: Double?
     var sampleStill = false
@@ -475,6 +478,18 @@ final class MacStore {
         guard canSendFix, !problems.isEmpty else { return }
         toBottom += 1
         if !actions.sendBare(problems.fixRequest) { hint = L("The message could not be sent.") }
+    }
+
+    /// The chat takes files, and its model can look at pictures.
+    var takesPictures: Bool { composer.model?.images == true && openHead == nil && transcript.chat != nil }
+
+    /// A marked picture goes to the message box, with the words of its notes after what is typed.
+    func attachMarked(_ png: Data, name: String, notes: String?) {
+        // The server's limit for a picture.
+        guard png.count <= 9_000_000 else { return hint = L("The picture is too large to attach.") }
+        actions.attachData(png, name)
+        if let notes { drafts[selection] = ImageMarks.joined(draft: drafts[selection], notes: notes) }
+        focusComposer += 1
     }
 
     /// Files are attached; folders and links are said to be left out.

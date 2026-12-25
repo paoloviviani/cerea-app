@@ -37,6 +37,9 @@ final class SampleDriver {
         store.sampleStill = false
         store.notifications = NotificationSettings()
         store.selection = nil
+        store.fileEdit = nil
+        store.sampleProblems = nil
+        store.sampleMarking = false
         store.panel = nil
         store.editor = nil
         store.discardAsked = false

@@ -1,6 +1,7 @@
 import AppKit
 import CereaCore
 import SwiftUI
+import WebKit
 
 /// One artifact in the panel: its controls, then what it holds.
 struct ArtifactPane: View {
@@ -16,6 +17,9 @@ struct ArtifactPane: View {
     /// The errors of the page on screen.
     @State private var problems = PageProblems()
     @State private var fixAsked = false
+    /// The picture of the page that is being marked.
+    @State private var marking: PagePicture? = nil
+    @State private var capturing = false
     @AppStorage("codeWrap", store: AppDefaults.current) private var wrap = false
 
     private var version: ArtifactVersion { chosen.flatMap { artifact.version($0) } ?? artifact.latest }
@@ -80,6 +84,39 @@ struct ArtifactPane: View {
         }
     }
 
+    #if DEBUG
+    private func showSample() {
+        if let sample = store.sampleProblems { problems = sample }
+        guard store.sampleMarking, let data = Samples.picture(.systemTeal, .systemIndigo),
+              let picture = NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        marking = PagePicture(image: picture, fileName: "offsite-v1-screenshot.png", subject: "\"Offsite\" (v1)", sample: true)
+    }
+    #endif
+
+    /// A picture of the part of the page that is on screen.
+    private func annotate() {
+        guard !capturing, let web = page.view?.webView else {
+            store.hint = L("Could not take the picture: the preview is not ready.")
+            return
+        }
+        capturing = true
+        // Named now: a new version can arrive while the picture is taken.
+        let identifier = linked ? artifact.identifier : version.title, number = version.number, title = version.title
+        let content = version.content
+        web.takeSnapshot(with: nil) { image, _ in
+            MainActor.assumeIsolated {
+                capturing = false
+                guard version.number == number, version.content == content,
+                      let picture = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                    store.hint = L("Could not take the picture: the preview changed.")
+                    return
+                }
+                marking = PagePicture(image: picture, fileName: ImageMarks.fileName(identifier: identifier, version: number),
+                                      subject: "\"\(title)\" (v\(number))")
+            }
+        }
+    }
+
     private func shareLink() {
         guard let chat = store.transcript.chat else { return }
         let target = ShareTarget(.artifact(conversation: chat, identifier: artifact.identifier,
@@ -98,6 +135,15 @@ struct ArtifactPane: View {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .sheet(item: $marking) { picture in
+            MarkPictureSheet(picture: picture) { result in
+                marking = nil
+                if let result { store.attachMarked(result.0, name: picture.fileName, notes: result.1) }
+            }
+        }
+        #if DEBUG
+        .onAppear { showSample() }
+        #endif
         .onChange(of: version.number) { _, _ in problems = PageProblems() }
         .onChange(of: version.content) { _, _ in problems = PageProblems() }
         .sheet(isPresented: $fixAsked) {
@@ -174,6 +220,11 @@ struct ArtifactPane: View {
                 }
                 if linked, !version.deleted, version.complete {
                     ExportMenu(store: store, artifact: artifact, version: version)
+                }
+                if presentable && version.type != .slides && store.takesPictures {
+                    Button(L("Annotate")) { annotate() }.controlSize(.small).disabled(capturing)
+                        .help(L("Take a picture of the preview, mark it up and add it to the chat"))
+                        .padding(.leading, 4)
                 }
                 if presentable {
                     PresentButton(slides: version.type == .slides) { screen in present(on: screen) }

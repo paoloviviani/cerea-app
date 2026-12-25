@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import CereaCore
+import PDFKit
 import SwiftUI
 
 /// `Cerea --pictures <folder>`: shows every screen and state in the real window, writes each to a
@@ -235,6 +236,28 @@ enum PictureRunner {
         }
     }
 
+    /// The sample PDF with a mark of each kind that needs no picture.
+    private static func editPDF(_ state: FileEdit.State = .editing) -> (MacStore) -> Void {
+        { store in
+            panel(.file("forecast.pdf", version: nil))(store)
+            guard let url = SampleArtifacts.url(for: "forecast.pdf"), let document = PDFDocument(url: url),
+                  let page = document.page(at: 0) else { return }
+            let marks = PDFMarks(document)
+            let target = FileEdit.Target(conversation: SampleArtifacts.chat, fileID: "f", versionID: "v", contentKey: "k",
+                                         name: "forecast.pdf")
+            let edit = FileEdit(sample: target, content: marks, state: state)
+            if let line = document.findString("demand grows by 3 percent", withOptions: []).first {
+                marks.highlight(line, color: PDFInk.highlight[0].color)
+            }
+            marks.draw([CGPoint(x: 80, y: 120), CGPoint(x: 160, y: 160), CGPoint(x: 240, y: 110)], on: page,
+                       color: PDFInk.pen[2].color, width: 3)
+            marks.write("Checked with the sales team.", at: CGPoint(x: 280, y: 180), on: page,
+                        color: PDFInk.pen[1].color, size: 16)
+            edit.look()
+            store.fileEdit = edit
+        }
+    }
+
     private static func shareLink(made: Bool) -> (MacStore) -> Void {
         { store in
             panel(.artifact("notes", version: nil))(store)
@@ -279,6 +302,19 @@ enum PictureRunner {
         }),
         Shot(name: "119-not-loaded", prepare: panel(.artifact("gone", version: nil))),
         Shot(name: "292-in-this-chat-dates", both: false, prepare: panel(.list)),
+        Shot(name: "330-pdf-edit", settle: 2, prepare: editPDF()),
+        Shot(name: "331-pdf-not-saved", settle: 2, prepare: editPDF(.failed(.locked))),
+        Shot(name: "332-page-problems", settle: 3, prepare: { store in
+            var problems = PageProblems()
+            problems.capture(message: "ReferenceError: total is not defined")
+            problems.capture(message: "TypeError: undefined is not an object")
+            store.sampleProblems = problems
+            panel(.artifact("offsite", version: nil))(store)
+        }),
+        Shot(name: "333-mark-picture", settle: 3, sheet: true, prepare: { store in
+            store.sampleMarking = true
+            panel(.artifact("offsite", version: nil))(store)
+        }),
         Shot(name: "290-share-link", settle: 1.4, sheet: true, prepare: shareLink(made: false)),
         Shot(name: "291-share-link-made", settle: 1.4, sheet: true, prepare: shareLink(made: true)),
     ]
