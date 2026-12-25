@@ -266,7 +266,7 @@ private struct PDFHolder: NSViewRepresentable {
         /// A link of a document goes nowhere but to a browser or mail app, and only after the user
         /// has seen its address.
         func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
-            ask(url)
+            MainActor.assumeIsolated { ask(url) }
         }
     }
 

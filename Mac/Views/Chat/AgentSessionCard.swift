@@ -43,7 +43,7 @@ struct AgentSessionCard: View {
                 Text(L("Waiting for your answer in the side panel.")).textFont(12).foregroundStyle(Color.inkMuted)
                     .padding(.leading, 26)
             } else {
-                ForEach(asks) { ask($0) }
+                ForEach(BlockState.keyed(asks), id: \.key) { ask($0.block) }
             }
             if found != nil, !gone, found?.state != .signInAgain { buttons }
         }

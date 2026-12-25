@@ -340,6 +340,10 @@ public struct LiveAction: Identifiable, Equatable, Sendable {
     public var role: Role
 }
 
+extension LiveAction {
+    public init(id: String, label: String, role: Role) { self.init(id: id, label: label, help: nil, role: role) }
+}
+
 public struct LiveOption: Equatable, Sendable {
     public var value: String
     public var label: String
@@ -403,6 +407,8 @@ public struct LiveAsk: Identifiable, Equatable, Sendable {
 }
 
 extension LiveAsk {
+    public init(id: String, title: String) { self.init(id: id, title: title, askedBy: nil) }
+
     /// Who asks, when the title does not already name it.
     public var source: String? {
         (askedBy ?? server ?? tool).flatMap { title.localizedCaseInsensitiveContains($0) ? nil : $0 }

@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import CereaCore
 import Foundation
 
 extension Samples {
