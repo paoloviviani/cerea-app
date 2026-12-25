@@ -15,6 +15,8 @@ public struct FeedState: Sendable, Equatable {
 public struct FeedAgents: Sendable, Equatable {
     public var states: [FeedAgent] = []
     public var asks: [FeedAgentAsk] = []
+    /// False when the snapshot had no list of asks: none of those held is then known to be over.
+    public var asksListed = true
 }
 
 public enum FeedEvent: Sendable, Equatable {
@@ -122,7 +124,8 @@ public actor FeedFollower {
             heardSnapshot = true
             state = FeedState(replies: found.replies, approvals: found.approvals, tasks: found.tasks, connected: true)
             if found.agents != nil || found.agentApprovals != nil {
-                state.agents = FeedAgents(states: found.agents ?? [], asks: found.agentApprovals ?? [])
+                state.agents = FeedAgents(states: found.agents ?? [], asks: found.agentApprovals ?? [],
+                                          asksListed: found.agentApprovals != nil)
             }
             emit(.snapshot)
         case "agent":

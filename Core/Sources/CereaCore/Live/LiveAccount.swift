@@ -404,6 +404,9 @@ final class Account {
         case .snapshot:
             engine.feedLost = false
             engine.succeeded()
+            // One answered elsewhere while the feed was lost: the list read next can fail or lag.
+            let listed = Set(feed.approvals.map(\.id))
+            approvals.removeAll { !listed.contains($0.id) }
             refreshList()
             refreshApprovals()
             refreshShown()
@@ -503,6 +506,11 @@ final class Account {
                     approvalFailures = 0
                     approvals = page.items.filter { self.answered[$0.id] == nil && !self.closedAsks.contains($0.id) }
                     answering.formIntersection(page.items.map(\.id))
+                    // A lost feed still lists what was answered since: a whole list says what is left.
+                    if !feed.connected, page.nextCursor == nil {
+                        let open = Set(page.items.map(\.id))
+                        feed.approvals.removeAll { !open.contains($0.id) }
+                    }
                     for ask in approvals where wanting.remove(ask.id) != nil {
                         tell(.approval, chat: ask.conversationId, title: ask.conversationTitle)
                     }
@@ -531,6 +539,18 @@ final class Account {
 
     /// Asks the feed announced and the user has not been told of.
     private var wanting: Set<String> = []
+
+    /// The "Needs You" list found something else than before, or answered: the counts are read again.
+    /// The feed may be down while everything else works.
+    func recheckWaiting(computers: [String]) {
+        refreshApprovals()
+        guard let space = engine.agents?.space else { return }
+        for computer in computers {
+            space.refreshAsks(computer, held: true)
+            // A session's own state says that it waits too.
+            space.refreshTree(computer)
+        }
+    }
 
     func refreshShown() {
         if let chat = openID.flatMap({ chats[$0] }), !chat.isNew { refresh(chat) }

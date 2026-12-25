@@ -359,6 +359,22 @@ final class AgentsNotificationTests: AgentsEngineCase {
         XCTAssertEqual(notified, [])
     }
 
+    func testAnAskAnsweredElsewhereWhileTheFeedWasLostGoesWithTheNextSnapshot() async throws {
+        agents.asks["c1"] = [FakeAgents.ask("q1")]
+        serve(); make()
+        await until { $0.sessions.count == 1 }
+        engine.take(.agentAsk(FeedAgentAsk(id: "q1", computerId: "c1", agentId: "s1"), open: true))
+        await until { $0.sessions.first?.mark == .needsYou }
+        // A server that lists no asks says nothing about them.
+        engine.take(FeedAgents(asksListed: false))
+        XCTAssertEqual(engine.state.sessions.first?.mark, .needsYou)
+        agents.edit { $0.asks["c1"] = [] }
+        let reads = agents.calls("GET /agents/approvals").count
+        engine.take(FeedAgents())
+        await until { $0.sessions.first?.mark == AgentRow.Mark.none }
+        await wait("read again") { agents.calls("GET /agents/approvals").count > reads }
+    }
+
     func testAnAskAndAFinishedTurnAreToldOnce() async throws {
         serve(); make()
         await until { $0.sessions.count == 1 }

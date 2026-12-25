@@ -18,8 +18,11 @@ extension Account {
         // A reply can be `awaiting_input` for days after its question expired: only an open ask,
         // which the "Needs You" list shows too, counts as waiting.
         for reply in feed.replies where reply.state.known != .awaiting_input { live.insert(reply.conversationId) }
-        // The chat on screen knows sooner than the feed.
-        if let chat = openChat, streaming { live.insert(chat.id) }
+        // The chat on screen knows sooner than the feed. A reply that only waits for an answer is not at work.
+        if let chat = openChat, streaming,
+           chat.unfinished?.status?.known != .awaiting_input || chat.pending.values.contains(where: { $0.problem == nil }) {
+            live.insert(chat.id)
+        }
         func row(_ summary: ConversationSummary) -> LiveChatRow {
             LiveChatRow(id: summary.id, title: summary.title, projectID: summary.projectId, updated: summary.lastActivity,
                         mark: waiting.contains(summary.id) ? .waiting : live.contains(summary.id) ? .live : .none,

@@ -37,6 +37,8 @@ public final class WaitingListModel {
     @ObservationIgnored private var answering: Set<String> = []
     @ObservationIgnored private var done: Set<String> = []
     @ObservationIgnored private var reads = 0
+    /// What was open at the last read.
+    @ObservationIgnored private var found: Set<String>?
 
     /// `computers`: those that are online, with their names.
     public init(_ context: PageContext, computers: [(id: String, name: String)]) {
@@ -89,9 +91,16 @@ public final class WaitingListModel {
             incomplete = short
             show(order: found.map(\.id) + asks.map(Self.id))
             phase = .loaded
+            let now = Set(found.map(\.id) + asks.map(Self.id))
+            if now != self.found { self.found = now; recheck() }
         case .failure(let failure):
             if phase == .loaded { problem = failure } else { phase = .failed(failure) }
         }
+    }
+
+    /// The sidebar's count comes from what the account holds, which a lost feed does not update.
+    private func recheck() {
+        context.engine?.account?.recheckWaiting(computers: computers.map(\.id))
     }
 
     private static func id(_ ask: AgentAsk) -> String { ask.computerId + "/" + ask.agentId + "/" + ask.id }
@@ -168,6 +177,7 @@ public final class WaitingListModel {
         case nil: return nil
         }
         show(order: order)
+        if done.contains(id) { recheck() }
         return link
     }
 }
