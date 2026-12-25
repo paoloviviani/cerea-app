@@ -255,7 +255,7 @@ final class MacStore {
     var loginItem = LoginItemState.off
     /// macOS didn't accept the last change; `loginItem` still says what is true.
     var loginItemRefused = false
-    var about = AboutState(version: "0.1.0", project: URL(string: "https://github.com/marcoSanti/cerea-app")!)
+    var about = AboutState(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", project: URL(string: "https://github.com/marcoSanti/cerea-app")!)
 
     /// nil is a new chat.
     var selection: String? {
