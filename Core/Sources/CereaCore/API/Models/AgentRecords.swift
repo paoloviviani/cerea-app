@@ -67,6 +67,7 @@ public struct AgentMachine: Decodable, Sendable, Identifiable, Redacted {
     public var enrollAgain: String?
     public var galopin: Galopin?
     public var online: Bool
+    public var lastSeenAt: String?
     public var agents: Agents?
 }
 

@@ -103,14 +103,19 @@ state, so the same transcript, cards and composer draw both. `LiveDriver.startAg
 - The sidebar has one list of chats and the sessions the user started (30 days after their last activity), and
   "Computers" below, closed at first.
 - A session takes the window; its Changes, or a session followed beside a chat, take a panel on the right (`SidePanel`), which covers the pane where there is no room for both.
-- A chat's session card names the session and not its computer: it offers "Follow Here" and "Open in Agents"
+- A chat's session card names the session and not its computer: it offers "Follow Here" and "Open Session"
   when the listed sessions name exactly one that fits.
 - A sub-agent's card opens the session with the card's id on the same computer.
 - Agent sessions that are absent (`hidden`) show nothing anywhere.
 
-The "Agents" page (API revision 2 and newer) lists the sessions that wait for the user, those working and those
-last used (`Core/Sources/CereaCore/Agents/AgentStartGroups.swift`); with no computer yet it says what agents are
-and offers to pair one or connect this Mac. "Pair a Computer" writes the install command of the web interface,
+The "Computers" page (API revision 2 and newer; its sidebar row is between "Projects" and "Tools") lists the
+computers waiting for approval, the sessions that wait for the user on any online computer, and then each
+computer: whether it is online or when it was last seen, its folders with their git branch, and under each the
+5 latest sessions ("Show All" opens the folder). Online computers come first and offline ones last
+(`Core/Sources/CereaCore/Agents/ComputersOverview.swift`). Computers for connectors only, and browsers, are
+listed as "Connectors only": they come in the same `GET /computers` answer. A folder has "New Session", and a
+computer without folders "Add Folder…". With no computer yet it says what agents are and offers to pair one or
+connect this Mac. "Pair a Computer" writes the install command of the web interface,
 with its options (`Code/Enrollment.swift`); the new computer is approved on the web. The Docker way is only on the
 web. From revision 3, a computer with the browser connector also gets the browser extension's download and the
 steps to install it.
