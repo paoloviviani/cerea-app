@@ -365,6 +365,8 @@ public final class McpAppSession {
         link = nil
         if !opened { linkBlockedUntil = pacing.now().addingTimeInterval(Self.blockAfterExit) }
         reply(id, refused: !opened)
+        // A question under the one just closed: its buttons start over.
+        if !asks.isEmpty { arm() }
     }
 
     // MARK: Calls

@@ -17,7 +17,7 @@ struct McpAppCard: View {
         // A container of its own: the task runs also while there is nothing in it.
         VStack(alignment: .leading, spacing: 0) {
             if let held {
-                McpAppBody(view: held, id: app.id, store: store, full: false)
+                McpAppBody(view: held, id: app.id, store: store, full: false).id(ObjectIdentifier(held))
             } else {
                 Color.clear.frame(height: store.apps.height(app.id))
             }

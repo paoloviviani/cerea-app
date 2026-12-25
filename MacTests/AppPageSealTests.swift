@@ -71,7 +71,7 @@ final class AppPageSealTests: XCTestCase {
 
     private static let hello = "window.parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/initialize',params:{}},'*');"
 
-    private func wait(_ done: () -> Bool) async throws {
+    private func until(_ done: () -> Bool) async throws {
         for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(50)) }
     }
 
@@ -80,10 +80,10 @@ final class AppPageSealTests: XCTestCase {
         defer { window.close() }
         var heard: [String] = []
         let page = "<script>window.addEventListener('keydown',function(e){e.preventDefault();e.stopPropagation()},true);"
-            + Self.hello + "</script><input autofocus>"
+            + Self.hello + "</script>"
         let made = try await shown(page, in: window) { heard.append($0) }
         defer { made.close() }
-        try await wait { !heard.isEmpty }
+        try await until { !heard.isEmpty }
         var left = 0
         made.onEscape { left += 1 }
         XCTAssertTrue(window.makeFirstResponder(made.webView))
@@ -100,7 +100,7 @@ final class AppPageSealTests: XCTestCase {
         var heard: [String] = []
         let made = try await shown("<p>page</p><script>" + Self.hello + "</script>", in: window) { heard.append($0) }
         defer { made.close() }
-        try await wait { !heard.isEmpty && made.progress == .loaded }
+        try await until { !heard.isEmpty && made.progress == .loaded }
         try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(made.progress, .loaded)
         XCTAssertEqual(heard.filter { $0.contains("ui/initialize") }.count, 1, "\(heard)")
@@ -114,7 +114,7 @@ final class AppPageSealTests: XCTestCase {
         let page = "<script>for(var i=0;i<2000;i++) window.parent.postMessage({jsonrpc:'2.0',id:i,method:'ping'},'*');</script>"
         let made = try await shown(page, in: window) { heard.append($0) }
         defer { made.close() }
-        try await wait { heard.contains { $0.contains("flood") } }
+        try await until { heard.contains { $0.contains("flood") } }
         try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(heard.filter { $0.contains("flood") }.count, 1)
         // The burst, what refills while they arrive, and the word that it was cut off.
@@ -130,7 +130,7 @@ final class AppPageSealTests: XCTestCase {
         var heard: [String] = []
         let made = try await shown("<script>" + Self.hello + "</script>", in: window) { heard.append($0) }
         defer { made.close() }
-        try await wait { !heard.isEmpty }
+        try await until { !heard.isEmpty }
         XCTAssertEqual(made.webView.registeredDraggedTypes, [])
     }
 }
