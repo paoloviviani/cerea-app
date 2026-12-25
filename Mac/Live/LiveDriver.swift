@@ -303,6 +303,8 @@ final class LiveDriver {
 
     /// Signing out: nothing typed stays on this Mac.
     private func forget() {
+        store.sharing = nil
+        Presentation.end()
         store.discardAllEdits()
         store.drafts = Drafts()
         store.answers = [:]

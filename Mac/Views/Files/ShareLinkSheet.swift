@@ -76,7 +76,9 @@ struct ShareLinkSheet: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: model.target.title).textFont(13, .medium).lineLimit(1).truncationMode(.middle)
             Text(verbatim: request.subtitle).textFont(11).foregroundStyle(Color.inkFaint)
-            if !request.excerpt.isEmpty {
+            if let other = model.otherVersion {
+                Text(L("This link shows version \(other)")).textFont(11, .semibold).foregroundStyle(Color.inkMuted)
+            } else if !request.excerpt.isEmpty {
                 Text(verbatim: request.excerpt).textFont(11).foregroundStyle(Color.inkMuted).lineLimit(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -120,7 +122,8 @@ struct ShareLinkSheet: View {
         } else {
             L("It is a copy of this version: later changes in the chat do not appear unless you update the link.")
         }
-        return Text(verbatim: who + " " + frozen)
+        let name = L("They also see your name.")
+        return Text(verbatim: who + " " + frozen + " " + name)
             .textFont(12).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)

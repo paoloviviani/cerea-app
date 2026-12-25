@@ -57,6 +57,7 @@ final class ShareLinkTests: APITestCase {
         await model.load()
         XCTAssertEqual(model.existing?.id, "s1")
         XCTAssertTrue(model.behind)
+        XCTAssertEqual(model.otherVersion, 1)
         await model.create()
         XCTAssertNil(sent.last)
         await model.updateToLatest()

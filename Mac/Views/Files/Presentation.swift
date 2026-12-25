@@ -35,6 +35,9 @@ final class Presentation: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private weak var before: NSWindow?
 
+    /// Closes what is presented: its account is gone.
+    static func end() { current?.window?.close() }
+
     static func start(store: MacStore, kind: ArtifactKind, content: String, title: String, on screen: NSScreen?,
                       slide: [Int]?) {
         current?.window?.close()

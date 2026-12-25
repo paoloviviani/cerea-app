@@ -26,10 +26,10 @@ private struct ShownFileContent: View {
     let store: MacStore
     @Bindable var model: ShownFileModel
     @State private var source = false
-    @State private var sharing = false
     @State private var saveFailed: String? = nil
     /// The bytes of a picture or document, as a file for the views that draw one.
     @State private var drawn: URL? = nil
+    @State private var writeFailed = false
 
     private var file: PresentedFile { model.file }
     private var writable: Bool {
@@ -74,9 +74,8 @@ private struct ShownFileContent: View {
             } else if model.canEdit(writable: writable) {
                 Button(L("Edit")) { model.edit(writable: writable) }
             }
-            if model.canShare {
-                Button(L("Share Link…")) { model.closeShare(); sharing = true }
-                    .popover(isPresented: $sharing) { ShownShareForm(model: model) }
+            if store.canShareLinks, model.canShare {
+                Button(L("Share Link…")) { shareLink() }
             }
             if model.phase == .ready, model.draft == nil {
                 Button(L("Save…")) { saveAs() }
@@ -137,6 +136,10 @@ private struct ShownFileContent: View {
                 PanelMessage(text: L("This file is too large to show here."), symbol: "doc") {
                     Button(L("Save…")) { saveAs() }
                 }
+            } else if model.page == nil, model.unshowable || writeFailed {
+                PanelMessage(text: L("This file can't be shown here."), symbol: "doc") {
+                    Button(L("Save…")) { saveAs() }
+                }
             } else if let page = model.page {
                 if source { CodeTextView(text: model.text ?? "", language: "html") }
                 else { SealedArtifactPane(store: store, kind: .html, content: page.html).id(model.version?.id) }
@@ -152,13 +155,27 @@ private struct ShownFileContent: View {
         }
     }
 
+    /// The same dialog as for what a chat made: a link that is there is shown and managed.
+    private func shareLink() {
+        guard let copy = model.copy, let version = model.version else { return }
+        let number = (model.versions.firstIndex { $0.id == version.id } ?? 0) + 1
+        let label = file.artifactKind.map { ArtifactKind.normalize($0).label }
+        store.shareLink(
+            ShareTarget(.agent(artifactID: copy.id, versionID: version.id, type: file.artifactKind ?? "file"),
+                        title: file.name),
+            subtitle: label.map { L("\($0), version \(number)") } ?? L("File, \(ending.uppercased())"),
+            excerpt: model.text ?? "")
+    }
+
     private var ending: String { (file.fileName as NSString).pathExtension.lowercased() }
 
     private func write(_ data: Data?) {
         forget()
         // A name from the computer: used only when it is a plain file name.
         let name = (file.fileName as NSString).lastPathComponent
-        guard let data, !name.isEmpty, name != ".", name != "..", file.artifactKind == nil else { return }
+        writeFailed = false
+        guard let data, file.artifactKind == nil else { return }
+        guard !name.isEmpty, name != ".", name != ".." else { return writeFailed = true }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cerea-shown-" + UUID().uuidString)
         let url = folder.appendingPathComponent(name)
         do {
@@ -167,6 +184,7 @@ private struct ShownFileContent: View {
             drawn = url
         } catch {
             drawn = nil
+            writeFailed = true
         }
     }
 
@@ -183,48 +201,5 @@ private struct ShownFileContent: View {
             let failed = await model.save(to: url)
             saveFailed = failed.map { LiveMapping.words($0) }
         }
-    }
-}
-
-/// Who may see the link and for how long, then the address, which the server tells only once.
-private struct ShownShareForm: View {
-    let model: ShownFileModel
-    @State private var anyone = false
-    @State private var days = 30
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let link = model.link {
-                Text(L("The address is shown only now. Copy it.")).textFont(12).foregroundStyle(Color.inkMuted)
-                Text(verbatim: link.absoluteString).textFont(12).textSelection(.enabled).lineLimit(3)
-                Button(L("Copy Link")) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(link.absoluteString, forType: .string)
-                }
-            } else {
-                Picker(L("Who can see it"), selection: $anyone) {
-                    Text(L("Signed-in users")).tag(false)
-                    Text(L("Anyone with the link")).tag(true)
-                }
-                Picker(L("Expires"), selection: $days) {
-                    Text(L("In 7 days")).tag(7)
-                    Text(L("In 30 days")).tag(30)
-                    Text(L("In 90 days")).tag(90)
-                    Text(L("Never")).tag(0)
-                }
-                Text(L("Everyone the link is for sees a frozen copy of this version, and your name."))
-                    .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
-                if let problem = model.shareProblem {
-                    Text(verbatim: LiveMapping.words(problem)).textFont(12).foregroundStyle(Color.inkMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Button(L("Create Link")) {
-                    Task { await model.share(audience: anyone ? "anyone" : "signed_in", days: days == 0 ? nil : days) }
-                }
-                .disabled(model.sharing)
-            }
-        }
-        .padding(14)
-        .frame(width: 300)
     }
 }

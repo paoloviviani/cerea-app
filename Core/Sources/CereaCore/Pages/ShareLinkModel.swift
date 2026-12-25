@@ -86,6 +86,14 @@ public final class ShareLinkModel: Identifiable {
         return days <= 7 ? 7 : days <= 30 ? 30 : 90
     }
 
+    /// The version the link shows, when it is not the one the dialog was opened on. Known only for a
+    /// text of a chat: the server names no version for the others.
+    public var otherVersion: Int? {
+        guard case .artifact(_, _, let shown, _) = target.source, let linked = existing?.version,
+              linked != shown else { return nil }
+        return linked
+    }
+
     /// Whether the link shows an older version than the one here. A file's link does not say.
     public var behind: Bool {
         guard let existing else { return false }
