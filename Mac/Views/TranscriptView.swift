@@ -172,7 +172,7 @@ struct TranscriptView: View {
                     if state.messages.count - start > lazyAbove {
                         LazyVStack(alignment: .leading, spacing: 0) { rows }
                     } else {
-                        VStack(alignment: .leading, spacing: 0) { rows }
+                        CountedLayout { VStack(alignment: .leading, spacing: 0) { rows } }
                     }
                 }
                 .frame(maxWidth: Metrics.column)

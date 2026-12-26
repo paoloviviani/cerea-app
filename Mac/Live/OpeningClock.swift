@@ -53,6 +53,7 @@ final class OpeningClock: @unchecked Sendable {
         locked {
             self.chat = chat
             self.window = window
+            LayoutCount.tables = 0; LayoutCount.cells = 0; LayoutCount.stacks = 0; CountedLayout.widths = []
             times = [:]
             counts = counts.map { _ in 0 }
             firstPage = 0
@@ -120,7 +121,8 @@ final class OpeningClock: @unchecked Sendable {
             return "\(marked), idle \(idle) ms; applies \(counts[Count.apply.rawValue]), "
                 + "store updates \(counts[Count.store.rawValue]), "
                 + "transcript bodies \(counts[Count.transcriptBody.rawValue]), "
-                + "message bodies \(counts[Count.messageBody.rawValue]); \(firstPage) first"
+                + "message bodies \(counts[Count.messageBody.rawValue]), tables measured \(LayoutCount.tables), "
+                + "cells \(LayoutCount.cells), stack \(LayoutCount.stacks) at \(CountedLayout.widths.prefix(40).joined(separator: " ")); \(firstPage) first"
         }
     }
 }

@@ -50,6 +50,9 @@ struct Capped: Layout {
     var cap: CGFloat
 
     private func fit(_ view: LayoutSubview) -> CGSize {
+        #if DEBUG
+        LayoutCount.cells += 1
+        #endif
         let ideal = view.sizeThatFits(.unspecified)
         guard ideal.width > cap else { return ideal }
         return view.sizeThatFits(ProposedViewSize(width: cap, height: nil))
@@ -81,6 +84,9 @@ struct TableLayout: Layout {
     private func sizes(_ subviews: Subviews, _ cache: inout Sizes?) -> Sizes {
         if let cache { return cache }
         guard columns > 0 else { return Sizes() }
+        #if DEBUG
+        LayoutCount.tables += 1
+        #endif
         var out = Sizes(widths: Array(repeating: 0, count: columns),
                         heights: Array(repeating: 0, count: (subviews.count + columns - 1) / columns))
         for (index, cell) in subviews.enumerated() {
@@ -112,3 +118,24 @@ struct TableLayout: Layout {
         }
     }
 }
+
+#if DEBUG
+enum LayoutCount {
+    nonisolated(unsafe) static var tables = 0
+    nonisolated(unsafe) static var cells = 0
+    nonisolated(unsafe) static var stacks = 0
+}
+
+/// Counts how often what is in it is measured, and at which widths.
+struct CountedLayout: Layout {
+    nonisolated(unsafe) static var widths: [String] = []
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        LayoutCount.stacks += 1
+        Self.widths.append(proposal.width.map { "\(Int(min($0, 99999)))" } ?? "ideal")
+        return subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+}
+#endif

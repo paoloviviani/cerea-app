@@ -323,7 +323,9 @@ const actions = {
 	/** Samples the main thread of the app under test for 5 s, every millisecond, and answers once
 	 * `sample` runs. The text stays in `file`; the heaviest symbols go to this log. */
 	async sample({ pid, file }) {
-		const tool = spawn("sudo", ["-n", "/usr/bin/sample", String(Number(pid)), "5", "1", "-mayDie", "-file", file]);
+		const tool = spawn("/usr/bin/sample", [String(Number(pid)), "6", "1", "-file", file]);
+		tool.on("error", (e) => console.log("sample:", e.message));
+		tool.stderr.on("data", (d) => console.log("sample:", String(d).slice(0, 300)));
 		const running = new Promise((r) => {
 			for (const stream of [tool.stdout, tool.stderr]) stream.on("data", r);
 		});
