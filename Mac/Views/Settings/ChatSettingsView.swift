@@ -6,6 +6,7 @@ import SwiftUI
 struct ChatSettingsView: View {
     @Bindable var store: MacStore
     @AppStorage(LongPaste.directKey, store: AppDefaults.current) private var directPaste = false
+    @AppStorage(SmoothMarkdown.asTheyComeKey, store: AppDefaults.current) private var asTheyCome = false
     @State private var confirmingDelete = false
     @State private var deleteProblem: LiveProblem?
     @State private var deleted = false
@@ -18,6 +19,10 @@ struct ChatSettingsView: View {
                         Text(L("Paste long text into the message"))
                         Text(L("When off, a long paste is attached as a file.")).font(.footnote).foregroundStyle(.secondary)
                     }
+                }
+                Picker(L("Replies appear"), selection: $asTheyCome) {
+                    Text(L("Smoothly")).tag(false)
+                    Text(L("As they come")).tag(true)
                 }
             }
             if let context = store.pages {

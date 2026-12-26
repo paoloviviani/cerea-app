@@ -92,6 +92,14 @@ public struct ScheduleCreator: Decodable, Hashable, Sendable {
 }
 
 public struct Schedule: Decodable, Hashable, Sendable, Identifiable {
+    /// One extra run that a run planned (from API revision 5 on).
+    public struct Again: Decodable, Hashable, Sendable {
+        public var at: String
+        /// What the run that planned it left for it.
+        public var note: String?
+        public init(at: String, note: String? = nil) { self.at = at; self.note = note }
+    }
+
     public var id: String
     public var name: String
     public var target: ScheduleTarget
@@ -103,6 +111,7 @@ public struct Schedule: Decodable, Hashable, Sendable, Identifiable {
     public var disabledReason: String?
     public var accessIssue: String?
     public var nextRunAt: String?
+    @Soft public var again: Again?
     public var lastRunAt: String?
     public var lastStatus: Open<ScheduleRunStatus>?
     public var maxOccurrences: Int?
@@ -151,6 +160,7 @@ public struct ScheduleOccurrence: Decodable, Hashable, Sendable, Identifiable {
     public var scheduledFor: String?
     public var firedAt: String
     public var status: Open<ScheduleRunStatus>
+    /// `schedule`, `manual` ("Run now") or `again`, an extra run that a run planned.
     public var trigger: String?
     public var detail: String?
     @Soft public var result: Outcome?

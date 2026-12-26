@@ -30,7 +30,7 @@ struct ExportMenu: View {
     @State private var job: Task<Void, Never>? = nil
     @State private var simpler: [Int]? = nil
 
-    /// The server finds a document by the number of its version, which it counts over all branches.
+    /// The server finds a document by the number of its version: see `ChatItems.numbersMatch`.
     private var numbered: Bool { store.transcript.items.numbersMatch(artifact.identifier) }
     private var word: Bool { version.type == .markdown && numbered && store.offers("documentWord") }
     private var pdf: Bool { version.type == .markdown && numbered && store.offers("documentPdf") }
@@ -110,10 +110,11 @@ struct ExportMenu: View {
 
     private func document(_ format: String) {
         guard let chat = store.transcript.chat else { return }
-        let identifier = artifact.identifier, number = version.number
+        let identifier = artifact.identifier, number = version.number, message = version.countedFrom
         run { context, client in
             guard let data = await take(context, {
-                try await client.exportDocument(conversation: chat, identifier: identifier, version: number, format: format)
+                try await client.exportDocument(conversation: chat, identifier: identifier, version: number, format: format,
+                                                message: message)
             }) else { return }
             store.actions.saveData(name(format), data)
         }
@@ -121,7 +122,7 @@ struct ExportMenu: View {
 
     private func wordInChat() {
         guard let chat = store.transcript.chat else { return }
-        let identifier = artifact.identifier, number = version.number, message = version.messageID
+        let identifier = artifact.identifier, number = version.number, message = version.countedFrom
         run { context, client in
             guard let file = await take(context, {
                 try await client.makeDocumentFile(conversation: chat, identifier: identifier, version: number, message: message)

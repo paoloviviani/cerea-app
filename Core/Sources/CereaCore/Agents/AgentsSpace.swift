@@ -55,6 +55,10 @@ final class ComputerTree {
 @MainActor
 final class AgentsSpace {
     var client: CereaClient
+    /// The next read of the computers reads all their sessions too.
+    var sessionsWanted = false
+    /// Waits to read the computers again while an upgrade runs.
+    var upgradeWait: Task<Void, Never>?
     var key: String
     unowned let engine: AgentsEngine
     /// Kept here: a task can outlive the engine by a moment.
@@ -69,6 +73,8 @@ final class AgentsSpace {
 
     var phase = AgentsState.Phase.loading
     var machines: [AgentMachine] = []
+    /// Of the same list, those that run no coding agents.
+    var others: [AgentMachine] = []
     var trees: [String: ComputerTree] = [:]
     let machineReads = Coalesced()
 
@@ -260,6 +266,8 @@ final class AgentsSpace {
 
     func cancelReads() {
         machineReads.cancel()
+        upgradeWait?.cancel()
+        upgradeWait = nil
         linkReads.cancel()
         for reads in askReads.values { reads.cancel() }
         for tree in trees.values { tree.reads.cancel() }
@@ -296,6 +304,21 @@ final class AgentsSpace {
         return machine.online ? .online : .offline
     }
 
+    private static func runsAgents(_ machine: AgentMachine) -> Bool {
+        machine.agents?.used == true && machine.kind != "browser"
+    }
+
+    /// What the screens show of a computer, whatever it is used for.
+    private static func listed(_ machine: AgentMachine) -> AgentComputer {
+        var computer = AgentComputer(
+            id: machine.id, name: machine.name, status: status(machine),
+            cloud: machine.kind == "cloud_environment" || machine.agents?.detail?.cloudEnvironmentId != nil)
+        computer.browser = machine.kind == "browser"
+        computer.lastSeen = parseDate(machine.lastSeenAt)
+        computer.machineID = machine.machineId
+        return computer
+    }
+
     func isOnline(_ computer: String) -> Bool {
         machines.first { $0.id == computer }.map { Self.status($0) == .online } ?? false
     }
@@ -312,21 +335,25 @@ final class AgentsSpace {
     }
 
     /// The computers, and then the sessions of each that is online, all at once: none waits for
-    /// another.
-    func refreshMachines() {
+    /// another. Without `sessions`, only of those not read yet.
+    func refreshMachines(sessions: Bool = true) {
         guard !closed else { return }
+        if sessions { sessionsWanted = true }
         machineReads.run(pacing, every: 2) { [weak self] in
             guard let self, !closed, !engine.suspended else { return false }
             let lapse = lapses
+            let all = sessionsWanted
+            sessionsWanted = false
             switch await attempt({ try await self.allMachines() }) {
             case .success(let found):
-                machines = found.filter { $0.agents?.used == true && $0.kind != "browser" }
+                machines = found.filter(Self.runsAgents)
+                others = found.filter { !Self.runsAgents($0) }
                 phase = machines.isEmpty ? .hidden : .ready
                 for id in trees.keys where !machines.contains(where: { $0.id == id }) {
                     trees[id] = nil
                     asks[id] = nil
                 }
-                for machine in machines where Self.status(machine) == .online {
+                for machine in machines where Self.status(machine) == .online && (all || trees[machine.id] == nil) {
                     refreshTree(machine.id)
                 }
                 for ref in [openRef, besideRef].compactMap({ $0 }) {
@@ -340,18 +367,34 @@ final class AgentsSpace {
                 }
                 // Read since it was asked for: the sign-in there is now will do.
                 if lapsed, lapse == lapses { signedInAgain() }
+                followUpgrades()
             case .failure(let error):
+                if all { sessionsWanted = true }
                 switch (error as? APIError)?.code.known {
                 case .forbidden?, .not_found?:
-                    machines = []; trees = [:]; asks = [:]
+                    machines = []; others = []; trees = [:]; asks = [:]
                     phase = .hidden
                 default:
                     if phase == .loading, !lapsed { phase = .failed }
+                    // One known to run is followed on: its end has no other news.
+                    followUpgrades()
                 }
             case nil: return false
             }
             changed()
             return true
+        }
+    }
+
+    /// An upgrade's end comes with no event of its own: the computers are read while one runs.
+    private func followUpgrades() {
+        guard upgradeWait == nil, machines.contains(where: { $0.galopin?.info.run?.state == .running }) else { return }
+        let pacing = pacing
+        upgradeWait = Task { @MainActor [weak self] in
+            try? await pacing.sleep(5)
+            if Task.isCancelled { return }
+            self?.upgradeWait = nil
+            self?.refreshMachines()
         }
     }
 
@@ -569,7 +612,17 @@ final class AgentsSpace {
             announced.insert(key)
         }
         heardSnapshot = true
-        for computer in Set(waiting.map(\.computerId)) { refreshAsks(computer) }
+        // One answered elsewhere while the feed was lost is not listed, and had no event.
+        var computers = Set(waiting.map(\.computerId))
+        if found.asksListed {
+            let listed = Set(waiting.map { Self.key($0.computerId, $0.agentId, $0.id) })
+            for (computer, held) in asks where !held.isEmpty {
+                computers.insert(computer)
+                asks[computer] = held.filter { listed.contains(Self.key(computer, $0.agentId, $0.id)) }
+            }
+        }
+        // Also one that has nothing held now: the computer says what is still open.
+        for computer in computers { refreshAsks(computer, held: true) }
         for ref in [openRef, besideRef].compactMap({ $0 }) { refreshAsks(ref.computer) }
         changed()
     }
@@ -609,9 +662,10 @@ final class AgentsSpace {
     // MARK: Asks
 
     /// An ask read from the computer, when one of its sessions is followed, or one is to be told of.
-    func refreshAsks(_ computer: String) {
+    /// `held`: it has or had asks here, so it is read whatever else is shown.
+    func refreshAsks(_ computer: String, held: Bool = false) {
         guard !closed, !lapsed else { return }
-        let wanted = [openRef, besideRef].contains { $0?.computer == computer }
+        let wanted = held || [openRef, besideRef].contains { $0?.computer == computer }
             || announcing.contains { $0.hasPrefix(computer + "\n") }
             || !(asks[computer] ?? []).isEmpty
             || watched.contains { $0.computer == computer }
@@ -647,6 +701,18 @@ final class AgentsSpace {
             changed()
             return true
         }
+    }
+
+    /// Whether the asks and states held of an online computer say other than `found`, all that waits there.
+    func differs(_ computer: String, from found: [AgentAsk]) -> Bool {
+        guard !lapsed, isOnline(computer) else { return false }
+        func keys(_ list: [AgentAsk]) -> Set<String> { Set(list.map { Self.key(computer, $0.agentId, $0.id) }) }
+        if keys(asks[computer] ?? []) != keys(found) { return true }
+        // A session's own state says that it waits too.
+        let waiting = Set(found.map(\.rootAgentId))
+        return trees[computer]?.agents.values.contains {
+            $0.parentId == nil && $0.treeState?.known == .waiting_approval && !waiting.contains($0.id)
+        } == true
     }
 
     // MARK: Notifications
@@ -758,16 +824,16 @@ final class AgentsSpace {
             return out
         }
         out.phase = phase
+        out.others = others.map(Self.listed)
         guard phase != .hidden else { return out }
         out.computers = machines.map { machine in
             let tree = trees[machine.id]
-            var computer = AgentComputer(
-                id: machine.id, name: machine.name, status: Self.status(machine),
-                cloud: machine.kind == "cloud_environment" || machine.agents?.detail?.cloudEnvironmentId != nil,
-                folders: tree?.folders.map {
-                    AgentFolder(id: $0.id, name: $0.name, path: $0.path, isGitRepo: $0.isGitRepo != false,
-                                branch: $0.branch, worktreeOf: $0.worktreeOf)
-                } ?? [])
+            var computer = Self.listed(machine)
+            computer.folders = tree?.folders.map {
+                AgentFolder(id: $0.id, name: $0.name, path: $0.path, isGitRepo: $0.isGitRepo != false,
+                            branch: $0.branch, worktreeOf: $0.worktreeOf)
+            } ?? []
+            computer.reading = computer.status == .online && tree?.loaded != true && tree?.failed != true
             computer.abilities = Self.abilities(machine)
             let detail = machine.agents?.detail
             // An older galopin says `terminal` where the desktop app runs it.
@@ -775,6 +841,7 @@ final class AgentsSpace {
                 ? "desktop_app" : detail?.runMode
             if machine.enrollAgain == nil, detail?.credential == "expired" { computer.signInCommand = "galopin auth login" }
             computer.failed = tree?.failed ?? false
+            computer.galopin = machine.galopin?.info
             return computer
         }
         out.sessions = rows()

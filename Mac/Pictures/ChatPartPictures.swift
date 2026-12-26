@@ -75,6 +75,35 @@ extension PictureRunner {
             store.transcript.messages[0].origin = "schedule"
             store.composer.modelGone = true
         }),
+        Shot(name: "310-waiting", settle: 1.6, prepare: { store in
+            reply([.markdown("Working through the figures")])(store)
+            store.composer.streaming = true
+            store.composer.canQueue = true
+            store.composer.waiting = [
+                LiveWaiting(id: "q1", text: "Also compare it with last year, and say where the two differ most in a short table."),
+                LiveWaiting(id: "q2", text: "", files: 2),
+            ]
+            store.drafts[store.selection] = "One more thing"
+        }),
+        Shot(name: "311-waiting-unsent", settle: 1.6, prepare: { store in
+            reply([.markdown("Working through the figures")])(store)
+            store.composer.streaming = true
+            store.composer.canQueue = true
+            store.composer.waiting = [
+                LiveWaiting(id: "q1", text: "Use euros throughout", busy: true),
+                LiveWaiting(id: "q2", text: "And round to thousands", unconfirmed: true),
+            ]
+        }),
+        Shot(name: "312-tool-page", settle: 3, prepare: { store in
+            if let app = McpAppSession.sampleApp(asks: false) {
+                reply([.markdown("The forecast:"), .app(app)])(store)
+            }
+        }),
+        Shot(name: "313-tool-page-asks", settle: 3, prepare: { store in
+            if let app = McpAppSession.sampleApp(asks: true) {
+                reply([.app(app)])(store)
+            }
+        }),
         Shot(name: "269-needs-you", settle: 1.6, sheet: true, prepare: { store in
             store.select("markdown")
             var ask = LiveAsk(id: "w1", title: "Delete the old report?")

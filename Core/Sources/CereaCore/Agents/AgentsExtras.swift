@@ -14,6 +14,8 @@ extension AgentsSpace {
         out.upload = has("fileUpload"); out.download = has("fileDownload")
         out.folderDownload = has("folderDownload"); out.delete = has("fileDelete")
         out.git = has("git"); out.terminal = has("terminal")
+        out.delegateProfiles = has("delegateProfiles")
+        out.agentTools = detail.policy?["agentTools"]?.string != "denied"
         if let policy = detail.policy {
             if policy["files"]?.string == "off" { out.files = false; out.search = false; out.upload = false; out.download = false }
             if policy["fileWrite"]?.string == "denied" { out.write = false; out.upload = false; out.delete = false }

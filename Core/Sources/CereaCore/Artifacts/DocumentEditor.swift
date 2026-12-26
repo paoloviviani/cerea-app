@@ -50,15 +50,19 @@ public final class DocumentEditor {
     /// when the document moved on from `start`, the version that session began on.
     @ObservationIgnored public private(set) var key = UUID().uuidString.lowercased()
     @ObservationIgnored private var start: Int
+    /// The last message of the branch shown when the session, or the version it now starts from, was seen.
+    @ObservationIgnored private var leaf: String? = nil
     @ObservationIgnored private var context: PageContext?
     @ObservationIgnored private var beating: Task<Void, Never>?
     @ObservationIgnored private var sending: Task<Bool, Never>?
-    /// A newer version that arrived while a save was under way.
-    @ObservationIgnored private var later: ArtifactVersion?
+    /// A newer version that arrived while a save was under way, and the branch it was on.
+    @ObservationIgnored private var later: (version: ArtifactVersion, leaf: String?)?
     /// Called after a version was made: the chat is read again.
     @ObservationIgnored public var changed: () -> Void = {}
 
-    public init(_ context: PageContext, conversation: String, identifier: String, version: ArtifactVersion) {
+    public init(_ context: PageContext, conversation: String, identifier: String, version: ArtifactVersion,
+                leaf: String? = nil) {
+        self.leaf = leaf
         self.context = context; self.conversation = conversation; self.identifier = identifier
         kind = version.type; text = version.content; saved = version.content
         base = version.number; start = version.number; message = version.messageID
@@ -196,13 +200,13 @@ public final class DocumentEditor {
     }
 
     /// The assistant's newer version, shown once it gave the turn back and nothing is unsaved.
-    public func follow(_ version: ArtifactVersion) {
-        guard version.number > base, version.complete, !version.deleted else { return }
+    public func follow(_ version: ArtifactVersion, leaf: String? = nil) {
+        guard version.number > base, version.complete, !version.deleted, !version.partial else { return }
         if state == .saving {
-            later = version
+            later = (version, leaf)
         } else if text == version.content || (text == saved && pending == nil && grid?.changed != true) {
             text = version.content; saved = version.content
-            move(to: version)
+            move(to: version, leaf: leaf)
             if state == .conflict { state = .editing }
         } else {
             state = .conflict
@@ -210,7 +214,8 @@ public final class DocumentEditor {
     }
 
     /// The text now starts from a version this session did not make: that is a session of its own.
-    private func move(to version: ArtifactVersion) {
+    private func move(to version: ArtifactVersion, leaf: String?) {
+        if let leaf { self.leaf = leaf }
         base = version.number; start = version.number; message = version.messageID
         let old = key
         key = UUID().uuidString.lowercased()
@@ -268,13 +273,13 @@ public final class DocumentEditor {
         do {
             let answer = try await client.saveDocument(conversation: conversation, identifier: identifier, key: key,
                                                        message: message, baseVersion: start, content: content,
-                                                       beforeAssistant: beforeAssistant)
+                                                       beforeAssistant: beforeAssistant, leaf: leaf)
             guard !context.closed else { state = before; return false }
             saved = content
             base = answer.version ?? base
             state = before == .locked || held ? .locked : .editing
             changed()
-            if let version = later { later = nil; follow(version) }
+            if let next = later { later = nil; follow(next.version, leaf: next.leaf) }
             return !dirty
         } catch let error as APIError where error.code.known == .conflict {
             state = .conflict
@@ -301,9 +306,9 @@ public final class DocumentEditor {
     }
 
     /// Keeps what was typed on the newest version instead: the next save writes it over that one.
-    public func keepMine(on version: ArtifactVersion) {
+    public func keepMine(on version: ArtifactVersion, leaf: String? = nil) {
         saved = version.content
-        move(to: version)
+        move(to: version, leaf: leaf)
         state = .editing
     }
 
@@ -329,11 +334,45 @@ public final class DocumentEditor {
 @MainActor
 public final class UnsavedEdits {
     private var kept: [String: DocumentEditor] = [:]
+    /// Changed files that are not saved, such as PDFs with marks.
+    private var keptFiles: [String: FileEdit] = [:]
     public nonisolated init() {}
 
     private func key(_ conversation: String, _ identifier: String) -> String { conversation + "\n" + identifier }
 
-    public var hasUnsaved: Bool { kept.values.contains { $0.dirty } }
+    public var hasUnsaved: Bool { kept.values.contains { $0.dirty } || keptFiles.values.contains { $0.unsaved } }
+
+    /// A changed file that was taken off the screen without a question. It is not sent: only the
+    /// user saves a file.
+    public func keep(_ edit: FileEdit) {
+        keptFiles[key(edit.target.conversation, edit.target.name)] = edit
+    }
+
+    /// The changed files that are kept and not saved.
+    public var unsavedFiles: [FileEdit] { keptFiles.values.filter { $0.unsaved } }
+
+    /// Saves them, as the user said. True when none is left.
+    public func saveFiles() async -> Bool {
+        for (place, edit) in keptFiles {
+            let saved = await edit.save()
+            if saved || edit.chatDeleted, keptFiles[place] === edit { keptFiles[place] = nil }
+        }
+        return unsavedFiles.isEmpty
+    }
+
+    public func discardFiles() {
+        for edit in keptFiles.values { edit.discard() }
+        keptFiles = [:]
+    }
+
+    /// The kept change of this file, to go on with.
+    public func takeFile(conversation: String, name: String, context: PageContext) -> FileEdit? {
+        guard let edit = keptFiles.removeValue(forKey: key(conversation, name)) else { return nil }
+        // Saved since it was kept: the file is read again.
+        guard edit.unsaved else { return nil }
+        edit.rebind(context)
+        return edit
+    }
 
     /// The chat is deleted: no save of this can ever be taken, so it is not kept.
     private func lost(_ editor: DocumentEditor) -> Bool { editor.chatDeleted }
@@ -359,6 +398,7 @@ public final class UnsavedEdits {
     /// Another sign-in of the same account: what is kept is saved with it.
     public func rebind(_ context: PageContext) {
         for editor in kept.values { editor.rebind(context) }
+        for edit in keptFiles.values { edit.rebind(context) }
     }
 
     /// The kept edit of this artifact, to go on with.
@@ -368,7 +408,7 @@ public final class UnsavedEdits {
         return editor
     }
 
-    /// True when nothing is left unsaved.
+    /// The documents. True when none is left unsaved. Changed files are only saved by `saveFiles`.
     public func saveAll() async -> Bool {
         for (place, editor) in kept {
             let saved = await editor.save()
@@ -376,12 +416,13 @@ public final class UnsavedEdits {
             kept[place] = nil
             _ = await editor.close(saving: false)
         }
-        return !hasUnsaved
+        return !kept.values.contains { $0.dirty }
     }
 
     public func discardAll() {
         let all = kept.values
         kept = [:]
+        discardFiles()
         for editor in all { Task { _ = await editor.close(saving: false) } }
     }
 }

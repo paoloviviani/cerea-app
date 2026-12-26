@@ -116,7 +116,10 @@ struct PDFPane: View {
             guard let opened = PDFDocument(url: url) else { return unreadable = true }
             locked = opened.isLocked
             document = opened
-            if !locked { contents = PDFEntry.list(of: opened) }
+            if !locked {
+                Self.holdFields(of: opened)
+                contents = PDFEntry.list(of: opened)
+            }
         }
         .onDisappear { state.close() }
     }
@@ -144,8 +147,18 @@ struct PDFPane: View {
         wrong = !document.unlock(withPassword: password)
         password = ""
         if !wrong {
+            Self.holdFields(of: document)
             contents = PDFEntry.list(of: document)
             locked = false
+        }
+    }
+
+    /// Reading changes nothing: what is typed into a form would be lost. "Edit" opens the file again.
+    private static func holdFields(of document: PDFDocument) {
+        for index in 0..<document.pageCount {
+            for field in document.page(at: index)?.annotations ?? [] where field.type == "Widget" {
+                field.isReadOnly = true
+            }
         }
     }
 
@@ -236,6 +249,18 @@ private struct PDFEntry: Identifiable {
     }
 }
 
+/// The links of a shown document, read or edited.
+final class PDFLinks: NSObject, PDFViewDelegate {
+    var ask: @MainActor (URL) -> Void = { _ in }
+    var observer: NSObjectProtocol?
+
+    /// A link of a document goes nowhere but to a browser or mail app, and only after the user
+    /// has seen its address.
+    func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
+        MainActor.assumeIsolated { ask(url) }
+    }
+}
+
 private struct PDFHolder: NSViewRepresentable {
     let document: PDFDocument
     let state: PDFState
@@ -259,18 +284,7 @@ private struct PDFHolder: NSViewRepresentable {
         }
     }
 
-    final class Holder: NSObject, PDFViewDelegate {
-        var ask: @MainActor (URL) -> Void = { _ in }
-        var observer: NSObjectProtocol?
-
-        /// A link of a document goes nowhere but to a browser or mail app, and only after the user
-        /// has seen its address.
-        func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
-            MainActor.assumeIsolated { ask(url) }
-        }
-    }
-
-    func makeCoordinator() -> Holder { Holder() }
+    func makeCoordinator() -> PDFLinks { PDFLinks() }
 
     func makeNSView(context: Context) -> PDFView {
         let view = PagesView()
@@ -293,7 +307,7 @@ private struct PDFHolder: NSViewRepresentable {
 
     func updateNSView(_ view: PDFView, context: Context) {}
 
-    static func dismantleNSView(_ view: PDFView, coordinator: Holder) {
+    static func dismantleNSView(_ view: PDFView, coordinator: PDFLinks) {
         if let observer = coordinator.observer { NotificationCenter.default.removeObserver(observer) }
     }
 }

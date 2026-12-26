@@ -113,6 +113,49 @@ final class SendFixTests: LiveFixCase {
         XCTAssertEqual(chats.made, ["custom:c9"])
     }
 
+    func testALinksModelIsTakenForTheNewChatOnlyWhenItIsOne() async throws {
+        await signIn()
+        engine.open(nil)
+        XCTAssertFalse(engine.selectModel(fromLink: "gone"))
+        XCTAssertEqual(engine.state.composer.modelID, "m1")
+        XCTAssertTrue(engine.selectModel(fromLink: "m1"))
+        XCTAssertNil(preferences.string(ChatEngine.Key.model))
+        // An open chat's model is never changed by a link.
+        engine.open("a")
+        XCTAssertFalse(engine.selectModel(fromLink: "m1"))
+        XCTAssertEqual(count("PATCH /conversations/a"), 0)
+        XCTAssertEqual(count("POST /conversations"), 0)
+    }
+
+    func testALinksModelIsForTheChatItStartsAndNeverSaved() async throws {
+        chats.customModels = [["id": "custom:c9", "name": "Mine", "baseModelId": "m1"]]
+        await signIn()
+        engine.open(nil)
+        engine.selectModel("m1")
+        await until { $0.composer.models.count > 1 }
+        XCTAssertTrue(engine.selectModel(fromLink: "custom:c9"))
+        XCTAssertEqual(engine.state.composer.modelID, "custom:c9")
+        XCTAssertTrue(engine.send("first"))
+        await until { !$0.composer.streaming && Self.texts($0) == ["first", "Hello world."] }
+        XCTAssertEqual(chats.made, ["custom:c9"])
+        XCTAssertEqual(preferences.string(ChatEngine.Key.model), "m1")
+        // The next new chat starts with the user's own choice.
+        engine.open(nil)
+        XCTAssertEqual(engine.state.composer.modelID, "m1")
+    }
+
+    func testALinksModelThatTurnsOutNotToBeOneIsSaid() async throws {
+        let gate = await held("models") { self.engine.submitServer(self.fake.issuer) }
+        defer { gate.signal() }
+        await until { $0.phase == .signedIn }
+        engine.open(nil)
+        XCTAssertTrue(engine.selectModel(fromLink: "gone"))
+        gate.signal()
+        await until { $0.notice?.what == .linkedModel }
+        XCTAssertEqual(engine.state.composer.modelID, "m1")
+        XCTAssertNil(preferences.string(ChatEngine.Key.model))
+    }
+
     /// B1: and the same for the first message of a new chat.
     func testAFailedFirstMessageDoesNotBlockTheNewChat() async throws {
         await signIn()
@@ -371,7 +414,7 @@ final class SendFixTests: LiveFixCase {
         engine.send("I moved on")
         await replied()
         // The reads that follow a reply are over: one ending later would drop the late page again.
-        await eventually { self.engine.account?.chats["a"]?.refreshing == false }
+        await eventually { self.engine.account?.chats["a"]?.reading == nil }
         gate.signal()
         await eventually { self.engine.account?.chats["a"]?.tree["a-other"] != nil }
         await roundTrip()

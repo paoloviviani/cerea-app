@@ -12,13 +12,17 @@ extension Account {
     private func sidebar() -> LiveSidebar {
         var waiting = Set(approvals.map(\.conversationId))
         var live: Set<String> = []
-        for approval in feed.approvals { waiting.insert(approval.conversationId) }
-        for reply in feed.replies {
-            if reply.state.known == .awaiting_input { waiting.insert(reply.conversationId) }
-            else { live.insert(reply.conversationId) }
+        for approval in feed.approvals where answered[approval.id] == nil && !closedAsks.contains(approval.id) {
+            waiting.insert(approval.conversationId)
         }
-        // The chat on screen knows sooner than the feed.
-        if let chat = openChat, streaming { live.insert(chat.id) }
+        // A reply can be `awaiting_input` for days after its question expired: only an open ask,
+        // which the "Needs You" list shows too, counts as waiting.
+        for reply in feed.replies where reply.state.known != .awaiting_input { live.insert(reply.conversationId) }
+        // The chat on screen knows sooner than the feed. A reply that only waits for an answer is not at work.
+        if let chat = openChat, streaming,
+           chat.unfinished?.status?.known != .awaiting_input || chat.pending.values.contains(where: { $0.problem == nil }) {
+            live.insert(chat.id)
+        }
         func row(_ summary: ConversationSummary) -> LiveChatRow {
             LiveChatRow(id: summary.id, title: summary.title, projectID: summary.projectId, updated: summary.lastActivity,
                         mark: waiting.contains(summary.id) ? .waiting : live.contains(summary.id) ? .live : .none,
@@ -49,7 +53,7 @@ extension Account {
         return out
     }
 
-    private func transcript(_ chat: Chat) -> LiveTranscript {
+    func transcript(_ chat: Chat) -> LiveTranscript {
         var out = LiveTranscript()
         out.chatID = chat.id
         if !chat.loaded, chat.tree.count == 0 {
@@ -58,7 +62,11 @@ extension Account {
         }
         var builder = TranscriptBuilder()
         builder.conversationID = chat.id
+        builder.apps = true
         builder.cache = chat.built
+        builder.wholes = chat.wholes
+        let hasEarlier = chat.cursor != nil && !(chat.leaf.map { chat.tree.path(to: $0).complete } ?? true)
+        builder.whole = !hasEarlier
         builder.replying = streaming
         builder.modelNames = Dictionary((models.map { ($0.id, $0.name) } + customModels.map { ($0.id, $0.name) }),
                                         uniquingKeysWith: { a, _ in a })
@@ -77,9 +85,18 @@ extension Account {
         let built = builder.build(tree: chat.tree, path: path + unsent.map(Account.asShown))
         out.messages = built.messages
         out.items = built.items
-        out.hasEarlier = chat.cursor != nil && !(chat.leaf.map { chat.tree.path(to: $0).complete } ?? true)
-        out.items.whole = !out.hasEarlier
+        out.hasEarlier = hasEarlier
+        out.rail = railTicks(chat, partial: out.hasEarlier, unsent: unsent.map(Account.asShown))
         out.items.elsewhere = ChatItems.identifiers(in: chat.tree.all, outside: Set(path.map(\.id)))
+        out.items.countsByBranch = countsByBranch == true
+        out.items.unread = chat.cursor != nil || !chat.loaded
+        let unfinished = chat.tree.all.filter { $0.isUnfinished && chat.pending[$0.id]?.problem == nil }
+        let sent = Set(chat.pending.filter { $0.value.problem == nil }.keys)
+        out.items.writing = Set(unfinished.filter { !$0.isResting }.map(\.id))
+            .union(sent).union(chat.wanted.map { [$0] } ?? [])
+        out.items.resting = Set(unfinished.filter(\.isResting).map(\.id)).subtracting(sent)
+        if !out.items.elsewhere.isEmpty { readCountsByBranch() }
+        out.leaf = path.last?.id
         out.instructions = chat.conversation?.systemPrompt.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
         out.projectName = chat.conversation?.projectName
         out.loadingEarlier = chat.loadingEarlier
@@ -114,10 +131,21 @@ extension Account {
             return live
         }
         out.streaming = streaming
-        out.noModels = modelsRead && out.models.isEmpty
-        if modelsRead, !out.models.isEmpty, let modelID, openChat?.isNew == false {
-            out.modelGone = !out.models.contains { $0.id == modelID }
+        if let chat = openChat {
+            out.waiting = waitingLines(chat)
+            out.canQueue = queuesOnServer && streaming && chat.loaded
         }
+        out.noModels = modelsRead && out.models.isEmpty
+        if modelsRead, !out.models.isEmpty, let modelID, let chat = openChat, !chat.isNew,
+           !out.models.contains(where: { $0.id == modelID }) {
+            if chat.modelSought == modelID { out.modelGone = true }
+            else if chat.modelAsked != modelID {
+                chat.modelAsked = modelID
+                lookForModel(modelID, in: chat)
+            }
+        }
+        // A reply of a model that is gone cannot be followed by another.
+        if out.modelGone { out.canQueue = false }
         out.choices = choices()
         return out
     }

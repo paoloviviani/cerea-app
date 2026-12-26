@@ -38,6 +38,8 @@ public final class ConnectorsPageModel {
     /// The computers' own section, and whether another computer can be added to it.
     public var computersOffered: Bool { context.revision >= 2 && (canAddComputer || !computers.isEmpty) }
     public var canAddComputer: Bool { context.revision >= 2 && context.has("localConnectors") }
+    /// The browser extension came with the servers of API revision 3, and needs connectors on computers.
+    public var browserExtensionOffered: Bool { canAddComputer && context.revision >= 3 && context.has("browser") }
     private var mayHaveComputers: Bool {
         context.revision >= 2 && ["localConnectors", "browser", "agents"].contains(where: context.has)
     }
@@ -283,7 +285,7 @@ public final class ConnectorsPageModel {
     public func openBrowser(computer id: String) async {
         openedBrowser = nil
         await onComputer(id) { [weak self] client in
-            try await client.openBrowser(computer: id)
+            try await client.openBrowser(computer: id, address: nil, conversation: nil)
             self?.openedBrowser = id
         }
     }

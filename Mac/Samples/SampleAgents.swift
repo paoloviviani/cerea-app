@@ -23,15 +23,25 @@ enum SampleAgents {
         var failing = AgentComputer(id: server, name: "build-server", status: .offline,
                                     folders: [AgentFolder(id: "w-ci", name: "ci-scripts", path: "/srv/work/ci-scripts")])
         failing.failed = true
+        failing.lastSeen = ago(49)
         return [
             AgentComputer(id: laptop, name: "Ada's laptop", status: .online, folders: [
-                AgentFolder(id: "w-app", name: "shop-app", path: "/Users/ada/code/shop-app"),
-                AgentFolder(id: "w-site", name: "website", path: "/Users/ada/code/website"),
+                AgentFolder(id: "w-app", name: "shop-app", path: "/Users/ada/code/shop-app", branch: "main"),
+                AgentFolder(id: "w-site", name: "website", path: "/Users/ada/code/website",
+                            branch: "translate-the-help-pages-and-the-order-emails"),
             ]),
             failing,
             AgentComputer(id: cloud, name: "cloud-small", status: .unconfirmed, cloud: true),
             AgentComputer(id: old, name: "old-desktop", status: .expired),
         ]
+    }
+
+    /// A computer for connectors only, and a browser.
+    static var others: [AgentComputer] {
+        let tools = AgentComputer(id: "c-tools", name: "lab-workstation-with-a-very-long-host-name", status: .offline)
+        var browser = AgentComputer(id: "c-browser", name: "Ada's browser", status: .online)
+        browser.browser = true
+        return [tools, browser]
     }
 
     static var rows: [AgentRow] {
@@ -56,6 +66,7 @@ enum SampleAgents {
         var out = AgentsViewState()
         out.phase = .ready
         out.computers = computers
+        out.others = others
         out.sessions = rows
         out.subagents = [
             AgentSubRow(id: sub, title: "Find where the total is computed", folderID: "w-app", parent: working),

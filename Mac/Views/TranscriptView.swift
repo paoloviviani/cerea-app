@@ -1,3 +1,4 @@
+import AppKit
 import CereaCore
 import SwiftUI
 
@@ -12,7 +13,22 @@ struct TranscriptView: View {
     @State private var jumps = 0
     @State private var holds = 0
     @State private var scroller = TranscriptScroller()
+    @State private var rail = RailTracker()
+    /// Until then the view is on its way to a message of the rail.
+    @State private var jumpingUntil = Date.distantPast
+    /// Where that way leads.
+    @State private var jumpTarget: String? = nil
+    /// The messages of a chat that are laid out, from `first` on.
+    @State private var listed: Listed? = nil
     @Environment(\.textScale) private var scale
+
+    private struct Listed: Equatable {
+        var chat: String?
+        var first: String
+        var count: Int
+        /// All the branch's messages, listed or not.
+        var path: [String]
+    }
 
     private static let end = "end"
     private static let top: CGFloat = 20
@@ -37,16 +53,72 @@ struct TranscriptView: View {
         case .beside?: store.besideToBottom
         }
     }
+    /// The chat has a rail; a session has none.
+    private var railed: Bool { place == nil }
+    /// The bar of a scroller that is always there takes room at the edge.
+    private var railInset: CGFloat { NSScroller.preferredScrollerStyle == .legacy ? 19 : 4 }
     private var gutter: CGFloat { place == .beside ? 14 : Metrics.gutter }
+
+    /// Where the laid out messages begin: a long chat shows its newest ones and lays out older ones
+    /// as the user comes to them. A session is laid out whole.
+    private var start: Int {
+        guard place == nil else { return 0 }
+        let messages = state.messages
+        var start: Int
+        if let listed, listed.chat == state.chat {
+            start = TranscriptWindow.start(at: listed.first, count: listed.count, previous: listed.path,
+                                           now: messages.map(\.id))
+        } else {
+            start = TranscriptWindow.start(before: messages.count, weight: TranscriptWindow.opening) {
+                Self.weight(messages[$0])
+            }
+        }
+        // What is gone to, or waits for the user, is laid out wherever it is.
+        let wanted = [store.scrollTarget, finding ? store.find.state.hit?.message : nil].compactMap { $0 }
+        if let other = messages[..<start].firstIndex(where: { message in
+            wanted.contains(message.id) || message.blocks.contains { $0.openAsk != nil }
+        }) { start = other }
+        return start
+    }
+
+    /// About the characters a message shows: folded and carded blocks are short.
+    private static func weight(_ message: MessageState) -> Int {
+        FoldedBlocks.of(BlockState.keyed(message.blocks), streaming: message.streaming).reduce(0) { sum, item in
+            // A run of steps is one line.
+            guard case .block(let block, let fold) = item.kind else { return sum + 100 }
+            if fold != nil { return sum }
+            if case .markdown(let text) = block {
+                // A long message of the user's is folded.
+                return sum + (message.role == .user ? min(text.utf8.count, 1200) : text.utf8.count)
+            }
+            return sum + 200
+        }
+    }
+
+    private var listing: Listed? {
+        let messages = state.messages, start = self.start
+        guard start < messages.count else { return nil }
+        return Listed(chat: state.chat, first: messages[start].id, count: messages.count - start,
+                      path: messages.map(\.id))
+    }
+
+    /// Lays out some more of what is already there.
+    private func listEarlier() {
+        let messages = state.messages
+        let from = TranscriptWindow.start(before: start, weight: TranscriptWindow.step) { Self.weight(messages[$0]) }
+        guard from < messages.count else { return }
+        listed = Listed(chat: state.chat, first: messages[from].id, count: messages.count - from,
+                        path: messages.map(\.id))
+    }
 
     /// What has arrived; a fold the user opens is not in it.
     private var stamp: String {
         var blocks = 0, pictures = 0
-        for message in state.messages {
+        for message in state.messages[start...] {
             blocks += message.blocks.count
             for case .images(let images) in message.blocks { pictures += images.filter { $0.data != nil }.count }
         }
-        return "\(state.messages.last?.id ?? "") \(blocks) \(pictures) \(scale)"
+        return "\(state.messages.last?.id ?? "") \(state.messages.count) \(blocks) \(pictures) \(scale)"
     }
 
     private var finding: Bool { place != .beside && store.find.shown }
@@ -58,7 +130,7 @@ struct TranscriptView: View {
     /// Enough is typed to read older messages for it.
     private var searchesHistory: Bool { store.find.text.count >= FindPacing.lettersForHistory }
     /// The first message while older ones are still to be searched.
-    private var unsearched: String? { finding && searchesHistory ? asksEarlier : nil }
+    private var unsearched: String? { finding && searchesHistory ? readsEarlier : nil }
 
     /// The chat beside is not searched. A session's folds are kept under its key.
     private func search() {
@@ -66,7 +138,13 @@ struct TranscriptView: View {
         store.find.update(state.messages, prefix: place == nil ? "" : session?.draftKey ?? "")
     }
 
+    /// More messages than this are laid out lazily.
+    private var lazyAbove: Int { place == nil ? 200 : 40 }
+
     var body: some View {
+        #if DEBUG
+        let _ = OpeningClock.shared.count(.transcriptBody)
+        #endif
         VStack(spacing: 0) {
             if finding {
                 FindBar(store: store, reading: searchesHistory && state.hasEarlier && !state.earlierFailed,
@@ -83,9 +161,10 @@ struct TranscriptView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 // Rows laid out lazily only estimate their height, and a view at the end of an
-                // estimate can be blank: a chat of a usual length is laid out whole.
+                // estimate can be blank: a chat of a usual length is laid out whole. A chat grows by
+                // steps as it is scrolled up, so its stack changes only far up: the change moves the view.
                 VStack(spacing: 0) {
-                    if state.messages.count > 40 {
+                    if state.messages.count - start > lazyAbove {
                         LazyVStack(alignment: .leading, spacing: 0) { rows }
                     } else {
                         VStack(alignment: .leading, spacing: 0) { rows }
@@ -95,7 +174,10 @@ struct TranscriptView: View {
                 .padding(.horizontal, gutter).padding(.top, Self.top).padding(.bottom, 12)
                 .frame(maxWidth: .infinity)
                 .background(ScrollFollower(jump: jumps + sent, live: live, stamp: stamp, hold: holds,
-                                           earlier: asksEarlier, onNearTop: { loadEarlier() }, scroller: scroller,
+                                           earlier: asksEarlier,
+                                           onNearTop: { if start > 0 { listEarlier() } else { loadEarlier() } },
+                                           scroller: scroller,
+                                           rail: railed ? rail : nil,
                                            onResized: { proxy.scrollTo(Self.end, anchor: .bottom) }) { offersJump = $0 })
             }
             .environment(\.findMarks, marks)
@@ -103,14 +185,17 @@ struct TranscriptView: View {
             .onChange(of: target, initial: true) { _, found in
                 guard let found else { return }
                 holds += 1
+                // A message of the rail can arrive long after it was asked for.
+                if railed { jumpTarget = found; jumpingUntil = Date().addingTimeInterval(0.8) }
                 // After the list, which starts at its end, has settled; and once more when rows above are measured.
                 for delay in [0.1, 0.5] {
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { proxy.scrollTo(found, anchor: .top) }
                 }
                 store.scrollTarget = nil
             }
-            .onChange(of: state.messages.first?.id) { old, _ in
-                guard let old, state.messages.firstIndex(where: { $0.id == old }) ?? 0 > 0 else { return }
+            .onChange(of: listing, initial: true) { _, now in if let now { listed = now } }
+            .onChange(of: listing?.first) { old, _ in
+                guard let old, let i = state.messages.firstIndex(where: { $0.id == old }), i > start else { return }
                 keep(old, proxy)
             }
         }
@@ -126,6 +211,13 @@ struct TranscriptView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.bottom, 8)
+            }
+        }
+        .overlay(alignment: .trailing) {
+            if railed {
+                MessageRailView(ticks: state.rail, tracker: rail, answer: { store.actions.railAnswer($0) },
+                                jump: { jump(to: $0) }, shownAtStart: store.sampleRail)
+                    .padding(.trailing, railInset)
             }
         }
         .accessibilityLabel(L("Transcript"))
@@ -146,11 +238,25 @@ struct TranscriptView: View {
         }
     }
 
+    /// Goes to a message the user wrote, listing it first when it is on a page not shown yet.
+    private func jump(to id: String) {
+        rail.jumped = id
+        if !state.messages.contains(where: { $0.id == id }) && !store.actions.revealRail(id) {
+            rail.jumped = nil
+            return
+        }
+        jumpTarget = id
+        jumpingUntil = Date().addingTimeInterval(0.8)
+        store.scrollTarget = id
+    }
+
     @ViewBuilder private var rows: some View {
-        if state.hasEarlier { earlier }
+        let from = start
+        if from > 0 || state.hasEarlier { earlier(unlisted: from > 0) }
         else if place == nil, state.instructions != nil { InstructionsPill(store: store) }
-        ForEach(state.messages) { message in
+        ForEach(state.messages[from...]) { message in
             MessageView(message: message, isLast: message.id == state.messages.last?.id, store: store)
+                .background { if railed && message.role == .user { RailAnchor(id: message.id, tracker: rail) } }
                 .id(message.id)
         }
         // A turn that has not answered yet has no reply to carry the ridge.
@@ -162,8 +268,16 @@ struct TranscriptView: View {
         Color.clear.frame(height: 1).id(Self.end)
     }
 
-    /// Older messages are asked for when the user is near the top; nil while they can't be.
+    /// Older messages are laid out, or asked for, when the user is near the top; nil while they can't be.
+    /// It names the first one laid out and how many are there, so that each step asks again.
     private var asksEarlier: String? {
+        let start = self.start
+        guard let first = start > 0 ? state.messages[start].id : readsEarlier else { return nil }
+        return "\(first) \(state.messages.count)"
+    }
+
+    /// The first message, while older ones can be asked of the server.
+    private var readsEarlier: String? {
         guard state.hasEarlier, !state.loadingEarlier, !state.earlierFailed else { return nil }
         return state.messages.first?.id
     }
@@ -176,6 +290,16 @@ struct TranscriptView: View {
     /// Older messages were put above `first`: what was on screen stays there. A view that follows
     /// the end stays at the end.
     private func keep(_ first: String, _ proxy: ScrollViewProxy) {
+        // On the way to a message: what arrived above it moved it, so go there again.
+        if let wanted = target ?? (Date() < jumpingUntil ? jumpTarget : nil) {
+            if scroller.view?.userMoves != true {
+                proxy.scrollTo(wanted, anchor: .top)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    if scroller.view?.userMoves != true { proxy.scrollTo(wanted, anchor: .top) }
+                }
+            }
+            return
+        }
         guard let view = scroller.view, !view.following, let offset = view.offset else { return }
         let stood = Double(Self.top + Self.earlierHeight)
         let place = {
@@ -192,8 +316,8 @@ struct TranscriptView: View {
     }
 
     /// Loading by itself; only a failed load asks the user.
-    @ViewBuilder private var earlier: some View {
-        if state.earlierFailed && !state.loadingEarlier {
+    @ViewBuilder private func earlier(unlisted: Bool) -> some View {
+        if state.earlierFailed && !state.loadingEarlier && !unlisted {
             HStack(spacing: 8) {
                 Text(L("Earlier messages couldn't be loaded.")).textFont(12).foregroundStyle(Color.danger)
                 Button(L("Try Again")) { loadEarlier() }.buttonStyle(AppButtonStyle())

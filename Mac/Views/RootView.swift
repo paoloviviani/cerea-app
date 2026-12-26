@@ -40,7 +40,7 @@ private struct MainWindow: View {
             if let page = store.page, let pages = store.pages { PageHost(store: store, page: page, context: pages) }
             else {
             SidePanel(shown: panelShown, fills: store.panel != nil && store.artifactFills,
-                      wide: store.panel != nil || (store.openHead != nil && store.code.tab == .files || store.code.tab == .terminal)) {
+                      wide: store.panel != nil || store.openHead != nil) {
                 Group {
                     if store.openHead != nil { AgentSessionView(store: store, place: .window) }
                     else { ChatDetail(store: store) }
@@ -68,6 +68,9 @@ private struct MainWindow: View {
             }
             .frame(minWidth: 320)
         }
+        .overlay { McpAppFullScreen(store: store) }
+        // Another page takes the chat's place: what its tools showed is closed.
+        .onChange(of: store.page == nil && store.openHead == nil) { _, chat in if !chat { store.apps.closeAll() } }
         .codeSheets(store)
         .sheet(isPresented: $store.waitingShown) { WaitingSheet(store: store).environment(store) }
         .sheet(isPresented: Binding(get: { store.agents.start != nil },
@@ -89,6 +92,15 @@ private struct MainWindow: View {
                         .help(L("New Session (⇧⌘N)"))
                 }
             }
+        }
+        // The buttons answer it; Escape is "Cancel".
+        .confirmationDialog(L("A PDF has changes that are not saved."),
+                            isPresented: Binding(get: { store.leaving.asking }, set: { _ in })) {
+            Button(L("Save")) { store.leaving.save() }
+            Button(L("Discard"), role: .destructive) { store.leaving.discard() }
+            Button(L("Cancel"), role: .cancel) { store.leaving.cancel() }
+        } message: {
+            Text(L("Save them as a new version of the file?"))
         }
         .confirmationDialog(L("Delete this chat?"),
                             isPresented: Binding(get: { store.confirmingDelete != nil },

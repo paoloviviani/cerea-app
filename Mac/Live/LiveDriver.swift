@@ -42,6 +42,14 @@ final class LiveDriver {
         environment.returnUnsent = { texts in
             for unsent in texts { store.drafts.giveBack(unsent.text, to: unsent.chatID) }
         }
+        environment.takenBack = { unsent in
+            store.drafts.putBack(unsent.text, to: unsent.chatID, after: unsent.after)
+            LiveDriver.say(L("Put back into the message box"))
+        }
+        environment.keepUnsent = { store.drafts.kept = $0.isEmpty ? nil : $0 }
+        store.apps.announce = { LiveDriver.say(L("Something waits for your approval")) }
+        environment.savedUnsent = { store.drafts.saved(for: $0) }
+        environment.chatLost = { store.drafts.abandon($0) }
         environment.chatMade = { was, id in
             store.drafts.moved(was, to: id)
             store.renamedChats[id] = store.renamedChats[was] ?? was
@@ -67,7 +75,7 @@ final class LiveDriver {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
                                                queue: .main) { [engine] _ in
             MainActor.assumeIsolated {
-                for unsent in engine.unsentTexts() { store.drafts.giveBack(unsent.text, to: unsent.chatID) }
+                store.drafts.leave(engine.unsentTexts())
             }
         }
         apply()
@@ -151,6 +159,16 @@ final class LiveDriver {
         }
     }
 
+    private func reveal(_ message: String, in chat: String) {
+        // The search for the message waits for the question about a changed file.
+        if chat != store.selection,
+           !store.mayLeaveFile({ [weak self] in self?.reveal(message, in: chat) }) { return }
+        store.select(chat)
+        Task { @MainActor [weak self, engine] in
+            if await engine.reveal(message, in: chat), self?.store.selection == chat { self?.store.scrollTarget = message }
+        }
+    }
+
     private func connect() {
         var actions = MacActions()
         let engine = engine
@@ -187,12 +205,8 @@ final class LiveDriver {
         actions.reload = { engine.reload() }
         actions.loadMoreChats = { engine.loadMoreChats() }
         actions.regenerateTitle = { engine.regenerateTitle($0) }
-        actions.reveal = { [weak self] chat, message in
-            self?.store.select(chat)
-            Task { @MainActor in
-                if await engine.reveal(message, in: chat), self?.store.selection == chat { self?.store.scrollTarget = message }
-            }
-        }
+        actions.reveal = { [weak self] chat, message in self?.reveal(message, in: chat) }
+        actions.chatDeleted = { engine.isDeleted($0) }
         actions.act = { [weak self] action, ids, done in
             Task { @MainActor in
                 let failed = await engine.act(action, on: ids)
@@ -208,6 +222,18 @@ final class LiveDriver {
             return taken
         }
         actions.stop = { engine.stop() }
+        actions.sendBare = { [weak self] text in
+            let taken = engine.sendBare(text)
+            self?.apply()
+            return taken
+        }
+        actions.stopAndSend = { [weak self] text in
+            let taken = engine.stopAndSend(text)
+            self?.apply()
+            return taken
+        }
+        actions.editWaiting = { engine.editWaiting($0) }
+        actions.cancelWaiting = { engine.cancelWaiting($0) }
         actions.retry = { engine.retry($0) }
         actions.edit = { engine.edit($0, $1) }
         actions.showBranch = { engine.showBranch($0, $1) }
@@ -217,6 +243,24 @@ final class LiveDriver {
             self?.apply()
         }
         actions.selectModel = { engine.selectModel($0) }
+        actions.revealRail = { [weak self] id in
+            let found = engine.revealRail(id)
+            self?.apply()
+            return found
+        }
+        actions.railAnswer = { engine.railAnswer($0) }
+        actions.selectLinkedModel = { [weak self] id in
+            let taken = engine.selectModel(fromLink: id)
+            self?.apply()
+            return taken
+        }
+        actions.showLinkedBranch = { [weak self] message, chat in
+            Task { @MainActor in
+                if await engine.reveal(message, in: chat) == false, self?.store.selection == chat {
+                    self?.store.hint = L("The app can't open this link.")
+                }
+            }
+        }
         actions.selectEffort = { engine.selectEffort($0) }
         actions.toggleConnector = { engine.toggleConnector($0) }
         actions.loadEarlier = { [weak self] in engine.loadEarlier(); self?.apply() }
@@ -276,6 +320,7 @@ final class LiveDriver {
             system.chooseSave(ChatEngine.fileName(name)) { [weak self] url in _ = self?.engine.write(data, to: url) }
         }
         actions.fetch = { [weak self] file in await self?.engine.fetch(file) }
+        actions.officePreview = { [weak self] in await self?.store.pages?.officePreview($0) }
         actions.copyData = { [weak self] name, data in self?.engine.copy(named: name, of: data) }
         actions.copyFile = { [weak self] name, url in self?.engine.copy(of: url, named: name) }
         actions.reread = { [weak self] in self?.engine.reread() }
@@ -340,13 +385,16 @@ final class LiveDriver {
         if store.notifications.hasSessions != hasSessions { store.notifications.hasSessions = hasSessions }
         let asks = [open, beside].compactMap { $0 }
             .flatMap { $0.transcript.messages.flatMap { $0.blocks.compactMap(\.openAsk) } }
-        if asks.contains(where: { agentAsks.insert($0).inserted }) { say(L("Something waits for your approval")) }
+        if asks.contains(where: { agentAsks.insert($0).inserted }) { Self.say(L("Something waits for your approval")) }
     }
 
     private func apply() {
         applying = true
         defer { applying = false }
         drawn = .now
+        #if DEBUG
+        OpeningClock.shared.count(.apply)
+        #endif
         let state = engine.state
 
         if !state.accountKey.isEmpty, state.accountKey != store.drafts.account {
@@ -368,6 +416,9 @@ final class LiveDriver {
         let transcript = mapping.transcript(state.transcript)
         let composer = mapping.composer(state.composer)
         files = mapping.files
+        #if DEBUG
+        OpeningClock.shared.built(transcript)
+        #endif
 
         if store.pages !== engine.pages { store.pages = engine.pages }
         // Once it is known whose sign-in this is: another account's edits went above.
@@ -388,7 +439,12 @@ final class LiveDriver {
         } else if state.openID != store.selection {
             follow(state.openID)
         }
-        if store.transcript != transcript { store.transcript = transcript }
+        if store.transcript != transcript {
+            store.transcript = transcript
+            #if DEBUG
+            OpeningClock.shared.stored(transcript)
+            #endif
+        }
         if store.composer != composer { store.composer = composer }
         if store.phase != phase { store.phase = phase }
         let notice = state.notice.map { NoticeState(id: $0.id, text: LiveMapping.words($0)) }
@@ -400,13 +456,13 @@ final class LiveDriver {
     private func announce(_ transcript: TranscriptState) {
         guard transcript.chat == store.selection else { return }
         let streaming = store.composer.streaming
-        if !streaming, replying == .some(store.selection) { say(L("Reply finished")) }
+        if !streaming, replying == .some(store.selection) { Self.say(L("Reply finished")) }
         replying = streaming ? .some(store.selection) : nil
         let asks = transcript.messages.flatMap { $0.blocks.compactMap(\.openAsk) }
-        if asks.contains(where: { announced.insert($0).inserted }) { say(L("Something waits for your approval")) }
+        if asks.contains(where: { announced.insert($0).inserted }) { Self.say(L("Something waits for your approval")) }
     }
 
-    private func say(_ words: String) {
+    static func say(_ words: String) {
         NSAccessibility.post(element: NSApp.mainWindow as Any, notification: .announcementRequested,
                              userInfo: [.announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
@@ -419,6 +475,8 @@ final class LiveDriver {
     private func liveStarters() -> [StarterState] {
         [StarterState(id: "doc", title: L("Draft a document"), symbol: "doc.text", prompt: L("Draft a short document about ")),
          StarterState(id: "file", title: L("Analyse a file"), symbol: "doc.text.magnifyingglass", prompt: L("Analyse the attached file and ")),
-         StarterState(id: "plan", title: L("Plan something"), symbol: "checklist", prompt: L("Help me plan "))]
+         StarterState(id: "plan", title: L("Plan something"), symbol: "checklist", prompt: L("Help me plan ")),
+         StarterState(id: "about", title: L("Ask about Cerea"), symbol: "sparkles",
+                      prompt: L("What can you do in Cerea, and what should I try first?"), send: true)]
     }
 }

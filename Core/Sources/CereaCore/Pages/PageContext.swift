@@ -16,6 +16,8 @@ public final class PageContext {
     public internal(set) var webPages = Me.WebPages()
     /// The step after 0.97.0: projects, knowledge, tools and the rest have calls of their own from it on.
     public internal(set) var revision = 0
+    /// The Cerea version (`GET /me`).
+    public internal(set) var version: String?
     /// Raised when chats were changed, here or elsewhere: a page that lists them reads again.
     public internal(set) var chatsRevision = 0
     /// Raised when a schedule ran.
@@ -28,10 +30,14 @@ public final class PageContext {
     @ObservationIgnored private var downloads: [String: Task<Void, Never>] = [:]
     /// Marks a file as from the internet.
     @ObservationIgnored var quarantine: @MainActor (URL) throws -> Void
+    /// Where a file is put for the time it is sent: in the downloads folder, which is emptied at
+    /// sign-out and at the next start.
+    @ObservationIgnored var scratch: URL
 
     init(client: CereaClient, engine: ChatEngine?) {
         self.client = client; self.engine = engine
         quarantine = engine?.env.quarantine ?? { _ in }
+        scratch = URL(fileURLWithPath: engine?.env.downloads ?? NSTemporaryDirectory())
     }
 
     /// For a file saved where the user chose: marked as from the internet before it takes its name.

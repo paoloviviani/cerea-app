@@ -17,7 +17,7 @@ public enum MarkdownBlock: Equatable, Sendable {
 
     /// A line that starts a formula of its own: the whole of it when it closes there, else what
     /// comes after the opening mark and what closes it.
-    private static func mathOpens(_ line: String) -> (first: String, close: String, whole: String?)? {
+    static func mathOpens(_ line: String) -> (first: String, close: String, whole: String?)? {
         for (open, close) in [("$$", "$$"), ("\\[", "\\]")] where line.hasPrefix(open) {
             let rest = String(line.dropFirst(2))
             guard let found = rest.range(of: close) else { return (rest, close, nil) }
@@ -72,7 +72,7 @@ public enum MarkdownBlock: Equatable, Sendable {
     }
 
     /// Where `close` stands in a line, not escaped.
-    private static func mark(_ close: String, in line: String) -> Range<String.Index>? {
+    static func mark(_ close: String, in line: String) -> Range<String.Index>? {
         var from = line.startIndex
         while let found = line.range(of: close, options: .literal, range: from..<line.endIndex) {
             var slashes = 0, i = found.lowerBound
@@ -83,7 +83,7 @@ public enum MarkdownBlock: Equatable, Sendable {
         return nil
     }
 
-    private static func scan(_ text: String) -> (blocks: [MarkdownBlock], openCode: Bool) {
+    static func scan(_ text: String) -> (blocks: [MarkdownBlock], openCode: Bool) {
         var out: [MarkdownBlock] = []
         var para: [String] = []
         var code: [String]? = nil

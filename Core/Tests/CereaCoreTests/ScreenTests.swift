@@ -169,6 +169,30 @@ final class DraftsTests: XCTestCase {
         let back = try JSONDecoder().decode(Drafts.self, from: JSONEncoder().encode(d))
         XCTAssertEqual(back, d)
     }
+
+    func testWhatWasTakenBackGoesBeforeWhatIsTyped() {
+        var d = Drafts()
+        d["a"] = "typed"
+        d.putBack("one", to: "a")
+        d.putBack("two", to: "a", after: "one")
+        XCTAssertEqual(d["a"], "one\n\ntwo\n\ntyped")
+        // What came back before is no longer there: before all.
+        d["a"] = "changed"
+        d.putBack("three", to: "a", after: "one\n\ntwo")
+        XCTAssertEqual(d["a"], "three\n\nchanged")
+    }
+
+    func testWhatOnlyThisDeviceHadIsBackAtTheNextLaunch() throws {
+        var d = Drafts()
+        d["new-1"] = "for a chat never made"
+        d.kept = [UnsentText(chatID: "a", text: "not confirmed")]
+        var back = try JSONDecoder().decode(Drafts.self, from: JSONEncoder().encode(d))
+        back.recover()
+        XCTAssertEqual(back["a"], "not confirmed")
+        XCTAssertEqual(back[nil], "for a chat never made")
+        XCTAssertEqual(back.count, 2)
+        XCTAssertNil(back.kept)
+    }
 }
 
 final class DraftOwnerTests: XCTestCase {
@@ -340,6 +364,35 @@ final class AskingRowTests: XCTestCase {
         XCTAssertEqual(names([ask]), ["search"])
         // With no card, the call is all there is to show.
         XCTAssertEqual(names([]), ["ask_user_question", "search"])
+    }
+
+    /// The server takes an approval that ran out of time as declined and goes on, a little later.
+    func testAnApprovalNobodyAnsweredIsShownAsOver() throws {
+        func ask(expires: TimeInterval?, status: String = "awaiting_input", request: String = "", then: String = "") throws -> LiveAsk? {
+            let time = expires.map { "\"expiresAt\":\(Int(Date(timeIntervalSinceNow: $0).timeIntervalSince1970 * 1000))," } ?? ""
+            let message = try JSONDecoder().decode(Message.self, from: Data("""
+            {"id":"r","role":"assistant","status":"\(status)","parts":[],"files":[],"children":[],"updates":[
+              {"type":"elicitation","subtype":"request","id":"u1","afterPart":0,"elicitation":{\(time)
+                "request":{"elicitationId":"q","message":"Run it?","toolApproval":{"tool":"bash"}\(request)}}}\(then)]}
+            """.utf8))
+            let live = TranscriptBuilder().messages(tree: MessageTree([message]), path: [message])[0]
+            // The server says when the reply is over, not the clock here.
+            XCTAssertEqual(live.streaming, status == "awaiting_input")
+            return live.blocks.lazy.compactMap { if case .ask(let ask) = $0 { return ask }; return nil }.first
+        }
+        let over = try ask(expires: -60)
+        XCTAssertEqual(over?.status, .expired)
+        XCTAssertEqual(over?.title, "Run it?")
+        // Still open: its card comes with the list of approvals.
+        XCTAssertNil(try ask(expires: 600))
+        // The reply was stopped first.
+        XCTAssertEqual(try ask(expires: 600, status: "stopped")?.status, .expired)
+        // The reviewer let it run: nobody was asked.
+        XCTAssertNil(try ask(expires: nil, status: "done", request: #","reviewing":true"#))
+        XCTAssertEqual(try ask(expires: -60, then: """
+            ,{"type":"elicitation","subtype":"resolved","id":"u2","afterPart":0,
+              "elicitation":{"elicitationId":"q","action":"accept"}}
+            """)?.status, .answered(.allowed))
     }
 }
 #endif

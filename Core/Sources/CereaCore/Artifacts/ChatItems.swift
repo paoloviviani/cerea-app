@@ -42,21 +42,54 @@ public struct ChatItems: Equatable, Sendable {
     /// When each message was made, for the dates of what it holds.
     private var made: [String: String] = [:]
     /// False while earlier messages of the branch are not loaded: versions may then be missing.
-    public var whole = true
-    /// Identifiers that other branches of the chat hold too. The server counts an artifact's
-    /// versions over all branches, so its numbers are not these.
+    public var whole: Bool {
+        get { artifacts.whole }
+        set { artifacts.whole = newValue }
+    }
+    /// Identifiers that other branches of the chat hold too.
     public var elsewhere: Set<String> = []
+    /// The server counts an artifact's versions on the branch it is asked about. An older one counts
+    /// them over all branches, so for what other branches hold its numbers are not these.
+    public var countsByBranch = false
+    /// Replies being written now, or on their way, on any branch.
+    public var writing: Set<String> = []
+    /// Unfinished replies that wait for an answer or a time, which can take days.
+    public var resting: Set<String> = []
+    /// Messages of the chat, of any branch, are not loaded yet: what other branches hold is not known.
+    public var unread = false
     public init() {}
 
+    /// The newest version of an artifact, when it builds on a deleted one and the server may be asked
+    /// for its whole text. The server folds every branch into that answer, and an update there can
+    /// land on another identifier than its own: only where no other branch holds any artifact or hand
+    /// edit, nothing is being written and the version's own reply is not resting. While the chat is `unread` that is not known: it is read
+    /// whole before the text is asked for.
+    public func wholeKey(_ identifier: String) -> ArtifactWholeKey? {
+        guard elsewhere.isEmpty, writing.isEmpty, let latest = artifact(identifier)?.latest, latest.partial,
+              latest.complete, !latest.deleted, !resting.contains(latest.messageID) else { return nil }
+        return ArtifactWholeKey(identifier: identifier, number: latest.number, messageID: latest.messageID)
+    }
+
+    /// A card's change that fits none of the loaded versions, while earlier messages may hold its base.
+    public func awaitsHistory(_ version: Int) -> Bool { version == -1 && !whole }
+
     /// Whether the server can be asked for a version of this artifact by its number.
-    public func numbersMatch(_ identifier: String) -> Bool { whole && !elsewhere.contains(identifier) }
+    public func numbersMatch(_ identifier: String) -> Bool {
+        whole && (countsByBranch || !elsewhere.contains(identifier))
+    }
 
     /// The artifacts the messages off `path` write or hold edits of.
     public static func identifiers(in messages: some Sequence<Message>, outside path: Set<String>) -> Set<String> {
         var found: Set<String> = []
-        for message in messages where message.role.known == .assistant && !path.contains(message.id) {
-            for part in message.parts where part.type.known == .artifact { found.insert(part.identifier ?? part.id) }
-            for edit in message.artifactEdits { found.insert(edit.identifier) }
+        for message in messages where message.role.known == .assistant {
+            let off = !path.contains(message.id)
+            if off {
+                for part in message.parts where part.type.known == .artifact { found.insert(part.identifier ?? part.id) }
+            }
+            // An edit of another branch can be kept on an answer the two share.
+            for edit in message.artifactEdits where off || edit.branchId.map({ !path.contains($0) }) == true {
+                found.insert(edit.identifier)
+            }
         }
         return found
     }
@@ -76,7 +109,7 @@ public struct ChatItems: Equatable, Sendable {
     /// The size of the newest version: of a document its text, of a file as far as it was said.
     public func size(of item: ChatItem) -> Int? {
         switch item {
-        case .artifact(let identifier): artifact(identifier).flatMap { $0.latest.deleted ? nil : $0.latest.content.utf8.count }
+        case .artifact(let identifier): artifact(identifier).flatMap { $0.latest.deleted || $0.latest.partial ? nil : $0.latest.content.utf8.count }
         case .file(let name): file(name)?.latest.size
         }
     }

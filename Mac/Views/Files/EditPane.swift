@@ -41,10 +41,10 @@ struct EditPane: View {
             Divider()
             text.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .onChange(of: latest) { _, latest in editor.follow(latest) }
+        .onChange(of: settled) { _, latest in if let latest { editor.follow(latest, leaf: store.transcript.leaf) } }
         // Nothing is typed into while it is locked.
         .onChange(of: locked) { _, locked in if locked { NSApp.keyWindow?.makeFirstResponder(nil) } }
-        .onAppear { editor.follow(latest) }
+        .onAppear { if let settled { editor.follow(settled, leaf: store.transcript.leaf) } }
         .confirmationDialog(L("Discard your edits?"), isPresented: $confirmCancel) {
             Button(L("Discard"), role: .destructive) { store.endEditing(saving: false) }
         } message: {
@@ -52,19 +52,23 @@ struct EditPane: View {
         }
     }
 
+    /// The latest version once its number can be compared with the editor's: with earlier messages
+    /// missing it counts fewer.
+    private var settled: ArtifactVersion? { store.transcript.items.whole ? latest : nil }
+
     @ViewBuilder private var notes: some View {
         switch editor.state {
         case .conflict:
             PanelNote(text: L("This was changed while you were editing."), symbol: "exclamationmark.triangle") {
                 copyMine
-                Button(L("Keep My Text")) { editor.keepMine(on: latest) }.controlSize(.small)
-                    .disabled(locked || latest.number <= editor.base || !latest.complete)
+                Button(L("Keep My Text")) { editor.keepMine(on: latest, leaf: store.transcript.leaf) }.controlSize(.small)
+                    .disabled(settled == nil || locked || latest.number <= editor.base || !latest.complete || latest.partial)
                 Button(L("Take the New Version")) {
-                    editor.keepMine(on: latest)
+                    editor.keepMine(on: latest, leaf: store.transcript.leaf)
                     editor.text = latest.content
                 }
                 .controlSize(.small)
-                .disabled(locked || latest.number <= editor.base || !latest.complete)
+                .disabled(settled == nil || locked || latest.number <= editor.base || !latest.complete || latest.partial)
             }
         case .failed(let problem):
             PanelNote(text: L("Not saved: \(LiveMapping.words(problem))"), symbol: "exclamationmark.triangle") {

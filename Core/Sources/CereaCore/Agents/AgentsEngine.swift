@@ -139,6 +139,7 @@ public final class AgentsEngine: AgentsActions {
     // MARK: What the user does
 
     public func reload() { space?.reload() }
+    public func readComputers() { space?.refreshMachines(sessions: false) }
     /// Held here too: a chat can be on screen before the account is known.
     var watched: Set<AgentRef> = []
     public func watch(_ refs: Set<AgentRef>) {

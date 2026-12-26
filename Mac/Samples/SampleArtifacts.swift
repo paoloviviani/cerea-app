@@ -23,6 +23,8 @@ enum SampleArtifacts {
     | Area | Before | After |
     | --- | --- | --- |
     | Dashboard | 9 s | 1.8 s |
+    | Export | One request at a time, and a long one held up all the others | Several at once, each with its own progress |
+    | Search | Titles only | Titles, messages and the text of attached documents, in every project you can open |
     """
 
     private static let script = """
@@ -116,7 +118,8 @@ enum SampleArtifacts {
                                      "edits": [["old": "under two seconds", "new": "1.8 seconds"]]]
         return [
             ["id": "a1", "role": "assistant", "status": "done", "parts": first,
-             "updates": [file("forecast.pdf", 1), file("timeline.png", 1), file("orders.csv", 1)]],
+             "updates": [file("forecast.pdf", 1), file("timeline.png", 1), file("orders.csv", 1),
+                         file("brief.docx", 1), file("budget.docx", 1)]],
             ["id": "a2", "role": "assistant", "status": "done", "parts": [change], "updates": [file("forecast.pdf", 2)]],
         ]
     }
@@ -156,6 +159,12 @@ enum SampleArtifacts {
     static var transcript: TranscriptState { state(writing: false) }
     static var writing: TranscriptState { state(writing: true) }
 
+    /// The server's PDF of a sample Office file: one has it, the other none.
+    static func preview(for version: String) -> OfficePreview.Answer {
+        guard version.hasPrefix("brief"), let url = url(for: "forecast.pdf") else { return .failed }
+        return .made(url)
+    }
+
     /// A sample file's content, written when it is first asked for.
     static func url(for name: String) -> URL? {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cerea-sample-files")
@@ -166,10 +175,18 @@ enum SampleArtifacts {
         case "png": Samples.picture(.systemTeal, .systemIndigo)
         case "csv": Data(("Order,Customer,Total\n" + (1...400).map { "\($0),Customer \($0 % 37),\($0 * 7 % 911)" }
             .joined(separator: "\n")).utf8)
+        case "docx": word()
         default: Data("Sample".utf8)
         }
         guard let data, (try? data.write(to: url)) != nil else { return nil }
         return url
+    }
+
+    private static func word() -> Data? {
+        let text = NSAttributedString(string: "Budget\n\nTravel, rooms and material for the launch.",
+                                      attributes: [.font: NSFont.systemFont(ofSize: 14)])
+        return try? text.data(from: NSRange(location: 0, length: text.length),
+                              documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML])
     }
 
     private static func pdf() -> Data? {

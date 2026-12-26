@@ -29,8 +29,18 @@ public struct AgentComputer: Identifiable, Equatable, Sendable {
     public var status: Status
     /// A cloud environment.
     public var cloud = false
+    /// A browser with the extension, not a computer.
+    public var browser = false
+    /// When it was last heard from, where the server says.
+    public var lastSeen: Date?
+    /// Online, and its folders and sessions are still on their way.
+    public var reading = false
     /// How galopin is kept running there, when it says.
     public var runMode: String?
+    /// The computer's galopin, when the server says.
+    public var galopin: GalopinInfo?
+    /// Tells this Mac's own computer apart.
+    public var machineID: String?
     /// Set when only its sign-in ran out: the command that renews it, run on that computer.
     public var signInCommand: String?
     public var folders: [AgentFolder] = []
@@ -69,6 +79,10 @@ public struct ComputerAbilities: Equatable, Sendable {
     public var delete = true
     public var git = true
     public var terminal = true
+    /// Its galopin keeps profiles for delegated work.
+    public var delegateProfiles = false
+    /// False where it was enrolled without agent tools.
+    public var agentTools = true
     /// The folders under which folders may be opened; empty while not told.
     public var roots: [String] = []
     /// The reviewer never answers for this computer.
@@ -385,6 +399,9 @@ public struct AgentsState: Equatable, Sendable {
     }
     public var phase = Phase.hidden
     public var computers: [AgentComputer] = []
+    /// The computers that run no coding agents: those for connectors only, and browsers. They have
+    /// no folders or sessions, and are only listed.
+    public var others: [AgentComputer] = []
     /// Newest first.
     public var sessions: [AgentRow] = []
     public var subagents: [AgentSubRow] = []
@@ -411,6 +428,8 @@ public enum AgentPlace: Equatable, Sendable { case window, beside }
 @MainActor
 public protocol AgentsActions: AnyObject {
     func reload()
+    /// The computers alone, for a screen that waits for one to check in.
+    func readComputers()
     /// The sessions whose cards the chat on screen shows: their state and asks are kept, and `answer`
     /// takes their asks without the session being followed.
     func watch(_ refs: Set<AgentRef>)

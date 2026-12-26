@@ -67,6 +67,18 @@ final class SchedulesTests: APITestCase {
         context.features = ["schedules": true, "agentSchedules": true]
     }
 
+    func testAPlannedExtraCheckIsReadAndAnOlderServerHasNone() throws {
+        let decoder = JSONDecoder()
+        let plain = try decoder.decode(Schedule.self, from: Data(FakeSchedules.schedule("a").utf8))
+        XCTAssertNil(plain.again)
+        let planned = try decoder.decode(Schedule.self, from: Data(FakeSchedules.schedule(
+            "a", extra: #","again":{"at":"2026-01-03T09:00:00Z","note":"Look once more."}"#).utf8))
+        XCTAssertEqual(planned.again, Schedule.Again(at: "2026-01-03T09:00:00Z", note: "Look once more."))
+        // A shape that is not known fails nothing else.
+        let odd = try decoder.decode(Schedule.self, from: Data(FakeSchedules.schedule("a", extra: #","again":true"#).utf8))
+        XCTAssertNil(odd.again)
+    }
+
     func testListFiltersSwitchesAndRuns() async {
         let model = SchedulesModel(context)
         await model.load()

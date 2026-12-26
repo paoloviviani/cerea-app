@@ -27,7 +27,7 @@ enum SampleTools {
 
     static let schedules = #"""
     {"maxSchedules":20,"items":[
-    {"id":"s1","name":"Morning briefing","target":{"kind":"chat","chat":{"mode":"dedicated","model":"example/swift-large","permissionMode":"ask"}},"targetLabel":"A dedicated chat","prompt":"Summarise what changed since yesterday.","recurrence":{"type":"weekdays","weekdays":{"at":"08:30"}},"timezone":"Europe/Rome","enabled":true,"nextRunAt":"2026-05-05T06:30:00Z","lastRunAt":"2026-05-04T06:30:00Z","lastStatus":"sent","createdBy":{"kind":"chat","chat":{"conversationId":"c1","title":"Planning the week"}}},
+    {"id":"s1","name":"Morning briefing","target":{"kind":"chat","chat":{"mode":"dedicated","model":"example/swift-large","permissionMode":"ask"}},"targetLabel":"A dedicated chat","prompt":"Summarise what changed since yesterday.","recurrence":{"type":"weekdays","weekdays":{"at":"08:30"}},"timezone":"Europe/Rome","enabled":true,"nextRunAt":"2026-05-05T06:30:00Z","again":{"at":"2026-05-04T09:00:00Z","note":"The report was not there yet: look once more."},"lastRunAt":"2026-05-04T06:30:00Z","lastStatus":"sent","createdBy":{"kind":"chat","chat":{"conversationId":"c1","title":"Planning the week"}}},
     {"id":"s2","name":"Nightly test run with a name long enough to take a second line in a small window","target":{"kind":"agent","agent":{"computerId":"m1","workspaceId":"w1","sessionMode":"new","permissionMode":"allow"}},"targetLabel":"Workstation · river-model","prompt":"Run the tests and report failures.","recurrence":{"type":"daily","daily":{"at":"02:00"}},"timezone":"UTC","enabled":true,"accessIssue":"The computer has not been seen for two days.","nextRunAt":"2026-05-05T02:00:00Z","lastRunAt":"2026-05-04T02:00:00Z","lastStatus":"failed","maxOccurrences":30,"firedCount":12},
     {"id":"s3","name":"Monthly figures","target":{"kind":"chat","chat":{"mode":"new","model":"example/careful"}},"targetLabel":"A new chat each time","prompt":"Collect the figures.","recurrence":{"type":"cron","cron":{"expr":"0 9 1 * *"}},"timezone":"Europe/London","enabled":false,"disabledReason":"Switched off after repeated failures."}
     ]}
@@ -35,6 +35,7 @@ enum SampleTools {
     private static let scheduleRuns = #"""
     {"items":[
     {"id":"o1","scheduleId":"s1","firedAt":"2026-05-04T06:30:00Z","status":"sent","result":{"kind":"chat","label":"Morning briefing","chat":{"conversationId":"c1"}}},
+    {"id":"o0","scheduleId":"s1","firedAt":"2026-05-04T09:00:00Z","status":"sent","trigger":"again","result":{"kind":"chat","label":"Morning briefing","chat":{"conversationId":"c1"}}},
     {"id":"o2","scheduleId":"s1","firedAt":"2026-05-03T10:12:00Z","status":"failed","trigger":"manual","detail":"The model did not answer in time."},
     {"id":"o3","scheduleId":"s1","firedAt":"2026-05-01T06:30:00Z","status":"skipped-no-access","detail":"Sign in again to let scheduled chats run."}
     ]}

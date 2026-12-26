@@ -13,6 +13,8 @@ final class FakeChats: @unchecked Sendable {
         var files: [[String: Any]] = []
         /// Not in the newest page: a branch read only when asked for.
         var unlisted = false
+        /// In place of the one part made of the text.
+        var parts: [[String: Any]]?
     }
 
     private let lock = NSLock()
@@ -29,6 +31,10 @@ final class FakeChats: @unchecked Sendable {
     var refuse: (status: Int, code: String)?
     /// Held replies stop after the first piece until released.
     var holdReplies = false
+    /// A stop is taken and the reply runs on for this many reads of its messages, as a server's run
+    /// does for a moment.
+    var stopsAfterReads = 0
+    private var ending: (chat: String, reply: String, reads: Int)?
     /// The messages of this chat wait here.
     var holdMessages: (chat: String, gate: DispatchSemaphore)?
     var approvals: [[String: Any]] = []
@@ -51,9 +57,11 @@ final class FakeChats: @unchecked Sendable {
     /// The bodies of the changes to chats, in order.
     private(set) var patches: [String] = []
     /// The model a chat was changed to.
-    private var chosen: [String: String] = [:]
+    var chosen: [String: String] = [:]
     var customModels: [[String: Any]] = []
     var customFailures = 0
+    /// The newest page holds this many messages, and the pages before it follow by cursor.
+    var pageSize: Int?
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
@@ -106,7 +114,7 @@ final class FakeChats: @unchecked Sendable {
     private func message(_ m: Stored, in chat: String) -> [String: Any] {
         var out: [String: Any] = ["id": m.id, "role": m.role, "createdAt": String(format: "2026-12-22T10:00:%02d.000Z", messages[chat, default: []].firstIndex { $0.id == m.id } ?? 0),
                                   "children": messages[chat, default: []].filter { $0.parent == m.id }.map(\.id),
-                                  "parts": m.text.isEmpty ? [] : [["id": "p0", "type": "text", "text": m.text, "complete": m.status == "done"]],
+                                  "parts": m.parts ?? (m.text.isEmpty ? [] : [["id": "p0", "type": "text", "text": m.text, "complete": m.status == "done"]]),
                                   "updates": [], "files": m.files]
         if let parent = m.parent { out["parentId"] = parent }
         if let status = m.status { out["status"] = status }
@@ -162,22 +170,37 @@ final class FakeChats: @unchecked Sendable {
             return .json("{}")
         case ("GET", 3, "conversations") where path[2] == "messages":
             if let hold = holdMessages, hold.chat == path[1] { hold.gate.wait() }
-            let page = json(["items": locked {
-                messages[path[1], default: []].filter { !$0.unlisted || r.query["leaf"] != nil }.reversed().map { message($0, in: path[1]) }
-            }])
+            if let ended = locked({ () -> String? in
+                guard var slow = ending, slow.chat == path[1] else { return nil }
+                slow.reads -= 1
+                ending = slow.reads > 0 ? slow : nil
+                guard ending == nil, let i = messages[slow.chat]?.firstIndex(where: { $0.id == slow.reply }) else { return nil }
+                messages[slow.chat]![i].status = "stopped"
+                return slow.reply
+            }) { release(ended) }
+            let page = json(locked { () -> [String: Any] in
+                var list = messages[path[1], default: []].filter { !$0.unlisted || r.query["leaf"] != nil }.reversed().map { message($0, in: path[1]) }
+                guard let pageSize else { return ["items": list] }
+                let from = r.query["cursor"].flatMap(Int.init) ?? 0
+                let next = from + pageSize < list.count ? String(from + pageSize) : nil
+                list = Array(list.dropFirst(from).prefix(pageSize))
+                return next.map { ["items": list, "nextCursor": $0] } ?? ["items": list]
+            })
             wait(r.query["leaf"] != nil && locked({ holds["leaf"] != nil }) ? "leaf" : "messages")
             return .json(page)
         case ("POST", 3, "conversations") where path[2] == "messages":
             wait("post")
+            if locked({ ending?.chat == path[1] }) { return problem(409, "reply_running") }
             return send(path[1], r.body, body)
         case ("GET", 5, "conversations") where path[4] == "events":
             return events(path[1], path[3])
         case ("POST", 5, "conversations") where path[4] == "stop":
             locked {
                 stops.append(path[3] + " " + r.body)
-                if let i = messages[path[1]]?.firstIndex(where: { $0.id == path[3] }) { messages[path[1]]![i].status = "stopped" }
+                if stopsAfterReads > 0 { ending = (path[1], path[3], stopsAfterReads) }
+                else if let i = messages[path[1]]?.firstIndex(where: { $0.id == path[3] }) { messages[path[1]]![i].status = "stopped" }
             }
-            release(path[3])
+            if locked({ ending == nil }) { release(path[3]) }
             return .json("{}")
         case ("POST", 4, "conversations") where path[2] == "approvals":
             locked {
@@ -705,8 +728,11 @@ final class ChatEngineTests: EngineTestCase {
     func testDeleteTheOpenChat() async throws {
         await signIn()
         engine.open("a")
+        XCTAssertFalse(engine.isDeleted("a"))
         engine.delete("a")
         XCTAssertNil(engine.state.openID)
+        XCTAssertTrue(engine.isDeleted("a"))
+        XCTAssertFalse(engine.isDeleted("b"))
         await until { $0.sidebar.chats.map(\.id) == ["b"] }
         while !chats.logged.contains("DELETE /conversations/a") { try await Task.sleep(nanoseconds: 5_000_000) }
     }

@@ -11,7 +11,7 @@ on:
         description: Mac runner label
         default: macos-26-intel
       only:
-        description: "compile: build the Mac app and list the errors, nothing else"
+        description: "compile: build the Mac app and list the errors, nothing else; opening: time the opening of chats"
         default: ""
 
 permissions:
@@ -27,6 +27,7 @@ concurrency:
 
 jobs:
   core:
+    if: ${{ inputs.only != 'opening' }}
     runs-on: ubuntu-latest
     container: swift:6.2
     timeout-minutes: 15
@@ -58,10 +59,10 @@ jobs:
           fi
 
   mac:
-    if: ${{ inputs.only != 'compile' }}
+    if: ${{ inputs.only != 'compile' && inputs.only != 'opening' }}
     # GitHub often has no Apple silicon runner to give; the Intel ones build the same code.
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
         with:
@@ -98,7 +99,8 @@ jobs:
           exit $status
       # Every screen and state of the Mac app, drawn by the app itself with sample data.
       - name: Pictures
-        timeout-minutes: 30
+        if: ${{ !cancelled() }}
+        timeout-minutes: 45
         run: |
           mkdir -p pictures logs
           app="$PWD/build/mac/Build/Products/Debug/Cerea.app"
@@ -161,7 +163,7 @@ jobs:
   # The built app against a real Cerea with its stand-ins (database in memory, mock model and
   # sign-in provider), on the same Mac. It walks through the app and pictures its own window.
   e2e:
-    if: ${{ inputs.only != 'compile' }}
+    if: ${{ inputs.only != 'compile' && inputs.only != 'opening' }}
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 60
     steps:
@@ -169,22 +171,6 @@ jobs:
         with:
           persist-credentials: false
           path: app
-      # The server is the Cerea that galopin is built from.
-      - name: Cerea commit
-        id: cerea
-        run: echo "ref=$(cat app/scripts/cerea-pin)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-          repository: paoloviviani/Cerea
-          ref: ${{ steps.cerea.outputs.ref }}
-          path: server
-      - name: Node version
-        id: node
-        run: echo "version=$(jq -r .version server/desktop/node-pins.json)" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ steps.node.outputs.version }}
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -195,59 +181,36 @@ jobs:
           path: ~/cerea-deps
           key: cerea-deps-e2e-agents-${{ runner.os }}-${{ runner.arch }}-go${{ env.GO_VERSION }}-${{ hashFiles('app/scripts/cerea-pin', 'app/scripts/bundle-deps.sh') }}
       - name: Build the app
-        working-directory: app
-        run: |
-          which xcodegen || brew install xcodegen
-          xcodegen generate
-          if ! xcodebuild -project CereaPad.xcodeproj -scheme CereaMac -destination 'platform=macOS' \
-              -derivedDataPath build/mac CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/build.log" 2>&1; then
-            grep -E 'error:|BUILD FAILED' "$RUNNER_TEMP/build.log" | sed "s|$PWD/||" | awk '!seen[$0]++' | head -80
-            exit 1
-          fi
+        run: app/scripts/build-mac.sh
       # The app under test has galopin and Node inside, as the shipped one does.
       - name: Put galopin and Node in the app
         working-directory: app
         run: |
           CEREA_DEPS_CACHE="$HOME/cerea-deps" scripts/bundle-deps.sh "$(uname -m)" "$RUNNER_TEMP/deps"
           scripts/embed-deps.sh build/mac/Build/Products/Debug/Cerea.app "$RUNNER_TEMP/deps"
-      - name: Build the server
-        working-directory: server
-        run: |
-          git rev-parse HEAD
-          npm ci > "$RUNNER_TEMP/npm.log" 2>&1 || { tail -40 "$RUNNER_TEMP/npm.log"; exit 1; }
-          npm run build > "$RUNNER_TEMP/web.log" 2>&1 || { tail -40 "$RUNNER_TEMP/web.log"; exit 1; }
-          npx playwright install chromium
-          cp ../app/scripts/real-server/*.mjs .
+      - uses: ./app/.github/actions/server
       - name: Walk through the app
-        timeout-minutes: 20
+        timeout-minutes: 23
         working-directory: server
         run: |
-          out="$GITHUB_WORKSPACE/e2e"
-          mkdir -p "$out/pictures" "$out/logs"
-          clang -fobjc-arc -framework Foundation -framework CoreGraphics ../app/scripts/retina-display.m -o "$RUNNER_TEMP/retina" \
-            && { "$RUNNER_TEMP/retina" > "$out/logs/display.log" 2>&1 & display=$!; sleep 6; }
-          sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
-          clang -fobjc-arc -framework AppKit ../app/scripts/warm-icons.m -o "$RUNNER_TEMP/warm-icons" && "$RUNNER_TEMP/warm-icons" "$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app" || true
-          # A screen that dozes off gives empty pictures.
-          caffeinate -d -i -u -t 1500 & awake=$!
-          # The "browser" the app opens for sign-in.
-          printf '#!/bin/sh\ncd "%s" && CHROMIUM= CEREA_APP_NAME=Cerea exec "%s" drive.mjs "$1" allow >> "%s" 2>&1\n' \
-            "$PWD" "$(which node)" "$out/logs/browser.log" > "$RUNNER_TEMP/browser.sh"
-          chmod +x "$RUNNER_TEMP/browser.sh"
+          source ../app/scripts/e2e-screen.sh 1700 ''
           : > "$out/logs/app.log"
           : > "$out/logs/again.log"
+          : > "$out/logs/real-data.log"
           : > "$out/logs/keys-on.log"
           : > "$out/logs/keys-off.log"
           : > "$out/logs/tls.log"
           : > "$out/logs/this-computer.log"
           export CEREA_TLS=1
+          # A stand-in for Gotenberg, so that the server makes previews of Office files.
+          export CEREA_GOTENBERG=1
           # macOS keyboard navigation on for the first run (so Tab reaches buttons) and one relaunch,
           # off for the rest. A launch argument does nothing.
           defaults write -g AppleKeyboardUIMode -int 3
-          export CHROMIUM=
-          # The app is run several times: first signed out, then signed in, as it was left. Then once more
-          # against the HTTPS way in, with its self-signed certificate. Last, signed in afresh, it connects
-          # this Mac with the galopin inside it and uses a folder of it in a chat.
+          # The app is run several times: first signed out, then signed in, as it was left. Then, signed in
+          # afresh, it opens chats like a person's (real-data.mjs). Then once more against the HTTPS way
+          # in, with its self-signed certificate. Last, signed in afresh, it connects this Mac with the
+          # galopin inside it and uses a folder of it in a chat.
           # A flag with no value goes last: before another, AppKit takes the other's value for a file
           # to open, and then shows no window.
           run() {
@@ -257,12 +220,12 @@ jobs:
               --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/${4:-data}' \
               -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES $2"
           }
-          export CEREA_RUN="$(run app '') && $(run keys-on '--keys on') && defaults delete -g AppleKeyboardUIMode && $(run keys-off '--keys off') && $(run again --again) && $(run tls --certificate https://127.0.0.1:5443 data-tls) && $(run this-computer --this-computer '' data-computer)"
+          export CEREA_RUN="$(run app '') && $(run keys-on '--keys on') && defaults delete -g AppleKeyboardUIMode && $(run keys-off '--keys off') && $(run again --again) && $(run real-data --real-data '' data-real) && $(run tls --certificate https://127.0.0.1:5443 data-tls) && $(run this-computer --this-computer '' data-computer)"
           export CEREA_SERVER_LOG="$out/logs/server.log"
           node --experimental-strip-types --no-warnings run.mjs "$GITHUB_WORKSPACE/app" || true
           kill "${display:-}" "$awake" 2>/dev/null || true
           cat "$out/logs/browser.log" || true
-          for log in app keys-on keys-off again tls this-computer; do
+          for log in app keys-on keys-off again real-data tls this-computer; do
             echo "== $log"
             grep -E '^e2e:' "$out/logs/$log.log" || tail -60 "$out/logs/$log.log"
           done
@@ -271,6 +234,7 @@ jobs:
           grep -q '^e2e: keys on done' "$out/logs/keys-on.log"
           grep -q '^e2e: keys off done' "$out/logs/keys-off.log"
           grep -q '^e2e: done' "$out/logs/again.log"
+          grep -q '^e2e: real data done' "$out/logs/real-data.log"
           grep -q '^e2e: certificate run done' "$out/logs/tls.log"
           grep -q '^e2e: this computer done' "$out/logs/this-computer.log"
           # The app has quit: nothing may still run from its own support directory.
@@ -286,18 +250,8 @@ jobs:
         timeout-minutes: 12
         working-directory: server
         run: |
-          out="$GITHUB_WORKSPACE/e2e"
-          mkdir -p "$out/pictures" "$out/logs"
-          clang -fobjc-arc -framework Foundation -framework CoreGraphics ../app/scripts/retina-display.m -o "$RUNNER_TEMP/retina" \
-            && { "$RUNNER_TEMP/retina" > "$out/logs/display-agents.log" 2>&1 & display=$!; sleep 6; }
-          sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
-          clang -fobjc-arc -framework AppKit ../app/scripts/warm-icons.m -o "$RUNNER_TEMP/warm-icons" && "$RUNNER_TEMP/warm-icons" "$GITHUB_WORKSPACE/app/build/mac/Build/Products/Debug/Cerea.app" || true
-          caffeinate -d -i -u -t 700 & awake=$!
-          printf '#!/bin/sh\ncd "%s" && CHROMIUM= CEREA_APP_NAME=Cerea exec "%s" drive.mjs "$1" allow >> "%s" 2>&1\n' \
-            "$PWD" "$(which node)" "$out/logs/browser-agents.log" > "$RUNNER_TEMP/browser-agents.sh"
-          chmod +x "$RUNNER_TEMP/browser-agents.sh"
+          source ../app/scripts/e2e-screen.sh 700 -agents
           : > "$out/logs/agents.log"
-          export CHROMIUM=
           export CEREA_DEPS_CACHE="$HOME/cerea-deps"
           export CEREA_GALOPIN_BIN="$RUNNER_TEMP/deps/Helpers/galopin"
           export CEREA_RUN="open -n -W --stdout '$out/logs/agents.log' --stderr '$out/logs/agents.log' \
@@ -317,6 +271,44 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: e2e
+          path: e2e/
+
+  # Where the time goes when a chat opens (`only: opening`): the walk `--opening`, five openings of a
+  # short chat and of a heavy one, with a sample of the main thread.
+  opening:
+    if: ${{ inputs.only == 'opening' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          path: app
+      # Not optimised: nearly all of the time is the system's, and an optimised build takes 25 minutes.
+      - name: Build the app
+        run: app/scripts/build-mac.sh
+      - uses: ./app/.github/actions/server
+      - name: Open chats
+        timeout-minutes: 30
+        working-directory: server
+        run: |
+          source ../app/scripts/e2e-screen.sh 1700 ''
+          log="$out/logs/opening.log"
+          : > "$log"
+          export CEREA_RUN="open -n -W --stdout '$log' --stderr '$log' '$app' --args \
+            --e2e '$out/pictures' --server http://127.0.0.1:5321 --control http://127.0.0.1:5323 \
+            --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/data-opening' \
+            -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES --opening"
+          export CEREA_SERVER_LOG="$out/logs/server.log"
+          node --experimental-strip-types --no-warnings run.mjs "$GITHUB_WORKSPACE/app" || true
+          kill "${display:-}" "$awake" 2>/dev/null || true
+          cat "$out/logs/browser.log" || true
+          grep -E '^(e2e:|OPENING )' "$log" || tail -60 "$log"
+          grep -q '^e2e: opening done' "$log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: opening
           path: e2e/
 
   # The app to try on a real Mac: one zip per processor. Signed with our own certificate where the

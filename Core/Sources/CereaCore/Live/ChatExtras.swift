@@ -3,6 +3,12 @@ import Foundation
 
 /// What the screens read on demand inside the open chat.
 extension ChatEngine {
+    /// The whole text of an artifact's newest version that builds on a deleted one; the chat's items
+    /// have it from then on. Nil when it cannot be read.
+    public func wholeArtifact(_ identifier: String) async -> String? {
+        await account?.wholeArtifact(identifier)
+    }
+
     /// The whole input and output of a call the server had cut. Nil when it cannot be read.
     public func wholeTool(message: String, tool: String) async -> (arguments: String?, result: String?)? {
         guard let account, let id = account.openID,

@@ -16,6 +16,10 @@ public struct ArtifactVersion: Equatable, Sendable {
     /// Counts from 1.
     public var number: Int
     public var messageID: String
+    /// A hand edit that counts only on a branch containing this message.
+    public var branchID: String? = nil
+    /// The message the server counts this version from, to name it when it is shared or exported.
+    public var countedFrom: String { branchID ?? messageID }
     /// Replacements of an update whose old text was not found.
     public var failedPairs = 0
     /// A hand edit, not the assistant's.
@@ -27,6 +31,16 @@ public struct ArtifactVersion: Equatable, Sendable {
     public var partial = false
     /// Who made a hand edit, so it is not applied twice.
     public var editID: String? = nil
+    /// The last part that wrote it; nil for a hand edit and while a tool writes it.
+    public var partID: String? = nil
+    public var pick: ArtifactPick { ArtifactPick(messageID: messageID, madeBy: editID ?? partID) }
+}
+
+/// Names a version by the message and the operation that made it, to keep a chosen one: its number
+/// changes when earlier messages arrive.
+public struct ArtifactPick: Hashable, Sendable {
+    public var messageID: String
+    public var madeBy: String?
 }
 
 public struct Artifact: Equatable, Sendable, Identifiable {
@@ -37,12 +51,28 @@ public struct Artifact: Equatable, Sendable, Identifiable {
     public func version(_ number: Int) -> ArtifactVersion? {
         number >= 1 && number <= versions.count ? versions[number - 1] : nil
     }
+    public func version(_ pick: ArtifactPick) -> ArtifactVersion? { versions.last { $0.pick == pick } }
+    /// The one picked; the latest for none, and for one that is not on the branch.
+    public func shown(_ pick: ArtifactPick?) -> ArtifactVersion { pick.flatMap { version($0) } ?? latest }
+    /// What to keep for the version of this number; nil, which follows the latest, for the latest.
+    public func pick(_ number: Int) -> ArtifactPick? { number == versions.count ? nil : version(number)?.pick }
 }
 
 /// Where a card of the chat points. `version` is -1 when the change could not be linked to anything.
 public struct ArtifactRef: Hashable, Sendable {
     public var identifier: String
     public var version: Int
+}
+
+/// Which version a whole text read from the server is of. With the message, so that the same number
+/// on another branch is another one.
+public struct ArtifactWholeKey: Hashable, Sendable {
+    public var identifier: String
+    public var number: Int
+    public var messageID: String
+    public init(identifier: String, number: Int, messageID: String) {
+        self.identifier = identifier; self.number = number; self.messageID = messageID
+    }
 }
 
 public struct ArtifactEditResult: Equatable, Sendable {
@@ -100,6 +130,13 @@ public enum ArtifactText {
 public struct ArtifactFold: Equatable, Sendable {
     /// In the order they were first written.
     public private(set) var artifacts: [Artifact] = []
+    /// The messages of the branch shown that a hand edit counts from (`ArtifactHandEdit.branchId`):
+    /// an edit that counts from any other message is left out.
+    public var branchPoints: Set<String> = []
+    /// False while earlier messages of the branch are not loaded.
+    public var whole = true
+    /// Texts read from the server for versions that build on a deleted one, of finished replies.
+    public var wholes: [ArtifactWholeKey: String] = [:]
     public init() {}
 
     public func artifact(_ identifier: String) -> Artifact? { artifacts.first { $0.identifier == identifier } }
@@ -114,8 +151,22 @@ public struct ArtifactFold: Equatable, Sendable {
         for part in message.parts where part.type.known == .artifact {
             refs[part.id] = apply(part, of: message)
         }
+        // After all parts: the text read is what the whole reply left.
+        complete(of: message.id)
         for edit in message.artifactEdits { apply(edit, on: message.id) }
         return refs
+    }
+
+    private mutating func complete(of messageID: String) {
+        guard !wholes.isEmpty else { return }
+        for i in artifacts.indices {
+            guard var latest = artifacts[i].versions.last, latest.partial, latest.messageID == messageID,
+                  let text = wholes[ArtifactWholeKey(identifier: artifacts[i].identifier, number: latest.number,
+                                                     messageID: messageID)] else { continue }
+            latest.content = text
+            latest.partial = false
+            artifacts[i].versions[artifacts[i].versions.count - 1] = latest
+        }
     }
 
     /// The version this reply already made, when all its writes make one.
@@ -146,32 +197,39 @@ public struct ArtifactFold: Equatable, Sendable {
                 own.change = own.change == .create ? .create : .rewrite
                 own.partial = false
                 if deleted { own.deleted = true }
+                own.partID = part.id
                 artifacts[i].versions.append(own)
             } else {
                 let number = artifacts[i].versions.count + 1
                 artifacts[i].versions.append(ArtifactVersion(
                     type: type, title: title, language: part.language, content: deleted ? "" : part.text, complete: !live,
                     interrupted: interrupted, change: number > 1 ? .rewrite : .create, number: number,
-                    messageID: message.id, deleted: deleted))
+                    messageID: message.id, deleted: deleted, partID: part.id))
             }
             return ArtifactRef(identifier: wanted, version: artifacts[i].versions.count)
         }
 
-        // An update. An unknown name is the same in another case, else the artifact written last.
+        // An update. An unknown name is the same in another case, else the artifact written last: not
+        // while earlier messages are missing, which may hold the one it names.
         var at = index(wanted)
         if at == nil, !artifacts.isEmpty {
             let normal = wanted.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let matches = artifacts.indices.filter {
                 artifacts[$0].identifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normal
             }
-            at = matches.count == 1 ? matches[0] : artifacts.count - 1
+            at = matches.count == 1 ? matches[0] : whole ? artifacts.count - 1 : nil
         }
         guard let i = at, let base = artifacts[i].versions.last else { return ArtifactRef(identifier: wanted, version: -1) }
         let pairs = (part.edits ?? []).map { (old: $0.old, new: $0.new) }
         // Of a deleted part the changes are gone too.
-        let result = deleted ? ArtifactEditResult(content: "", applied: 0, failed: 0) : ArtifactText.apply(pairs, to: base.content)
-        let lost = base.deleted || base.partial
-        let failed = deleted || lost ? 0 : max(result.failed, !live && pairs.isEmpty ? 1 : 0)
+        // Sent where the base is deleted: the text itself, so nothing is missing and nothing to match.
+        // On another branch the same update can have a base that is there, such as a hand edit.
+        let whole = !deleted && (base.deleted || base.partial) ? part.whole : nil
+        let result = deleted ? ArtifactEditResult(content: "", applied: 0, failed: 0)
+            : whole.map { ArtifactEditResult(content: $0, applied: pairs.count, failed: 0) }
+                ?? ArtifactText.apply(pairs, to: base.content)
+        let lost = whole == nil && (base.deleted || base.partial)
+        let failed = deleted || lost || whole != nil ? 0 : max(result.failed, !live && pairs.isEmpty ? 1 : 0)
         let title = part.title.flatMap { $0.isEmpty ? nil : $0 } ?? base.title
         if ownVersion(i, message) {
             var own = artifacts[i].versions.removeLast()
@@ -179,13 +237,15 @@ public struct ArtifactFold: Equatable, Sendable {
             own.content = result.content
             own.complete = !live; own.interrupted = interrupted
             own.failedPairs += failed
+            if whole != nil { own.failedPairs = 0; own.partial = false }
             if deleted { own.deleted = true; own.content = "" }
+            own.partID = part.id
             artifacts[i].versions.append(own)
         } else {
             artifacts[i].versions.append(ArtifactVersion(
                 type: base.type, title: title, language: base.language, content: result.content, complete: !live,
                 interrupted: interrupted, change: .update, number: artifacts[i].versions.count + 1, messageID: message.id,
-                failedPairs: failed, deleted: deleted, partial: lost && !deleted))
+                failedPairs: failed, deleted: deleted, partial: lost && !deleted, partID: part.id))
         }
         return ArtifactRef(identifier: artifacts[i].identifier, version: artifacts[i].versions.count)
     }
@@ -193,12 +253,13 @@ public struct ArtifactFold: Equatable, Sendable {
     /// A hand edit is a new version on the latest one's type and title. One of an artifact that
     /// is not there is ignored; the same edit is applied once.
     mutating func apply(_ edit: ArtifactHandEdit, on messageID: String) {
+        if let from = edit.branchId, !branchPoints.contains(from) { return }
         guard let i = index(edit.identifier), let base = artifacts[i].versions.last else { return }
         let key = messageID + ":edit:" + edit.id
         guard !artifacts[i].versions.contains(where: { $0.editID == key }) else { return }
         artifacts[i].versions.append(ArtifactVersion(
             type: base.type, title: base.title, language: base.language, content: edit.content, change: .edit,
-            number: artifacts[i].versions.count + 1, messageID: messageID, byUser: true,
+            number: artifacts[i].versions.count + 1, messageID: messageID, branchID: edit.branchId, byUser: true,
             beforeAssistant: edit.beforeAssistant == true, editID: key))
     }
 

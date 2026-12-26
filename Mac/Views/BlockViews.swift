@@ -25,9 +25,10 @@ struct BlockView: View {
 
     var body: some View {
         switch block {
-        case .markdown(let text): MarkdownText(text: text, streaming: streaming)
+        case .markdown(let text): SmoothMarkdown(text: text, streaming: streaming)
         case .reasoning(let reasoning): ReasoningView(state: reasoning)
         case .tool(let tool): ToolRow(tool: tool).environment(\.toolMessage, messageID)
+        case .app(let app): McpAppCard(app: app, store: store).id(app.id)
         case .shown(let file): ShownFileCard(file: file, store: store)
         case .sources(let sources): SourcesView(sources: sources)
         case .images(let images): MadePicturesView(images: images, actions: actions)
@@ -276,6 +277,9 @@ struct FileChip: View {
     var symbol = "doc.text"
     var thumbnail: Data? = nil
     var problem: String? = nil
+    /// More about the file, read whole.
+    var note: String? = nil
+    var noteWarns = false
     var remove: (() -> Void)? = nil
     var save: (() -> Void)? = nil
     /// What the thumbnail is kept by.
@@ -304,6 +308,11 @@ struct FileChip: View {
                         .frame(width: 190 * scale, alignment: .leading)
                 } else {
                     Text(verbatim: detail).textFont(10).foregroundStyle(Color.inkFaint).lineLimit(1)
+                }
+                if let note {
+                    Text(verbatim: note).textFont(10).foregroundStyle(noteWarns ? Color.warn : Color.inkFaint)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 190 * scale, alignment: .leading)
                 }
             }
             .frame(maxWidth: 190 * scale, alignment: .leading)
@@ -336,7 +345,8 @@ struct FilesView: View {
         Flow(spacing: 8, alignment: alignment) {
             ForEach(files) { file in
                 if file.available {
-                    FileChip(name: file.name, detail: file.detail, save: { actions.saveFile(file.id) })
+                    FileChip(name: file.name, detail: file.detail, note: file.note, noteWarns: file.noteWarns,
+                             save: { actions.saveFile(file.id) })
                         .contentShape(Rectangle())
                         .onTapGesture { actions.openFile(file.id) }
                         .contextMenu { FileMenu(id: file.id, actions: actions) }
@@ -345,7 +355,7 @@ struct FilesView: View {
                         .accessibilityAction { actions.openFile(file.id) }
                         .accessibilityAction(named: L("Save File…")) { actions.saveFile(file.id) }
                 } else {
-                    FileChip(name: file.name, detail: file.detail)
+                    FileChip(name: file.name, detail: file.detail, note: file.note, noteWarns: file.noteWarns)
                 }
             }
         }
@@ -360,17 +370,17 @@ struct MadeFilesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(files) { file in
-                MadeFileCard(file: file, open: { actions.openFile(file.id) }, save: { actions.saveFile(file.id) })
+                MadeFileCard(file: file) { actions.openFile(file.id) }
                     .contextMenu { if file.available { FileMenu(id: file.id, actions: actions) } }
             }
         }
     }
 }
 
+/// A click anywhere opens the file in the panel, which saves it too.
 struct MadeFileCard: View {
     let file: FileState
     let open: () -> Void
-    let save: () -> Void
 
     private var ending: String { (file.name as NSString).pathExtension }
     private var kind: String? { ending.isEmpty ? nil : UTType(filenameExtension: ending)?.localizedDescription }
@@ -387,26 +397,30 @@ struct MadeFileCard: View {
         }
     }
 
+    private var detail: String { [kind, file.detail].compactMap { $0 }.joined(separator: " · ") }
+
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).textFont(15).foregroundStyle(Color.inkMuted).frame(width: 20)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: (file.name as NSString).lastPathComponent)
-                    .textFont(13, .medium).lineLimit(1).truncationMode(.middle)
-                Text(verbatim: [kind, file.detail].compactMap { $0 }.joined(separator: " · "))
-                    .textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1)
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).textFont(15).foregroundStyle(Color.inkMuted).frame(width: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: (file.name as NSString).lastPathComponent)
+                        .textFont(13, .medium).lineLimit(1).truncationMode(.middle)
+                    Text(verbatim: detail).textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if file.available { Image(systemName: "sidebar.right").textFont(12).foregroundStyle(Color.inkFaint) }
             }
-            Spacer(minLength: 8)
-            if file.available {
-                IconButton(symbol: "arrow.down.circle", label: L("Save \(file.name)"), size: 14, action: save)
-                Button(L("Open"), action: open).accessibilityLabel(L("Open \(file.name)"))
-            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain)
+        .disabled(!file.available)
         .card(radius: Radius.md)
         .help(file.name)
-        .accessibilityElement(children: .contain)
+        .accessibilityLabel(file.available ? L("Open \(file.name)") : file.name)
+        .accessibilityValue(detail)
     }
 }
 

@@ -27,13 +27,46 @@ separate target.
   state. Closing it frees the web view and with it the page's scripts. The app's shortcuts reach the menu before the page.
 - HTML, React, SVG, Mermaid and slides are drawn in the sealed view. A Mermaid block of a reply is code with a
   Preview button, and one in a document is drawn when the user asks, so no library loads before a click. Documents, tables, code, text files, PDFs and
-  pictures are drawn natively; Office files, sound and video by Quick Look. A file is only ever opened in another app
+  pictures are drawn natively; sound and video by Quick Look. A file is only ever opened in another app
   when its kind runs nothing; others are shown in the Finder.
+- An Office file is shown as the server's PDF of it, as on the web (`Screen/OfficePreview.swift`; `serverPreviews`,
+  Cerea 0.98.0 or newer), read only. Save, Share, "Open in" and drag keep the file itself. Where the server can't
+  make it, and for the files of an agent session (the server has no PDF of those), Quick Look draws it under a note
+  that the preview is simplified.
+- The API leaves out the text of deleted versions, so an `update` on one can't be rebuilt. A server newer than
+  0.100.0 sends the result in the part's `whole`. Without it the newest version's text is read from
+  `artifacts/content` when needed, only where the chat is loaded whole and no other branch holds the identifier
+  (that call folds all branches). Otherwise the version is not shown, and nothing hands out or compares its text.
 - Documents and tables can be edited where the server offers it: saving makes a new version, and the editor gives way
   while the assistant writes. An edit that can't be saved when the panel moves on is kept until the document is opened
-  again (`UnsavedEdits`); quitting and signing out save it first, and ask when that fails.
-- What another branch of the chat holds too (`ChatItems.numbersMatch`) has no server exports by version number and no
-  Edit: the server counts versions over all branches and refuses the save. The panel says the text can be copied.
+  again (`UnsavedEdits`); quitting and signing out save it first, and ask when that fails. Changed files (PDFs) are
+  never saved by themselves, see below.
+- The newest version of a PDF can be filled in and marked where the server takes new versions (`Core/…/Artifacts/
+  FileEdit.swift`, `Shared/PDFMarks.swift`): PDFKit annotations of the kinds the web's editor writes, saved as a new
+  version of the file. A signed or encrypted PDF, or a form that only exists as XFA, is only read, and so is the PDF
+  shown before "Edit", its form fields included. The file is written whole: it is read again before it is sent, and
+  nothing is sent when pages, fields or annotations would be missing. A form without any field may be left out.
+- As in the web interface, a PDF is only saved when the user says so. Opening another file, closing the panel,
+  changing chat, opening a link into the app or a found message, quitting and signing out with unsaved marks ask
+  Save / Discard / Cancel (`LeaveQuestion`), before anything moves. What was to follow "Save" is dropped when the user
+  does something else while the file is saved. Where the panel is taken away without a chance to ask (the engine
+  moves to another chat), the edit is kept in `UnsavedEdits`, shown again when the file is opened, and never sent by
+  itself.
+- A tool's page keeps running near the visible part of its chat, while it asks something or a call of it runs, and
+  among the few seen last (`McpAppKeeper`). One the user clicked or typed in is closed only when many more run.
+- On a turned page (`/Rotate`), stamps, pictures, signatures and text are put upright as seen (`PageTurn`). Marks can
+  be reached without the mouse: Tab, or the previous and next buttons, choose one; the arrows move it; Delete takes it
+  off. VoiceOver lists them with the same actions.
+- The uncaught errors of a drawn page are counted and can be sent with a request to fix it (`Sealed/PageProblems.swift`).
+  The page only hands over text, which is bounded and shown to the user before it is sent; nothing sends it by itself.
+- "Annotate" takes a picture of the part of a drawn page that is on screen, for marks and notes
+  (`Artifacts/ImageMarks.swift`); the picture is attached to the message and the notes join the typed text.
+- Try Again makes branches. A server that counts an artifact's versions on each branch says so in its contract
+  (the export takes `messageId`; asked only for a chat that needs it, from revision 5). There a save names the last
+  message shown, an export and a shared link name the message the version is counted from, and a hand edit with a
+  `branchId` counts only on branches holding that message. An older server counts over all branches: what another
+  branch holds too (`ChatItems.numbersMatch`) has no export by version number there and no Edit, and the panel says
+  the text can be copied.
 - A page from the assistant may load script libraries from the same three public sites as in the web interface
   (`SealedPolicy.scriptHosts`), because models write pages that expect them. Pictures, fonts, frames, forms and
   requests stay closed.
@@ -47,6 +80,21 @@ separate target.
   (`Screen/WorkingRidge.swift` has the art, its timing and where it stands). With Reduce Motion it is still.
 - Dictation records on the Mac and the server writes it down; the recording is removed afterwards.
 
+## The rail of a long chat
+From three messages of the user on, a thin rail at the right edge has a mark for each (`Screen/MessageRail.swift`,
+`Views/Chat/MessageRailView.swift`). Pointing at a mark shows the message and the start of the answer, a click goes
+there, and the turn being read is marked. It takes the keyboard (arrows, Home, End, Return, Escape) and VoiceOver
+reads each mark as "Go to: …". As in the web interface it covers messages not listed yet: their pages are read
+for the rail (`Live/Rail.swift`, at most 3,000 messages) and listed when the user jumps to one. The reading starts a
+little after the chat opens, pauses between pages and stops while the app is inactive; a chat that is left keeps only
+its marks, and its earlier messages are read again when it is opened. Sessions have none.
+
+## Messages sent while a reply runs
+On a server of API revision 4 or newer (after Cerea 0.99.0) a message sent while a chat replies waits on the
+server (`Live/Waiting.swift`), shows above the box and can be edited or cancelled. It comes back to the box when
+the reply is stopped or fails; "Stop and send" ends the reply first. A request with no answer is repeated with
+the same id, so a message is stored once. On an older server nothing can be sent while a reply runs.
+
 ## Agent sessions
 The screens draw `AgentsState` (Core/Sources/CereaCore/Agents) and call `AgentsActions`. `LiveDriver.showAgents`
 is the one place they are filled: `Mac/Live/AgentsMapping.swift` turns a session's messages into the chats' view
@@ -55,10 +103,34 @@ state, so the same transcript, cards and composer draw both. `LiveDriver.startAg
 - The sidebar has one list of chats and the sessions the user started (30 days after their last activity), and
   "Computers" below, closed at first.
 - A session takes the window; its Changes, or a session followed beside a chat, take a panel on the right (`SidePanel`), which covers the pane where there is no room for both.
-- A chat's session card names the session and not its computer: it offers "Follow Here" and "Open in Agents"
+- A chat's session card names the session and not its computer: it offers "Follow Here" and "Open Session"
   when the listed sessions name exactly one that fits.
 - A sub-agent's card opens the session with the card's id on the same computer.
 - Agent sessions that are absent (`hidden`) show nothing anywhere.
+
+The "Computers" page (API revision 2 and newer; its sidebar row is between "Projects" and "Tools") lists the
+computers waiting for approval, the sessions that wait for the user on any online computer, and then each
+computer: whether it is online or when it was last seen, its folders with their git branch, and under each the
+5 latest sessions ("Show All" opens the folder). Online computers come first and offline ones last
+(`Core/Sources/CereaCore/Agents/ComputersOverview.swift`). Computers for connectors only, and browsers, are
+listed as "Connectors only": they come in the same `GET /computers` answer. A folder has "New Session", and a
+computer without folders "Add Folder…". With no computer yet it says what agents are and offers to pair one or
+connect this Mac. "Pair a Computer" writes the install command of the web interface,
+with its options (`Code/Enrollment.swift`); the new computer is approved on the web. The Docker way is only on the
+web. From revision 3, a computer with the browser connector also gets the browser extension's download and the
+steps to install it.
+
+A computer whose galopin is older than the server asks for says so under its name (`Code/GalopinUpgrade.swift`,
+`Views/Code/GalopinUpgradeViews.swift`). Where the server can do it, the sheet upgrades it and follows the upgrade
+(the computers are read every few seconds while one runs, also after a read that failed, and once after a request
+whose answer was lost); else it shows what to do on that computer. The galopin
+inside this app is told apart by the computer's `machineId` and only says that it comes with the app.
+
+A computer's menu has "Delegate Profiles…" (API revision 2 or newer): a name and a model each and a default, read
+from the computer and saved as a whole (`Code/DelegateProfiles.swift`). The set is read again before saving: where
+it changed on the computer since it was loaded, the sheet says so and saving again replaces it. After a save with no
+clear answer it counts as saved only when the computer has what was sent. Where the computer is offline, its galopin
+too old or it was enrolled without agent tools, the sheet says so.
 
 ## This computer
 Settings, "This Computer" connects the Mac so that chats can use its shared folders and connectors, and can
@@ -81,6 +153,11 @@ artifact, offline, edit, try again, versions, rename, projects, search, an attac
 approvals, then relaunches that must start signed in on the same chat (two check where the keyboard goes,
 with macOS keyboard navigation on and off), and one against a
 self-signed HTTPS proxy (asked, trusted, a streaming reply, then the certificate is swapped and refused).
+Between these, `--real-data` signs in afresh and opens chats like a person's, which `real-data.mjs` writes into
+the database (pictures 90 to 98): a question whose time is over (nobody is counted as needing you), a Word,
+an Excel and a PowerPoint file made by a tool (the server's PDF, from the stand-in converter `gotenberg.mjs`
+that `CEREA_GOTENBERG` starts; the simplified preview when it fails), a deck whose older versions are deleted,
+and a long chat with another answer in it. SwiftUI's words are read from the pictures with Vision.
 Last, `--this-computer` signs in afresh and connects the Mac with the galopin inside the app (Settings,
 This Computer): a folder shared read only, read from a chat through its approval card, a write to it refused,
 stop and start, disconnect, and a quit while connected, after which no galopin may be left. The stand-in model
@@ -144,7 +221,8 @@ Run on Linux only; macOS is not yet tried.
 
 ## Look
 Cerea's own design language on native controls: tokens in Cerea's src/styles/tokens.css and docs/dev/design-tokens.md
-(light and dark). Blue is for actions, never for "selected". Native where macOS has an answer: NavigationSplitView with
+(light and dark). The backgrounds of a chat include a drifting starfield (`Screen/Starfield.swift`, still with
+Reduce Motion; resizing the window shows more or less of the same sky), and the sidebar can be translucent, contrast or flat. Blue is for actions, never for "selected". Native where macOS has an answer: NavigationSplitView with
 a real sidebar material, toolbar, Settings scene, menus, context menus, sheets, popovers, focus rings, SF Symbols.
 UI text: short, user-side, says "users" not "people", no marketing.
 
@@ -168,12 +246,16 @@ UI text: short, user-side, says "users" not "people", no marketing.
   only while the app runs. Which to show is chosen in Settings and is off at first.
 
 ## Links into the app
-
-`cerea://<server's host and path>/…` is the web address with that scheme (`AppLink` in Core):
-chats (with `?artifact=`), projects, models, Resources pages, sessions (`/code?device=&agent=`) and
-a new chat with text. It opens only for the signed-in server, fills the message field at most, and
-never sends or starts anything. "Copy Link" in the menus gives the `https` address.
-
+`cerea://<server's host and path>/…` is the web address with that scheme (`AppLink` in Core): `/conversation/<id>`
+(`?artifact=` opens it, `?leafId=` shows the branch that holds that message), `/?prompt=` or `?q=` (a new chat with
+the text in the box; unlike the web, `q` is not sent), `?model=` (that model for the new chat; an open chat is never
+changed), `/models/<id>` (a new chat with that model, with `?prompt=` or `?q=` as above), `/projects/<id>`,
+`/resources?tab=models|memory|kb|skills|mcp|agents` with `&id=` for one model, knowledge base or skill and
+`&custom=` for one of the user's own models, and `/code?device=&agent=`. A tab the user doesn't have shows the
+models, as in the web interface. A link for another server is refused. It only opens, fills in or picks the model:
+it never sends or starts anything. A link's model is for the chat it starts and, unlike on the web, is not saved as
+the user's choice; one the user does not have is said. A `leafId` link to the chat shown asks about a changed file
+first, and a message that is not found is said. "Copy Link" in the menus gives the `https` address.
 ## Pictures
 `Cerea --pictures <folder>` writes every screen and state as PNG (light, dark, 1280x800 and minimum size, more
 contrast, larger text) and quits. They are what the window server shows of the app's own windows (no permission

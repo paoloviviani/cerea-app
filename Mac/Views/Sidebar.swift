@@ -22,6 +22,7 @@ struct SidebarView: View {
             Divider()
             AccountRow(store: store)
         }
+        .modifier(SidebarSurface())
         // What is no longer listed is no longer chosen.
         .onChange(of: store.sidebar.chats.map(\.id)) { _, _ in if store.search.isEmpty { store.picked.keep(only: store.sidebar.chats.map(\.id)) } }
         .onChange(of: store.search) { _, _ in store.picked.clear() }
@@ -416,11 +417,15 @@ private struct ChatRow: View {
                 if let projectBadge, !over {
                     HStack(spacing: 2) {
                         Image(systemName: "folder").textFont(9)
-                        Text(verbatim: projectBadge).textFont(11).lineLimit(1).truncationMode(.tail)
+                        // Beside a mark there is no room for a name that can be read.
+                        if chat.mark == .none && sessions == .none {
+                            Capped(cap: 70 * scale) {
+                                Text(verbatim: projectBadge).textFont(11).lineLimit(1).truncationMode(.tail)
+                            }
+                        }
                     }
                     .foregroundStyle(selected ? Color.inkMuted : Color.inkFaint)
-                    .frame(maxWidth: 90, alignment: .trailing).fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(-1)
+                    .help(projectBadge)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(L("Project: \(projectBadge)"))
                 }
@@ -587,10 +592,7 @@ private struct SessionListRow: View {
         }
         if store.pages != nil {
             Button(L("Copy Link")) { store.copyLink(.session(computer: row.id.computer, agent: row.id.agent)) }
-            Button(L("Permissions…")) {
-                store.openSession(row.id)
-                store.code.sheet = .permissions(row.id)
-            }
+            Button(L("Permissions…")) { store.openPermissions(row.id) }
         }
         Divider()
         Button(L("Delete…"), role: .destructive) { store.confirmingSessionDelete = row.id }
@@ -742,6 +744,7 @@ private struct ComputersSection: View {
         .help(computer.cloud ? L("A cloud environment. Right-click to start or stop it.") : computer.name)
         .accessibilityValue(open ? L("Expanded") : L("Collapsed"))
         .contextMenu { ComputerMenu(store: store, computer: computer) }
+        GalopinLine(store: store, computer: computer)
         if open {
             if computer.status == .unconfirmed {
                 quiet(L("Confirm this computer in the web interface first."), button: L("Open on the Web")) {

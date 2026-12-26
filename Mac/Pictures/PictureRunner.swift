@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import CereaCore
+import PDFKit
 import SwiftUI
 
 /// `Cerea --pictures <folder>`: shows every screen and state in the real window, writes each to a
@@ -40,6 +41,18 @@ enum PictureRunner {
         store.agents = SampleAgents.agents
     }
 
+    /// The sidebar's first computer with this galopin, and its sheet when `sheet`.
+    private static func galopin(_ info: GalopinInfo, sheet: Bool, thisMac: Bool = false) -> (MacStore) -> Void {
+        { store in
+            agents(store); store.select("markdown"); store.computersOpen = true
+            guard !store.agents.computers.isEmpty else { return }
+            store.agents.computers[0].galopin = info
+            store.agents.computers[0].machineID = "m-sample"
+            store.computer.machineID = thisMac ? "m-sample" : nil
+            if sheet { store.code.sheet = .upgrade(computer: store.agents.computers[0].id) }
+        }
+    }
+
     static func session(_ ref: AgentRef, _ then: @escaping (MacStore) -> Void = { _ in }) -> (MacStore) -> Void {
         { store in
             agents(store)
@@ -53,6 +66,15 @@ enum PictureRunner {
         Shot(name: "70-computers") { store in
             agents(store); store.select("markdown"); store.computersOpen = true
         },
+        Shot(name: "353-galopin-outdated", prepare: galopin(
+            GalopinInfo(version: "0.90.0", outdated: true, possible: true, how: "button"), sheet: false)),
+        Shot(name: "354-galopin-upgrade", settle: 1.4, sheet: true, prepare: galopin(
+            GalopinInfo(version: "0.90.0", outdated: true, possible: true, how: "button"), sheet: true)),
+        Shot(name: "355-galopin-failed", both: false, settle: 1.4, sheet: true, prepare: galopin(
+            GalopinInfo(version: "0.90.0", outdated: true, how: "foreground",
+                        run: .init(state: .failed, target: "0.100.0")), sheet: true)),
+        Shot(name: "356-galopin-this-mac", both: false, settle: 1.4, sheet: true, prepare: galopin(
+            GalopinInfo(version: "0.90.0", outdated: true, how: "desktop_app"), sheet: true, thisMac: true)),
         Shot(name: "71-session-working", prepare: session(SampleAgents.working)),
         Shot(name: "71-session-plan-open", both: false, prepare: session(SampleAgents.working) { store in
             store.folds["/" + SampleAgents.session(SampleAgents.working).draftKey + "/plan", otherwise: false] = true
@@ -90,6 +112,17 @@ enum PictureRunner {
         }),
         Shot(name: "322-background-off", both: false, prepare: session(SampleAgents.failed) { _ in
             AppDefaults.current.removeObject(forKey: "chatBackground")
+        }),
+        Shot(name: "340-background-starlight", prepare: session(SampleAgents.failed) { _ in
+            AppDefaults.current.set("starlight", forKey: "chatBackground")
+            AppDefaults.current.set("contrast", forKey: SidebarSurface.key)
+        }),
+        Shot(name: "341-sidebar-flat", both: false, prepare: session(SampleAgents.failed) { _ in
+            AppDefaults.current.removeObject(forKey: "chatBackground")
+            AppDefaults.current.set("flat", forKey: SidebarSurface.key)
+        }),
+        Shot(name: "342-sidebar-default", both: false, prepare: session(SampleAgents.failed) { _ in
+            AppDefaults.current.removeObject(forKey: SidebarSurface.key)
         }),
         Shot(name: "77-new-session", both: false, settle: 1.4, sheet: true, prepare: { store in
             agents(store); store.select("markdown"); store.startSession()
@@ -213,6 +246,13 @@ enum PictureRunner {
         Shot(name: "224-undo", both: false, settle: 1.4, sheet: true, prepare: code { store, _ in
             store.code.sheet = .undo(SampleAgents.working, message: "u1", text: "Add a discount code field to the checkout.")
         }),
+        Shot(name: "357-delegate-profiles", settle: 1.6, sheet: true, prepare: code { store, _ in
+            store.agents.computers[0].abilities.delegateProfiles = true
+            store.code.sheet = .profiles(computer: SampleAgents.laptop)
+        }),
+        Shot(name: "358-delegate-profiles-too-old", both: false, settle: 1.4, sheet: true, prepare: code { store, _ in
+            store.code.sheet = .profiles(computer: SampleAgents.laptop)
+        }),
         Shot(name: "225-slash-commands", both: false, settle: 1.4, prepare: code { store, _ in
             store.drafts[SampleAgents.working.draftKey] = "/"
         }),
@@ -232,6 +272,28 @@ enum PictureRunner {
             if let version = store.transcript.items.artifact(identifier)?.latest {
                 store.editor = DocumentEditor(sample: identifier, version: version, state: state)
             }
+        }
+    }
+
+    /// The sample PDF with a mark of each kind that needs no picture.
+    private static func editPDF(_ state: FileEdit.State = .editing) -> (MacStore) -> Void {
+        { store in
+            panel(.file("forecast.pdf", version: nil))(store)
+            guard let url = SampleArtifacts.url(for: "forecast.pdf"), let document = PDFDocument(url: url),
+                  let page = document.page(at: 0) else { return }
+            let marks = PDFMarks(document)
+            let target = FileEdit.Target(conversation: SampleArtifacts.chat, fileID: "f", versionID: "v", contentKey: "k",
+                                         name: "forecast.pdf")
+            let edit = FileEdit(sample: target, content: marks, state: state)
+            if let line = document.findString("demand grows by 3 percent", withOptions: []).first {
+                marks.highlight(line, color: PDFInk.highlight[0].color)
+            }
+            marks.draw([CGPoint(x: 80, y: 120), CGPoint(x: 160, y: 160), CGPoint(x: 240, y: 110)], on: page,
+                       color: PDFInk.pen[2].color, width: 3)
+            marks.write("Checked with the sales team.", at: CGPoint(x: 280, y: 180), on: page,
+                        color: PDFInk.pen[1].color, size: 16)
+            edit.look()
+            store.fileEdit = edit
         }
     }
 
@@ -264,9 +326,14 @@ enum PictureRunner {
         Shot(name: "106-slides", settle: 6, prepare: panel(.artifact("review", version: nil))),
         Shot(name: "107-web-page", settle: 3, prepare: panel(.artifact("offsite", version: nil))),
         Shot(name: "108-react", settle: 6, prepare: panel(.artifact("counter", version: nil))),
-        Shot(name: "109-earlier-version", prepare: panel(.artifact("notes", version: 1))),
+        Shot(name: "109-earlier-version", prepare: { store in
+            panel(.artifact("notes", version: nil))(store)
+            store.panel = .artifact("notes", version: store.transcript.items.artifact("notes")?.pick(1))
+        }),
         Shot(name: "110-in-this-chat", prepare: panel(.list)),
         Shot(name: "111-pdf", settle: 2, prepare: file("forecast.pdf")),
+        Shot(name: "365-word-server-preview", settle: 2, prepare: file("brief.docx")),
+        Shot(name: "366-word-simplified", settle: 3, prepare: file("budget.docx")),
         Shot(name: "112-picture", settle: 2, prepare: file("timeline.png")),
         Shot(name: "113-csv-file", settle: 2, prepare: file("orders.csv")),
         Shot(name: "114-edit-document", prepare: edit("notes")),
@@ -279,6 +346,19 @@ enum PictureRunner {
         }),
         Shot(name: "119-not-loaded", prepare: panel(.artifact("gone", version: nil))),
         Shot(name: "292-in-this-chat-dates", both: false, prepare: panel(.list)),
+        Shot(name: "330-pdf-edit", settle: 2, prepare: editPDF()),
+        Shot(name: "331-pdf-not-saved", settle: 2, prepare: editPDF(.failed(.locked))),
+        Shot(name: "332-page-problems", settle: 3, prepare: { store in
+            var problems = PageProblems()
+            problems.capture(message: "ReferenceError: total is not defined")
+            problems.capture(message: "TypeError: undefined is not an object")
+            store.sampleProblems = problems
+            panel(.artifact("offsite", version: nil))(store)
+        }),
+        Shot(name: "333-mark-picture", settle: 3, sheet: true, prepare: { store in
+            store.sampleMarking = true
+            panel(.artifact("offsite", version: nil))(store)
+        }),
         Shot(name: "290-share-link", settle: 1.4, sheet: true, prepare: shareLink(made: false)),
         Shot(name: "291-share-link-made", settle: 1.4, sheet: true, prepare: shareLink(made: true)),
     ]
@@ -294,7 +374,39 @@ enum PictureRunner {
         }
     }
 
+    /// The page of computers, with sample ones or none.
+    private static func computers(paired: Bool, _ then: @escaping (MacStore) -> Void = { _ in }) -> (MacStore) -> Void {
+        { store in
+            guard let context = SamplePages.context() else { return }
+            store.pages = context
+            if paired { agents(store) } else { store.agents = AgentsViewState() }
+            store.page = .agentsStart
+            then(store)
+        }
+    }
+
     private static let resourceShots: [Shot] = [
+        Shot(name: "343-computers", prepare: computers(paired: true)),
+        // A cloud environment without folders, and a folder with more sessions than it shows.
+        Shot(name: "343-computers-more", prepare: computers(paired: true) { store in
+            store.agents.computers.removeAll { $0.id == SampleAgents.server }
+            store.agents.computers.append(AgentComputer(id: "c-empty", name: "cloud-large", status: .online,
+                                                        cloud: true))
+            store.agents.sessions.removeAll { $0.mark != .none }
+            store.agents.sessions += (1...7).map { n in
+                AgentRow(id: AgentRef(computer: SampleAgents.laptop, agent: "s-old\(n)"),
+                         title: "Tidy up the order pages, part \(n)", computer: "Ada's laptop", folder: "shop-app",
+                         folderID: "w-app", updated: Date().addingTimeInterval(Double(n) * -86400))
+            }
+        }),
+        Shot(name: "343-computers-connectors-only", prepare: computers(paired: true) { store in
+            let others = store.agents.others
+            store.agents = AgentsViewState()
+            store.agents.others = others
+        }),
+        Shot(name: "344-computers-first-run", prepare: computers(paired: false)),
+        Shot(name: "345-pair-computer", both: false, settle: 1.4, sheet: true,
+             prepare: computers(paired: true) { $0.pairingShown = true }),
         Shot(name: "160-models", prepare: resources(.models)),
         Shot(name: "161-model-settings", prepare: resources(.models) { store, _ in
             store.resourceView.openModel = "example/careful"
@@ -383,6 +495,10 @@ enum PictureRunner {
         Shot(name: "01-new-chat") { $0.select(nil) },
         Shot(name: "02-markdown", prepare: open("markdown")),
         Shot(name: "03-markdown-top", prepare: open("markdown"), after: { scroll($0, to: 0) }),
+        Shot(name: "350-rail", prepare: open("rail")),
+        Shot(name: "351-rail-preview", prepare: { store in store.select("rail"); store.sampleRail = 4 },
+             after: { scroll($0, to: 0.3) }),
+        Shot(name: "352-rail-500-messages", settle: 2, timed: true, prepare: open("rail-long")),
         Shot(name: "04-code", settle: 1.2, prepare: open("code")),
         Shot(name: "05-wide-table", prepare: open("table")),
         Shot(name: "06-right-to-left", prepare: open("rtl")),
@@ -521,6 +637,10 @@ enum PictureRunner {
             throw Failure(what: "no main window among \(NSApp.windows.map { $0.identifier?.rawValue ?? $0.title })")
         }
         window.makeKeyAndOrderFront(nil)
+        let asked = NSWorkspace.shared
+        print("reduce transparency \(asked.accessibilityDisplayShouldReduceTransparency), motion "
+            + "\(asked.accessibilityDisplayShouldReduceMotion), contrast \(asked.accessibilityDisplayShouldIncreaseContrast)")
+        ChatBackdrop.sample = true
         for screen in NSScreen.screens { print("screen \(screen.frame) scale \(screen.backingScaleFactor)") }
         let looks: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
 
@@ -534,12 +654,22 @@ enum PictureRunner {
             for (label, size) in [("", large), ("-min", small)] {
                 for shot in shots where label.isEmpty || shot.both {
                     driver.reset()
+                    store.waitingShown = false
                     store.sampleRidge = 1.1
                     store.folds = Folds()
                     store.code.sheet = nil
                     store.code.tab = nil
                     store.code.folderTabs = [:]
                     await pause(shot.sheet ? 0.6 : 0.15)
+                    if let left = window.attachedSheet {
+                        // It would dim every picture that follows.
+                        await pause(0.6)
+                        if window.attachedSheet === left {
+                            print("a sheet was left before \(shot.name)-\(look)\(label): \(left.frame.size), \(left.title)")
+                            window.endSheet(left)
+                            await pause(0.4)
+                        }
+                    }
                     resize(window, to: size)
                     if shot.timed { timed(window, store, shot, name: "\(shot.name)-\(look)\(label)") }
                     else { shot.prepare(store) }

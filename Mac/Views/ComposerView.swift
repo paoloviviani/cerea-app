@@ -25,6 +25,24 @@ struct ComposerView: View {
     private var attachments: [AttachmentState] { place == nil ? state.attachments : session?.attachments ?? [] }
 
     var body: some View {
+        VStack(spacing: 8) {
+            // Above the box, as what will follow the reply being written.
+            if place == nil && !state.waiting.isEmpty {
+                QueuedMessagesView(items: state.waiting,
+                                   edit: { id in
+                                       store.actions.editWaiting(id)
+                                       store.focusComposer += 1
+                                   },
+                                   cancel: { store.actions.cancelWaiting($0) })
+            }
+            if place == nil, let suggestion = store.apps.suggestion, suggestion.chat == store.selection {
+                McpAppSuggestionChip(suggestion: suggestion, store: store)
+            }
+            box
+        }
+    }
+
+    private var box: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let wait = session.flatMap({ $0.wait(store.computerStatus($0.ref)) }) {
                 Label(waitWords(wait), systemImage: "clock")
@@ -135,8 +153,40 @@ struct ComposerView: View {
             if !state.connectors.isEmpty { connectorMenu }
             Spacer(minLength: 8)
             micButton
-            sendButton(stop: state.streaming, enabled: state.streaming || store.canSend)
+            if state.streaming && state.canQueue {
+                stopButton { store.actions.stop() }
+                sendButton(stop: false, enabled: store.canSend, help: L("Send now, to be read at the next step or after the reply"))
+                sendMenu
+            } else {
+                sendButton(stop: state.streaming, enabled: state.streaming || store.canSend)
+            }
         }
+    }
+
+    /// "Stop and send", beside Send while a reply runs.
+    private var sendMenu: some View {
+        Menu {
+            Button(L("Stop and send")) { store.stopAndSend() }.disabled(!store.canSend || dictation.busy)
+        } label: {
+            Image(systemName: "chevron.down").textFont(9, .semibold).frame(width: 18, height: 26)
+        }
+        .menuStyle(.button).buttonStyle(QuietButtonStyle()).menuIndicator(.hidden).fixedSize()
+        .help(L("More ways to send"))
+        .accessibilityLabel(L("More ways to send"))
+    }
+
+    private func stopButton(_ stop: @escaping () -> Void) -> some View {
+        Button(action: stop) {
+            Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Color.ink)
+                .frame(width: 30, height: 30)
+                .background(Color.hoverFill, in: Circle())
+                .overlay(Circle().strokeBorder(Color.line))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(L("Stop (⌘.)"))
+        .accessibilityLabel(L("Stop"))
     }
 
     /// Where the server writes recordings down: the same for a chat and a session.
@@ -181,19 +231,7 @@ struct ComposerView: View {
             Spacer(minLength: 8)
             if let used = session.contextUsed { ContextButton(store: store, session: session, used: used) }
             micButton
-            if session.busy {
-                Button { store.agentsActions?.stop(ref) } label: {
-                    Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color.ink)
-                        .frame(width: 30, height: 30)
-                        .background(Color.hoverFill, in: Circle())
-                        .overlay(Circle().strokeBorder(Color.line))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help(L("Stop (⌘.)"))
-                .accessibilityLabel(L("Stop"))
-            }
+            if session.busy { stopButton { store.agentsActions?.stop(ref) } }
             if session.busy && store.canSend(session) {
                 IconButton(symbol: "forward.end.fill", label: L("Stop and Send Now"), size: 12) {
                     store.stopAndSendToSession(in: place ?? .window)
@@ -244,7 +282,7 @@ struct ComposerView: View {
 
     // MARK: Shared
 
-    private func sendButton(stop: Bool, enabled: Bool) -> some View {
+    private func sendButton(stop: Bool, enabled: Bool, help: String? = nil) -> some View {
         Button {
             if stop { store.actions.stop() } else { send() }
         } label: {
@@ -257,7 +295,7 @@ struct ComposerView: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .help(stop ? L("Stop (⌘.)") : L("Send (Return)"))
+        .help(stop ? L("Stop (⌘.)") : help ?? L("Send (Return)"))
         .accessibilityLabel(stop ? L("Stop") : L("Send"))
     }
 

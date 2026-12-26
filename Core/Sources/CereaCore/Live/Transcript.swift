@@ -35,16 +35,27 @@ struct TranscriptBuilder {
     /// Thumbnails by the id of the file shown.
     var thumbnail: (String) -> Data? = { _ in nil }
     var conversationID = ""
+    /// Tools' pages are shown.
+    var apps = false
     /// A reply of the chat is being written: nothing can be tried again meanwhile.
     var replying = false
     var cache: TranscriptCache?
+    /// Whole texts read for versions that build on a deleted one.
+    var wholes: [ArtifactWholeKey: String] = [:]
+    /// False while earlier messages of the branch are not loaded.
+    var whole = true
 
     func messages(tree: MessageTree, path: [Message]) -> [LiveMessage] { build(tree: tree, path: path).messages }
 
     func build(tree: MessageTree, path: [Message]) -> (messages: [LiveMessage], items: ChatItems) {
         var items = ChatItems()
+        items.artifacts.wholes = wholes
+        items.whole = whole
         var out: [LiveMessage] = []
         let shown = path.filter { $0.role.known != .system }
+        // Only those that an edit names: the whole path would change with every message.
+        let named = Set(shown.flatMap { $0.artifactEdits.compactMap(\.branchId) })
+        if !named.isEmpty { items.artifacts.branchPoints = named.intersection(path.map(\.id)) }
         let placed = placeAsks(shown)
         if let cache {
             let answers = answered.map { "\($0.0.id) \($0.1)" }
@@ -213,7 +224,7 @@ struct TranscriptBuilder {
 
         // Gathered first: a tool's call, progress and result are separate updates.
         for update in updates {
-            if let tool = update.tool { merge(tool, subtype: update.subtype, into: &tools, called: &called) }
+            if let tool = update.tool { merge(tool, subtype: update.subtype, message: message.id, into: &tools, called: &called) }
             if let run = update.codeExecution {
                 merge(run, into: &tools)
                 if let call = run.toolUuid { runCalls.insert(call) }
@@ -243,6 +254,7 @@ struct TranscriptBuilder {
                       !runCalls.contains(uuid) || update.subtype == "error",
                       placed.insert(uuid).inserted, let tool = finished(uuid) else { return }
                 blocks.append(.tool(tool))
+                pages(of: tool, into: &blocks)
                 // One the reply also lists as made by it has its own card.
                 let own = tool.pictures.filter { picture in !made.contains { $0.versionId == picture.ref?.versionID } }
                 if !own.isEmpty { blocks.append(.images(own)) }
@@ -254,6 +266,7 @@ struct TranscriptBuilder {
                     if let call { tool.nested += (children[call] ?? []).compactMap { finished($0) } }
                     tool.step = ToolStep(words: .runCode)
                     blocks.append(.tool(tool))
+                    pages(of: tool, into: &blocks)
                 }
                 var last: [(file: ProducedFile, turn: Int)] = []
                 for file in run.files where !file.name.isEmpty {
@@ -343,19 +356,28 @@ struct TranscriptBuilder {
                 // Answered before: what was asked and what became of it. An open one is the card.
                 if let card = done(id) { blocks.append(.ask(card)); return }
                 let all = updates.compactMap(\.elicitation).filter { ($0.request?.elicitationId ?? $0.elicitationId) == id }
-                if streaming, all.compactMap(\.action).isEmpty, all.compactMap(\.request).last?.reviewing == true {
-                    blocks.append(.note(.reviewing))
-                    return
+                let action = all.compactMap(\.action).last
+                if action == nil {
+                    if all.compactMap(\.request).last?.reviewing == true {
+                        if streaming { blocks.append(.note(.reviewing)) }
+                        return
+                    }
+                    // Nobody answered in time, or the reply ended first. One that can still be answered
+                    // comes with the list of approvals.
+                    guard !streaming || all.contains(where: { $0.hasExpired() }) else { return }
                 }
-                guard let action = all.compactMap(\.action).last else { return }
                 let request = all.compactMap(\.request).first
                 var card = LiveAsk(id: id, title: request?.message ?? request?.toolApproval?.tool ?? "")
                 card.tool = request?.toolApproval?.tool
                 card.server = request?.server
                 card.arguments = request?.toolApproval?.args.map { Self.pretty(.object($0)) }
                 card.url = request?.url
-                card.status = .answered(action == "accept" ? (request?.toolApproval == nil ? .answered : .allowed)
-                                        : action == "decline" ? .denied : .cancelled)
+                card.status = switch action {
+                case nil: .expired
+                case "accept": .answered(request?.toolApproval == nil ? .answered : .allowed)
+                case "decline": .answered(.denied)
+                default: .answered(.cancelled)
+                }
                 blocks.append(.ask(card))
             default:
                 break
@@ -489,7 +511,13 @@ struct TranscriptBuilder {
     }
 
     /// `called`: by call, the name of one of Cerea's own tools; its words come from its input.
-    private func merge(_ update: ToolUpdate, subtype: String?, into tools: inout [String: LiveTool],
+    /// The pages of a call and of the calls made inside it, shown whether or not the rows are open.
+    private func pages(of tool: LiveTool, into blocks: inout [LiveBlock]) {
+        if let app = tool.app { blocks.append(.app(app)) }
+        for nested in tool.nested { pages(of: nested, into: &blocks) }
+    }
+
+    private func merge(_ update: ToolUpdate, subtype: String?, message: String, into tools: inout [String: LiveTool],
                        called: inout [String: String]) {
         var tool = tools[update.uuid] ?? LiveTool(id: update.uuid, name: "", state: .running)
         if update.truncated == true { tool.truncated = true }
@@ -510,6 +538,11 @@ struct TranscriptBuilder {
         if let result = update.result {
             tool.state = result.status == "success" ? .done : .failed
             tool.result = result.message ?? result.outputs.flatMap(Self.text)
+            // In a chat of the user's only: a session's calls have no stored page.
+            if apps, !conversationID.isEmpty {
+                tool.app = LiveApp(conversationID: conversationID, messageID: message, update: update,
+                                   parameters: update.call?.parameters)
+            }
             tool.pictures = Self.pictures(result.outputs ?? []).map { found in
                 file(id: found.version, name: found.name, mime: found.mime, size: found.size, fileID: found.file,
                      versionID: found.version, gone: false, withheld: false)

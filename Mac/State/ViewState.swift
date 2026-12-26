@@ -99,6 +99,10 @@ struct TranscriptState: Equatable {
     var chat: String? = nil
     /// Artifacts and files of the branch shown.
     var items = ChatItems()
+    /// The messages the user wrote on the branch, listed or not.
+    var rail: [RailTick] = []
+    /// The last message of the branch shown that the server has or is sent.
+    var leaf: String? = nil
 }
 
 struct MessageState: Identifiable, Equatable {
@@ -136,6 +140,8 @@ enum BlockState: Equatable {
     case markdown(String)
     case reasoning(ReasoningState)
     case tool(ToolCallState)
+    /// A tool's page, under its row.
+    case app(LiveApp)
     /// A file a coding agent showed.
     case shown(PresentedFile)
     case sources([SourceState])
@@ -161,6 +167,7 @@ enum BlockState: Equatable {
     private func key(_ index: Int) -> String {
         switch self {
         case .tool(let tool): "tool/" + tool.id
+        case .app(let app): "app/" + app.callID
         case .shown(let file): "shown/" + file.callID
         case .subAgent(let agent): "agent/" + agent.id
         case .task(let task): "task/" + task.id
@@ -247,6 +254,10 @@ struct FileState: Identifiable, Equatable {
     var detail: String
     /// It can be opened and saved.
     var available = false
+    /// Which reader read it, or why it was not read: shown whole, on as many lines as it takes.
+    var note: String? = nil
+    /// The note says something went otherwise than asked.
+    var noteWarns = false
 }
 
 struct SubAgentState: Identifiable, Equatable {
@@ -314,7 +325,11 @@ struct ActionState: Identifiable, Equatable {
 }
 
 /// What became of an ask.
-enum AskStatus: Equatable { case open, sending, answered(String, denied: Bool = false), expired }
+enum AskStatus: Equatable {
+    case open, sending, answered(String, denied: Bool = false), expired
+
+    var isAnswered: Bool { if case .answered = self { return true }; return false }
+}
 
 struct ApprovalState: Identifiable, Equatable {
     var id: String
@@ -412,6 +427,10 @@ struct ComposerState: Equatable {
     var connectors: [ConnectorState] = []
     var attachments: [AttachmentState] = []
     var streaming = false
+    /// Messages that wait for the reply to end.
+    var waiting: [LiveWaiting] = []
+    /// A reply runs and a message can be sent to wait for it.
+    var canQueue = false
     var choices = LiveChoices()
     var modelGone = false
     var noModels = false
@@ -424,6 +443,8 @@ struct StarterState: Identifiable, Equatable {
     var title: String
     var symbol: String
     var prompt: String
+    /// A whole question, sent at once; otherwise a beginning for the user to finish.
+    var send = false
 }
 
 // MARK: - Settings

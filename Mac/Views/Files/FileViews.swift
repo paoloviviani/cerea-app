@@ -22,9 +22,9 @@ struct FileView: View {
         case "md", "markdown": .markdown
         case "txt", "log", "json", "yaml", "yml", "xml", "html", "htm", "svg", "css", "js", "jsx", "ts", "tsx", "py", "swift",
              "sh", "sql", "toml", "ini", "c", "h", "cpp", "java", "go", "rs", "rb", "php", "r", "tex": .text
-        case "docx", "xlsx", "pptx", "doc", "xls", "ppt", "odt", "ods", "odp", "rtf", "pages", "numbers", "key",
-             "mp3", "m4a", "wav", "mp4", "mov", "zip": .quickLook
-        default: .other
+        case "mp3", "m4a", "wav", "mp4", "mov", "zip": .quickLook
+        // Only where the server draws no PDF of it.
+        default: OfficePreview.makes(name) ? .quickLook : .other
         }
     }
 
@@ -87,6 +87,18 @@ private struct TextFileView: View {
             text = read.0
             cut = read.1
             unreadable = read.0 == nil
+        }
+    }
+}
+
+/// Above the Mac's own preview of an Office file.
+struct SimplifiedPreviewNote: View {
+    /// Nil where asking the server again would not help.
+    var tryAgain: (() -> Void)? = nil
+
+    var body: some View {
+        PanelNote(text: L("This preview is simplified and may miss parts of the file."), symbol: "exclamationmark.triangle") {
+            if let tryAgain { Button(L("Try Again"), action: tryAgain).controlSize(.small) }
         }
     }
 }

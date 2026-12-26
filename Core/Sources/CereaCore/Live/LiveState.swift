@@ -113,6 +113,10 @@ public struct LiveTranscript: Equatable, Sendable {
     public var chatID: String? = nil
     /// Artifacts and files of the branch.
     public var items = ChatItems()
+    /// The last message of the branch that the server has.
+    public var leaf: String? = nil
+    /// The messages the user wrote on the branch, listed or not.
+    public var rail: [RailTick] = []
 }
 
 public struct LiveMessage: Identifiable, Equatable, Sendable {
@@ -158,6 +162,8 @@ public enum LiveBlock: Equatable, Sendable {
     case markdown(String)
     case reasoning(text: String, running: Bool)
     case tool(LiveTool)
+    /// A tool's page, under its row.
+    case app(LiveApp)
     case images([LiveFile])
     case files([LiveFile])
     case subAgent(LiveSubAgent)
@@ -208,6 +214,8 @@ public struct LiveTool: Identifiable, Equatable, Sendable {
     public var writingBytes: Int? = nil
     /// A helper's step the user or a rule refused.
     public var refused = false
+    /// The page its result came with.
+    public var app: LiveApp? = nil
 }
 
 public struct LiveProgress: Equatable, Sendable {
@@ -448,7 +456,26 @@ public struct LiveAttachment: Identifiable, Equatable, Sendable {
     public var failed: LiveProblem? = nil
 }
 
+/// A message that waits for the reply to end, shown above the box.
+public struct LiveWaiting: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var text: String
+    public var files: Int
+    /// On its way, or being sent or taken back: it cannot be changed now.
+    public var busy: Bool
+    /// The server has not said that it has it: it is sent again until it does.
+    public var unconfirmed: Bool
+    /// The reply waits for the user's approval or answer.
+    public var paused = false
+    public init(id: String, text: String, files: Int = 0, busy: Bool = false, unconfirmed: Bool = false) {
+        self.id = id; self.text = text; self.files = files; self.busy = busy; self.unconfirmed = unconfirmed
+    }
+}
+
 public struct LiveComposer: Equatable, Sendable {
+    public var waiting: [LiveWaiting] = []
+    /// A reply runs and a message can be sent to wait for it.
+    public var canQueue = false
     public var models: [LiveModel] = []
     public var modelID: String? = nil
     public var effort: String? = nil
@@ -497,6 +524,11 @@ public struct LiveChoices: Equatable, Sendable {
 public enum LiveProblem: Equatable, Sendable {
     case offline, replyRunning, tooLarge, unsupportedFile, rateLimited, limitReached, gone, fileWithheld
     case alreadyAnswered, modelGone, chatChanged
+    /// Files of a message that was taken back could not be put into the box again.
+    case filesNotKept
+    /// "Stop and send" did not send: the message is in the box of its chat.
+    case keptInBox
+    case signedOut
     /// Of an agent session: the permissions chosen for it were not taken.
     case permissionsNotSet
     /// Of an agent session: its computer has no permissions setting. Sending again sends anyway.
@@ -512,6 +544,10 @@ public struct LiveNotice: Equatable, Sendable {
         case rename, move, delete, answer, stop, open, download, attach, model, connector, search, chatDeleted
         case archive, retitle
         case setting, dictation
+        /// A message that waited for a reply.
+        case waiting
+        /// A link's model turned out not to be one the user has.
+        case linkedModel
     }
     /// New with each notice.
     public var id: Int
@@ -537,11 +573,20 @@ public struct LiveNotification: Equatable, Sendable {
 }
 
 /// Words that did not reach the server, to be put back where they were typed.
-public struct UnsentText: Equatable, Sendable {
+public struct UnsentText: Codable, Equatable, Sendable {
     /// Nil: the new chat. An agent session's is `AgentRef.draftKey`.
     public var chatID: String?
     public var text: String
-    public init(chatID: String?, text: String) { self.chatID = chatID; self.text = text }
+    /// What was put back into that box before it: it goes after those words, else before all.
+    public var after: String?
+    /// The waiting message the server may hold these words in: it is asked before they go into a box.
+    public var messageID: String?
+    /// The withdrawal asked for, to ask for the same one again.
+    public var take: String?
+    public init(chatID: String?, text: String, after: String? = nil, messageID: String? = nil, take: String? = nil) {
+        self.chatID = chatID; self.text = text; self.after = after
+        self.messageID = messageID; self.take = take
+    }
 }
 
 public struct LiveState: Equatable, Sendable {

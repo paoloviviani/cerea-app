@@ -19,6 +19,9 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     var progressChanged: (@MainActor (Progress) -> Void)?
     /// A web link the user clicked. Nothing has been opened or loaded: the app asks.
     var linkClicked: (@MainActor (URL) -> Void)?
+    /// The errors the page raised so far.
+    private(set) var problems = PageProblems()
+    var problemsChanged: (@MainActor (PageProblems) -> Void)?
     private var first: WKNavigation?
     #if DEBUG
     /// For the end-to-end walk, which asks the page about itself.
@@ -48,12 +51,15 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     private var allowedFirstLoad = false
     private let policy: SealedPolicy
     private let page: Data
-    private let bridge: MCPAppBridge?
+    /// What the relay of an app's page posted, and whether the main frame did; nil for another page.
+    private let app: (@MainActor (String, Bool) -> Void)?
+    /// The world the relay runs in, which no page script reaches.
+    private static let relayWorld = WKContentWorld.world(name: "CereaBridge")
 
-    private init(policy: SealedPolicy, page: Data, bridge: MCPAppBridge?) {
+    private init(policy: SealedPolicy, page: Data, app: (@MainActor (String, Bool) -> Void)?) {
         self.policy = policy
         self.page = page
-        self.bridge = bridge
+        self.app = app
     }
 
     struct SetupFailure: Error, CustomStringConvertible { let description: String }
@@ -64,9 +70,9 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         fileprivate let store = WKWebsiteDataStore.nonPersistent()
     }
 
-    static func make(html: String, policy: SealedPolicy, bridge: MCPAppBridge? = nil, session: Session? = nil,
+    static func make(html: String, policy: SealedPolicy, app: (@MainActor (String, Bool) -> Void)? = nil, session: Session? = nil,
                      frame: NSRect = NSRect(x: 0, y: 0, width: 420, height: 320)) async throws -> SealedWebView {
-        let view = SealedWebView(policy: policy, page: Data(html.utf8), bridge: bridge)
+        let view = SealedWebView(policy: policy, page: Data(html.utf8), app: app)
 
         let configuration = WKWebViewConfiguration()
         // Never set a proxy on the default store: it would stay there for the whole app.
@@ -75,6 +81,7 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.preferences.isElementFullscreenEnabled = false
         configuration.allowsAirPlayForMediaPlayback = false
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.userContentController.add(try await ruleList(policy))
         // A proxy nothing can connect to (a multicast address refuses TCP), with no way round it.
         // Connections to this computer's own addresses do not go through it, nor do the declared hosts.
@@ -91,6 +98,15 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         configuration.userContentController.add(view, contentWorld: links, name: PageLink.messageName)
         configuration.userContentController.addUserScript(
             WKUserScript(source: PageLink.watchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: links))
+        if policy.kind == .artifact {
+            // Errors are only counted and shown; the handler takes text, from a world of its own.
+            let errors = WKContentWorld.world(name: "CereaProblems")
+            configuration.userContentController.add(view, contentWorld: errors, name: PageProblems.messageName)
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: PageProblems.watchScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: errors))
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: PageProblems.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         guard let hosts = policy.networkHostAllowList else {
             throw SetupFailure(description: "the policy's hosts cannot be listed")
         }
@@ -102,21 +118,14 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
             // Private API, reached by key-value coding: WebKit has no public switch.
             configuration.preferences.setValue(false, forKey: "peerConnectionEnabled")
         }
-        if bridge != nil {
-            // The page talks to "its parent", which is itself. Only a script in a separate content
-            // world, which the page cannot reach, forwards to the app.
-            let world = WKContentWorld.world(name: "CereaBridge")
-            configuration.userContentController.add(view, contentWorld: world, name: "mcp")
-            let forward = """
-            window.addEventListener('message', function(e){
-              var m = e.data;
-              if (m && m.jsonrpc === '2.0' && typeof m.method === 'string') {
-                window.webkit.messageHandlers.mcp.postMessage(JSON.stringify(m));
-              }
-            });
-            """
+        if app != nil {
+            // An app's page stands in a frame of the wrapper; only this script, which no page script
+            // reaches, speaks to the app. `html` is then `McpAppDocument.wrapper`.
+            configuration.userContentController.add(view, contentWorld: relayWorld, name: "mcp")
+            configuration.userContentController.add(view, contentWorld: relayWorld, name: "mcpRoom")
             configuration.userContentController.addUserScript(
-                WKUserScript(source: forward, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+                WKUserScript(source: McpAppDocument.relayScript, injectionTime: .atDocumentStart, forMainFrameOnly: false,
+                             in: relayWorld))
         }
 
         let webView = PageView(frame: frame, configuration: configuration)
@@ -124,6 +133,8 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
         webView.uiDelegate = view
         webView.allowsBackForwardNavigationGestures = false
         webView.allowsLinkPreview = false
+        // Files dropped on an app's page are for the message box, never for the page.
+        webView.refusesDrags = app != nil
         view.webView = webView
         #if DEBUG
         latest = view
@@ -134,12 +145,55 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
     /// The app's own shortcuts come first: a page that has the keyboard could keep them from the menu.
     private final class PageView: WKWebView {
         var letsScrollThrough = false
+        var escape: (@MainActor () -> Void)?
+        /// Whether what is under the pointer in an app's page can be scrolled.
+        var room: McpAppScroll.Room = []
+        /// Where the trackpad gesture under way goes, once it has moved.
+        private var gestureToPage: Bool?
+        var refusesDrags = false {
+            didSet { if refusesDrags { unregisterDraggedTypes() } }
+        }
+
+        override func registerForDraggedTypes(_ newTypes: [NSPasteboard.PasteboardType]) {
+            if !refusesDrags { super.registerForDraggedTypes(newTypes) }
+        }
 
         override func scrollWheel(with event: NSEvent) {
-            if letsScrollThrough { nextResponder?.scrollWheel(with: event) } else { super.scrollWheel(with: event) }
+            if letsScrollThrough, !goesToPage(event) {
+                nextResponder?.scrollWheel(with: event)
+            } else {
+                super.scrollWheel(with: event)
+            }
+        }
+
+        private func goesToPage(_ event: NSEvent) -> Bool {
+            let dx = Double(event.scrollingDeltaX), dy = Double(event.scrollingDeltaY)
+            // A mouse wheel: each turn by itself.
+            if event.phase.isEmpty && event.momentumPhase.isEmpty {
+                return McpAppScroll.goesToPage(dx: dx, dy: dy, room: room)
+            }
+            if event.phase.contains(.began) || event.phase.contains(.mayBegin) { gestureToPage = nil }
+            if gestureToPage == nil, dx != 0 || dy != 0 {
+                gestureToPage = McpAppScroll.goesToPage(dx: dx, dy: dy, room: room)
+            }
+            return gestureToPage ?? false
+        }
+
+        override func keyDown(with event: NSEvent) {
+            // Before the page gets the key, whatever it does with it.
+            if event.keyCode == 53, let escape {
+                escape()
+                return
+            }
+            super.keyDown(with: event)
         }
 
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            // The page can't keep the user in full screen.
+            if event.keyCode == 53, let escape, (window?.firstResponder as? NSView)?.isDescendant(of: self) == true {
+                escape()
+                return true
+            }
             if event.modifierFlags.contains(.command), (window?.firstResponder as? NSView)?.isDescendant(of: self) == true,
                NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
             return super.performKeyEquivalent(with: event)
@@ -330,20 +384,26 @@ final class SealedWebView: NSObject, WKURLSchemeHandler, WKNavigationDelegate, W
             if let href = message.body as? String, let url = ExternalLink(href)?.url { linkClicked?(url) }
             return
         }
-        guard message.name == "mcp", message.frameInfo.isMainFrame, let bridge, let text = message.body as? String else { return }
-        switch bridge.handle(text) {
-        case .reply(let reply):
-            send(reply)
-        case .callTool(let id, _, _):
-            // The app runs no tools for a page.
-            send(MCPAppBridge.failure(id, code: -32602, message: "Unknown tool"))
-        case .ignore:
-            break
+        if message.name == "mcpRoom" {
+            if let bits = message.body as? Int { (webView as? PageView)?.room = McpAppScroll.Room(rawValue: bits) }
+            return
         }
+        if message.name == PageProblems.messageName {
+            if let report = message.body as? String, problems.capture(report: report) { problemsChanged?(problems) }
+            return
+        }
+        guard message.name == "mcp", let app, let text = message.body as? String else { return }
+        app(text, message.frameInfo.isMainFrame)
     }
 
-    private func send(_ reply: String) {
-        webView?.evaluateJavaScript("window.postMessage(JSON.parse(\(SealedDocuments.scriptString(reply))), '*'); 0",
-                                   completionHandler: nil)
+    /// Hands a message to an app's page.
+    func post(_ message: String) {
+        webView?.evaluateJavaScript(McpAppDocument.send(message), in: nil, in: Self.relayWorld, completionHandler: nil)
     }
+
+    /// Whether turning the wheel over the page moves what it stands in.
+    func setScrollThrough(_ on: Bool) { (webView as? PageView)?.letsScrollThrough = on }
+
+    /// Escape while the page has the keyboard; nil leaves the key to the page.
+    func onEscape(_ action: (@MainActor () -> Void)?) { (webView as? PageView)?.escape = action }
 }

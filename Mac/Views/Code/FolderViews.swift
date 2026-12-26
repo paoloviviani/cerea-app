@@ -76,6 +76,12 @@ struct ComputerMenu: View {
         if computer.cloud && store.pages != nil {
             Button(L("Cloud Environments…")) { store.code.sheet = .cloud }
         }
+        if let context = store.pages, context.revision >= 2, computer.status != .unconfirmed {
+            Button(L("Delegate Profiles…")) { store.code.sheet = .profiles(computer: computer.id) }
+        }
+        if computer.galopin?.outdated == true || computer.galopin?.run != nil {
+            Button(L("Upgrade galopin…")) { store.code.sheet = .upgrade(computer: computer.id) }
+        }
         if let words = computer.runMode.flatMap(Self.running) {
             Button(L("How galopin Runs There…")) {
                 let alert = NSAlert()

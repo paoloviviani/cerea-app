@@ -43,11 +43,19 @@ struct FilePanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.page)
         // Earlier messages hold earlier versions.
-        .task(id: store.transcript.hasEarlier ? store.transcript.messages.count : -1) {
-            if store.transcript.hasEarlier { store.actions.loadEarlier() }
+        // One page after the other: one can bring only messages of other branches.
+        .task(id: "\(store.transcript.hasEarlier) \(store.transcript.loadingEarlier) \(store.transcript.messages.count)") {
+            let transcript = store.transcript
+            if transcript.hasEarlier && !transcript.loadingEarlier && !transcript.earlierFailed { store.actions.loadEarlier() }
         }
+        // Opening something is asking again for what could not be read before.
+        .onChange(of: store.awaitedCard, initial: true) {
+            let transcript = store.transcript
+            if transcript.hasEarlier && !transcript.loadingEarlier && transcript.earlierFailed { store.actions.loadEarlier() }
+        }
+        .onChange(of: store.arrivedCard, initial: true) { _, card in if let card { store.showArrived(card) } }
         .onExitCommand {
-            guard store.editor == nil else { return }
+            guard store.editor == nil, store.fileEdit == nil else { return }
             if store.artifactFills && !alone { store.artifactFills = false } else { store.closePage() }
         }
         .sheet(item: $store.sharing) { request in
@@ -55,11 +63,13 @@ struct FilePanel: View {
         }
         .confirmationDialog(L("Discard your edits?"), isPresented: $store.discardAsked) {
             Button(L("Discard"), role: .destructive) { store.discardEdits() }
-            Button(L("Copy My Text")) {
-                store.editor?.takePending()
-                guard let text = store.editor?.text else { return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
+            if store.editor != nil {
+                Button(L("Copy My Text")) {
+                    store.editor?.takePending()
+                    guard let text = store.editor?.text else { return }
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                }
             }
             Button(L("Cancel"), role: .cancel) {}
         } message: {
@@ -88,7 +98,7 @@ struct FilePanel: View {
         switch content {
         case .artifact(let identifier, let version):
             let artifact = items.artifact(identifier)
-            return (version.flatMap { artifact?.version($0) } ?? artifact?.latest)?.title ?? L("Artifact")
+            return artifact?.shown(version).title ?? L("Artifact")
         case .loose(let card): return card.title
         case .file(let name, _): return (name as NSString).lastPathComponent
         case .attached(let file): return file.name
@@ -162,11 +172,11 @@ struct FilePanel: View {
 
     /// An artifact drags out of its title as the file it would be saved as.
     private func drag() -> NSItemProvider {
-        guard case .artifact(let identifier, let number) = content, let artifact = items.artifact(identifier) else {
+        guard case .artifact(let identifier, let pick) = content, let artifact = items.artifact(identifier) else {
             return NSItemProvider()
         }
-        let version = number.flatMap { artifact.version($0) } ?? artifact.latest
-        guard version.complete, !version.deleted else { return NSItemProvider() }
+        let version = artifact.shown(pick)
+        guard version.complete, !version.deleted, !version.partial else { return NSItemProvider() }
         let name = artifactFileName(identifier: identifier, kind: version.type, language: version.language,
                                     content: version.content)
         return store.actions.copyData(name, Data(version.content.utf8)).flatMap { NSItemProvider(contentsOf: $0) }
@@ -200,11 +210,8 @@ private struct ChatItemsList: View {
                 let version = artifact.latest
                 line(item, symbol: version.type.symbol, title: version.title,
                      detail: detail(item, version.type.label, artifact.versions.count, deleted: version.deleted),
-                     save: version.deleted || !version.complete ? nil : {
-                         store.actions.saveData(artifactFileName(identifier: identifier, kind: version.type,
-                                                                 language: version.language, content: version.content),
-                                                Data(version.content.utf8))
-                     })
+                     save: version.deleted || !version.complete
+                        || (version.partial && items.wholeKey(identifier) == nil) ? nil : { save(identifier, version) })
             }
         case .file(let name):
             if let made = items.file(name) {
@@ -212,6 +219,22 @@ private struct ChatItemsList: View {
                 line(item, symbol: "doc", title: (name as NSString).lastPathComponent,
                      detail: detail(item, L("File"), made.versions.count, deleted: false),
                      save: file.ref == nil ? nil : { store.actions.saveLive(file) })
+            }
+        }
+    }
+
+    /// One that builds on a deleted version is asked of the server first.
+    private func save(_ identifier: String, _ version: ArtifactVersion) {
+        func write(_ content: String) {
+            store.actions.saveData(artifactFileName(identifier: identifier, kind: version.type,
+                                                    language: version.language, content: content), Data(content.utf8))
+        }
+        guard version.partial else { return write(version.content) }
+        Task {
+            if let content = await store.chatActions.wholeArtifact?(identifier) {
+                write(content)
+            } else {
+                store.hint = L("The whole text of this version couldn't be loaded.")
             }
         }
     }

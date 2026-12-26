@@ -16,7 +16,7 @@ extension ChatItems {
 
     /// It could be edited but for another branch of the chat.
     public func heldElsewhere(_ identifier: String) -> Bool {
-        whole && elsewhere.contains(identifier) && editableVersion(identifier) != nil
+        whole && !numbersMatch(identifier) && editableVersion(identifier) != nil
     }
 
     private func editableVersion(_ identifier: String) -> ArtifactVersion? {
@@ -36,7 +36,10 @@ public struct AutoOpen: Sendable {
     public mutating func next(_ items: ChatItems, allowed: Bool) -> String? {
         var found: String? = nil
         for artifact in items.artifacts.artifacts where !artifact.versions.isEmpty && !artifact.latest.complete {
-            if seen.insert(artifact.identifier + "#\(artifact.latest.number)").inserted, allowed { found = artifact.identifier }
+            // Counted within its reply: the number changes when earlier messages arrive.
+            let message = artifact.latest.messageID
+            let nth = artifact.versions.filter { $0.messageID == message }.count
+            if seen.insert("\(artifact.identifier)#\(message)#\(nth)").inserted, allowed { found = artifact.identifier }
         }
         return found
     }

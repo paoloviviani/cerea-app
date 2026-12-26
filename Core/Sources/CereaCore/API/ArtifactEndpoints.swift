@@ -12,11 +12,14 @@ public struct DocumentSaved: Decodable, Sendable {
 extension CereaClient {
     /// Saves a hand edit of a Markdown or table artifact as a new version. `conflict`: the artifact
     /// changed since `baseVersion`.
+    /// `leaf`: the last message of the branch shown. An older server ignores it.
     public func saveDocument(conversation id: String, identifier: String, key: String, message: String,
-                             baseVersion: Int, content: String, beforeAssistant: Bool = false) async throws -> DocumentSaved {
+                             baseVersion: Int, content: String, beforeAssistant: Bool = false,
+                             leaf: String? = nil) async throws -> DocumentSaved {
         var body: [String: JSONValue] = ["identifier": .string(identifier), "key": .string(key), "messageId": .string(message),
                                          "baseVersion": .int(baseVersion), "content": .string(content)]
         if beforeAssistant { body["beforeAssistant"] = .bool(true) }
+        if let leaf { body["leafId"] = .string(leaf) }
         return try await decode(Call(method: "POST", path: ["conversations", id, "documents", "versions"],
                                      body: try Self.json(body)))
     }
@@ -42,9 +45,29 @@ extension CereaClient {
     }
 
     /// A Markdown document as `docx` or `pdf`.
-    public func exportDocument(conversation id: String, identifier: String, version: Int, format: String) async throws -> Data {
-        try await bytes(Call(path: ["conversations", id, "documents", "export"],
-                             query: [("identifier", identifier), ("version", String(version)), ("format", format)])).0
+    /// `message`: the one the version is counted from. An older server ignores it.
+    public func exportDocument(conversation id: String, identifier: String, version: Int, format: String,
+                               message: String? = nil) async throws -> Data {
+        var query = [("identifier", identifier), ("version", String(version)), ("format", format)]
+        if let message { query.append(("messageId", message)) }
+        return try await bytes(Call(path: ["conversations", id, "documents", "export"], query: query)).0
+    }
+
+    /// Whether this server counts an artifact's versions on a branch of the chat, as its contract
+    /// says: the export then takes the message the version is counted from.
+    public func countsVersionsByBranch() async throws -> Bool {
+        struct Contract: Decodable {
+            struct Parameter: Decodable { var name: String? }
+            struct Operation: Decodable { var parameters: [Parameter]? }
+            struct Path: Decodable { var get: Operation? }
+            struct Paths: Decodable {
+                var export: Path?
+                enum CodingKeys: String, CodingKey { case export = "/api/v3/conversations/{id}/documents/export" }
+            }
+            var paths: Paths
+        }
+        let contract: Contract = try await decode(Call(path: ["openapi.json"]))
+        return contract.paths.export?.get?.parameters?.contains { $0.name == "messageId" } == true
     }
 
     /// Makes a Word file of a document and puts it in the chat; returns its name.

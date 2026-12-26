@@ -114,6 +114,8 @@ final class ArtifactEditTests: APITestCase {
         var all: [String] { read { contents } }
         var said: [String] { read { log } }
         var used: [String] { read { keys } }
+        private var branches: [String] = []
+        var leaves: [String] { read { branches } }
         func someoneElse(_ content: String) { read { contents.append(content) } }
         private func read<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
@@ -126,6 +128,7 @@ final class ArtifactEditTests: APITestCase {
             }
             guard request.path.hasSuffix("/documents/versions") else { return nil }
             Thread.sleep(forTimeInterval: slow)
+            if let leaf = body["leafId"] as? String { read { branches.append(leaf) } }
             return read {
                 if fail { return .json(#"{"code":"internal","status":500}"#, status: 500, headers: []) }
                 let base = body["baseVersion"] as? Int ?? 0, content = body["content"] as? String ?? ""
@@ -290,6 +293,17 @@ final class ArtifactEditTests: APITestCase {
         let saved = await editor.save()
         XCTAssertTrue(saved)
         XCTAssertEqual(versions.all, ["one", "mine", "theirs", "more"])
+    }
+
+    func testAVersionTakenOverBringsTheBranchShownThen() async {
+        let versions = Versions()
+        let (editor, _) = editor(versions)
+        versions.someoneElse("theirs")
+        editor.follow(version(2, "theirs"), leaf: "a5")
+        editor.text = "more"
+        let saved = await editor.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(versions.leaves, ["a5"])
     }
 
     func testTheHandOverAlwaysAcknowledges() async {

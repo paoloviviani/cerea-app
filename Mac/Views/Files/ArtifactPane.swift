@@ -1,23 +1,49 @@
 import AppKit
 import CereaCore
 import SwiftUI
+import WebKit
 
 /// One artifact in the panel: its controls, then what it holds.
 struct ArtifactPane: View {
     let store: MacStore
     let artifact: Artifact
     /// Nil follows the latest.
-    let chosen: Int?
+    let chosen: ArtifactPick?
     @State private var source = false
     /// What changed since `against`, or since the version before, in place of the version.
     @State private var changes = false
-    @State private var against: Int? = nil
+    @State private var against: ArtifactPick? = nil
     @State private var page = SealedPageHandle()
-    @AppStorage("codeWrap", store: AppDefaults.current) private var wrap = false
+    /// The errors of the page on screen.
+    @State private var problems = PageProblems()
+    /// The problems as they were when "Fix This…" was pressed: what is shown is what is sent.
+    @State private var fixing: FixRequest? = nil
 
-    private var version: ArtifactVersion { chosen.flatMap { artifact.version($0) } ?? artifact.latest }
+    private struct FixRequest: Identifiable {
+        let id = UUID()
+        let problems: PageProblems
+    }
+    /// The picture of the page that is being marked.
+    @State private var marking: PagePicture? = nil
+    @State private var capturing = false
+    @AppStorage("codeWrap", store: AppDefaults.current) private var wrap = false
+    /// The version whose whole text did not come.
+    @State private var unread: ArtifactWholeKey? = nil
+    @State private var tries = 0
+
+    private var version: ArtifactVersion { artifact.shown(chosen) }
     private var count: Int { artifact.versions.count }
     private var linked: Bool { !artifact.identifier.isEmpty }
+    /// There is no text of this version to hand out: it was deleted, or builds on one that was.
+    private var textless: Bool { version.deleted || version.partial }
+    /// The newest version's whole text to ask the server for, also for the editor.
+    private var wanted: ArtifactWholeKey? {
+        linked && (editor != nil || version.number == count) ? store.transcript.items.wholeKey(artifact.identifier) : nil
+    }
+    /// Another chat, a newer version or "Try Again" asks again.
+    private var request: String {
+        wanted.map { "\(store.transcript.chat ?? "")/\($0.number)/\($0.messageID)/\(tries)" } ?? ""
+    }
     private var editor: DocumentEditor? {
         store.editor.flatMap { $0.identifier == artifact.identifier ? $0 : nil }
     }
@@ -28,10 +54,10 @@ struct ArtifactPane: View {
     private var waiting: Bool { !version.complete && version.type.isDrawn && !LivePreview.isLive(version.type) }
     private var showsSource: Bool { source || waiting || version.type == .code }
 
-    /// The versions this one can be compared with: the earlier ones that still have their text.
-    private var earlier: [ArtifactVersion] { artifact.versions.filter { $0.number < version.number && !$0.deleted } }
-    private var compared: ArtifactVersion? { earlier.first { $0.number == against } ?? earlier.last }
-    private var comparable: Bool { version.complete && !version.deleted && compared != nil }
+    /// The versions this one can be compared with: the earlier ones that have their text.
+    private var earlier: [ArtifactVersion] { artifact.versions.filter { $0.number < version.number && !$0.deleted && !$0.partial } }
+    private var compared: ArtifactVersion? { earlier.first { $0.pick == against } ?? earlier.last }
+    private var comparable: Bool { version.complete && !textless && compared != nil }
 
     private func author(_ version: ArtifactVersion) -> String {
         !version.byUser ? L("The assistant") : version.beforeAssistant ? L("Before the assistant's changes") : L("Your edits")
@@ -60,13 +86,13 @@ struct ArtifactPane: View {
 
     /// A link names a version by the number the server counts, over every branch of the chat.
     private var linkable: Bool {
-        linked && store.canShareLinks && store.transcript.chat != nil && !version.deleted && version.complete
+        linked && store.canShareLinks && store.transcript.chat != nil && !textless && version.complete
             && store.transcript.items.numbersMatch(artifact.identifier)
     }
 
     /// A drawn page or deck, as it is on screen.
     private var presentable: Bool {
-        version.complete && !version.deleted && !showsSource && !(changes && comparable) && version.type.isDrawn
+        version.complete && !textless && !showsSource && !(changes && comparable) && version.type.isDrawn
     }
 
     private func present(on screen: NSScreen?) {
@@ -77,10 +103,53 @@ struct ArtifactPane: View {
         }
     }
 
+    private func told(_ found: PageProblems) {
+        #if DEBUG
+        if store.sampleProblems != nil { return }
+        #endif
+        problems = found
+    }
+
+    #if DEBUG
+    private func showSample() {
+        if let sample = store.sampleProblems { problems = sample }
+        guard store.sampleMarking, let data = Samples.picture(.systemTeal, .systemIndigo),
+              let picture = NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        marking = PagePicture(image: picture, fileName: "offsite-v1-screenshot.png", subject: "\"Offsite\" (v1)", sample: true)
+    }
+    #endif
+
+    /// A picture of the part of the page that is on screen.
+    private func annotate() {
+        let content = version.content, before = page.onScreen
+        guard !capturing, let web = page.view?.webView,
+              PageOnScreen.pictureShows(content, before: before, after: before) else {
+            store.hint = L("Could not take the picture: the preview is not ready.")
+            return
+        }
+        capturing = true
+        // Named now: a new version can arrive while the picture is taken.
+        let identifier = linked ? artifact.identifier : version.title, number = version.number, title = version.title
+        web.takeSnapshot(with: nil) { image, _ in
+            MainActor.assumeIsolated {
+                capturing = false
+                // The same view held this version before the picture was taken and after.
+                guard PageOnScreen.pictureShows(content, before: before, after: page.onScreen),
+                      let picture = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                    store.hint = L("Could not take the picture: the preview changed.")
+                    return
+                }
+                marking = PagePicture(image: picture, fileName: ImageMarks.fileName(identifier: identifier, version: number),
+                                      subject: "\"\(title)\" (v\(number))")
+            }
+        }
+    }
+
     private func shareLink() {
         guard let chat = store.transcript.chat else { return }
         let target = ShareTarget(.artifact(conversation: chat, identifier: artifact.identifier,
-                                           version: version.number, latest: count), title: version.title)
+                                           version: version.number, latest: count, message: version.countedFrom,
+                                           latestMessage: artifact.latest.countedFrom), title: version.title)
         store.shareLink(target, subtitle: L("\(version.type.label), version \(version.number)"), excerpt: version.content)
     }
 
@@ -95,6 +164,24 @@ struct ArtifactPane: View {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .sheet(item: $marking) { picture in
+            MarkPictureSheet(picture: picture) { result in
+                marking = nil
+                if let result { store.attachMarked(result.0, name: picture.fileName, notes: result.1) }
+            }
+        }
+        #if DEBUG
+        .onAppear { showSample() }
+        #endif
+        .task(id: request) { await readWhole() }
+        .onChange(of: version.number) { _, _ in problems = PageProblems() }
+        .onChange(of: version.content) { _, _ in problems = PageProblems() }
+        .sheet(item: $fixing) { request in
+            PageProblemsSheet(problems: request.problems, waiting: store.composer.streaming, can: store.canSendFix) { send in
+                fixing = nil
+                if send { store.sendFix(request.problems) }
+            }
+        }
     }
 
     private var controls: some View {
@@ -105,7 +192,7 @@ struct ArtifactPane: View {
                     Text(L("Source")).tag(true)
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .disabled(waiting || version.deleted)
+                .disabled(waiting || textless)
             }
             if count > 1 {
                 HStack(spacing: 2) {
@@ -135,7 +222,7 @@ struct ArtifactPane: View {
                 if changes, earlier.count > 1, let compared {
                     Menu(L("Since version \(String(compared.number))")) {
                         ForEach(earlier.reversed(), id: \.number) { each in
-                            Button(L("Version \(String(each.number)): \(author(each))")) { against = each.number }
+                            Button(L("Version \(String(each.number)): \(author(each))")) { against = each.pick }
                         }
                     }
                     .controlSize(.small).fixedSize()
@@ -150,19 +237,24 @@ struct ArtifactPane: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(version.content, forType: .string)
                 }
-                .disabled(version.deleted)
+                .disabled(textless)
                 IconButton(symbol: "arrow.down.circle", label: L("Save to This Mac…"), size: 12) {
                     store.actions.saveData(fileName, Data(version.content.utf8))
                 }
-                .disabled(version.deleted || !version.complete)
+                .disabled(textless || !version.complete)
                 ShareButton { store.actions.copyData(fileName, Data(version.content.utf8)) }
                     .frame(width: 26, height: 24)
-                    .disabled(version.deleted || !version.complete)
+                    .disabled(textless || !version.complete)
                 if linkable {
                     IconButton(symbol: "link", label: L("Share Link…"), size: 12) { shareLink() }
                 }
-                if linked, !version.deleted, version.complete {
+                if linked, !textless, version.complete {
                     ExportMenu(store: store, artifact: artifact, version: version)
+                }
+                if presentable && version.type != .slides && store.takesPictures {
+                    Button(L("Annotate")) { annotate() }.controlSize(.small).disabled(capturing)
+                        .help(L("Take a picture of the preview, mark it up and add it to the chat"))
+                        .padding(.leading, 4)
                 }
                 if presentable {
                     PresentButton(slides: version.type == .slides) { screen in present(on: screen) }
@@ -187,9 +279,6 @@ struct ArtifactPane: View {
             PanelNote(text: L("Another version of this chat has this file too, so it can't be edited here. You can copy its text."),
                       symbol: "pencil.slash")
         }
-        if version.partial {
-            PanelNote(text: L("Parts of this version are missing: it builds on a deleted one."), symbol: "exclamationmark.triangle")
-        }
         if version.failedPairs > 0 {
             PanelNote(text: L("\(version.failedPairs) changes did not match and were left out."), symbol: "exclamationmark.triangle")
         }
@@ -197,11 +286,19 @@ struct ArtifactPane: View {
             PanelNote(text: L("The reply ended before this was finished."), symbol: "exclamationmark.triangle")
         }
         if !version.complete { PanelNote(text: L("Writing…"), symbol: "ellipsis") }
+        if version.complete && !textless && !problems.isEmpty {
+            PanelNote(text: problems.count == 1 ? L("The page reported 1 problem.") : L("The page reported \(problems.count) problems."),
+                      symbol: "exclamationmark.triangle") {
+                Button(L("Fix This…")) { fixing = FixRequest(problems: problems) }.controlSize(.small)
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
         if version.deleted {
             PanelMessage(text: L("This version was deleted."), symbol: "trash")
+        } else if version.partial {
+            missingText
         } else if version.content.isEmpty {
             PanelMessage(text: version.complete ? L("There is nothing in it.") : L("Writing…"), symbol: version.type.symbol)
         } else if changes, comparable, let compared {
@@ -216,7 +313,7 @@ struct ArtifactPane: View {
             case .table: TableGrid(csv: version.content)
             default:
                 SealedArtifactPane(store: store, kind: version.type, content: version.content, complete: version.complete,
-                                   handle: page)
+                                   handle: page, problems: { told($0) })
                     // Another version is another page; one that grows keeps its place.
                     .id(LivePreview.isLive(version.type) ? "\(version.type.rawValue)/\(version.number)"
                         : "\(version.type.rawValue)/\(version.content.hashValue)")
@@ -224,9 +321,38 @@ struct ArtifactPane: View {
         }
     }
 
+    /// A version that builds on a deleted one: its text on the way, or why it isn't shown.
+    @ViewBuilder private var missingText: some View {
+        if let wanted, unread != wanted {
+            ProgressView(L("Opening…")).controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if wanted != nil {
+            PanelMessage(text: L("The whole text of this version couldn't be loaded."), symbol: "exclamationmark.triangle") {
+                Button(L("Try Again")) { unread = nil; tries += 1 }
+            }
+        } else if version.number == count && (store.transcript.items.writing.contains(version.messageID)
+                    || store.transcript.leaf.map(store.transcript.items.writing.contains) == true) {
+            // It is asked for once the reply has ended.
+            ProgressView(L("Opening…")).controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if version.number == count && store.transcript.items.resting.contains(version.messageID) {
+            PanelMessage(text: L("This version can be shown once the reply has finished."), symbol: "clock")
+        } else {
+            PanelMessage(text: L("This version can't be shown because it builds on a deleted one."),
+                         symbol: "exclamationmark.triangle") {
+                if version.number < count { Button(L("Open the Current Version")) { show(count) } }
+            }
+        }
+    }
+
+    private func readWhole() async {
+        guard let key = wanted else { return }
+        unread = nil
+        let text = await store.chatActions.wholeArtifact?(artifact.identifier)
+        if text == nil, !Task.isCancelled, wanted == key { unread = key }
+    }
+
     private func show(_ number: Int) {
         guard number >= 1, number <= count else { return }
-        store.present(.artifact(artifact.identifier, version: number == count ? nil : number))
+        store.present(.artifact(artifact.identifier, version: artifact.pick(number)))
     }
 
     private func startEditing() {
@@ -238,7 +364,8 @@ struct ArtifactPane: View {
         }
         #endif
         guard let context = store.pages else { return }
-        let editor = DocumentEditor(context, conversation: chat, identifier: artifact.identifier, version: latest)
+        let editor = DocumentEditor(context, conversation: chat, identifier: artifact.identifier, version: latest,
+                                    leaf: store.transcript.leaf)
         let actions = store.actions
         editor.changed = { actions.reread() }
         store.editor = editor

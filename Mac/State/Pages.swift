@@ -6,6 +6,8 @@ enum AppPage: Hashable {
     case chats
     case projects
     case project(String)
+    /// The start page of coding agents.
+    case agentsStart
     /// A folder of a computer.
     case folder(computer: String, folder: String)
     case tools(ToolPage)
@@ -25,6 +27,7 @@ extension AppPage {
         switch self {
         case .chats, .projects, .project: true
         case .folder: context.revision >= 2
+        case .agentsStart: context.has("agents") && context.revision >= 2
         case .resources(let kind): kind.available(context)
         case .tools(let tool): tool.available(context)
         }

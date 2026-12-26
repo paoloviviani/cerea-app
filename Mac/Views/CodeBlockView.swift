@@ -130,8 +130,28 @@ struct CodeBlockView: View {
     }
 }
 
+/// Coloured code, by language and text: a block is drawn again far more often than it changes.
+private final class ColouredCode {
+    let text: AttributedString
+    init(_ text: AttributedString) { self.text = text }
+    /// Safe from any thread by itself.
+    nonisolated(unsafe) static let kept: NSCache<NSString, ColouredCode> = {
+        let cache = NSCache<NSString, ColouredCode>()
+        cache.totalCostLimit = 4_000_000
+        return cache
+    }()
+}
+
 /// Code with its comments, strings, numbers and keywords coloured.
 func highlightedCode(_ code: String, language: String) -> AttributedString {
+    let key = (language + "\n" + code) as NSString
+    if let kept = ColouredCode.kept.object(forKey: key) { return kept.text }
+    let made = colouredCode(code, language: language)
+    ColouredCode.kept.setObject(ColouredCode(made), forKey: key, cost: key.length)
+    return made
+}
+
+private func colouredCode(_ code: String, language: String) -> AttributedString {
     var out = AttributedString(code)
     let spans = SyntaxColors.spans(code, language: language)
     guard !spans.isEmpty else { return out }
@@ -161,14 +181,15 @@ struct TableView: View {
         let columns = rows.map(\.count).max() ?? 0
         let rightToLeft = TextDirection.isRightToLeft(rows.first?.joined() ?? "")
         SidewaysScroll(behind: .page, fades: !rightToLeft) {
-            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+            TableLayout(columns: columns) {
+                Rectangle().fill(Color.bubble).layoutValue(key: TableLayout.Part.self, value: .fill(row: 0))
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    if index > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
-                    GridRow {
-                        ForEach(0..<columns, id: \.self) { column in
-                            cell(column < row.count ? row[column] : "", head: index == 0, at: "\(index).\(column)")
-                        }
+                    ForEach(0..<columns, id: \.self) { column in
+                        cell(column < row.count ? row[column] : "", head: index == 0, at: "\(index).\(column)")
                     }
+                }
+                ForEach(rows.indices.dropFirst(), id: \.self) { row in
+                    Divider().layoutValue(key: TableLayout.Part.self, value: .line(row: row))
                 }
             }
             .card(radius: Radius.md)
@@ -186,6 +207,5 @@ struct TableView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background { Rectangle().fill(head ? Color.bubble : Color.clear) }
     }
 }

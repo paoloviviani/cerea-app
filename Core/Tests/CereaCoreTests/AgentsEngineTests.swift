@@ -79,7 +79,22 @@ final class AgentsListTests: AgentsEngineCase {
         agents.computers = [["id": "c1", "name": "Tools only", "online": true, "agents": ["used": false]]]
         serve(); make()
         await until { _ in !agents.calls("GET /computers").isEmpty }
-        await until { $0.phase == .hidden }
+        // It is listed all the same, apart from those with sessions.
+        await until { $0.phase == .hidden && $0.others.map(\.id) == ["c1"] }
+        XCTAssertEqual(engine.state.computers, [])
+    }
+
+    func testBrowsersAndConnectorComputersAreListedApartOnce() async throws {
+        agents.computers.append(["id": "c2", "name": "Tools only", "online": false, "kind": "computer",
+                                 "lastSeenAt": "2026-12-24T09:00:00.000Z", "agents": ["used": false]])
+        agents.computers.append(["id": "c3", "name": "Chrome", "online": true, "kind": "browser",
+                                 "agents": ["used": true]])
+        serve(); make()
+        await until { $0.phase == .ready && $0.others.map(\.id) == ["c2", "c3"] }
+        XCTAssertFalse(engine.state.computers.contains { $0.id == "c2" || $0.id == "c3" })
+        XCTAssertEqual(engine.state.others[0].status, .offline)
+        XCTAssertNotNil(engine.state.others[0].lastSeen)
+        XCTAssertTrue(engine.state.others[1].browser)
     }
 
     func testALateAnswerWritesNothingToTheNextAccount() async throws {
@@ -357,6 +372,22 @@ final class AgentsNotificationTests: AgentsEngineCase {
         await until { $0.sessions.first?.mark == .needsYou }
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(notified, [])
+    }
+
+    func testAnAskAnsweredElsewhereWhileTheFeedWasLostGoesWithTheNextSnapshot() async throws {
+        agents.asks["c1"] = [FakeAgents.ask("q1")]
+        serve(); make()
+        await until { $0.sessions.count == 1 }
+        engine.take(.agentAsk(FeedAgentAsk(id: "q1", computerId: "c1", agentId: "s1"), open: true))
+        await until { $0.sessions.first?.mark == .needsYou }
+        // A server that lists no asks says nothing about them.
+        engine.take(FeedAgents(asksListed: false))
+        XCTAssertEqual(engine.state.sessions.first?.mark, .needsYou)
+        agents.edit { $0.asks["c1"] = [] }
+        let reads = agents.calls("GET /agents/approvals").count
+        engine.take(FeedAgents())
+        await until { $0.sessions.first?.mark == AgentRow.Mark.none }
+        await wait("read again") { agents.calls("GET /agents/approvals").count > reads }
     }
 
     func testAnAskAndAFinishedTurnAreToldOnce() async throws {
@@ -680,9 +711,11 @@ final class AgentsReviewTests: AgentsEngineCase {
         XCTAssertTrue(sends.isEmpty)
         // Said once: trying again sends it anyway, and later ones are not held.
         engine.retry(try XCTUnwrap(engine.state.open?.messages.last?.id), of: ref(of: engine.state))
-        await wait("sent") { sends.count == 1 }
+        // Counted by id: on Linux the HTTP library itself may post one again when a kept connection was closed.
+        var sent: Set<String> { Set(sends.compactMap { $0.body["messageId"] as? String }) }
+        await wait("sent") { sent.count == 1 }
         XCTAssertTrue(engine.send("And this", to: ref(of: engine.state)))
-        await wait("sent too") { sends.count == 2 }
+        await wait("sent too") { sent.count == 2 }
         XCTAssertEqual(asked, ["ask"])
     }
 
@@ -1277,6 +1310,52 @@ final class AgentsInChatEngineTests: EngineTestCase {
 
         engine.signOut()
         XCTAssertEqual(screens.state, AgentsState())
+    }
+
+    /// A session's ask was answered elsewhere and the feed said nothing: the "Needs You" list reads
+    /// again what the count comes from, and again when that one read fails.
+    func testTheNeedsYouListCorrectsASessionsMarkUntilItAgrees() async throws {
+        let agents = FakeAgents(), chats = chats
+        agents.asks["c1"] = [FakeAgents.ask("q1")]
+        fake.set { state in state.routes = { agents.handle($0) ?? chats.handle($0) } }
+        var environment = AgentsEnvironment()
+        environment.pacing = TestPacing(holds: { $0 >= 10 }).pacing
+        let screens = AgentsEngine(environment: environment)
+        engine.agents = screens
+        await signIn()
+        let ref = AgentRef(computer: "c1", agent: "s1")
+        screens.watch([ref])
+        func marked() -> Bool { screens.state.chatSessions[ref]?.asks.isEmpty == false }
+        for _ in 0..<1000 where !marked() { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertTrue(marked())
+
+        let list = WaitingListModel(try XCTUnwrap(engine.account).pages, computers: [("c1", "Laptop")])
+        await list.load()
+        XCTAssertEqual(list.items.count, 1)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        agents.edit { $0.asks["c1"] = [] }
+        await list.load()
+        XCTAssertEqual(list.items, [])
+        for _ in 0..<1000 where marked() { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertFalse(marked())
+
+        // The one read after a change fails.
+        agents.edit { $0.asks["c1"] = [FakeAgents.ask("q2")] }
+        await list.load()
+        for _ in 0..<1000 where !marked() { try await Task.sleep(nanoseconds: 5_000_000) }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        agents.edit { $0.asks["c1"] = [] }
+        let reads = agents.calls("GET /agents/approvals").count
+        // The list's own read goes through; the space's after it does not.
+        await list.load()
+        agents.edit { $0.fail["GET /agents/approvals"] = .init(status: 500, code: "internal") }
+        for _ in 0..<1000 where agents.calls("GET /agents/approvals").count < reads + 2 {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        await list.load()
+        for _ in 0..<1000 where marked() { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertFalse(marked())
     }
 
     func testUnsentAgentMessagesAreHandedBackWhenTheSignInEnds() async throws {

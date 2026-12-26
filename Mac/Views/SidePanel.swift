@@ -9,7 +9,8 @@ struct SidePanel<Pane: View, Panel: View>: View {
     let shown: Bool
     /// The user chose to give the panel all the room.
     var fills = false
-    /// For a page, which needs more room than a list; each keeps the width the user gave it.
+    /// For a page or a session's tabs, which need more room than a session beside its chat; each keeps
+    /// the width the user gave it.
     var wide = false
     @ViewBuilder let pane: Pane
     @ViewBuilder let panel: Panel
@@ -34,12 +35,16 @@ struct SidePanel<Pane: View, Panel: View>: View {
                 // Neither the pointer nor the keyboard reaches what can't be seen. The message field gives
                 // the keyboard up by itself when disabled (`ComposerTextView`).
                 .disabled(covers)
+                // The title bar lets what is under it show through, above the panel.
+                .opacity(covers ? 0 : 1)
                 .accessibilityHidden(covers)
                 .overlay(alignment: .trailing) {
                     if shown {
                         panel
                             .environment(\.sidePanelAlone, total < leastPane + leastPanel)
-                            .frame(width: covers ? total : side, height: room.size.height)
+                            .frame(width: covers ? total : side, height: room.size.height, alignment: .leading)
+                            // What needs more room than there is does not reach over the pane.
+                            .clipped()
                             .overlay(alignment: .leading) { if !covers { edge(side, most: most) } }
                     }
                 }

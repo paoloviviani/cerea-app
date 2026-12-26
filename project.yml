@@ -11,8 +11,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.4.0"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "0.6.1"
+    CURRENT_PROJECT_VERSION: "6"
     # The bundle ids of this distribution start with this.
     CEREA_BUNDLE_PREFIX: org.cerea.app
 packages:
@@ -103,7 +103,7 @@ targets:
   CereaMacTests:
     type: bundle.unit-test
     platform: macOS
-    sources: [MacTests, Shared, Core/Tests/CereaCoreTests/HostilePages.swift]
+    sources: [MacTests, Shared, Mac/Views/Flow.swift, Core/Tests/CereaCoreTests/HostilePages.swift]
     dependencies:
       - package: CereaCore
     scheme:

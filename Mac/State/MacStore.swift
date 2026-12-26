@@ -23,6 +23,8 @@ struct MacActions {
     var rename: (String, String) -> Void = { _, _ in }
     var move: (String, String?) -> Void = { _, _ in }   // to a project, or out of one
     var delete: (String) -> Void = { _ in }
+    /// The chat is deleted or being deleted.
+    var chatDeleted: (String) -> Bool = { _ in false }
     var reload: () -> Void = {}
     var loadMoreChats: () -> Void = {}
     var regenerateTitle: (String) -> Void = { _ in }
@@ -38,6 +40,8 @@ struct MacActions {
     /// read only; saved where the user chooses; copied for dragging out and sharing.
     var fetch: (LiveFile) async -> URL? = { _ in nil }
     var saveLive: (LiveFile) -> Void = { _ in }
+    /// The server's PDF of an Office file. Nil when there is nothing to say.
+    var officePreview: (OfficePreview.Request) async -> OfficePreview.Answer? = { _ in nil }
     var saveData: (String, Data) -> Void = { _, _ in }
     var copyData: (String, Data) -> URL? = { _, _ in nil }
     var copyFile: (String, URL) -> URL? = { _, _ in nil }
@@ -48,7 +52,13 @@ struct MacActions {
 
     /// False when it was not taken: the draft stays. The attachments are in `composer`.
     var send: (String) -> Bool = { _ in true }
+    /// A message the app wrote: what the user is writing stays.
+    var sendBare: (String) -> Bool = { _ in true }
     var stop: () -> Void = {}
+    /// "Stop and send": false when it was not taken.
+    var stopAndSend: (String) -> Bool = { _ in false }
+    var editWaiting: (String) -> Void = { _ in }        // waiting message id
+    var cancelWaiting: (String) -> Void = { _ in }
     var retry: (String) -> Void = { _ in }              // message id
     /// False when it was not taken: the editor keeps the words.
     var edit: (String, String) -> Bool = { _, _ in true } // message id, new text
@@ -64,6 +74,12 @@ struct MacActions {
     var removeAttachment: (String) -> Void = { _ in }
 
     var openLink: (URL) -> Void = { _ in }
+    /// For a link into the app: the branch that holds a message, and the model of a new chat.
+    var showLinkedBranch: (_ message: String, _ chat: String) -> Void = { _, _ in }
+    /// Lists a message of the rail that is on a page not shown yet.
+    var revealRail: (String) -> Bool = { _ in false }
+    var railAnswer: (String) -> String = { _ in "" }
+    var selectLinkedModel: (String) -> Bool = { _ in true }
     var openSystemNotifications: () -> Void = {}
     /// One notification now, to see that they arrive.
     var testNotification: () -> Void = {}
@@ -116,6 +132,14 @@ final class MacStore {
     var sessionCards = SessionCards()
     var composer = ComposerState()
     @ObservationIgnored var chatActions = ChatActions()
+    /// The tools' pages of the chat on screen.
+    @MainActor var apps: McpAppViews {
+        if let madeApps { return madeApps }
+        let made = McpAppViews()
+        madeApps = made
+        return made
+    }
+    @ObservationIgnored private var madeApps: McpAppViews?
     /// A helper's transcript read over the chat, and the chat whose background work is listed.
     var shownWork: ShownWork?
     var shownBackground: String?
@@ -128,6 +152,9 @@ final class MacStore {
     var sampleWork: WorkTranscriptState?
     /// For the pictures: the message box as while speaking.
     var sampleDictating = false
+    /// Sample screens: a page that failed, and a picture of a page being marked.
+    @ObservationIgnored var sampleProblems: PageProblems?
+    @ObservationIgnored var sampleMarking = false
     /// Pictures hold the working ridge at one time, or as with Reduce Motion.
     var sampleRidge: Double?
     var sampleStill = false
@@ -138,17 +165,24 @@ final class MacStore {
     var notice: NoticeState? = nil
     /// A message of the window's own, such as why a dropped folder was not attached.
     var hint: String? = nil
+    /// A card opened while the messages it depends on were still missing.
+    var awaitedCard: AwaitedCard? = nil
+    struct AwaitedCard: Equatable { var id: String, artifact: String }
     /// The side panel's artifact or file, before anything else there.
     var panel: PanelContent? = nil {
         didSet {
             if panel == nil { artifactFills = false }
+            if let awaitedCard, panel != oldValue, panel != .artifact(awaitedCard.artifact, version: nil) { self.awaitedCard = nil }
             panelBack.note(from: oldValue, to: panel, same: { $0.shows(sameAs: $1) })
-            // Also where the panel is taken away, as by another chat: the edit is saved.
+            // Also where the panel is taken away, as by another chat: the edit of a document is
+            // saved, that of a file is kept.
             if panel != oldValue {
                 // The dialog for a link was about what was there.
                 sharing = nil
-                endEditing(saving: true)
-                resumeEditing()
+                if !keepingEdit {
+                    endEditing(saving: true)
+                    resumeEditing()
+                }
             }
         }
     }
@@ -160,6 +194,12 @@ final class MacStore {
     var sharing: ShareRequest? = nil
     /// The edit in the panel, if one is made.
     var editor: DocumentEditor?
+    /// The changed file in the panel, if one is edited (a PDF).
+    var fileEdit: FileEdit?
+    /// The question before a changed file is left.
+    let leaving = LeaveQuestion()
+    /// The panel moves on and the edit of the file stays: the saved version of an attached file.
+    @ObservationIgnored var keepingEdit = false
     /// Edits left behind that are not saved yet.
     @ObservationIgnored let unsavedEdits = UnsavedEdits()
     /// Leaving an edit that could not be saved: the user is asked first.
@@ -171,6 +211,12 @@ final class MacStore {
     @ObservationIgnored var roomForPanel = true
     @ObservationIgnored var autoOpen = AutoOpen()
 
+    /// Before the user goes elsewhere: false when the question about a changed file is up, and
+    /// `then` runs after the answer.
+    func mayLeaveFile(_ then: @escaping @MainActor () -> Void) -> Bool {
+        MainActor.assumeIsolated { leaving.ask(fileEdit, then: then) }
+    }
+
     /// The keyboard may have been in the panel: it goes back to the message.
     @MainActor func closePage() {
         present(nil)
@@ -178,9 +224,17 @@ final class MacStore {
     }
     /// A page instead of the chat or session: all chats, a project, the tools and so on. The chat
     /// under it stays chosen and comes back with "Write a Message".
-    var page: AppPage? = nil {
-        didSet { if page != oldValue, page != nil { pageOpened() } }
+    var page: AppPage? {
+        get { shownPage }
+        set {
+            guard newValue != shownPage else { return }
+            if newValue != nil, !mayLeaveFile({ [weak self] in self?.page = newValue }) { return }
+            shownPage = newValue
+            pairingShown = false
+            if newValue != nil { pageOpened() }
+        }
     }
+    private var shownPage: AppPage? = nil
     @ObservationIgnored var pendingLink: URL?
     /// What the pages work with; another one for each sign-in.
     var pages: PageContext? {
@@ -191,6 +245,8 @@ final class MacStore {
             resourceView.forget()
             computerAgentsForm = nil
             MainActor.assumeIsolated {
+                // Another sign-in, also on the same server: no page of the last one stays.
+                madeApps?.closeAll()
                 code.reset()
                 // After what a sign-in sets up: a link that came before it.
                 if let url = pendingLink, pages != nil { Task { @MainActor in openLink(url) } }
@@ -272,6 +328,7 @@ final class MacStore {
                 autoOpen = AutoOpen()
                 hint = nil
                 revealedProject = nil
+                MainActor.assumeIsolated { madeApps?.closeAll() }
                 revealSelection()
                 if persists { AppDefaults.current.set(selection, forKey: "selectedChat") }
             }
@@ -301,6 +358,8 @@ final class MacStore {
     var chatsTab: ChatsModel.Tab? = nil
     /// A message the transcript is to scroll to, once it is there.
     var scrollTarget: String? = nil
+    /// The mark whose preview the pictures show.
+    var sampleRail: Int? = nil
     /// ⌘F in the chat.
     let find = TranscriptFind()
     /// The chat's instructions are being read.
@@ -338,6 +397,8 @@ final class MacStore {
     /// Only for pictures: files are being dragged over the chat.
     var dropTargeted = false
     var settingsTab = SettingsTab.general
+    /// The commands that pair a computer for agents are on screen.
+    var pairingShown = false
 
     @ObservationIgnored var actions = MacActions()
     @ObservationIgnored var persists = false
@@ -370,6 +431,7 @@ final class MacStore {
         computersOpen = AppDefaults.current.bool(forKey: "computersOpen")
         showSubagents = !AppDefaults.current.bool(forKey: "hideSubagents")
         persists = true
+        drafts.recover()
         // A chat that was still being made when the app quit is not there.
         guard let last, !last.hasPrefix("new-") else { return }
         // With a server, the list isn't there yet: the adapter opens it once it is signed in.
@@ -378,6 +440,7 @@ final class MacStore {
     }
 
     func select(_ id: String?) {
+        if id != selection, !mayLeaveFile({ [weak self] in self?.select(id) }) { return }
         page = nil
         picked.clear()
         leaveSession()
@@ -388,6 +451,7 @@ final class MacStore {
     }
 
     func newChat() {
+        if selection != nil, !mayLeaveFile({ [weak self] in self?.newChat() }) { return }
         select(nil)
         focusComposer += 1
     }
@@ -443,9 +507,54 @@ final class MacStore {
         if !actions.send(text) { drafts[chat] = text }
     }
 
+    /// A way to start a chat. A whole question is sent at once and leaves what is attached; where it
+    /// can't be, and for a beginning, it goes into the empty box.
+    func start(_ starter: StarterState) {
+        if starter.send && canSendStarter && actions.sendBare(starter.prompt) {
+            toBottom += 1
+        } else {
+            drafts.offer(starter.prompt, for: nil)
+            focusComposer += 1
+        }
+    }
+
+    private var canSendStarter: Bool { connection == .online && !composer.streaming && !composer.modelGone && !composer.noModels }
+
+    func stopAndSend() {
+        let text = drafts[selection].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canSend else { return }
+        let chat = selection
+        drafts[chat] = ""
+        toBottom += 1
+        if !actions.stopAndSend(text) { drafts[chat] = text }
+    }
+
+    /// While a reply runs, a message can be sent only where it can wait for it.
     var canSend: Bool {
-        connection == .online && !composer.streaming && composer.attachments.allSatisfy { $0.failed == nil && !$0.uploading }
+        connection == .online && (!composer.streaming || composer.canQueue) && composer.attachments.allSatisfy { $0.failed == nil && !$0.uploading }
             && (!drafts[selection].allSatisfy(\.isWhitespace) || !composer.attachments.isEmpty)
+    }
+
+    /// A request to fix a page goes where the chat takes messages, and not while a reply is written.
+    var canSendFix: Bool { connection == .online && !composer.streaming && !composer.modelGone && openHead == nil && transcript.chat != nil }
+
+    /// Sends the request as a message of its own: what is typed and attached stays.
+    func sendFix(_ problems: PageProblems) {
+        guard canSendFix, !problems.isEmpty else { return }
+        toBottom += 1
+        if !actions.sendBare(problems.fixRequest) { hint = L("The message could not be sent.") }
+    }
+
+    /// The chat takes files, and its model can look at pictures.
+    var takesPictures: Bool { composer.model?.images == true && openHead == nil && transcript.chat != nil }
+
+    /// A marked picture goes to the message box, with the words of its notes after what is typed.
+    func attachMarked(_ png: Data, name: String, notes: String?) {
+        // The server's limit for a picture.
+        guard png.count <= 9_000_000 else { return hint = L("The picture is too large to attach.") }
+        actions.attachData(png, name)
+        if let notes { drafts[selection] = ImageMarks.joined(draft: drafts[selection], notes: notes) }
+        focusComposer += 1
     }
 
     /// Files are attached; folders and links are said to be left out.

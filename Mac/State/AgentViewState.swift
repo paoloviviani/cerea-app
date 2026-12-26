@@ -32,6 +32,8 @@ struct SessionCards: Equatable {
 struct AgentsViewState: Equatable {
     var phase = AgentsState.Phase.hidden
     var computers: [AgentComputer] = []
+    /// Those for connectors only, and browsers.
+    var others: [AgentComputer] = []
     /// Newest first.
     var sessions: [AgentRow] = []
     var subagents: [AgentSubRow] = []

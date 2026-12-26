@@ -33,10 +33,14 @@ final class SampleDriver {
         store.shownBackground = nil
         store.sampleWork = nil
         store.sampleDictating = false
+        store.sampleRail = nil
         store.sampleRidge = nil
         store.sampleStill = false
         store.notifications = NotificationSettings()
         store.selection = nil
+        store.fileEdit = nil
+        store.sampleProblems = nil
+        store.sampleMarking = false
         store.panel = nil
         store.editor = nil
         store.discardAsked = false
@@ -84,8 +88,12 @@ final class SampleDriver {
         guard let id else { store.transcript = TranscriptState(); store.composer.streaming = false; return }
         var shown = transcripts[id] ?? Samples.transcript(id)
         shown.chat = id
+        shown.rail = shown.messages.filter { $0.role == .user && $0.origin != "wake" }
+            .map { RailTick(id: $0.id, question: MessageRail.collapse($0.text)) }
         store.transcript = shown
         store.composer.streaming = store.transcript.messages.last?.streaming == true
+        store.composer.canQueue = store.composer.streaming
+        store.composer.waiting = []
     }
 
     private func keep() {
@@ -106,6 +114,7 @@ final class SampleDriver {
     private func stream(into message: String) {
         typing?.cancel()
         store.composer.streaming = true
+        store.composer.canQueue = true
         let chatID = store.selection
         if let chatID { chat(chatID) { $0.mark = .live } }
         let words = "This is a sample reply, typed a few words at a time so the transcript can be tried: scroll up while it writes, and it stays where you put it; come back to the end, and it follows again.".split(separator: " ")
@@ -127,6 +136,7 @@ final class SampleDriver {
     private func wireActions() {
         var actions = MacActions()
         actions.fetch = { SampleArtifacts.url(for: $0.name) }
+        actions.officePreview = { SampleArtifacts.preview(for: $0.ref.versionID) }
         actions.copyData = { name, data in
             let url = FileManager.default.temporaryDirectory.appendingPathComponent((name as NSString).lastPathComponent)
             return (try? data.write(to: url)) == nil ? nil : url
@@ -165,6 +175,12 @@ final class SampleDriver {
         actions.loadEarlier = { [weak self] in self?.store.transcript.hasEarlier = false }
         actions.send = { [weak self] text in
             guard let self else { return false }
+            // While a reply is written it waits.
+            if store.composer.streaming {
+                store.composer.waiting.append(LiveWaiting(id: nextID(), text: text, files: store.composer.attachments.count))
+                store.composer.attachments = []
+                return true
+            }
             if store.selection == nil {
                 let id = nextID()
                 store.sidebar.chats.insert(ChatRowState(id: id, title: String(text.prefix(60)), updated: Date()), at: 0)
@@ -191,6 +207,17 @@ final class SampleDriver {
             }
             store.composer.streaming = false
             if let id = store.selection { chat(id) { $0.mark = .none } }
+        }
+        actions.stopAndSend = { [weak self] text in
+            guard let self else { return false }
+            store.actions.stop()
+            return store.actions.send(text)
+        }
+        actions.cancelWaiting = { [weak self] id in self?.store.composer.waiting.removeAll { $0.id == id } }
+        actions.editWaiting = { [weak self] id in
+            guard let self, let item = store.composer.waiting.first(where: { $0.id == id }) else { return }
+            store.composer.waiting.removeAll { $0.id == id }
+            store.drafts.putBack(item.text, to: store.selection)
         }
         actions.retry = { [weak self] message in
             self?.change(message) { $0.blocks = []; $0.streaming = true }
@@ -223,6 +250,11 @@ final class SampleDriver {
                 }
             }
             if let id = store.selection { chat(id) { $0.mark = .none } }
+        }
+        actions.railAnswer = { [weak self] id in
+            let messages = self?.store.transcript.messages ?? []
+            guard let at = messages.firstIndex(where: { $0.id == id }), at + 1 < messages.count else { return "" }
+            return MessageRail.preview(messages[at + 1].text)
         }
         actions.selectModel = { [weak self] id in
             self?.store.composer.modelID = id

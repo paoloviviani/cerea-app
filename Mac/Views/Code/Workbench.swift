@@ -44,10 +44,11 @@ struct SessionWorkbench: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Picker(L("Show"), selection: Binding(get: { tab }, set: show)) {
-                    ForEach(offered, id: \.self) { Text(verbatim: $0.title).tag($0) }
+                // A menu where the panel is too narrow for the tabs side by side.
+                ViewThatFits(in: .horizontal) {
+                    tabs.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    tabs.pickerStyle(.menu).labelsHidden().fixedSize()
                 }
-                .pickerStyle(.segmented).labelsHidden()
                 Spacer(minLength: 0)
                 IconButton(symbol: "xmark", label: L("Hide Panel"), size: 11, action: close)
             }
@@ -57,6 +58,12 @@ struct SessionWorkbench: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.page)
+    }
+
+    private var tabs: some View {
+        Picker(L("Show"), selection: Binding(get: { tab }, set: show)) {
+            ForEach(offered, id: \.self) { Text(verbatim: $0.title).tag($0) }
+        }
     }
 
     private func show(_ next: CodePanelTab) {

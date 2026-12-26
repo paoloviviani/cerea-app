@@ -15,6 +15,8 @@ struct SealedArtifactPane: View {
     var complete = true
     /// For whoever needs to know which page is on screen, as to present it from where it stands.
     var handle: SealedPageHandle? = nil
+    /// Told the errors of the page on screen.
+    var problems: (@MainActor (PageProblems) -> Void)? = nil
     @State private var logo: String? = nil
     @State private var logoKnown = false
     @State private var failed = false
@@ -61,8 +63,8 @@ struct SealedArtifactPane: View {
             } else {
                 ZStack {
                     if let wanted {
-                        SealedPage(html: page(wanted.content), complete: wanted.complete, diagram: kind == .mermaid, handle: handle,
-                                   ask: { $link.ask($0) }, progress: { progress = $0 }) { failed = true }
+                        SealedPage(html: page(wanted.content), source: wanted.content, complete: wanted.complete, diagram: kind == .mermaid, handle: handle,
+                                   ask: { $link.ask($0) }, problems: problems, progress: { progress = $0 }) { failed = true }
                     }
                     if let problem {
                         PanelMessage(text: problem, symbol: "exclamationmark.triangle").background(Color.page)
@@ -92,6 +94,12 @@ struct SealedArtifactPane: View {
 
 @MainActor final class SealedPageHandle {
     weak var view: SealedWebView?
+    /// The content that view was drawn from.
+    var holds: String?
+    var onScreen: PageOnScreen? {
+        guard let view, let holds else { return nil }
+        return PageOnScreen(view: ObjectIdentifier(view), content: holds)
+    }
     /// The slide to open on, and whether the page is to take the keyboard.
     var start: [Int]?
     var takesKeyboard = false
@@ -109,11 +117,14 @@ extension EnvironmentValues {
 
 private struct SealedPage: NSViewRepresentable {
     let html: String
+    /// What `html` was made from.
+    let source: String
     let complete: Bool
     let diagram: Bool
     let handle: SealedPageHandle?
     /// A link of the page was clicked.
     let ask: @MainActor (URL) -> Void
+    let problems: (@MainActor (PageProblems) -> Void)?
     let progress: @MainActor (SealedWebView.Progress) -> Void
     let failed: @MainActor () -> Void
 
@@ -131,7 +142,7 @@ private struct SealedPage: NSViewRepresentable {
         var givenUp: String?
         /// The page that is being loaded: it goes with the pane too.
         var loading: SealedWebView?
-        var next: (html: String, complete: Bool)?
+        var next: (html: String, source: String, complete: Bool)?
         var busy = false
         var closed = false
     }
@@ -153,20 +164,22 @@ private struct SealedPage: NSViewRepresentable {
             holder.next = nil
             return
         }
-        holder.next = (html, complete)
+        holder.next = (html, source, complete)
         guard !holder.busy else { return }
         holder.busy = true
         Task { @MainActor in
             // One load at a time, then the newest of what arrived meanwhile.
             while !holder.closed, let next = holder.next {
                 holder.next = nil
-                if next.html != holder.shownHTML, next.html != holder.givenUp { await draw(next.html, complete: next.complete, holder) }
+                if next.html != holder.shownHTML, next.html != holder.givenUp {
+                    await draw(next.html, source: next.source, complete: next.complete, holder)
+                }
             }
             holder.busy = false
         }
     }
 
-    private func draw(_ html: String, complete: Bool, _ holder: Holder) async {
+    private func draw(_ html: String, source: String, complete: Bool, _ holder: Holder) async {
         let first = holder.shown == nil
         // Counted from here: making the view can be what never ends.
         let started = Date()
@@ -238,9 +251,12 @@ private struct SealedPage: NSViewRepresentable {
         holder.shownHTML = usable ? html : nil
         noteLatest(holder)
         view.progressChanged = progress
+        view.problemsChanged = problems
+        problems?(view.problems)
         progress(usable ? .loaded : view.progress == .stopped ? .stopped : .failed)
         guard let handle, usable else { return }
         handle.view = view
+        handle.holds = source
         if handle.takesKeyboard { view.webView?.window?.makeFirstResponder(view.webView) }
         if let start = handle.start {
             handle.start = nil

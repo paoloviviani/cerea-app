@@ -152,6 +152,10 @@ private struct ScheduleListView: View {
             fact(L("Last run"), schedule.lastStatus.map {
                 ScheduleWords.status($0) + " · " + ScheduleWords.when(schedule.lastRunAt, zone: schedule.timezone)
             } ?? L("Never"))
+            if let again = schedule.again, schedule.enabled {
+                let when = ScheduleWords.when(again.at, zone: schedule.timezone)
+                fact(L("Checks again"), again.note.map { when + "\n" + $0 } ?? when)
+            }
             if let most = schedule.maxOccurrences {
                 let ran = String(schedule.firedCount ?? 0), all = String(most)
                 fact(L("Runs"), L("\(ran) of \(all)"))
@@ -246,6 +250,7 @@ private struct ScheduleHistoryView: View {
                 ResourceTag(text: ScheduleWords.status(run.status), color: ScheduleWords.color(run.status))
                 Text(verbatim: ScheduleWords.when(run.firedAt)).textFont(13)
                 if run.trigger == "manual" { Text(L("Run now")).textFont(11).foregroundStyle(Color.inkMuted) }
+                if run.trigger == "again" { Text(L("Extra check")).textFont(11).foregroundStyle(Color.inkMuted) }
             }
             if let detail = run.detail {
                 Text(verbatim: detail).textFont(12).foregroundStyle(Color.inkMuted).textSelection(.enabled)

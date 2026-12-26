@@ -15,6 +15,7 @@
 // A second server runs behind a TLS proxy with a self-signed certificate, which `swap` replaces.
 // A control address lets the Swift test seed data and start a reply through the web's own routes.
 // The model sits behind a proxy too: the mock can't answer with what a tool returned, `echo` can.
+// With CEREA_GOTENBERG set, the server has a document converter too: the stand-in in gotenberg.mjs.
 // Only processes started here are stopped.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,6 +31,9 @@ import { E2E_MONGO_URL, MOCK_OPENAI_ORIGIN } from "./tests/fixtures.ts";
 import { startMockOidc } from "./tests/mock-oidc.ts";
 
 import { AGENT_MODEL, startAgentComputer } from "./agent.mjs";
+import { startGotenberg } from "./gotenberg.mjs";
+import { seedOpening, seedRealData } from "./real-data.mjs";
+import { heaviest } from "./sample-top.mjs";
 
 const args = process.argv.slice(2);
 const withAgent = args.includes("--agent");
@@ -38,8 +42,12 @@ const [appRepo, filter = "APIReal"] = args.filter((arg) => !["--agent", "--parit
 const documentsPython = process.env.CEREA_DOCUMENTS_PYTHON;
 if (!appRepo) throw new Error("say where the cerea-app checkout is");
 
-const APP_PORT = 5322;
-const origin = "http://127.0.0.1:5321"; // the proxy
+// CEREA_REAL_PORT moves every port of this script, to run beside another one. The stand-ins' own are
+// theirs: MOCK_OPENAI_PORT, E2E_MONGO_PORT, MOCK_DOCUMENTS_PORT.
+const BASE = Number(process.env.CEREA_REAL_PORT ?? 5321);
+const APP_PORT = BASE + 1;
+const CONTROL_PORT = BASE + 2;
+const origin = `http://127.0.0.1:${BASE}`; // the proxy
 const children = [];
 const output = [];
 const start = (cmd, args, env = process.env) => {
@@ -63,8 +71,21 @@ const databaseDir = mkdtempSync(`${tmpdir()}/cerea-db-`);
 const removeDatabase = () => rmSync(databaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 
 const sockets = new Set();
+// The next request matching `lose` reaches the server, and its answer is thrown away.
+let lose;
 const proxy = tcpServer((client) => {
 	const server = createConnection(APP_PORT, "127.0.0.1");
+	let lost;
+	client.on("data", (d) => {
+		if (!lose || !lose.match.test(d.toString("latin1"))) return;
+		[lost, lose] = [lose, undefined];
+	});
+	server.prependListener("data", () => {
+		if (!lost) return;
+		client.destroy();
+		server.destroy();
+		lost.done();
+	});
 	for (const [a, b] of [[client, server], [server, client]]) {
 		sockets.add(a);
 		a.pipe(b);
@@ -74,9 +95,9 @@ const proxy = tcpServer((client) => {
 });
 
 // The HTTPS way in: its own server process, as its public address is another.
-const TLS_PORT = 5443;
-const TLS_APP_PORT = 5324;
-const CHAT_APP_PORT = 5326;
+const TLS_PORT = BASE + 122;
+const TLS_APP_PORT = BASE + 3;
+const CHAT_APP_PORT = BASE + 5;
 const tlsOrigin = `https://127.0.0.1:${TLS_PORT}`;
 const certificates = mkdtempSync(`${tmpdir()}/cerea-tls-`);
 const certificate = (name) => {
@@ -111,7 +132,7 @@ const closeSecure = async () => {
 
 // The way to the mock model. With `echo` on, a turn that has a tool's result is answered here, with
 // that result as the reply; everything else goes to the mock as it is.
-const MODEL_PORT = 5325;
+const MODEL_PORT = BASE + 4;
 let echoing = false;
 /** The newest result a tool gave since the last thing the user said. */
 const toolResult = (messages) => {
@@ -179,6 +200,9 @@ const model = httpServer(async (req, res) => {
 	res.on("close", () => upstream.destroy());
 	upstream.end(body);
 });
+
+const GOTENBERG_PORT = BASE + 6;
+let gotenberg;
 
 let oidc, browser, control, web, app, serve, computer, stopAgent;
 let mongoClient, db;
@@ -287,8 +311,42 @@ async function seed() {
 }
 
 const replies = [];
+let losses = 0;
+// The app's `--opening` run: its two chats, made once for all its launches, and the samples taken.
+let openingChats;
+const samples = [];
 const actions = {
 	seed,
+	/** The chats of real-data.mjs; needs CEREA_GOTENBERG for the Office files' previews. */
+	realData: () => seedRealData({ db, create }),
+	opening: () => (openingChats ??= seedOpening({ db, create })),
+	/** Samples the main thread of the app under test for 5 s, every millisecond, and answers once
+	 * `sample` runs. The text stays in `file`; the heaviest symbols go to this log. */
+	async sample({ pid, file }) {
+		const tool = spawn("/usr/bin/sample", [String(Number(pid)), "6", "1", "-file", file]);
+		tool.on("error", (e) => console.log("sample:", e.message));
+		tool.stderr.on("data", (d) => console.log("sample:", String(d).slice(0, 300)));
+		const running = new Promise((r) => {
+			for (const stream of [tool.stdout, tool.stderr]) stream.on("data", r);
+		});
+		samples.push(new Promise((r) => tool.on("close", r)).then(() => {
+			console.log(existsSync(file) ? heaviest(readFileSync(file, "utf8"), file) : `run: no sample at ${file}`);
+		}));
+		// It may say nothing until it is done.
+		await Promise.race([running, new Promise((r) => setTimeout(r, 1000))]);
+		return {};
+	},
+	/** Makes the stand-in converter fail, or not, and says what it was asked to convert. */
+	converter({ fail }) {
+		if (!gotenberg) throw new Error("run without CEREA_GOTENBERG");
+		if (fail !== undefined) gotenberg.state.fail = fail;
+		return { asked: gotenberg.state.asked };
+	},
+	/** What the server says of a chat's reply, and how many asks it lists as open anywhere. */
+	async waitingState({ id }) {
+		const [chat, asks] = await Promise.all([get(`/api/v3/conversations/${id}`), get("/api/v3/approvals?limit=100")]);
+		return { status: chat.reply?.status ?? "none", asks: asks.items.length };
+	},
 	/** Starts a slow reply through the web and answers at once. */
 	async reply({ conversationId, parentId }) {
 		const [userMessageId, assistantMessageId] = [randomUUID(), randomUUID()];
@@ -379,7 +437,7 @@ const actions = {
 		return {};
 	},
 	async up() {
-		await new Promise((r) => proxy.listen(5321, "127.0.0.1", r));
+		await new Promise((r) => proxy.listen(BASE, "127.0.0.1", r));
 		return {};
 	},
 	/** Stops the server process and starts it again on the same database. */
@@ -392,6 +450,20 @@ const actions = {
 		await until(`http://127.0.0.1:${APP_PORT}/healthcheck`);
 		return {};
 	},
+	/** Loses the answer to the next request whose first line matches `request`: the server has done
+	 * what was asked and the app does not hear of it. With `down` the server can't be reached after. */
+	lose({ request, down }) {
+		lose = {
+			match: new RegExp(request),
+			done: () => {
+				losses++;
+				if (down) void actions.down();
+			},
+		};
+		return {};
+	},
+	/** How many answers `lose` has thrown away. */
+	losses: () => ({ count: losses }),
 	/** Breaks every connection of the app's, as a lost network does. */
 	cut() {
 		const count = sockets.size / 2;
@@ -464,8 +536,10 @@ try {
 			...(withAgent ? { CODE_GATEWAY_ORIGIN: `http://127.0.0.1:${MODEL_PORT}/agent` } : {}),
 			OPENID_PROVIDER_URL: oidc.issuer, OPENID_SCOPES: "openid profile email", OPENID_NAME_CLAIM: "name",
 			CHAT_SECRET_KEY: "app-sign-in-e2e-secret-key",
+			...(gotenberg ? { CHAT_GOTENBERG_URL: `http://127.0.0.1:${GOTENBERG_PORT}` } : {}),
 		});
 	await new Promise((r) => model.listen(MODEL_PORT, "127.0.0.1", r));
+	if (process.env.CEREA_GOTENBERG) gotenberg = await startGotenberg(GOTENBERG_PORT);
 	serve = () => (app = server(APP_PORT, origin));
 	serve();
 	let chatOrigin = "";
@@ -481,7 +555,7 @@ try {
 		await listenSecure("first");
 		await until(`http://127.0.0.1:${TLS_APP_PORT}/healthcheck`);
 	}
-	await new Promise((r) => proxy.listen(5321, "127.0.0.1", r));
+	await new Promise((r) => proxy.listen(BASE, "127.0.0.1", r));
 	await until(`${origin}/healthcheck`);
 	console.log("run: Cerea is up at", origin);
 
@@ -507,7 +581,7 @@ try {
 			res.end("{}");
 		}
 	});
-	await new Promise((r) => control.listen(5323, "127.0.0.1", r));
+	await new Promise((r) => control.listen(CONTROL_PORT, "127.0.0.1", r));
 
 	if (withAgent) {
 		await actions.agentScenario({ scenario: { content: ["Hello from ", "the agent."] } });
@@ -523,7 +597,7 @@ try {
 			env: {
 				...process.env,
 				CEREA_API_SERVER: origin,
-				CEREA_API_CONTROL: "http://127.0.0.1:5323",
+				CEREA_API_CONTROL: `http://127.0.0.1:${CONTROL_PORT}`,
 				...(withParity ? { CEREA_API_DOCUMENTS: documentsPython ? "real" : "stand-in", ...(chatOrigin ? { CEREA_API_CHAT: chatOrigin } : {}) } : {}),
 				CEREA_SIGNIN_BROWSER: new URL("./drive.mjs", import.meta.url).pathname,
 				...(computer
@@ -539,6 +613,7 @@ try {
 		});
 	children.push(test);
 	code = await new Promise((r) => test.on("exit", (status) => r(status ?? 1)));
+	await Promise.race([Promise.all(samples), new Promise((r) => setTimeout(r, 120_000))]);
 } catch (error) {
 	console.error(String(error), output.join("").slice(-3000));
 } finally {
@@ -554,6 +629,8 @@ try {
 	proxy.close();
 	model.close();
 	model.closeAllConnections();
+	gotenberg?.server.close();
+	gotenberg?.server.closeAllConnections();
 	for (const socket of sockets) socket.destroy();
 	await closeSecure();
 	rmSync(certificates, { recursive: true, force: true });

@@ -48,7 +48,7 @@ enum Samples {
         StarterState(id: "doc", title: "Draft a document", symbol: "doc.text", prompt: "Draft a short document about "),
         StarterState(id: "file", title: "Analyse a file", symbol: "doc.text.magnifyingglass", prompt: "Analyse the attached file and "),
         StarterState(id: "plan", title: "Plan something", symbol: "checklist", prompt: "Help me plan "),
-        StarterState(id: "about", title: "Ask about Cerea", symbol: "sparkles", prompt: "What can you do?"),
+        StarterState(id: "about", title: "Ask about Cerea", symbol: "sparkles", prompt: "What can you do in Cerea, and what should I try first?", send: true),
     ]
 
     static var composer: ComposerState {

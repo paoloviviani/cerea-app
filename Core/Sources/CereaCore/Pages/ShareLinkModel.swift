@@ -6,8 +6,10 @@ import Observation
 /// file a coding agent showed. An attached file cannot be shared.
 public struct ShareTarget: Hashable, Sendable {
     public enum Source: Hashable, Sendable {
-        /// `latest`: the newest version of the chat, to say when a link is behind it.
-        case artifact(conversation: String, identifier: String, version: Int, latest: Int)
+        /// `latest`: the newest version of the chat, to say when a link is behind it. `message` and
+        /// `latestMessage`: those the two versions are counted from.
+        case artifact(conversation: String, identifier: String, version: Int, latest: Int,
+                      message: String? = nil, latestMessage: String? = nil)
         case file(conversation: String, name: String, fileID: String, versionID: String)
         case agent(artifactID: String, versionID: String, type: String?)
     }
@@ -21,9 +23,10 @@ public struct ShareTarget: Hashable, Sendable {
 
     var body: [String: JSONValue] {
         switch source {
-        case .artifact(let chat, let identifier, let version, _):
+        case .artifact(let chat, let identifier, let version, _, let message, _):
             ["kind": .string("artifact"), "conversationId": .string(chat), "identifier": .string(identifier),
              "version": .int(version)]
+                .merging(message.map { ["messageId": .string($0)] } ?? [:]) { first, _ in first }
         case .file(let chat, _, let fileID, let versionID):
             ["kind": .string("file"), "conversationId": .string(chat), "fileId": .string(fileID), "versionId": .string(versionID)]
         case .agent(let artifactID, let versionID, let type):
@@ -36,7 +39,7 @@ public struct ShareTarget: Hashable, Sendable {
     func matches(_ link: SharedLink) -> Bool {
         guard link.status == "active" else { return false }
         switch source {
-        case .artifact(let chat, let identifier, _, _):
+        case .artifact(let chat, let identifier, _, _, _, _):
             return link.source != "agent" && link.conversationId == chat && link.artifactId == identifier
         case .file(let chat, let name, _, _):
             return link.source != "agent" && link.conversationId == chat && link.artifactId == name
@@ -89,7 +92,7 @@ public final class ShareLinkModel: Identifiable {
     /// The version the link shows, when it is not the one the dialog was opened on. Known only for a
     /// text of a chat: the server names no version for the others.
     public var otherVersion: Int? {
-        guard case .artifact(_, _, let shown, _) = target.source, let linked = existing?.version,
+        guard case .artifact(_, _, let shown, _, _, _) = target.source, let linked = existing?.version,
               linked != shown else { return nil }
         return linked
     }
@@ -98,7 +101,7 @@ public final class ShareLinkModel: Identifiable {
     public var behind: Bool {
         guard let existing else { return false }
         switch target.source {
-        case .artifact(_, _, _, let latest): return existing.version.map { $0 < latest } ?? false
+        case .artifact(_, _, _, let latest, _, _): return existing.version.map { $0 < latest } ?? false
         case .file, .agent: return true
         }
     }
@@ -142,7 +145,11 @@ public final class ShareLinkModel: Identifiable {
 
     public func updateToLatest() async {
         guard let link = existing, behind else { return }
-        await run(then: .updated) { try await $0.updateSharedLink(link.id, toLatest: true) }
+        var message: String? = nil
+        if case .artifact(_, _, _, _, _, let latest) = target.source { message = latest }
+        await run(then: .updated) { [message] in
+            try await $0.updateSharedLink(link.id, toLatest: true, latestMessage: message)
+        }
     }
 
     public func replace() async {
