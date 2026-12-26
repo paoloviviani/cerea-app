@@ -303,7 +303,7 @@ jobs:
           node --experimental-strip-types --no-warnings run.mjs "$GITHUB_WORKSPACE/app" || true
           kill "${display:-}" "$awake" 2>/dev/null || true
           cat "$out/logs/browser.log" || true
-          grep -E '^(e2e:|OPENING )' "$log" || tail -60 "$log"
+          grep -E '^(e2e:|OPENING |SMOOTH |PIECE )' "$log" || tail -60 "$log"
           grep -q '^e2e: opening done' "$log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

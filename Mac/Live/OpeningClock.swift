@@ -21,6 +21,8 @@ final class OpeningClock: @unchecked Sendable {
     private var start = 0.0
     private var times: [String: Int] = [:]
     private var counts = [Int](repeating: 0, count: Count.allCases.count)
+    /// Since the start of the app, for `SmoothClock`.
+    private var totals = [Int](repeating: 0, count: Count.allCases.count)
     private var firstPage = 0
     private weak var window: NSWindow?
     /// When the run loop last woke, and when the last stretch of work ended.
@@ -74,8 +76,13 @@ final class OpeningClock: @unchecked Sendable {
     }
 
     func count(_ what: Count) {
-        locked { if chat != nil { counts[what.rawValue] += 1 } }
+        locked {
+            totals[what.rawValue] += 1
+            if chat != nil { counts[what.rawValue] += 1 }
+        }
     }
+
+    func total(_ what: Count) -> Int { locked { totals[what.rawValue] } }
 
     private func isOpened(_ transcript: TranscriptState) -> Bool {
         locked { chat != nil && transcript.chat == chat } && !transcript.messages.isEmpty

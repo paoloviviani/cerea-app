@@ -55,6 +55,7 @@ enum EndToEnd {
                         print("e2e: agents done")
                     } else if CommandLine.arguments.contains("--opening") {
                         try await walk.openings(server: server)
+                        try await walk.smoothness()
                         print("e2e: opening done")
                     } else if CommandLine.arguments.contains("--real-data") {
                         try await walk.realData(server: server)
@@ -1579,7 +1580,7 @@ extension Walk {
     func openings(server: String) async throws {
         // What was printed is in the log also if the run is ended.
         setvbuf(stdout, nil, _IOLBF, 0)
-        giveUp(after: 600, "opening")
+        giveUp(after: 1200, "opening")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSApp.setActivationPolicy(.regular)
         await pause(2)
@@ -1633,6 +1634,125 @@ extension Walk {
               + "\(store.transcript.messages.count) loaded")
         // What was asked for late is over before the next click.
         await pause(0.5)
+    }
+
+    // MARK: Smoothness
+
+    private func transcriptScroll(_ view: NSView? = nil) -> NSScrollView? {
+        guard let view = view ?? window?.contentView else { return nil }
+        if let follower = view as? ScrollFollower.FollowerView { return follower.enclosingScrollView }
+        for sub in view.subviews { if let found = transcriptScroll(sub) { return found } }
+        return nil
+    }
+
+    /// What of the screen can change after a click, in words.
+    private func screen() -> [(String, String)] {
+        let transcript = store.transcript
+        return [("chat", transcript.chat ?? "-"), ("phase", "\(transcript.phase)"), ("messages", "\(transcript.messages.count)"),
+                ("text", "\(transcript.messages.reduce(0) { $0 + $1.text.utf8.count })"), ("rail", "\(transcript.rail.count)"),
+                ("pictures", "\(blocks.reduce(0) { sum, block in if case .images(let images) = block { sum + images.filter { $0.data != nil }.count } else { sum } })"),
+                ("model", store.composer.modelID ?? "-"), ("earlier", "\(transcript.hasEarlier) \(transcript.loadingEarlier)"),
+                ("height", "\(Int(transcriptScroll()?.documentView?.frame.height ?? 0))"),
+                ("top", "\(Int((transcriptScroll()?.documentView?.frame.height ?? 0) - (transcriptScroll()?.contentView.bounds.minY ?? 0)))")]
+    }
+
+    /// Scrolls as a steady hand does, `points` each 60th of a second, until the end or `seconds` are over.
+    private func scroll(by points: CGFloat, for seconds: Double) async {
+        guard let scroll = transcriptScroll() else { return }
+        let clip = scroll.contentView
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        let start = ProcessInfo.processInfo.systemUptime
+        while ProcessInfo.processInfo.systemUptime - start < seconds {
+            let most = max(0, (scroll.documentView?.frame.height ?? 0) - clip.bounds.height)
+            let y = min(max(clip.bounds.minY + points, -scroll.contentInsets.top), most)
+            if y != clip.bounds.minY {
+                clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
+                scroll.reflectScrolledClipView(clip)
+            } else if points > 0 { break }
+            await pause(1 / 60)
+        }
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+    }
+
+    private func sampled(_ name: String) async throws {
+        let file = folder.deletingLastPathComponent().appendingPathComponent("logs/sample-\(name).txt").path
+        try await ask("sample", ["pid": Int(ProcessInfo.processInfo.processIdentifier), "file": file])
+    }
+
+    /// Where scrolling a heavy chat stutters, and in how many pieces a chat and a reply arrive.
+    func smoothness() async throws {
+        let seed = try await ask("opening")
+        guard let short = seed["short"] as? String, let heavy = seed["heavy"] as? String else {
+            throw Failure(description: "smoothness: not seeded")
+        }
+        let clock = SmoothClock()
+        clock.watched = { screen() }
+        clock.height = { transcriptScroll()?.documentView?.frame.height ?? 0 }
+        if let frame = window?.frame {
+            // The pointer over the messages, as when a user scrolls.
+            CGWarpMouseCursorPosition(CGPoint(x: frame.midX + 100, y: (NSScreen.main?.frame.height ?? 0) - frame.midY))
+        }
+
+        // The pieces of an opening: read anew, and from memory.
+        for (name, id, kept) in [("heavy", heavy, false), ("short", short, false), ("heavy", heavy, true)] {
+            store.select(nil)
+            OpeningHooks.keepsNoChats = !kept
+            await pause(2)
+            clock.begin()
+            store.select(id)
+            await pause(6)
+            print("SMOOTH open \(name) \(kept ? "memory" : "anew"): \(clock.end())")
+            for change in clock.changes { print("PIECE \(name) \(kept ? "memory" : "anew") \(change)") }
+        }
+        OpeningHooks.keepsNoChats = false
+
+        // Up through what is not laid out yet, down, and up again with all of it there.
+        func pass(_ name: String, _ points: CGFloat, _ seconds: Double, sample: Bool = false) async throws {
+            if sample { try await sampled(name.replacingOccurrences(of: " ", with: "-")) }
+            clock.begin()
+            await scroll(by: points, for: seconds)
+            await pause(0.3)
+            print("SMOOTH scroll \(name): \(clock.end()) \(clock.changes.last ?? "")")
+            await pause(1)
+        }
+        try await pass("up first", -40, 12, sample: true)
+        try await pass("down", 40, 40)
+        try await pass("up again", -40, 12, sample: true)
+        store.toBottom += 1
+        await pause(2)
+        AppDefaults.current.set(ChatBackdrop.Choice.starlight.rawValue, forKey: "chatBackground")
+        await pause(1)
+        try await pass("up starlight", -40, 8)
+        AppDefaults.current.set(ChatBackdrop.Choice.none.rawValue, forKey: "chatBackground")
+        store.toBottom += 1
+        await pause(2)
+
+        // A reply of paragraphs, a list, code and a table, in a short and in the heavy chat.
+        let paragraph = "The tide turns **twice** a day, and the harbour master writes `each turn` down with care. "
+        let text = (1...3).map { "## Part \($0)\n\n" + String(repeating: paragraph, count: 4) + "\n\n- one thing\n- another thing\n\n" }.joined()
+            + "```python\nfor turn in tide:\n    print(turn)\n```\n\n| Day | High | Low |\n|---|---|---|\n| Mon | 6:40 | 12:55 |\n| Tue | 7:20 | 13:30 |\n\nDone."
+        let words = text.split(separator: " ", omittingEmptySubsequences: false).map { $0 + " " }
+        for (name, id) in [("short", short), ("heavy", heavy)] {
+            store.select(id)
+            await pause(4)
+            try await answer(["content": words.map(String.init), "chunkDelayMs": 40, "finishReason": "stop"])
+            clock.begin()
+            send("Write about the tide")
+            if name == "heavy" { try await sampled("reply") }
+            try await wait("the reply in the \(name) chat is written", 90) { !store.composer.streaming && replyText.contains("Done.") }
+            await pause(1)
+            print("SMOOTH reply \(name): \(clock.end())")
+            let steps = clock.changes.compactMap { change -> (Int, String)? in
+                let parts = change.split(separator: " ")
+                return parts.count > 1 ? Int(parts[0]).map { ($0, String(parts[1])) } : nil
+            }
+            for kind in ["text", "height", "top"] {
+                let times = steps.filter { $0.1 == kind }.map(\.0)
+                let gaps = zip(times.dropFirst(), times).map { $0 - $1 }.sorted()
+                print("PIECE reply \(name) \(kind): \(times.count) changes, gap median \(gaps.isEmpty ? 0 : gaps[gaps.count / 2]), longest \(gaps.last ?? 0) ms")
+            }
+            for change in clock.changes.suffix(25) { print("PIECE reply \(name) end \(change)") }
+        }
     }
 }
 #endif
