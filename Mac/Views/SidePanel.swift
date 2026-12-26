@@ -35,6 +35,8 @@ struct SidePanel<Pane: View, Panel: View>: View {
                 // Neither the pointer nor the keyboard reaches what can't be seen. The message field gives
                 // the keyboard up by itself when disabled (`ComposerTextView`).
                 .disabled(covers)
+                // The title bar lets what is under it show through, above the panel.
+                .opacity(covers ? 0 : 1)
                 .accessibilityHidden(covers)
                 .overlay(alignment: .trailing) {
                     if shown {
