@@ -17,7 +17,7 @@ struct CereaMacApp: App {
         let store = MacStore()
         // Test hooks are in debug builds only.
         #if DEBUG
-        if PictureRunner.folder != nil {
+        if PictureRunner.folder != nil || LayoutBench.wanted {
             let driver = SampleDriver(store: store)
             sample = driver
             live = nil
@@ -89,6 +89,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
         if PictureRunner.folder != nil { PictureRunner.start() }
+        if LayoutBench.wanted { LayoutBench.start() }
         #endif
         guard LoginItem.openedTheApp else { return }
         Self.startingHidden = true

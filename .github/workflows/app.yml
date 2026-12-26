@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   core:
-    if: ${{ inputs.only != 'opening' }}
+    if: ${{ inputs.only != 'opening' && inputs.only != 'bench' }}
     runs-on: ubuntu-latest
     container: swift:6.2
     timeout-minutes: 15
@@ -59,7 +59,7 @@ jobs:
           fi
 
   mac:
-    if: ${{ inputs.only != 'compile' && inputs.only != 'opening' }}
+    if: ${{ inputs.only != 'compile' && inputs.only != 'opening' && inputs.only != 'bench' }}
     # GitHub often has no Apple silicon runner to give; the Intel ones build the same code.
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 120
@@ -163,7 +163,7 @@ jobs:
   # The built app against a real Cerea with its stand-ins (database in memory, mock model and
   # sign-in provider), on the same Mac. It walks through the app and pictures its own window.
   e2e:
-    if: ${{ inputs.only != 'compile' && inputs.only != 'opening' }}
+    if: ${{ inputs.only != 'compile' && inputs.only != 'opening' && inputs.only != 'bench' }}
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 60
     steps:
@@ -323,6 +323,41 @@ jobs:
         with:
           name: opening
           path: e2e/
+
+  bench:
+    if: ${{ inputs.only == 'bench' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: scripts/build-mac.sh
+      - name: Measure
+        timeout-minutes: 12
+        run: |
+          mkdir -p bench
+          app=build/mac/Build/Products/Debug/Cerea.app
+          clang -fobjc-arc -framework Foundation -framework CoreGraphics scripts/retina-display.m -o /tmp/retina && { /tmp/retina & sleep 6; } || true
+          caffeinate -d -i -u -t 900 &
+          "$app/Contents/MacOS/Cerea" --layout-bench -ApplePersistenceIgnoreState YES > bench/bench.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 400); do grep -q '^BENCH loop' bench/bench.log && break; kill -0 $pid || break; sleep 1; done
+          sample $pid 5 1 -file bench/sample.txt > /dev/null 2>&1 || true
+          sudo sample $pid 5 1 -file bench/sample-sudo.txt > /dev/null 2>&1 || true
+          sudo spindump $pid 5 10 -file bench/spindump.txt > /dev/null 2>&1 || true
+          perl -e 'alarm 90; exec @ARGV' xcrun xctrace record --template 'Time Profiler' --attach $pid --time-limit 10s --output bench/t.trace || true
+          wait $pid || true
+          xcrun xctrace export --input bench/t.trace --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' > bench/profile.xml || true
+          rm -rf bench/t.trace; ls -la bench; grep BENCH bench/bench.log
+          grep -A60 'Sort by top of stack' bench/sample.txt | head -70 || true
+          sudo chmod -R a+r bench
+          grep -q '^BENCH done' bench/bench.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: bench
+          path: bench/
 
   # The app to try on a real Mac: one zip per processor. Signed with our own certificate where the
   # secret is there, ad hoc elsewhere (docs/packaging.md). There is no developer account.

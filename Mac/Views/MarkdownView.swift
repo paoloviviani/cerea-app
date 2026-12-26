@@ -40,7 +40,7 @@ struct MarkdownText: View {
     private func paragraph(_ s: String, at place: String, growing: Bool = false) -> some View {
         let text = inline(s, keep: !growing)
         return FindableText(text: text, place: place).textFont(size).lineSpacing(4)
-            .textSelection(.enabled)
+            .benchSelectable()
             .fixedSize(horizontal: false, vertical: true)
             .linkHelp(text)
     }
@@ -66,7 +66,7 @@ struct MarkdownText: View {
             case .heading(let level, let s):
                 FindableText(text: inline(s, keep: !growing), place: "\(index)")
                     .textFont(level == 1 ? 20 : level == 2 ? 17 : 15, .semibold)
-                    .textSelection(.enabled)
+                    .benchSelectable()
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, index == 0 ? 0 : 8)
                     .accessibilityAddTraits(.isHeader)
@@ -143,7 +143,7 @@ extension View {
     /// The addresses behind a paragraph's links, on hover.
     @ViewBuilder func linkHelp(_ text: AttributedString) -> some View {
         let links = text.runs.compactMap { $0.link?.absoluteString }
-        if links.isEmpty { self }
+        if links.isEmpty || LayoutBench.off.contains("help") { self }
         else { help(links.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: "\n")) }
     }
 }

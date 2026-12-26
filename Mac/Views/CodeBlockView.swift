@@ -106,7 +106,7 @@ struct CodeBlockView: View {
             Divider()
             SidewaysScroll(behind: .sunken) {
                 FindableText(text: plain ? AttributedString(code) : highlighted).textFont(12, design: .monospaced).lineSpacing(3)
-                    .textSelection(.enabled)
+                    .benchSelectable()
                     .fixedSize()
                     .padding(12)
             }
@@ -185,7 +185,7 @@ struct TableView: View {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                     ForEach(0..<columns, id: \.self) { column in
                         cell(column < row.count ? row[column] : "", head: index == 0, at: "\(index).\(column)")
-                            .overlay(alignment: .top) { if index > 0 { Divider() } }
+                            .overlay(alignment: .top) { if index > 0 && !LayoutBench.off.contains("divider") { Divider() } }
                     }
                 }
             }
@@ -199,7 +199,7 @@ struct TableView: View {
         Capped(cap: 280 * scale) {
             FindableText(text: InlineMarkdown.attributed(text, codeSize: ((size - 2) * scale).rounded()), place: place)
                 .textFont(size - 1, head ? .semibold : .regular)
-                .textSelection(.enabled)
+                .benchSelectable()
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
