@@ -63,6 +63,9 @@ struct TranscriptView: View {
     /// as the user comes to them. A session is laid out whole.
     private var start: Int {
         guard place == nil else { return 0 }
+        #if DEBUG
+        if OpeningHooks.before { return 0 }
+        #endif
         let messages = state.messages
         var start: Int
         if let listed, listed.chat == state.chat {
@@ -135,7 +138,18 @@ struct TranscriptView: View {
         store.find.update(state.messages, prefix: place == nil ? "" : session?.draftKey ?? "")
     }
 
+    /// More messages than this are laid out lazily.
+    private var lazyAbove: Int {
+        #if DEBUG
+        if OpeningHooks.before { return 40 }
+        #endif
+        return place == nil ? 200 : 40
+    }
+
     var body: some View {
+        #if DEBUG
+        let _ = OpeningClock.shared.count(.transcriptBody)
+        #endif
         VStack(spacing: 0) {
             if finding {
                 FindBar(store: store, reading: searchesHistory && state.hasEarlier && !state.earlierFailed,
@@ -155,7 +169,7 @@ struct TranscriptView: View {
                 // estimate can be blank: a chat of a usual length is laid out whole. A chat grows by
                 // steps as it is scrolled up, so its stack changes only far up: the change moves the view.
                 VStack(spacing: 0) {
-                    if state.messages.count - start > (place == nil ? 200 : 40) {
+                    if state.messages.count - start > lazyAbove {
                         LazyVStack(alignment: .leading, spacing: 0) { rows }
                     } else {
                         VStack(alignment: .leading, spacing: 0) { rows }
