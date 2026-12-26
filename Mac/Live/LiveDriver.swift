@@ -392,6 +392,9 @@ final class LiveDriver {
         applying = true
         defer { applying = false }
         drawn = .now
+        #if DEBUG
+        OpeningClock.shared.count(.apply)
+        #endif
         let state = engine.state
 
         if !state.accountKey.isEmpty, state.accountKey != store.drafts.account {
@@ -413,6 +416,9 @@ final class LiveDriver {
         let transcript = mapping.transcript(state.transcript)
         let composer = mapping.composer(state.composer)
         files = mapping.files
+        #if DEBUG
+        OpeningClock.shared.built(transcript)
+        #endif
 
         if store.pages !== engine.pages { store.pages = engine.pages }
         // Once it is known whose sign-in this is: another account's edits went above.
@@ -433,7 +439,12 @@ final class LiveDriver {
         } else if state.openID != store.selection {
             follow(state.openID)
         }
-        if store.transcript != transcript { store.transcript = transcript }
+        if store.transcript != transcript {
+            store.transcript = transcript
+            #if DEBUG
+            OpeningClock.shared.stored(transcript)
+            #endif
+        }
         if store.composer != composer { store.composer = composer }
         if store.phase != phase { store.phase = phase }
         let notice = state.notice.map { NoticeState(id: $0.id, text: LiveMapping.words($0)) }

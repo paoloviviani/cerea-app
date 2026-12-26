@@ -25,6 +25,9 @@ struct MessageView: View {
     @Environment(\.showArtifact) private var show
 
     var body: some View {
+        #if DEBUG
+        let _ = OpeningClock.shared.count(.messageBody)
+        #endif
         Group {
             if message.role == .user { user } else { assistant }
         }

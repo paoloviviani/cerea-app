@@ -157,7 +157,11 @@ enum InlineMarkdown {
         let out = parse(s, codeSize: codeSize)
         if !keep { return out }
         // A long chat with tables has thousands of them: fewer and each redraw parses them again.
-        if made.count > 6000 { made = [:] }
+        var most = 6000
+        #if DEBUG
+        if OpeningHooks.before { most = 600 }
+        #endif
+        if made.count > most { made = [:] }
         made[key] = out
         return out
     }

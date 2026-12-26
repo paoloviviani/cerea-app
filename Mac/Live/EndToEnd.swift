@@ -15,7 +15,8 @@ import WebKit
 /// `--this-computer` connects this Mac with the galopin in the app and uses a folder of it in a chat;
 /// `--agents` uses a coding agent on the computer that `run.mjs --agent` sets up;
 /// `--real-data` looks at chats like a person's (`real-data.mjs`): Office files, a deck with deleted
-/// versions, a long chat and a question left unanswered.
+/// versions, a long chat and a question left unanswered; `--opening` times the opening of a short chat
+/// and of a heavy one, a profile run of its own (the `opening` job).
 @MainActor
 enum EndToEnd {
     nonisolated static func value(_ name: String) -> String? {
@@ -52,6 +53,9 @@ enum EndToEnd {
                     } else if CommandLine.arguments.contains("--agents") {
                         try await walk.agentSessions(server: server)
                         print("e2e: agents done")
+                    } else if CommandLine.arguments.contains("--opening") {
+                        try await walk.openings(server: server)
+                        print("e2e: opening done")
                     } else if CommandLine.arguments.contains("--real-data") {
                         try await walk.realData(server: server)
                         print("e2e: real data done")
@@ -1565,6 +1569,71 @@ extension Walk {
         try await agentsWait("deleted") { session == nil && store.agents.row(ref) == nil }
         try check("with nothing said to have failed", store.agents.notice == nil)
         try check("the folder's files stay", FileManager.default.fileExists(atPath: greet.path))
+    }
+}
+
+extension Walk {
+    /// Opens a short chat and a heavy one in turn, five times each with the page read anew (the first
+    /// time just after the app's start), then once with it in memory. One "OPENING" line each; no
+    /// time fails the run. The first opening of the heavy chat is sampled, which slows it a little.
+    func openings(server: String) async throws {
+        // What was printed is in the log also if the run is ended.
+        setvbuf(stdout, nil, _IOLBF, 0)
+        giveUp(after: 600, "opening")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSApp.setActivationPolicy(.regular)
+        await pause(2)
+        NSApp.activate(ignoringOtherApps: true)
+        window?.setFrame(NSRect(x: 0, y: 40, width: 1180, height: 760), display: true)
+        window?.makeKeyAndOrderFront(nil)
+        let seed = try await ask("opening")
+        guard let short = seed["short"] as? String, let heavy = seed["heavy"] as? String else {
+            throw Failure(description: "opening: not seeded")
+        }
+        OpeningClock.shared.watch()
+        store.actions.submitServer(server)
+        try await wait("signed in through the browser step", 90) {
+            store.phase == .signedIn && store.sidebar.phase == .loaded && !store.composer.models.isEmpty
+        }
+        await pause(3)
+        OpeningHooks.keepsNoChats = true
+        for round in 1...5 {
+            for (name, id) in [("short", short), ("heavy", heavy)] {
+                try await opening(name, id, round == 1 ? "cold" : "again \(round)", sampled: round == 1 && name == "heavy")
+            }
+        }
+        OpeningHooks.keepsNoChats = false
+        store.select(short)
+        await pause(3)
+        store.select(heavy)
+        await pause(3)
+        try await opening("short", short, "memory")
+        try await opening("heavy", heavy, "memory")
+        try picture("opening-\(OpeningHooks.before ? "before" : "after")")
+    }
+
+    /// One click on a chat, followed until the main thread has been idle for a second.
+    private func opening(_ name: String, _ id: String, _ kind: String, sampled: Bool = false) async throws {
+        let mode = OpeningHooks.before ? "before" : "after"
+        if sampled {
+            // run.mjs starts `sample` on this process and answers when it runs.
+            let file = folder.deletingLastPathComponent().appendingPathComponent("logs/sample-\(mode).txt").path
+            try await ask("sample", ["pid": Int(ProcessInfo.processInfo.processIdentifier), "file": file])
+            await pause(0.3)
+        }
+        let clock = OpeningClock.shared
+        clock.begin(chat: id, window: window)
+        store.select(id)
+        while clock.elapsed < 30_000 {
+            await pause(0.05)
+            if let drawn = clock.time("drawn"), !store.transcript.loadingEarlier,
+               clock.elapsed - max(drawn, clock.lastBusy) >= 1_000 { break }
+        }
+        let line = clock.end()
+        print("OPENING \(mode) \(name) \(kind)\(sampled ? " (sampled)" : ""): \(line), "
+              + "\(store.transcript.messages.count) loaded")
+        // What was asked for late is over before the next click.
+        await pause(0.5)
     }
 }
 #endif

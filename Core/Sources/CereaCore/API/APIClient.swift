@@ -91,6 +91,11 @@ public struct CereaClient: Sendable {
 
     func decode<T: Decodable>(_ call: Call) async throws -> T {
         let (data, response) = try await perform(call)
+        #if DEBUG
+        let timed = call.path.last == "messages"
+        if timed { OpeningHooks.mark?("answer") }
+        defer { if timed { OpeningHooks.mark?("decoded") } }
+        #endif
         // A decoding error can quote what it read, so it is not passed on.
         guard let value = try? decodeJSON(T.self, from: data) else {
             throw APIError.unreadable(status: response.statusCode)

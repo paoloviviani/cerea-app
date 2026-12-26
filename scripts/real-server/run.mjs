@@ -32,7 +32,8 @@ import { startMockOidc } from "./tests/mock-oidc.ts";
 
 import { AGENT_MODEL, startAgentComputer } from "./agent.mjs";
 import { startGotenberg } from "./gotenberg.mjs";
-import { seedRealData } from "./real-data.mjs";
+import { seedOpening, seedRealData } from "./real-data.mjs";
+import { heaviest } from "./sample-top.mjs";
 
 const args = process.argv.slice(2);
 const withAgent = args.includes("--agent");
@@ -311,10 +312,28 @@ async function seed() {
 
 const replies = [];
 let losses = 0;
+// The app's `--opening` run: its two chats, made once for all its launches, and the samples taken.
+let openingChats;
+const samples = [];
 const actions = {
 	seed,
 	/** The chats of real-data.mjs; needs CEREA_GOTENBERG for the Office files' previews. */
 	realData: () => seedRealData({ db, create }),
+	opening: () => (openingChats ??= seedOpening({ db, create })),
+	/** Samples the main thread of the app under test for 5 s, every millisecond, and answers once
+	 * `sample` runs. The text stays in `file`; the heaviest symbols go to this log. */
+	async sample({ pid, file }) {
+		const tool = spawn("sudo", ["-n", "/usr/bin/sample", String(Number(pid)), "5", "1", "-mayDie", "-file", file]);
+		const running = new Promise((r) => {
+			for (const stream of [tool.stdout, tool.stderr]) stream.on("data", r);
+		});
+		samples.push(new Promise((r) => tool.on("close", r)).then(() => {
+			console.log(existsSync(file) ? heaviest(readFileSync(file, "utf8"), file) : `run: no sample at ${file}`);
+		}));
+		// It may say nothing until it is done.
+		await Promise.race([running, new Promise((r) => setTimeout(r, 1000))]);
+		return {};
+	},
 	/** Makes the stand-in converter fail, or not, and says what it was asked to convert. */
 	converter({ fail }) {
 		if (!gotenberg) throw new Error("run without CEREA_GOTENBERG");
@@ -592,6 +611,7 @@ try {
 		});
 	children.push(test);
 	code = await new Promise((r) => test.on("exit", (status) => r(status ?? 1)));
+	await Promise.race([Promise.all(samples), new Promise((r) => setTimeout(r, 120_000))]);
 } catch (error) {
 	console.error(String(error), output.join("").slice(-3000));
 } finally {

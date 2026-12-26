@@ -240,13 +240,22 @@ extension Account {
     static let kept = 20
 
     private func forgetOldChats() {
-        guard chats.count > Self.kept else { return }
+        var kept = Self.kept
+        #if DEBUG
+        if OpeningHooks.keepsNoChats { kept = 0 }
+        #endif
+        guard chats.count > kept else { return }
         let old = chats.values.filter { $0.id != openID && $0.forgettable }.sorted { $0.used < $1.used }
-        for chat in old.prefix(chats.count - Self.kept) { chats[chat.id] = nil }
+        for chat in old.prefix(chats.count - kept) { chats[chat.id] = nil }
     }
 
     /// The newest messages a chat is opened with: it shows before all of them have come.
-    static let firstPage = 16
+    static var firstPage: Int {
+        #if DEBUG
+        if OpeningHooks.before { return 100 }
+        #endif
+        return 16
+    }
     /// The first page is drawn before the next one is asked for.
     static let nextDelay: TimeInterval = 0.3
 

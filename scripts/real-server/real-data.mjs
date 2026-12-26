@@ -190,8 +190,9 @@ async function seedHeavyChat({ db, chat, outputs }) {
 	});
 }
 
-/** Makes the chats and says their ids. `create` makes an empty conversation as the web does. */
-export async function seedRealData({ db, create }) {
+/** What makes a chat whose messages are written into the database. `create` makes an empty
+ * conversation as the web does. */
+function seeder({ db, create }) {
 	const conversations = db.collection("conversations");
 	const outputs = new GridFSBucket(db, { bucketName: "codeOutputs" });
 	let clock = Date.now() - 3_600_000;
@@ -217,6 +218,27 @@ export async function seedRealData({ db, create }) {
 		await conversations.updateOne({ _id }, { $set: { title, messages, updatedAt: new Date(), ...more } });
 		return made.conversationId;
 	}
+
+	return { chat, outputs, tick };
+}
+
+/** What the `--opening` run opens: a chat of two questions, and the heavy one. */
+export async function seedOpening({ db, create }) {
+	const { chat, outputs } = seeder({ db, create });
+	const short = await chat("Short harbour talk", ({ add, root }) => {
+		let parent = root;
+		for (let n = 1; n <= 2; n++) {
+			const asked = add(parent, "user", `Tide question ${n}`);
+			parent = add(asked, "assistant", `Tide answer ${n}. The tide turns twice a day.`);
+		}
+	});
+	const heavy = await seedHeavyChat({ db, chat, outputs });
+	return { short, heavy };
+}
+
+/** Makes the chats and says their ids. */
+export async function seedRealData({ db, create }) {
+	const { chat, outputs, tick } = seeder({ db, create });
 
 	// Three files a tool made, listed by the reply and kept with the chat's results.
 	const office = await chat("Harbour files", async ({ add, root, conversationId, userId }) => {
