@@ -1038,6 +1038,14 @@ extension Walk {
                 + "\(String(describing: store.sidebar.waiting)) chats and \(sessions) sessions, marked \(marked), "
                 + "connection \(store.connection)")
         }
+        let over = store.transcript.messages.last?.blocks.contains {
+            if case .approval(let ask) = $0 { return ask.status == .expired }
+            return false
+        }
+        guard over == true, store.transcript.messages.last?.streaming == false, !store.composer.streaming else {
+            throw Failure(description: "expired question: the chat should show it as over and take a new message, "
+                + "its last reply is \(String(describing: store.transcript.messages.last))")
+        }
         print("e2e: an expired question needs nobody")
     }
 

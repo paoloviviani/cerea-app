@@ -98,6 +98,10 @@ public struct ElicitationUpdate: Decodable, Hashable, Sendable {
     public var note: String?
     public var content: [String: JSONValue]?
     public var truncated: Bool?
+
+    func hasExpired(at now: Date = Date()) -> Bool {
+        expiresAt.map { $0 / 1000 <= now.timeIntervalSince1970 } ?? false
+    }
 }
 
 public struct PlanUpdate: Decodable, Hashable, Sendable {

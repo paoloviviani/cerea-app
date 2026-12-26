@@ -365,5 +365,41 @@ final class AskingRowTests: XCTestCase {
         // With no card, the call is all there is to show.
         XCTAssertEqual(names([]), ["ask_user_question", "search"])
     }
+
+    /// The server leaves a reply `awaiting_input` for days after its question ran out of time.
+    func testAnExpiredQuestionIsShownAsOverAndTheReplyAsAtRest() throws {
+        func built(expires: Date, then: String = "") throws -> (LiveMessage, Message) {
+            let message = try JSONDecoder().decode(Message.self, from: Data("""
+            {"id":"r","role":"assistant","status":"awaiting_input","parts":[],"files":[],"children":[],"updates":[
+              {"type":"elicitation","subtype":"request","id":"u1","afterPart":0,"elicitation":{
+                "expiresAt":\(Int(expires.timeIntervalSince1970 * 1000)),
+                "request":{"elicitationId":"q","source":"assistant","mode":"form","message":"Which berth?"}}}\(then)]}
+            """.utf8))
+            return (TranscriptBuilder().messages(tree: MessageTree([message]), path: [message])[0], message)
+        }
+        func ask(_ live: LiveMessage) -> LiveAsk? {
+            live.blocks.lazy.compactMap { if case .ask(let ask) = $0 { return ask }; return nil }.first
+        }
+        let (over, lapsed) = try built(expires: Date(timeIntervalSinceNow: -60))
+        XCTAssertTrue(lapsed.hasLapsed())
+        XCTAssertFalse(over.streaming)
+        XCTAssertEqual(ask(over)?.status, .expired)
+        XCTAssertEqual(ask(over)?.title, "Which berth?")
+
+        // Still open: its card comes from the list of approvals, and the reply waits.
+        let (open, waiting) = try built(expires: Date(timeIntervalSinceNow: 600))
+        XCTAssertFalse(waiting.hasLapsed())
+        XCTAssertTrue(open.streaming)
+        XCTAssertNil(ask(open))
+
+        // Answered in time: the reply goes on, however late it is now.
+        let (answered, going) = try built(expires: Date(timeIntervalSinceNow: -60), then: """
+            ,{"type":"elicitation","subtype":"resolved","id":"u2","afterPart":0,
+              "elicitation":{"elicitationId":"q","action":"accept"}}
+            """)
+        XCTAssertFalse(going.hasLapsed())
+        XCTAssertTrue(answered.streaming)
+        XCTAssertEqual(ask(answered)?.status, .answered(.answered))
+    }
 }
 #endif

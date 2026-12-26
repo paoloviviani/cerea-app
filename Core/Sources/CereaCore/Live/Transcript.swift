@@ -134,7 +134,7 @@ struct TranscriptBuilder {
             live.route = message.route
             let model = live.stats?.model ?? message.route?.model
             live.model = model.map { modelNames[$0] ?? $0 }
-            live.streaming = message.isUnfinished
+            live.streaming = message.isUnfinished && !message.hasLapsed()
         }
         return live
     }
@@ -198,7 +198,7 @@ struct TranscriptBuilder {
 
     private func reply(_ message: Message, asks: [Approval], items: inout ChatItems, refs: [String: ArtifactRef],
                        into blocks: inout [LiveBlock]) {
-        let streaming = message.isUnfinished
+        let streaming = message.isUnfinished && !message.hasLapsed()
         let updates = message.updates
         var tools: [String: LiveTool] = [:]
         var made: [MessageFile] = message.files
@@ -360,15 +360,20 @@ struct TranscriptBuilder {
                     blocks.append(.note(.reviewing))
                     return
                 }
-                guard let action = all.compactMap(\.action).last else { return }
+                let action = all.compactMap(\.action).last
+                guard action != nil || all.last(where: { $0.request != nil })?.hasExpired() == true else { return }
                 let request = all.compactMap(\.request).first
                 var card = LiveAsk(id: id, title: request?.message ?? request?.toolApproval?.tool ?? "")
                 card.tool = request?.toolApproval?.tool
                 card.server = request?.server
                 card.arguments = request?.toolApproval?.args.map { Self.pretty(.object($0)) }
                 card.url = request?.url
-                card.status = .answered(action == "accept" ? (request?.toolApproval == nil ? .answered : .allowed)
-                                        : action == "decline" ? .denied : .cancelled)
+                card.status = switch action {
+                case nil: .expired
+                case "accept": .answered(request?.toolApproval == nil ? .answered : .allowed)
+                case "decline": .answered(.denied)
+                default: .answered(.cancelled)
+                }
                 blocks.append(.ask(card))
             default:
                 break
