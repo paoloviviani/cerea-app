@@ -180,7 +180,7 @@ final class Chat {
     }
 
     /// The reply of the branch being written, or about to be.
-    var unfinished: Message? { path.last { $0.role.known == .assistant && $0.isUnfinished && !$0.hasLapsed() } }
+    var unfinished: Message? { path.last { $0.role.known == .assistant && $0.isUnfinished } }
 }
 
 struct PendingSend {

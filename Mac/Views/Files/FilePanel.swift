@@ -48,6 +48,11 @@ struct FilePanel: View {
             let transcript = store.transcript
             if transcript.hasEarlier && !transcript.loadingEarlier && !transcript.earlierFailed { store.actions.loadEarlier() }
         }
+        // Opening something is asking again for what could not be read before.
+        .onChange(of: store.awaitedCard, initial: true) {
+            let transcript = store.transcript
+            if transcript.hasEarlier && !transcript.loadingEarlier && transcript.earlierFailed { store.actions.loadEarlier() }
+        }
         .onChange(of: store.arrivedCard, initial: true) { _, card in if let card { store.showArrived(card) } }
         .onExitCommand {
             guard store.editor == nil, store.fileEdit == nil else { return }

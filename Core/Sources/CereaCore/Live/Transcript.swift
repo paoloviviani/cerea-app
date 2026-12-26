@@ -134,7 +134,7 @@ struct TranscriptBuilder {
             live.route = message.route
             let model = live.stats?.model ?? message.route?.model
             live.model = model.map { modelNames[$0] ?? $0 }
-            live.streaming = message.isUnfinished && !message.hasLapsed()
+            live.streaming = message.isUnfinished
         }
         return live
     }
@@ -198,7 +198,7 @@ struct TranscriptBuilder {
 
     private func reply(_ message: Message, asks: [Approval], items: inout ChatItems, refs: [String: ArtifactRef],
                        into blocks: inout [LiveBlock]) {
-        let streaming = message.isUnfinished && !message.hasLapsed()
+        let streaming = message.isUnfinished
         let updates = message.updates
         var tools: [String: LiveTool] = [:]
         var made: [MessageFile] = message.files
@@ -356,12 +356,16 @@ struct TranscriptBuilder {
                 // Answered before: what was asked and what became of it. An open one is the card.
                 if let card = done(id) { blocks.append(.ask(card)); return }
                 let all = updates.compactMap(\.elicitation).filter { ($0.request?.elicitationId ?? $0.elicitationId) == id }
-                if streaming, all.compactMap(\.action).isEmpty, all.compactMap(\.request).last?.reviewing == true {
-                    blocks.append(.note(.reviewing))
-                    return
-                }
                 let action = all.compactMap(\.action).last
-                guard action != nil || all.last(where: { $0.request != nil })?.hasExpired() == true else { return }
+                if action == nil {
+                    if all.compactMap(\.request).last?.reviewing == true {
+                        if streaming { blocks.append(.note(.reviewing)) }
+                        return
+                    }
+                    // Nobody answered in time, or the reply ended first. One that can still be answered
+                    // comes with the list of approvals.
+                    guard !streaming || all.contains(where: { $0.hasExpired() }) else { return }
+                }
                 let request = all.compactMap(\.request).first
                 var card = LiveAsk(id: id, title: request?.message ?? request?.toolApproval?.tool ?? "")
                 card.tool = request?.toolApproval?.tool

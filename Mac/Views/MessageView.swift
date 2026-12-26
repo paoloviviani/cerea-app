@@ -281,8 +281,8 @@ private extension BlockState {
         case .tool(let tool): .tool(run(tool.state))
         case .subAgent(let agent): .work(run(agent.state))
         case .task(let task): .work(run(task.state))
-        case .approval(let ask): .ask(open: ask.status == .open || ask.status == .sending)
-        case .question(let ask): .ask(open: ask.status == .open || ask.status == .sending)
+        case .approval(let ask): .ask(open: !ask.status.isAnswered)
+        case .question(let ask): .ask(open: !ask.status.isAnswered)
         case .compaction, .waiting, .note: .aside
         default: .other
         }

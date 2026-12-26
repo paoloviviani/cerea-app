@@ -171,6 +171,7 @@ final class MacStore {
     var panel: PanelContent? = nil {
         didSet {
             if panel == nil { artifactFills = false }
+            if panel != oldValue, case .artifact(_, nil)? = oldValue { awaitedCard = nil }
             panelBack.note(from: oldValue, to: panel, same: { $0.shows(sameAs: $1) })
             // Also where the panel is taken away, as by another chat: the edit of a document is
             // saved, that of a file is kept.

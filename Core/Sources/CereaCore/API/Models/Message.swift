@@ -142,17 +142,6 @@ public struct Message: Decodable, Hashable, Sendable, Identifiable {
         return state == "waiting" || state == "awaiting_input"
     }
 
-    /// Its question ran out of time unanswered. The server leaves such a reply `awaiting_input` for
-    /// days; nothing will be added to it, and the chat can go on.
-    public func hasLapsed(at now: Date = Date()) -> Bool {
-        guard isResting, (updates.last { $0.turnState != nil }?.turnState?.state ?? status?.raw) == "awaiting_input"
-        else { return false }
-        let asks = updates.compactMap(\.elicitation)
-        let settled = Set(asks.filter { $0.request == nil }.compactMap(\.elicitationId))
-        let open = asks.filter { ask in ask.request.map { !settled.contains($0.elicitationId) } ?? false }
-        return !open.isEmpty && open.allSatisfy { $0.hasExpired(at: now) }
-    }
-
     public init(id: String, parentId: String? = nil, children: [String] = [], role: MessageRole,
                 parts: [MessagePart] = [], status: ReplyStatus? = nil, eventNumber: Int? = nil) {
         self.id = id; self.parentId = parentId; self.role = Open(role)

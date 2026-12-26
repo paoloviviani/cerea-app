@@ -325,7 +325,11 @@ struct ActionState: Identifiable, Equatable {
 }
 
 /// What became of an ask.
-enum AskStatus: Equatable { case open, sending, answered(String, denied: Bool = false), expired }
+enum AskStatus: Equatable {
+    case open, sending, answered(String, denied: Bool = false), expired
+
+    var isAnswered: Bool { if case .answered = self { return true }; return false }
+}
 
 struct ApprovalState: Identifiable, Equatable {
     var id: String

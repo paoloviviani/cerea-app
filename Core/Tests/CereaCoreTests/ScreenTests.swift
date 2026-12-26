@@ -366,40 +366,33 @@ final class AskingRowTests: XCTestCase {
         XCTAssertEqual(names([]), ["ask_user_question", "search"])
     }
 
-    /// The server leaves a reply `awaiting_input` for days after its question ran out of time.
-    func testAnExpiredQuestionIsShownAsOverAndTheReplyAsAtRest() throws {
-        func built(expires: Date, then: String = "") throws -> (LiveMessage, Message) {
+    /// The server takes an approval that ran out of time as declined and goes on, a little later.
+    func testAnApprovalNobodyAnsweredIsShownAsOver() throws {
+        func ask(expires: TimeInterval?, status: String = "awaiting_input", request: String = "", then: String = "") throws -> LiveAsk? {
+            let time = expires.map { "\"expiresAt\":\(Int(Date(timeIntervalSinceNow: $0).timeIntervalSince1970 * 1000))," } ?? ""
             let message = try JSONDecoder().decode(Message.self, from: Data("""
-            {"id":"r","role":"assistant","status":"awaiting_input","parts":[],"files":[],"children":[],"updates":[
-              {"type":"elicitation","subtype":"request","id":"u1","afterPart":0,"elicitation":{
-                "expiresAt":\(Int(expires.timeIntervalSince1970 * 1000)),
-                "request":{"elicitationId":"q","source":"assistant","mode":"form","message":"Which berth?"}}}\(then)]}
+            {"id":"r","role":"assistant","status":"\(status)","parts":[],"files":[],"children":[],"updates":[
+              {"type":"elicitation","subtype":"request","id":"u1","afterPart":0,"elicitation":{\(time)
+                "request":{"elicitationId":"q","message":"Run it?","toolApproval":{"tool":"bash"}\(request)}}}\(then)]}
             """.utf8))
-            return (TranscriptBuilder().messages(tree: MessageTree([message]), path: [message])[0], message)
+            let live = TranscriptBuilder().messages(tree: MessageTree([message]), path: [message])[0]
+            // The server says when the reply is over, not the clock here.
+            XCTAssertEqual(live.streaming, status == "awaiting_input")
+            return live.blocks.lazy.compactMap { if case .ask(let ask) = $0 { return ask }; return nil }.first
         }
-        func ask(_ live: LiveMessage) -> LiveAsk? {
-            live.blocks.lazy.compactMap { if case .ask(let ask) = $0 { return ask }; return nil }.first
-        }
-        let (over, lapsed) = try built(expires: Date(timeIntervalSinceNow: -60))
-        XCTAssertTrue(lapsed.hasLapsed())
-        XCTAssertFalse(over.streaming)
-        XCTAssertEqual(ask(over)?.status, .expired)
-        XCTAssertEqual(ask(over)?.title, "Which berth?")
-
-        // Still open: its card comes from the list of approvals, and the reply waits.
-        let (open, waiting) = try built(expires: Date(timeIntervalSinceNow: 600))
-        XCTAssertFalse(waiting.hasLapsed())
-        XCTAssertTrue(open.streaming)
-        XCTAssertNil(ask(open))
-
-        // Answered in time: the reply goes on, however late it is now.
-        let (answered, going) = try built(expires: Date(timeIntervalSinceNow: -60), then: """
+        let over = try ask(expires: -60)
+        XCTAssertEqual(over?.status, .expired)
+        XCTAssertEqual(over?.title, "Run it?")
+        // Still open: its card comes with the list of approvals.
+        XCTAssertNil(try ask(expires: 600))
+        // The reply was stopped first.
+        XCTAssertEqual(try ask(expires: 600, status: "stopped")?.status, .expired)
+        // The reviewer let it run: nobody was asked.
+        XCTAssertNil(try ask(expires: nil, status: "done", request: #","reviewing":true"#))
+        XCTAssertEqual(try ask(expires: -60, then: """
             ,{"type":"elicitation","subtype":"resolved","id":"u2","afterPart":0,
               "elicitation":{"elicitationId":"q","action":"accept"}}
-            """)
-        XCTAssertFalse(going.hasLapsed())
-        XCTAssertTrue(answered.streaming)
-        XCTAssertEqual(ask(answered)?.status, .answered(.answered))
+            """)?.status, .answered(.allowed))
     }
 }
 #endif
