@@ -40,4 +40,15 @@ final class TableLayoutTests: XCTestCase {
             XCTAssertTrue(host.bounds.insetBy(dx: -1, dy: -1).contains(frame), "\(frame) is outside \(host.bounds)")
         }
     }
+
+    func testAFillAndALineTakeTheirRowAndNoRoom() {
+        let host = NSHostingView(rootView: TableLayout(columns: 2) {
+            Cell(size: CGSize(width: 1, height: 1)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .layoutValue(key: TableLayout.Part.self, value: .fill(row: 0))
+            ForEach(0..<4, id: \.self) { index in Color.clear.frame(width: 50, height: index < 2 ? 20 : 30) }
+            Divider().layoutValue(key: TableLayout.Part.self, value: .line(row: 1))
+        })
+        XCTAssertEqual(host.fittingSize.height, 50, accuracy: 1)
+        XCTAssertEqual(host.fittingSize.width, 100, accuracy: 1)
+    }
 }

@@ -3,7 +3,7 @@ import XCTest
 
 final class TranscriptWindowTests: XCTestCase {
     func testLongMessagesStillListAFew() {
-        XCTAssertEqual(TranscriptWindow.start(before: 46, weight: 8_000) { _ in 9_000 }, 42)
+        XCTAssertEqual(TranscriptWindow.start(before: 46, weight: 8_000) { _ in 9_000 }, 44)
     }
 
     func testShortMessagesListUntilTheyFillAView() {

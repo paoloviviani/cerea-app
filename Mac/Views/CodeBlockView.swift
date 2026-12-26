@@ -182,11 +182,14 @@ struct TableView: View {
         let rightToLeft = TextDirection.isRightToLeft(rows.first?.joined() ?? "")
         SidewaysScroll(behind: .page, fades: !rightToLeft) {
             TableLayout(columns: columns) {
+                Rectangle().fill(Color.bubble).layoutValue(key: TableLayout.Part.self, value: .fill(row: 0))
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                     ForEach(0..<columns, id: \.self) { column in
                         cell(column < row.count ? row[column] : "", head: index == 0, at: "\(index).\(column)")
-                            .overlay(alignment: .top) { if index > 0 { Divider() } }
                     }
+                }
+                ForEach(rows.indices.dropFirst(), id: \.self) { row in
+                    Divider().layoutValue(key: TableLayout.Part.self, value: .line(row: row))
                 }
             }
             .card(radius: Radius.md)
@@ -204,6 +207,5 @@ struct TableView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background { Rectangle().fill(head ? Color.bubble : Color.clear) }
     }
 }

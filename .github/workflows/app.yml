@@ -285,13 +285,9 @@ jobs:
         with:
           persist-credentials: false
           path: app
-      # Optimised as the shipped app is, or the times would be those of unoptimised code; still the
-      # Debug configuration, which defines DEBUG, since the walk's code is only in such a build. The
-      # settings given here reach the CereaCore package too. No galopin or Node: nothing here runs them.
-      - name: Build the app, optimised
-        run: >-
-          app/scripts/build-mac.sh SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule
-          ENABLE_TESTABILITY=NO ENABLE_DEBUG_DYLIB=NO
+      # Not optimised: nearly all of the time is the system's, and an optimised build takes 25 minutes.
+      - name: Build the app
+        run: app/scripts/build-mac.sh
       - uses: ./app/.github/actions/server
       - name: Open chats
         timeout-minutes: 30
