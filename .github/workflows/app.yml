@@ -274,8 +274,7 @@ jobs:
           path: e2e/
 
   # Where the time goes when a chat opens (`only: opening`): the walk `--opening`, five openings of a
-  # short chat and of a heavy one, as the app is now ("after") and as it was before its first page was
-  # short and only the newest messages were laid out ("before"), with a sample of each.
+  # short chat and of a heavy one, with a sample of the main thread.
   opening:
     if: ${{ inputs.only == 'opening' }}
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
@@ -294,26 +293,18 @@ jobs:
         working-directory: server
         run: |
           source ../app/scripts/e2e-screen.sh 1700 ''
-          run() {
-            : > "$out/logs/$1.log"
-            echo "open -n -W ${2:-} --stdout '$out/logs/$1.log' --stderr '$out/logs/$1.log' \
-              '$app' --args \
-              --e2e '$out/pictures' --server http://127.0.0.1:5321 --control http://127.0.0.1:5323 \
-              --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/data-$1' \
-              -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES --opening"
-          }
-          export CEREA_RUN="$(run after) ; $(run before '--env CEREA_OPENING_BEFORE=1')"
+          log="$out/logs/opening.log"
+          : > "$log"
+          export CEREA_RUN="open -n -W --stdout '$log' --stderr '$log' '$app' --args \
+            --e2e '$out/pictures' --server http://127.0.0.1:5321 --control http://127.0.0.1:5323 \
+            --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/data-opening' \
+            -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES --opening"
           export CEREA_SERVER_LOG="$out/logs/server.log"
           node --experimental-strip-types --no-warnings run.mjs "$GITHUB_WORKSPACE/app" || true
           kill "${display:-}" "$awake" 2>/dev/null || true
           cat "$out/logs/browser.log" || true
-          for log in after before; do
-            echo "== $log"
-            grep -E '^(e2e:|OPENING )' "$out/logs/$log.log" || tail -60 "$out/logs/$log.log"
-          done
-          grep -q '^e2e: opening done' "$out/logs/after.log"
-          grep -q '^e2e: opening done' "$out/logs/before.log"
-          grep -q '^OPENING before ' "$out/logs/before.log"
+          grep -E '^(e2e:|OPENING )' "$log" || tail -60 "$log"
+          grep -q '^e2e: opening done' "$log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

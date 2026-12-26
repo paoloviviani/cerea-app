@@ -1609,15 +1609,14 @@ extension Walk {
         await pause(3)
         try await opening("short", short, "memory")
         try await opening("heavy", heavy, "memory")
-        try picture("opening-\(OpeningHooks.before ? "before" : "after")")
+        try picture("opening")
     }
 
     /// One click on a chat, followed until the main thread has been idle for a second.
     private func opening(_ name: String, _ id: String, _ kind: String, sampled: Bool = false) async throws {
-        let mode = OpeningHooks.before ? "before" : "after"
         if sampled {
             // run.mjs starts `sample` on this process and answers when it runs.
-            let file = folder.deletingLastPathComponent().appendingPathComponent("logs/sample-\(mode).txt").path
+            let file = folder.deletingLastPathComponent().appendingPathComponent("logs/sample.txt").path
             try await ask("sample", ["pid": Int(ProcessInfo.processInfo.processIdentifier), "file": file])
             await pause(0.3)
         }
@@ -1630,7 +1629,7 @@ extension Walk {
                clock.elapsed - max(drawn, clock.lastBusy) >= 1_000 { break }
         }
         let line = clock.end()
-        print("OPENING \(mode) \(name) \(kind)\(sampled ? " (sampled)" : ""): \(line), "
+        print("OPENING \(name) \(kind)\(sampled ? " (sampled)" : ""): \(line), "
               + "\(store.transcript.messages.count) loaded")
         // What was asked for late is over before the next click.
         await pause(0.5)

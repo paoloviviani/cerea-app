@@ -63,9 +63,6 @@ struct TranscriptView: View {
     /// as the user comes to them. A session is laid out whole.
     private var start: Int {
         guard place == nil else { return 0 }
-        #if DEBUG
-        if OpeningHooks.before { return 0 }
-        #endif
         let messages = state.messages
         var start: Int
         if let listed, listed.chat == state.chat {
@@ -139,12 +136,7 @@ struct TranscriptView: View {
     }
 
     /// More messages than this are laid out lazily.
-    private var lazyAbove: Int {
-        #if DEBUG
-        if OpeningHooks.before { return 40 }
-        #endif
-        return place == nil ? 200 : 40
-    }
+    private var lazyAbove: Int { place == nil ? 200 : 40 }
 
     var body: some View {
         #if DEBUG

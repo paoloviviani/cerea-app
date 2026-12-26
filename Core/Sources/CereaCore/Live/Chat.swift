@@ -250,12 +250,7 @@ extension Account {
     }
 
     /// The newest messages a chat is opened with: it shows before all of them have come.
-    static var firstPage: Int {
-        #if DEBUG
-        if OpeningHooks.before { return 100 }
-        #endif
-        return 16
-    }
+    static let firstPage = 16
     /// The first page is drawn before the next one is asked for.
     static let nextDelay: TimeInterval = 0.3
 

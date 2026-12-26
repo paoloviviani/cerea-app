@@ -6,9 +6,6 @@ public enum OpeningHooks {
     /// Told when the answer to a read of messages has arrived, and when it has been decoded. Set
     /// once, before anything is read.
     nonisolated(unsafe) public static var mark: (@Sendable (String) -> Void)?
-    /// A chat opens as it did before its first page was short and only its newest messages were laid
-    /// out, to compare with.
-    public static let before = ProcessInfo.processInfo.environment["CEREA_OPENING_BEFORE"] != nil
     /// No chat but the one shown is kept, so that the next one is read anew.
     nonisolated(unsafe) public static var keepsNoChats = false
 }
