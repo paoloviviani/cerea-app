@@ -83,7 +83,10 @@ struct TranscriptView: View {
 
     /// About the characters a message shows: folded and carded blocks are short.
     private static func weight(_ message: MessageState) -> Int {
-        message.blocks.reduce(0) { sum, block in
+        FoldedBlocks.of(BlockState.keyed(message.blocks), streaming: message.streaming).reduce(0) { sum, item in
+            // A run of steps is one line.
+            guard case .block(let block, let fold) = item.kind else { return sum + 100 }
+            if fold != nil { return sum }
             if case .markdown(let text) = block {
                 // A long message of the user's is folded.
                 return sum + (message.role == .user ? min(text.utf8.count, 1200) : text.utf8.count)

@@ -79,7 +79,7 @@ enum PanelContent: Equatable {
         } else if openHead == nil, !card.identifier.isEmpty, transcript.items.awaitsHistory(card.version) {
             // The panel reads the earlier messages, which hold what it changes, and then shows the card's own.
             present(.artifact(card.identifier, version: nil))
-            awaitedCard = card.id
+            awaitedCard = AwaitedCard(id: card.id, artifact: card.identifier)
         } else {
             present(.loose(card))
         }
@@ -89,7 +89,7 @@ enum PanelContent: Equatable {
     var arrivedCard: ArtifactState? {
         guard let awaitedCard else { return nil }
         for message in transcript.messages.reversed() {
-            for case .artifact(let card) in message.blocks where card.id == awaitedCard {
+            for case .artifact(let card) in message.blocks where card.id == awaitedCard.id {
                 return transcript.items.awaitsHistory(card.version) ? nil : card
             }
         }
@@ -97,7 +97,7 @@ enum PanelContent: Equatable {
     }
 
     func showArrived(_ card: ArtifactState) {
-        guard awaitedCard == card.id else { return }
+        guard awaitedCard?.id == card.id else { return }
         awaitedCard = nil
         // Unless the user went on to something else.
         if case .artifact(card.identifier, nil)? = panel, editor == nil { show(card) }

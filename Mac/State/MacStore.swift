@@ -166,12 +166,13 @@ final class MacStore {
     /// A message of the window's own, such as why a dropped folder was not attached.
     var hint: String? = nil
     /// A card opened while the messages it depends on were still missing.
-    var awaitedCard: String? = nil
+    var awaitedCard: AwaitedCard? = nil
+    struct AwaitedCard: Equatable { var id: String, artifact: String }
     /// The side panel's artifact or file, before anything else there.
     var panel: PanelContent? = nil {
         didSet {
             if panel == nil { artifactFills = false }
-            if panel != oldValue, case .artifact(_, nil)? = oldValue { awaitedCard = nil }
+            if let awaitedCard, panel != oldValue, panel != .artifact(awaitedCard.artifact, version: nil) { self.awaitedCard = nil }
             panelBack.note(from: oldValue, to: panel, same: { $0.shows(sameAs: $1) })
             // Also where the panel is taken away, as by another chat: the edit of a document is
             // saved, that of a file is kept.

@@ -100,6 +100,8 @@ struct ScrollFollower: NSViewRepresentable {
             guard !askedEarlier, earlier != nil, Date() >= settled, let now = measure(),
                   EarlierMessages.wanted(offset: now.offset, viewport: now.viewport, more: true,
                                          loading: false, failed: false) else { return }
+            // What is put above now would neither be followed nor kept in place under the user's hand.
+            if following && userMoves { return checkTop(after: 0.45) }
             askedEarlier = true
             let load = onNearTop
             DispatchQueue.main.async { load() }
