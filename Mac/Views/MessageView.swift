@@ -33,6 +33,7 @@ struct MessageView: View {
         }
         .contentShape(Rectangle())
         .onHover { over = $0 }
+        .modifier(SelectableRow())
         .contextMenu { menu }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(message.role == .user ? L("You") : L("Assistant"))

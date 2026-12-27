@@ -1962,6 +1962,7 @@ extension Walk {
             if y != clip.bounds.minY {
                 clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
                 scroll.reflectScrolledClipView(clip)
+                NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
             } else if points > 0 { break }
             await pause(1 / 60)
         }
@@ -2026,18 +2027,30 @@ extension Walk {
         store.toBottom += 1
         await pause(2)
 
-        // The same way with every text selectable, as it was, and only the pointed one, as it is.
-        for (name, always) in [("always", true), ("pointed", false), ("always again", true), ("pointed again", false)] {
-            store.select(nil)
-            SelectableWhenPointed.alwaysSelectable = always
-            await pause(1)
-            store.select(heavy)
-            await pause(6)
-            try await pass("trial first, \(name)", -40, 14, sample: name == "pointed")
-            try await pass("trial down, \(name)", 40, 40)
-            try await pass("trial up, \(name)", -40, 8, sample: name == "pointed")
+        // The same way, by how texts become selectable.
+        for round in 1...2 {
+            for name in ["always", "none", "pointed", "row"] {
+                store.select(nil)
+                SelectableWhenPointed.alwaysSelectable = name == "always"
+                SelectableWhenPointed.trial = name == "none" ? .none : name == "row" ? .row : .pointed
+                await pause(1)
+                store.select(heavy)
+                await pause(6)
+                try await pass("trial \(name) \(round), first", -40, 14)
+                try await pass("trial \(name) \(round), down", 40, 20)
+                let turns = SelectableWhenPointed.turns, hovers = SelectableWhenPointed.hovers
+                try await pass("trial \(name) \(round), up", -40, 8, sample: round == 1)
+                print("SMOOTH scroll trial \(name) \(round): \(SelectableWhenPointed.hovers - hovers) hovers, "
+                      + "\(SelectableWhenPointed.turns - turns) turns")
+                // What it costs when the pointer comes to rest on a message.
+                await scroll(by: 40, for: 0.5)
+                clock.begin()
+                await pause(0.8)
+                print("SMOOTH scroll trial \(name) \(round), rest: \(clock.end())")
+            }
         }
         SelectableWhenPointed.alwaysSelectable = false
+        SelectableWhenPointed.trial = .pointed
         store.toBottom += 1
         await pause(2)
 

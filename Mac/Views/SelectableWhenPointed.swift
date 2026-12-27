@@ -24,6 +24,9 @@ struct SelectableWhenPointed: ViewModifier {
     #if DEBUG
     /// Every text selectable all the time, as before: for measuring one against the other.
     static var alwaysSelectable = ProcessInfo.processInfo.environment["CEREA_ALWAYS_SELECTABLE"] != nil
+    /// Measuring only. `row`: all texts of the message under the pointer. `none`: never selectable.
+    enum Trial { case pointed, row, none }
+    static var trial = Trial.pointed
     /// For the walk: how often the pointer came to a text or left it, how often one was turned on or
     /// off, and how often a press had it done in time and too late.
     static var hovers = 0
@@ -35,6 +38,7 @@ struct SelectableWhenPointed: ViewModifier {
     @Environment(\.selectsWhenPointed) private var pointed
     /// VoiceOver reads and selects without a pointer.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.rowSelectable) private var row
     @State private var on = false
     @Namespace private var id
 
@@ -48,6 +52,10 @@ struct SelectableWhenPointed: ViewModifier {
     func body(content: Content) -> some View {
         if always {
             content.textSelection(.enabled)
+        } else if Self.trial == .none {
+            content
+        } else if Self.trial == .row {
+            if row { content.textSelection(.enabled) } else { content }
         } else {
             let _ = SelectionPointer.shared.built(id, on)
             // A stack of one: the pointer is followed by something that stays when the text is rebuilt.
@@ -59,6 +67,29 @@ struct SelectableWhenPointed: ViewModifier {
             // A row that comes back may keep its build.
             .onAppear { SelectionPointer.shared.built(id, on) }
             .onDisappear { SelectionPointer.shared.gone(id) }
+        }
+    }
+}
+
+private struct RowSelectableKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    var rowSelectable: Bool {
+        get { self[RowSelectableKey.self] }
+        set { self[RowSelectableKey.self] = newValue }
+    }
+}
+
+struct SelectableRow: ViewModifier {
+    @State private var on = false
+    @Namespace private var id
+    func body(content: Content) -> some View {
+        if SelectableWhenPointed.trial == .row {
+            content.environment(\.rowSelectable, on)
+                .onHover { over in SelectionPointer.shared.hover(id, over) { on = $0 } }
+                .onDisappear { SelectionPointer.shared.gone(id) }
+        } else {
+            content
         }
     }
 }
