@@ -118,12 +118,12 @@ a step is about 4,000 characters, so that there are fewer of them.
 
 Scrolling what is laid out costs by the number of AppKit views: each turn walks them for tracking areas, cursor
 rectangles and hit testing. So a code block, table or formula gets a scroll view of its own only when it is wider
-than the room (`SidewaysScroll`, by `ViewThatFits`), and all have one while words are searched for, so that the
-find has one place to scroll to.
+than the room (`SidewaysScroll`, which compares the two). Not with `ViewThatFits`: the content it shows does not
+follow when its texts become selectable.
 
 A selectable text is such a view too, so a transcript's text is selectable only where the user is about to
-select. A message is divided into parts (`.selectablePart()`): each of its cards, and every few blocks of a
-text (`PointedSelection.parts`). The texts in a part (`.selectableWhenPointed()`) are selectable while the
+select. A message is divided into parts (`.selectablePart()`): each of its cards, every few blocks of a text
+(`PointedSelection.parts`), eight items of a list, a table, or each cell of one with more than 40. The texts in a part (`.selectableWhenPointed()`) are selectable while the
 pointer rests on it, and in the part pressed last, which keeps its selection until another is pressed (a press
 on none, or in another window such as a sheet or popover, changes nothing). The size of a part is a balance,
 measured on a heavy chat: following the pointer over each single text costs a scroll about as much as having all
