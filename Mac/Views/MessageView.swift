@@ -32,7 +32,7 @@ struct MessageView: View {
             if message.role == .user { user } else { assistant }
         }
         .contentShape(Rectangle())
-        .trialHover { over = $0 }
+        .onHover { over = $0 }
         .contextMenu { menu }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(message.role == .user ? L("You") : L("Assistant"))
@@ -69,7 +69,7 @@ struct MessageView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     FindableText(text: AttributedString(text)).textFont(14).lineSpacing(4)
                         .environment(\.findPlace, message.id + "/text")
-                        .trialSelection()
+                        .selectableWhenPointed()
                         .lineLimit(long && !unfolded && !holdsFound ? 12 : nil)
                         .fixedSize(horizontal: false, vertical: true)
                     if long {

@@ -1790,21 +1790,18 @@ extension Walk {
         store.toBottom += 1
         await pause(2)
 
-        // The same way over a chat that is laid out, without one thing at a time.
-        for (name, selection, hover) in [("as it is", false, false), ("no selection", true, false),
-                                         ("no hover", false, true), ("neither", true, true), ("as it is again", false, false)] {
+        // The same way with every text selectable, as it was, and only the pointed one, as it is.
+        for (name, always) in [("always", true), ("pointed", false), ("always again", true), ("pointed again", false)] {
             store.select(nil)
-            SmoothTrial.noSelection = selection
-            SmoothTrial.noHover = hover
+            SelectableWhenPointed.alwaysSelectable = always
             await pause(1)
             store.select(heavy)
             await pause(6)
-            try await pass("trial first, \(name)", -40, 16)
+            try await pass("trial first, \(name)", -40, 14, sample: name == "pointed")
             try await pass("trial down, \(name)", 40, 40)
-            try await pass("trial up, \(name)", -40, 8, sample: name == "neither")
+            try await pass("trial up, \(name)", -40, 8, sample: name == "pointed")
         }
-        SmoothTrial.noSelection = false
-        SmoothTrial.noHover = false
+        SelectableWhenPointed.alwaysSelectable = false
         store.toBottom += 1
         await pause(2)
 
