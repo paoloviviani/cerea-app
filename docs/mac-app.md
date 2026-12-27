@@ -123,9 +123,13 @@ find has one place to scroll to.
 
 A selectable text is such a view too, so a transcript's text is selectable only where the user is about to
 select (`.selectableWhenPointed()`, `PointedSelection`): the one the pointer is over, and the one pressed
-last, which keeps its selection until a press elsewhere (not on a scroller). What a scroll moves under a still
-pointer waits until the pointer moves or 0.15 s have passed without scrolling. A selection can't cross texts
-in SwiftUI, so nothing is lost by it. With VoiceOver on, and outside transcripts, texts are selectable all the
+last, which keeps its selection until another text is pressed (a press on no text, or in another window such
+as a sheet or popover, changes nothing). What a scroll moves under a still pointer waits until the pointer
+moves, a button goes down, or 0.15 s have passed without scrolling. A press on a text that is not selectable
+yet makes it so before the press is dispatched, so that the first drag selects; should SwiftUI not have built
+it by then, the change is taken back and made after the button is up, so that a link still opens. A selection
+can't cross texts in SwiftUI, so nothing is lost by it. The walk's step "selecting text" checks this with a
+real window. With VoiceOver on, and outside transcripts, texts are selectable all the
 time. In a debug build, `CEREA_ALWAYS_SELECTABLE` in the environment (`SelectableWhenPointed.alwaysSelectable`)
 brings that back everywhere, to measure against.
 
@@ -143,9 +147,9 @@ The page is built from `Editor/` into `Mac/Resources/Editor`, which is committed
 `Editor/package.json` pins Cerea's versions. Where the app needs something else, `Editor/build.mjs` changes the text
 while building and stops when the file no longer has it: the editor's own "Markdown updated" is listened to only
 when asked for, the drawn cursor is off, all pictures of a paste are handed to the app before the first is
-waited for, and each goes where it was pasted or dropped, whatever is selected by the time it arrives
-(`Editor/src/picture-place.ts`: a selection in the text goes at the moment of pasting, a selected picture or formula
-stays, and a paste in a table cell goes behind the table). After a change run `scripts/build-editor.sh` (`--from <cerea checkout>`
+waited for, and the page's script can ask whether an input method's word is open. Where a picture goes is Cerea's
+own (`Editor/web/picturePlace.ts`): where it was pasted or dropped, whatever is selected by the time it arrives;
+text selected at the paste stays until then and makes way only when the picture arrives. After a change run `scripts/build-editor.sh` (`--from <cerea checkout>`
 copies the web's files again) and `npm test` in `Editor/`, which tries the built page in Chromium under the app's
 policy and guard scripts: untouched documents come back byte for byte, an edit changes its block only, no request
 leaves, what a field still holds or an answer that comes late arrives, and a long document of lists and tables opens
@@ -170,6 +174,9 @@ page's folder lists the packages; the build stops at a licence that is not an op
 - A picture that arrives when its view has gone, or while the document is locked, waits and is put at the end of the
   text, or where the Markdown view's cursor is. One the page did not clearly answer for is added only if the text
   does not show it.
+- No picture is put into an input method's word. The page gives the editor its reference once the word is done;
+  after 2 s, or when the document is locked or replaced meanwhile, it tells the editor to leave the picture, and the
+  app places it.
 - Mermaid blocks are drawn as the document opens, by the library inside the page; nothing is fetched.
 - Pictures at addresses outside the chat are not loaded; a box says so. Cmd-click on a link, or its address in the
   link's card, asks before opening. Cmd-F finds in the document.
