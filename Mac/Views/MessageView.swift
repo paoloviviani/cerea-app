@@ -33,7 +33,6 @@ struct MessageView: View {
         }
         .contentShape(Rectangle())
         .onHover { over = $0 }
-        .modifier(SelectableRow())
         .contextMenu { menu }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(message.role == .user ? L("You") : L("Assistant"))
@@ -78,6 +77,7 @@ struct MessageView: View {
                             .buttonStyle(.link).textFont(12)
                     }
                 }
+                    .selectablePart()
                     .directedBubble(text)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(Color.bubble, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))

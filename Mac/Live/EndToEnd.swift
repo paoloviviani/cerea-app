@@ -984,10 +984,11 @@ extension Walk {
         guard let window else { throw Failure(description: "selecting text: no window") }
         try check("selecting text: not every text is selectable all the time",
                   !SelectableWhenPointed.alwaysSelectable && !NSWorkspace.shared.isVoiceOverEnabled)
-        let filler = (1...30).map { "Filler line \($0)." }.joined(separator: "\n\n")
-        let reply = filler + "\n\nQuince marmalade sets firmly when measured twice.\n\n"
-            + "```swift\nlet harvest = 4096 // walnut\n```\n\n"
-            + "| Crate | Count |\n| --- | --- |\n| tangerine basket | 7 |\n\n"
+        // Four blocks are one part (`PointedSelection.parts`): each of the three texts begins its own.
+        let filler = { (lines: ClosedRange<Int>) in lines.map { "Filler line \($0).\n\n" }.joined() }
+        let reply = filler(1...28) + "Quince marmalade sets firmly when measured twice.\n\n" + filler(29...31)
+            + "```swift\nlet harvest = 4096 // walnut\n```\n\n" + filler(32...34)
+            + "| Crate | Count |\n| --- | --- |\n| tangerine basket | 7 |\n\n" + filler(35...37)
             + (1...4).map { "Closing line \($0)." }.joined(separator: "\n\n")
         store.select(nil)
         await pause(0.5)
@@ -1076,14 +1077,9 @@ extension Walk {
         clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: before + (document.isFlipped ? -distance : distance)))
         scroll.reflectScrolledClipView(clip)
         // What a scroll by hand says, so that the app takes this for one.
-        let scrolling = { NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll) }
-        scrolling()
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
         try check("selecting text: the transcript scrolled", abs(abs(clip.bounds.origin.y - before) - distance) < 1)
-        // The scroll goes on until the press, or a slow Mac would settle first.
-        for _ in 0..<4 {
-            await pause(0.03)
-            scrolling()
-        }
+        await pause(0.3)
         let late = SelectableWhenPointed.lateTurns, prompt = SelectableWhenPointed.promptTurns
         drag(under, NSPoint(x: under.x + text.width - 2, y: under.y))
         await pause(0.8)
@@ -2029,10 +2025,10 @@ extension Walk {
 
         // The same way, by how texts become selectable.
         for round in 1...2 {
-            for name in ["always", "none", "pointed", "row"] {
+            for name in ["always", "none", "parts"] {
                 store.select(nil)
                 SelectableWhenPointed.alwaysSelectable = name == "always"
-                SelectableWhenPointed.trial = name == "none" ? .none : name == "row" ? .row : .pointed
+                SelectableWhenPointed.never = name == "none"
                 await pause(1)
                 store.select(heavy)
                 await pause(6)
@@ -2044,13 +2040,20 @@ extension Walk {
                       + "\(SelectableWhenPointed.turns - turns) turns")
                 // What it costs when the pointer comes to rest on a message.
                 await scroll(by: 40, for: 0.5)
+                await pause(0.5)
                 clock.begin()
+                // A small move by hand: the part under the pointer becomes selectable.
+                let before = SelectableWhenPointed.turns
+                if let window, let event = NSEvent.mouseEvent(
+                    with: .mouseMoved, location: window.mouseLocationOutsideOfEventStream, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 0, clickCount: 0, pressure: 0) { NSApp.postEvent(event, atStart: false) }
                 await pause(0.8)
-                print("SMOOTH scroll trial \(name) \(round), rest: \(clock.end())")
+                print("SMOOTH scroll trial \(name) \(round), rest (\(SelectableWhenPointed.turns - before) turns): \(clock.end())")
             }
         }
         SelectableWhenPointed.alwaysSelectable = false
-        SelectableWhenPointed.trial = .pointed
+        SelectableWhenPointed.never = false
         store.toBottom += 1
         await pause(2)
 
