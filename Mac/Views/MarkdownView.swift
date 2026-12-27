@@ -40,7 +40,7 @@ struct MarkdownText: View {
     private func paragraph(_ s: String, at place: String, growing: Bool = false) -> some View {
         let text = inline(s, keep: !growing)
         return FindableText(text: text, place: place).textFont(size).lineSpacing(4)
-            .textSelection(.enabled)
+            .trialSelection()
             .fixedSize(horizontal: false, vertical: true)
             .linkHelp(text)
     }
@@ -66,7 +66,7 @@ struct MarkdownText: View {
             case .heading(let level, let s):
                 FindableText(text: inline(s, keep: !growing), place: "\(index)")
                     .textFont(level == 1 ? 20 : level == 2 ? 17 : 15, .semibold)
-                    .textSelection(.enabled)
+                    .trialSelection()
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, index == 0 ? 0 : 8)
                     .accessibilityAddTraits(.isHeader)

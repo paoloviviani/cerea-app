@@ -1638,7 +1638,7 @@ extension Walk {
     func openings(server: String) async throws {
         // What was printed is in the log also if the run is ended.
         setvbuf(stdout, nil, _IOLBF, 0)
-        giveUp(after: 1200, "opening")
+        giveUp(after: 1650, "opening")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSApp.setActivationPolicy(.regular)
         await pause(2)
@@ -1771,7 +1771,7 @@ extension Walk {
 
         // Up through what is not laid out yet, down, and up again with all of it there.
         func pass(_ name: String, _ points: CGFloat, _ seconds: Double, sample: Bool = false) async throws {
-            if sample { try await sampled(name.replacingOccurrences(of: " ", with: "-")) }
+            if sample { try await sampled(name.replacingOccurrences(of: ", ", with: "-").replacingOccurrences(of: " ", with: "-")) }
             clock.begin()
             await scroll(by: points, for: seconds)
             await pause(0.3)
@@ -1787,6 +1787,24 @@ extension Walk {
         await pause(1)
         try await pass("up starlight", -40, 8)
         AppDefaults.current.set(ChatBackdrop.Choice.none.rawValue, forKey: "chatBackground")
+        store.toBottom += 1
+        await pause(2)
+
+        // The same way over a chat that is laid out, without one thing at a time.
+        for (name, selection, hover) in [("as it is", false, false), ("no selection", true, false),
+                                         ("no hover", false, true), ("neither", true, true), ("as it is again", false, false)] {
+            store.select(nil)
+            SmoothTrial.noSelection = selection
+            SmoothTrial.noHover = hover
+            await pause(1)
+            store.select(heavy)
+            await pause(6)
+            try await pass("trial first, \(name)", -40, 16)
+            try await pass("trial down, \(name)", 40, 40)
+            try await pass("trial up, \(name)", -40, 8, sample: name == "neither")
+        }
+        SmoothTrial.noSelection = false
+        SmoothTrial.noHover = false
         store.toBottom += 1
         await pause(2)
 
