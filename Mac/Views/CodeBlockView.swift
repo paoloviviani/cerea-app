@@ -201,6 +201,13 @@ private func colouredCode(_ code: String, language: String) -> AttributedString 
     return out
 }
 
+@MainActor enum TableTrial { static var mode = 0 }
+private struct TrialClip: ViewModifier {
+    func body(content: Content) -> some View {
+        if TableTrial.mode == 1 { content } else { content.clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous)) }
+    }
+}
+
 struct TableView: View {
     let rows: [[String]]
     let size: CGFloat
@@ -212,7 +219,7 @@ struct TableView: View {
         let large = rows.count * columns > 40
         let rightToLeft = TextDirection.isRightToLeft(rows.first?.joined() ?? "")
         SidewaysScroll(behind: .page, fades: !rightToLeft) {
-            TableLayout(columns: columns) {
+            (TableTrial.mode == 3 ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(TableLayout(columns: columns))) {
                 Rectangle().fill(Color.bubble).layoutValue(key: TableLayout.Part.self, value: .fill(row: 0))
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                     ForEach(0..<columns, id: \.self) { column in
@@ -225,14 +232,14 @@ struct TableView: View {
                 }
             }
             .card(radius: Radius.md)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .modifier(TrialClip())
         }
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
         .selectablePart(enabled: !large)
     }
 
     private func cell(_ text: String, head: Bool, at place: String) -> some View {
-        Capped(cap: 280 * scale) {
+        (TableTrial.mode == 2 ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(Capped(cap: 280 * scale))) {
             FindableText(text: InlineMarkdown.attributed(text, codeSize: ((size - 2) * scale).rounded()), place: place)
                 .textFont(size - 1, head ? .semibold : .regular)
                 .selectableWhenPointed()

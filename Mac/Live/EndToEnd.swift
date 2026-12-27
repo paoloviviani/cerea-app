@@ -1098,10 +1098,10 @@ extension Walk {
 
     fileprivate func selectionTrial() async throws {
         let filler = { (lines: ClosedRange<Int>) in lines.map { "Filler line \($0).\n\n" }.joined() }
-        let reply = filler(1...8) + "Quince marmalade sets firmly when measured twice.\n\n" + filler(9...11)
-            + "```swift\nlet harvest = 4096 // walnut\n```\n\n" + filler(12...14)
-            + "```\nplain damson words\n```\n\n" + filler(15...17)
-            + "| Crate | Count |\n| --- | --- |\n| tangerine basket | 7 |\n\nClosing line 4."
+        let reply = filler(1...2) + "Quince marmalade sets firmly when measured twice.\n\n" + filler(9...9)
+            + "```swift\nlet harvest = 4096 // walnut\n```\n\n" + filler(12...12)
+            + "```\nplain damson words\n```\n\n" + filler(15...15)
+            + "| Crate | Count |\n| --- | --- |\n| tangerine basket | 7 |\n\n```\nquinoa wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide\n```\n\n| A | B | C | D | E |\n| --- | --- | --- | --- | --- |\n| persimmon crate with many words in it for the width of a cell | crate with many words in it for the width of a cell | crate with many words in it for the width of a cell | crate with many words in it for the width of a cell | crate with many words in it for the width of a cell |\n\nClosing line 4."
         store.select(nil)
         await pause(0.5)
         try await answer(["content": [reply], "finishReason": "stop"])
@@ -1121,16 +1121,19 @@ extension Walk {
             while let each = view, names.count < 4 { names.append("\(type(of: each))"); view = each.superview }
             return names.joined(separator: "<")
         }
-        for (mode, always) in [("pointed", false), ("always", true)] {
+        for (mode, always, table) in [("pointed", false, 0), ("noclip", false, 1), ("nocap", false, 2), ("vstack", false, 3),
+                                      ("always", true, 0), ("always-noclip", true, 1)] {
             SelectableWhenPointed.alwaysSelectable = always
+            TableTrial.mode = table
             let chat = store.selection
             store.select(nil)
             await pause(1)
             store.select(chat)
             await pause(2)
             // Code with nothing held, then after a paragraph, again on itself, slowly, and the rest.
-            for (turn, step) in [("harvest", 0.0), ("marmalade", 0), ("harvest", 0), ("harvest", 0), ("marmalade", 0),
-                                 ("harvest", 0.05), ("damson", 0), ("tangerine", 0), ("marmalade", 0), ("tangerine", 0.05)].enumerated() {
+            let words = table == 0 ? ["harvest", "marmalade", "harvest", "damson", "quinoa", "tangerine", "persimmon", "tangerine"]
+                : ["marmalade", "tangerine"]
+            for (turn, step) in words.map({ ($0, 0.0) }).enumerated() {
                 let (word, gap) = step
                 pointer(margin)
                 await pause(0.7)
