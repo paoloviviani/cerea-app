@@ -96,6 +96,8 @@ struct ScrollFollower: NSViewRepresentable {
         private var userUntil = Date.distantPast
         private var growsUntil = Date.distantPast
         private var size = CGSize.zero
+        /// On the way to a message, from when it was asked for until the scrolls to it are done.
+        private var going = false
         private var revealed: Set<String> = []
         var earlier: String?
         var ahead = true
@@ -220,10 +222,26 @@ struct ScrollFollower: NSViewRepresentable {
         /// Layout takes a moment: what grows in it is followed.
         func expectGrowth(_ seconds: Double = 1) { growsUntil = max(growsUntil, Date().addingTimeInterval(seconds)) }
 
+        /// The view goes to a message: the scrolls to it come next, and then `arrived`.
         func hold() {
             place = nil
             growsUntil = .distantPast
             stick.hold()
+            going = true
+            // In case the scrolls never come.
+            let number = holds
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.arrived(number) }
+        }
+
+        /// The last scroll of the way that `number` (`holds`) began has been asked for, and has had a
+        /// moment to happen. Said by who scrolls, not timed from the start: a long layout holds the
+        /// scrolls back.
+        func arrived(_ number: Int) {
+            guard going, holds == number, let now = measure() else { return }
+            going = false
+            stick.arrived(offset: now.offset, content: now.content, viewport: now.viewport)
+            if stick.following { expectGrowth() }
+            moved()
         }
 
         private func watch() {
@@ -249,7 +267,10 @@ struct ScrollFollower: NSViewRepresentable {
             on(NSView.frameDidChangeNotification, clip) { view, _ in view.moved() }
             on(NSView.frameDidChangeNotification, document) { view, _ in view.moved() }
             // Trackpad and scroller.
-            on(NSScrollView.willStartLiveScrollNotification, scroll) { view, _ in view.liveScrolling = true }
+            on(NSScrollView.willStartLiveScrollNotification, scroll) { view, _ in
+                view.liveScrolling = true
+                view.going = false
+            }
             on(NSScrollView.didEndLiveScrollNotification, scroll) { view, _ in
                 view.moved()
                 view.liveScrolling = false
@@ -288,6 +309,7 @@ struct ScrollFollower: NSViewRepresentable {
                 guard inside() else { return }
             }
             userUntil = Date().addingTimeInterval(0.4)
+            going = false
             checkTopAfterHand()
             rail?.userMoved()
         }
@@ -339,7 +361,8 @@ struct ScrollFollower: NSViewRepresentable {
             let byUser = liveScrolling || Date() < userUntil
                 || (NSWorkspace.shared.isVoiceOverEnabled && !live && Date() >= growsUntil)
             if let target = stick.observe(offset: now.offset, content: now.content, viewport: now.viewport,
-                                          byUser: byUser, grows: live || Date() < growsUntil) {
+                                          byUser: byUser, grows: live || Date() < growsUntil,
+                                          going: going) {
                 scroll(to: target)
                 if !again { DispatchQueue.main.async { [weak self] in self?.moved(again: true) } }
             }
@@ -366,6 +389,7 @@ struct ScrollFollower: NSViewRepresentable {
 
         func jumpToEnd() {
             place = nil
+            going = false
             guard let now = measure() else { return }
             _ = stick.observe(offset: now.offset, content: now.content, viewport: now.viewport)
             _ = stick.jump()
