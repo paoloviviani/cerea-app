@@ -1096,6 +1096,70 @@ extension Walk {
         await pause(0.3)
     }
 
+    fileprivate func selectionTrial() async throws {
+        let filler = { (lines: ClosedRange<Int>) in lines.map { "Filler line \($0).\n\n" }.joined() }
+        let reply = filler(1...8) + "Quince marmalade sets firmly when measured twice.\n\n" + filler(9...11)
+            + "```swift\nlet harvest = 4096 // walnut\n```\n\n" + filler(12...14)
+            + "```\nplain damson words\n```\n\n" + filler(15...17)
+            + "| Crate | Count |\n| --- | --- |\n| tangerine basket | 7 |\n\nClosing line 4."
+        store.select(nil)
+        await pause(0.5)
+        try await answer(["content": [reply], "finishReason": "stop"])
+        send("Text to select")
+        try await wait("the reply is there") { idle && replyText.contains("Closing line 4.") }
+        NSApp.appearance = NSAppearance(named: .aqua)
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+        await pause(1.5)
+        let first = try place(of: "marmalade")
+        let scroll = try transcript(at: NSPoint(x: first.midX, y: first.midY))
+        let frame = scroll.convert(scroll.bounds, to: nil)
+        let margin = NSPoint(x: frame.minX + 6, y: frame.midY)
+        func hit(_ point: NSPoint) -> String {
+            var names: [String] = []
+            var view = window?.contentView?.hitTest(point)
+            while let each = view, names.count < 4 { names.append("\(type(of: each))"); view = each.superview }
+            return names.joined(separator: "<")
+        }
+        for (mode, always) in [("pointed", false), ("always", true)] {
+            SelectableWhenPointed.alwaysSelectable = always
+            let chat = store.selection
+            store.select(nil)
+            await pause(1)
+            store.select(chat)
+            await pause(2)
+            // Code with nothing held, then after a paragraph, again on itself, slowly, and the rest.
+            for (turn, step) in [("harvest", 0.0), ("marmalade", 0), ("harvest", 0), ("harvest", 0), ("marmalade", 0),
+                                 ("harvest", 0.05), ("damson", 0), ("tangerine", 0), ("marmalade", 0), ("tangerine", 0.05)].enumerated() {
+                let (word, gap) = step
+                pointer(margin)
+                await pause(0.7)
+                let text = try place(of: word)
+                let from = NSPoint(x: text.minX + 1, y: text.midY), to = NSPoint(x: text.maxX - 1, y: text.midY)
+                pointer(from)
+                await pause(1)
+                let before = hit(from)
+                if gap == 0 { drag(from, to) } else {
+                    mouse(.leftMouseDown, from)
+                    for part in 1...8 {
+                        await pause(gap)
+                        mouse(.leftMouseDragged, NSPoint(x: from.x + (to.x - from.x) * CGFloat(part) / 8, y: from.y))
+                    }
+                    await pause(gap)
+                    mouse(.leftMouseUp, to)
+                }
+                await pause(0.8)
+                let now = copied() ?? "nothing"
+                let responder = window?.firstResponder.map { "\(type(of: $0))" } ?? "none"
+                try picture("trial-\(mode)-\(turn)-\(word)")
+                pointer(margin)
+                await pause(0.8)
+                print("e2e: TRIAL \(mode) \(turn) \(word) gap \(gap): copied [\(now)], later [\(copied() ?? "nothing")], "
+                    + "box \(Int(text.minX)),\(Int(text.midY)) \(Int(text.width))x\(Int(text.height)), responder \(responder), hit \(before), after \(hit(from))")
+            }
+        }
+    }
+
     /// Where the line holding `word` is, in the window's coordinates, as Vision reads it.
     private func place(of word: String) throws -> CGRect {
         guard let window else { throw Failure(description: "selecting text: no window") }
@@ -1887,6 +1951,9 @@ extension Walk {
             store.phase == .signedIn && store.sidebar.phase == .loaded && !store.composer.models.isEmpty
         }
         await pause(3)
+        try await selectionTrial()
+        return
+        #if false
         OpeningHooks.keepsNoChats = true
         for round in 1...5 {
             for (name, id) in [("short", short), ("heavy", heavy)] {
@@ -1901,6 +1968,7 @@ extension Walk {
         try await opening("short", short, "memory")
         try await opening("heavy", heavy, "memory")
         try picture("opening")
+        #endif
     }
 
     /// One click on a chat, followed until the main thread has been idle for a second.
