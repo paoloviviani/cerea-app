@@ -65,6 +65,28 @@ struct Root: View {
         print("PRESS at once ["); press(33, "[")
         try? await Task.sleep(for: .seconds(1))
         items("after"); await keys("after")
+        func refresh(_ how: String) {
+            for m in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
+                if how == "update" { m.update() }
+                if how == "delegate" { print("DELEGATE", m.title, m.delegate.map { "\(type(of: $0))" } ?? "none"); m.delegate?.menuNeedsUpdate?(m) }
+                if how == "open" { m.delegate?.menuWillOpen?(m); m.delegate?.menuDidClose?(m) }
+            }
+        }
+        for how in ["update", "delegate", "open"] {
+            refresh(how); items(how + " at once"); try? await Task.sleep(for: .seconds(0.3)); items(how); await keys(how)
+        }
+        // From a monitor, on the event itself.
+        store.back = 0
+        for m in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] { m.delegate?.menuNeedsUpdate?(m); m.update() }
+        try? await Task.sleep(for: .seconds(0.5)); items("off")
+        _ = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            MainActor.assumeIsolated { for m in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] { m.delegate?.menuNeedsUpdate?(m); m.update() } }
+            return e
+        }
+        store.back = 1
+        await keys("monitor")
+        store.back = 0
+        await keys("monitor off")
         if let w = NSApp.keyWindow, let t = find(w.contentView!) { w.makeFirstResponder(t); print("in", type(of: t)) }
         await keys("in the text")
         store.back = 0
