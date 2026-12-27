@@ -127,6 +127,27 @@ enum PanelContent: Equatable {
 }
 
 extension MacStore {
+    /// The hand edit of a document or a table starts, in the panel.
+    @MainActor func startEditing(_ identifier: String) {
+        guard let latest = transcript.items.editable(identifier), let chat = transcript.chat else { return }
+        #if DEBUG
+        if samplePanel {
+            editor = DocumentEditor(sample: identifier, version: latest)
+            return
+        }
+        #endif
+        guard let context = pages else { return }
+        let editor = DocumentEditor(context, conversation: chat, identifier: identifier, version: latest,
+                                    leaf: transcript.leaf)
+        let actions = self.actions
+        editor.changed = { actions.reread() }
+        self.editor = editor
+        editor.start()
+    }
+
+    /// As `hasUnsavedEdits`, also where the formatted editor may hold a key just typed: it is asked.
+    @MainActor var mayHaveUnsavedEdits: Bool { hasUnsavedEdits || editor?.collect != nil }
+
     /// Ends the edit in the panel. `saving` true saves a document, and keeps what cannot be saved
     /// for when it is opened again; a changed file is only kept, never sent.
     func endEditing(saving: Bool) {
@@ -142,7 +163,8 @@ extension MacStore {
                 let left = unsavedEdits.leave(editor)
                 Task { @MainActor in
                     if !(await left.value) {
-                        hint = L("Your edits couldn't be saved. They are kept until you open the document again.")
+                        hint = editor.lostWords ? L("Some of the last words you typed may be missing. Check the text.")
+                            : L("Your edits couldn't be saved. They are kept until you open the document again.")
                     } else if editor.pictureProblem != nil {
                         hint = L("A picture could not be added to the document.")
                     }
@@ -236,6 +258,17 @@ extension MacStore {
     /// the user would rather not go on. `keeping`: what comes next can be given up, so what could
     /// not be saved stays.
     @MainActor func settleEdits(goOn: String, keeping: Bool = false) async -> Bool {
+        // What the formatted editor still holds comes first.
+        let edited = editor, losses = editor?.losses
+        await editor?.collectPending()
+        // Words found lost just now are said before anything goes on.
+        if let edited, edited.losses != losses {
+            let alert = NSAlert()
+            alert.messageText = L("Some of the last words you typed may be missing. Check the text.")
+            alert.addButton(withTitle: L("Cancel"))
+            alert.addButton(withTitle: goOn).hasDestructiveAction = true
+            guard await answer(alert) == .alertSecondButtonReturn else { return false }
+        }
         guard hasUnsavedEdits else { return true }
         leaving.cancel()
         // A changed file is saved only when the user says so.
