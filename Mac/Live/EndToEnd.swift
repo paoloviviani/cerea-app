@@ -1112,9 +1112,7 @@ extension Walk {
         window?.makeKeyAndOrderFront(nil)
         await pause(1.5)
         let first = try place(of: "marmalade")
-        let scroll = try transcript(at: NSPoint(x: first.midX, y: first.midY))
-        let frame = scroll.convert(scroll.bounds, to: nil)
-        let margin = NSPoint(x: frame.minX + 6, y: frame.midY)
+        let margin = NSPoint(x: first.minX - 40, y: first.midY)
         func hit(_ point: NSPoint) -> String {
             var names: [String] = []
             var view = window?.contentView?.hitTest(point)
