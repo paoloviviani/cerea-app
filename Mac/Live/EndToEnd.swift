@@ -1687,7 +1687,7 @@ extension Walk {
         }
         let clock = SmoothClock()
         clock.watched = { screen() }
-        clock.height = { transcriptScroll()?.documentView?.frame.height ?? 0 }
+        clock.height = { Double(transcriptScroll()?.documentView?.frame.height ?? 0) }
         if let frame = window?.frame {
             // The pointer over the messages, as when a user scrolls.
             CGWarpMouseCursorPosition(CGPoint(x: frame.midX + 100, y: (NSScreen.main?.frame.height ?? 0) - frame.midY))
