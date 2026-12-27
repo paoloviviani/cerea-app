@@ -20,7 +20,13 @@ final class FakeComputers: @unchecked Sendable {
     var computersStatus = 200
     var connectorsStatus = 200
     var patchStatus = 200
+    var deleteStatus = 204
     var patchDelay = 0.0
+    var deleteDelay = 0.0
+    /// A removal takes effect and its answer is lost.
+    var deleteLost = false
+    private var deletesSeen = 0
+    var deletesAsked: Int { locked { deletesSeen } }
     private var delayed = false
     var signInAddress = "https://id.example/authorize?x=1"
     private var patched: [String] = []
@@ -55,6 +61,12 @@ final class FakeComputers: @unchecked Sendable {
             reply.headers.append("WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", max_age=\"600\"")
             return reply
         }
+        let slow = locked { () -> TimeInterval in
+            guard r.method == "DELETE" else { return 0 }
+            deletesSeen += 1
+            return deleteDelay
+        }
+        if slow > 0 { Thread.sleep(forTimeInterval: slow) }
         return locked { answer(r) }
     }
 
@@ -73,8 +85,10 @@ final class FakeComputers: @unchecked Sendable {
                 }
                 return json(["items": items, "nextCursor": NSNull()])
             case ("DELETE", "/computers"):
+                if deleteStatus != 204 { return json(["code": "nope", "status": deleteStatus], status: deleteStatus) }
                 deleted.append(r.query["id"] ?? "")
                 computers.removeAll { $0.id == r.query["id"] }
+                if deleteLost { return json(["code": "nope", "status": 502], status: 502) }
                 return FakeCerea.Reply(status: 204)
             case ("GET", "/connectors"):
                 if connectorsStatus != 200 { return json(["code": "nope", "status": connectorsStatus], status: connectorsStatus) }
