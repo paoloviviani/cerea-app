@@ -60,8 +60,62 @@ let wide = String(repeating: " wide", count: 60)
     Case(id: "clip") { @MainActor l, w in AnyView(Word(id: w, late: l).spot(w).padding(6).clipShape(RoundedRectangle(cornerRadius: 8))) },
     Case(id: "hover") { @MainActor l, w in AnyView(Word(id: w, late: l).spot(w).contentShape(Rectangle()).onHover { _ in }) },
     Case(id: "grid") { @MainActor l, w in AnyView(Grid { GridRow { cell(w, l); cell("x" + w, l) } }.fixedSize()) },
+    Case(id: "sidefit") { @MainActor l, w in AnyView(SidewaysScroll(behind: .white) { Word(id: w, late: l).fixedSize().spot(w).padding(6) }) },
+    Case(id: "sidewide") { @MainActor l, w in AnyView(SidewaysScroll(behind: .white) { Word(id: w + wide, late: l).fixedSize().spot(w).padding(6) }) },
+    Case(id: "sidewidenofade") { @MainActor l, w in AnyView(SidewaysScroll(behind: .white, fades: false) { Word(id: w + wide, late: l).fixedSize().spot(w).padding(6) }) },
+    Case(id: "sidetable") { @MainActor l, w in AnyView(SidewaysScroll(behind: .white) { table(w, l).box().clipShape(RoundedRectangle(cornerRadius: 8)) }.environment(\.layoutDirection, .leftToRight)) },
+    Case(id: "sidetablehover") { @MainActor l, w in AnyView(SidewaysScroll(behind: .white) { table(w, l).box().clipShape(RoundedRectangle(cornerRadius: 8)) }.contentShape(Rectangle()).onHover { _ in }) },
+    Case(id: "sidewidehover") { @MainActor l, w in AnyView(SidewaysScroll(behind: .white) { Word(id: w + wide, late: l).fixedSize().spot(w).padding(6) }.contentShape(Rectangle()).onHover { _ in }) },
     Case(id: "direction") { @MainActor l, w in AnyView(Word(id: w, late: l).spot(w).environment(\.layoutDirection, .leftToRight)) },
 ]
+struct SidewaysScroll<Content: View>: View {
+    let behind: Color
+    var fades = true
+    @ViewBuilder let content: Content
+    @State private var more = false
+    @State private var wide = false
+    @State private var widths = Widths()
+
+    /// Not observed: only which of the two is wider matters.
+    private final class Widths {
+        var content: CGFloat = 0
+        var room: CGFloat = .infinity
+        var wide: Bool { content > room + 0.5 }
+    }
+
+    var body: some View {
+        Group {
+            if wide { scrolling } else { measured }
+        }
+        // With a least width, it is as wide as the room whatever the content wants.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.room = $0; wide = widths.wide }
+    }
+
+    /// As wide as it wants to be, in a scroll view or not.
+    private var measured: some View {
+        content
+            .fixedSize(horizontal: true, vertical: false)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.content = $0; wide = widths.wide }
+    }
+
+    private var scrolling: some View {
+        ScrollView(.horizontal) {
+            measured.onGeometryChange(for: Bool.self) { proxy in
+                (proxy.bounds(of: .scrollView)?.maxX ?? .infinity) < proxy.size.width - 1
+            } action: { more = $0 }
+        }
+        .overlay(alignment: .trailing) {
+            if more && fades {
+                LinearGradient(colors: [behind.opacity(0), behind], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 36)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+
 struct Page: View {
     let late: Bool
     var body: some View {
@@ -83,7 +137,7 @@ struct Page: View {
     for late in [false, true] {
         bench.on = false
         bench.frames = [:]
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 40, width: 760, height: 1000), styleMask: [.titled], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 40, width: 760, height: 1250), styleMask: [.titled], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.contentView = NSHostingView(rootView: Page(late: late))
         w.makeKeyAndOrderFront(nil)
@@ -97,7 +151,9 @@ struct Page: View {
         print("TRIAL window \(root.bounds) key \(w.isKeyWindow) selection views \(sel.count)")
         for c in cases {
             let id = (late ? "late" : "now") + c.id
-            guard let f = bench.frames[id] else { print("TRIAL \(id) no frame"); continue }
+            guard let g = bench.frames[id] else { print("TRIAL \(id) no frame"); continue }
+            // The title bar is in the global space and not in the content view.
+            let f = g.offsetBy(dx: 0, dy: 10 - (bench.frames[(late ? "late" : "now") + "plain"]?.minY ?? 10))
             // The hosting view is flipped, as is the global space.
             let at = root.convert(NSPoint(x: f.minX + 3, y: f.midY), to: nil)
             let end = root.convert(NSPoint(x: f.minX + 60, y: f.midY), to: nil)
