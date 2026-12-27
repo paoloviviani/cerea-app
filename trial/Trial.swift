@@ -9,6 +9,12 @@ import SwiftUI
 }
 @MainActor let store = Store()
 
+struct Later: View {
+    let store: Store
+    var body: some View {
+        Button("Braces") { print("GOT j, disabled until later") }.keyboardShortcut("j").disabled(!store.canGoBack)
+    }
+}
 struct Cmds: Commands {
     let store: Store
     var body: some Commands {
@@ -16,7 +22,7 @@ struct Cmds: Commands {
             Button("Always") { print("GOT always") }.keyboardShortcut("l")
             Button("Back") { print("GOT back") }.keyboardShortcut("[").disabled(!store.canGoBack)
             Button("Forward") { print("GOT forward") }.keyboardShortcut("]")
-            Button("Braces") { print("GOT j, disabled until later") }.keyboardShortcut("j").disabled(!store.canGoBack)
+            Later(store: store)
         }
     }
 }
@@ -61,6 +67,9 @@ struct Root: View {
         items("after"); await keys("after")
         if let w = NSApp.keyWindow, let t = find(w.contentView!) { w.makeFirstResponder(t); print("in", type(of: t)) }
         await keys("in the text")
+        store.back = 0
+        try? await Task.sleep(for: .seconds(1))
+        items("off again"); await keys("off again")
         exit(0)
     }
     func find(_ v: NSView) -> NSTextView? { if let t = v as? NSTextView { return t }; for s in v.subviews { if let t = find(s) { return t } }; return nil }
