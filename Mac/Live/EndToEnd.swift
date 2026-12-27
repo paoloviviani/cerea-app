@@ -1711,8 +1711,13 @@ extension Walk {
 
         // The pieces of an opening: read anew, and from memory.
         for (name, id, kept) in [("heavy", heavy, false), ("short", short, false), ("heavy", heavy, true)] {
-            store.select(nil)
             OpeningHooks.keepsNoChats = !kept
+            if kept {
+                // Read once, so that it is there to open from memory.
+                store.select(id)
+                await pause(6)
+            }
+            store.select(nil)
             await pause(2)
             clock.begin()
             store.select(id)
