@@ -8,6 +8,8 @@ import Foundation
 struct ChatSessionState: Equatable {
     var state: AgentChatSession.State
     var asks: [BlockState] = []
+    /// Done for now: it is folded away in "In This Chat".
+    var finished = false
 }
 
 /// The session cards of the chat on screen.
@@ -95,6 +97,7 @@ struct SessionState: Equatable {
     var commandToConfirm: AgentCommandConfirm? = nil
     var parent: AgentRef? = nil
     var chatID: String? = nil
+    var canKeep = false
     var modes: [AgentChoice] = []
     var modeID: String? = nil
     var workspaceID = ""
@@ -195,10 +198,10 @@ enum AgentSidebar {
     /// A session the user started keeps its own row this long after it was last active.
     static let kept: TimeInterval = 30 * 24 * 3600
 
-    /// The sessions with a row of their own: those no chat started.
+    /// The sessions with a row of their own: those in no chat, and those at work of an archived one.
     static func listed(_ sessions: [AgentRow], now: Date = Date()) -> [AgentRow] {
         sessions.filter { row in
-            row.chatID == nil && (row.updated.map { now.timeIntervalSince($0) <= kept } ?? true)
+            row.ownRow && (row.updated.map { now.timeIntervalSince($0) <= kept } ?? true)
         }
     }
 
@@ -222,8 +225,9 @@ enum AgentSidebar {
         computers.flatMap { computer -> [AgentRef] in
             guard !closed.contains(computer.id) else { return [] }
             return computer.folders.flatMap { folder -> [AgentRef] in
+                guard !closed.contains(computer.id + "/" + folder.id) else { return [] }
                 // Sub-agents are not stepped over: the list's selection is their session.
-                AgentNesting.folder(folder.id, computer: computer.id, rows: all, subagents: [], showSubagents: false)
+                return AgentNesting.folder(folder.id, computer: computer.id, rows: all, subagents: [], showSubagents: false)
                     .flatMap { node in
                         [node.id] + AgentNesting.visible(node, all: opened.contains(node.id), current: nil).map(\.id)
                     }
@@ -242,10 +246,10 @@ enum AgentSidebar {
         // A project's chats are in the list too: what its folder shows is stepped over there.
         let groups = DayBucket.group(entries(chats: chats, sessions: sessions, now: now), date: \.updated,
                                      now: now, calendar: calendar)
-        var out: [SidebarKey] = groups.flatMap { $0.items.map(\.id) }
-        var seen = Set(out)
-        for ref in tree where seen.insert(.session(ref)).inserted { out.append(.session(ref)) }
-        return out
+        let listed: [SidebarKey] = groups.flatMap { $0.items.map(\.id) }
+        var seen = Set(listed)
+        // "Computers" stands above the list.
+        return tree.map(SidebarKey.session).filter { seen.insert($0).inserted } + listed
     }
 
     /// The one `by` places further, stopping at the ends; from nowhere, the first or the last.

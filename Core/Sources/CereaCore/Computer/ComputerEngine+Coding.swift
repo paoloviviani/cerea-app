@@ -9,6 +9,7 @@ extension ComputerEngine {
         out.changeable = connected.map { !$0.takenOver } ?? false
         out.shimDirectory = shimsDirectory
         out.signInFirst = browserCheck
+        out.planIncomplete = coding.ownPlan != nil && record?.planPending == true && link.refreshSkipped
         out.confirmationURL = account.map { $0.client.session.server.appendingPathComponent("code") }
         return out
     }
@@ -45,6 +46,10 @@ extension ComputerEngine {
         guard let record = connected else { return }
         let fallback = coding.engines.first { $0.installed }?.id ?? "opencode"
         coding.options = AgentPolicy.options(directory: record.directory, fallbackEngine: fallback)
+        let vibe = codingAgents && Pairing.Credentials.read(record.directory + "/credentials.json")?.engine == "vibe"
+        coding.ownPlan = vibe ? coding.options.ownProviders : nil
+        coding.canSignIn = hasVibeSignIn
+        if coding.ownPlan != true { coding.restartForSignIn = false }
         if !codingAgents {
             coding.confirmation = .unknown
             // Left when the app quit between a confirmed switch off and their removal.
@@ -56,7 +61,7 @@ extension ComputerEngine {
 
     public func enableAgents(_ options: ComputerCoding.Options) {
         guard options.isComplete, coding.allowed == true else { return }
-        switchAgents(options)
+        switchAgents(options.fitted)
     }
 
     public func disableAgents() { switchAgents(nil) }
@@ -203,6 +208,9 @@ extension ComputerEngine {
         // The same computer to the server, so that what was set up for it stays.
         if options == nil { try? PairingBackup.restore("machine-id", in: directory) }
         choices.accounts[account]?.switching = nil
+        choices.accounts[account]?.seen = PairingStamp.shape(directory)
+        // The enrolment wrote the engine's config.
+        choices.accounts[account]?.planPending = false
         choices.accounts[account]?.proving = options == nil ? "off" : "on"
         save()
         coding.switching = .finishing
@@ -231,7 +239,152 @@ extension ComputerEngine {
         out.saveFiles = o.files && o.saveFiles
         out.allowProjectConfig = o.projectConfig
         out.workspaceRoots = o.anyFolder ? [] : o.folders
+        out.allowEngineProviders = o.ownProviders
+        out.noVibeSearch = o.engine == "vibe" && o.ownProviders && o.noVibeSearch
         return out
+    }
+
+    // MARK: The user's own Mistral plan
+
+    static let planHeld = ComputerState.Problem.agents("Another app runs this connection. Stop it first, then change this.")
+
+    /// Written into the policy: no sign-in, the same computer. galopin reads it at every start, but
+    /// rewrites Vibe's config from it only when the server's models can be fetched then.
+    public func setOwnPlan(_ on: Bool) {
+        guard coding.ownPlan == !on else { return }
+        changePlan(shown: { $0.ownPlan = on }, rewrite: true) {
+            try AgentPolicy.setOwnPlan(directory: $0, on: on)
+        }
+    }
+
+    /// Vibe's web search, while its own plan is used.
+    public func setVibeSearch(_ on: Bool) {
+        guard coding.ownPlan == true, coding.options.noVibeSearch == on else { return }
+        // galopin turns it off at any start, and on only where it rewrites Vibe's config.
+        changePlan(shown: { $0.options.noVibeSearch = !on }, rewrite: on) {
+            try AgentPolicy.setVibeSearch(directory: $0, on: on)
+        }
+    }
+
+    /// One change of the policy, with the connection stopped. `rewrite`: it holds only once galopin
+    /// has written Vibe's config anew.
+    private func changePlan(shown: (inout ComputerCoding) -> Void, rewrite: Bool,
+                            write: @escaping @MainActor (_ directory: String) throws -> Void) {
+        guard let record = connected, codingAgents, !changingPlan, coding.switching == nil else { return }
+        // A policy from before an unproven change may still be put back.
+        if record.proving != nil || record.switching != nil {
+            problem = .agents("Your server hasn't confirmed the last change yet. Try again when this Mac is connected.")
+            return changed()
+        }
+        // The other process keeps the settings it started with, whatever is written.
+        if case .heldByAnother = run {
+            problem = Self.planHeld
+            return changed()
+        }
+        let unreadable = ComputerState.Problem.agents("The connection's settings on this Mac can't be read, so nothing was changed.")
+        guard AgentPolicy.readable(directory: record.directory) else {
+            problem = unreadable
+            return changed()
+        }
+        problem = nil
+        changingPlan = true
+        shown(&coding)
+        enqueue { [weak self] in
+            guard let self else { return }
+            let mine = epoch
+            let directory = record.directory
+            await halt()
+            guard mine == epoch else { return }
+            let held = await heldElsewhere(directory)
+            guard mine == epoch else { return }
+            changingPlan = false
+            guard connected?.directory == directory else { return }
+            link.reset()
+            if held {
+                problem = Self.planHeld
+            } else {
+                do {
+                    try write(directory)
+                    if rewrite { update { $0.planPending = true } }
+                } catch { problem = unreadable }
+            }
+            readCoding()
+            await resumeConnection()
+        }
+    }
+
+    /// Another galopin than this app's holds the pairing, ours having been stopped. One this app
+    /// left running is ended.
+    private func heldElsewhere(_ directory: String) async -> Bool {
+        let file = directory + "/credentials.json"
+        guard InstanceLock.holder(credentialsFile: file) != nil else { return false }
+        let (processes, app, isMac) = (env.processes, env.appExecutable, env.isMac)
+        let galopin = env.supportDirectory + "/bin/galopin"
+        await orphans?.value
+        let ended = await offMain {
+            Self.endOwnOrphan(credentials: file, galopin: galopin, app: app, isMac: isMac, processes: processes)
+        }
+        return !ended && InstanceLock.holder(credentialsFile: file) != nil
+    }
+
+    /// A start that connected after fetching the models has written the plan.
+    func settlePlan() {
+        guard record?.planPending == true, link.isUp, !link.refreshSkipped else { return }
+        update { $0.planPending = false }
+    }
+
+    public func restartConnection() {
+        guard connected != nil else { return }
+        problem = nil
+        coding.restartForSignIn = false
+        enqueue { [weak self] in
+            guard let self else { return }
+            let mine = epoch
+            await halt()
+            guard mine == epoch else { return }
+            await resumeConnection()
+        }
+    }
+
+    func halt() async {
+        poll?.cancel()
+        retire()
+        run = .off
+        changed()
+        await stopped()
+    }
+
+    /// One the user stopped stays stopped.
+    private func resumeConnection() async {
+        let mine = epoch
+        await startIfWanted()
+        guard mine == epoch else { return }
+        await lookForSignIn()
+        await readServer()
+        watch()
+    }
+
+    var vibeProgram: String { env.supportDirectory + "/bin/galopin-vibe/venv/bin/vibe" }
+
+    /// The app's copy of Vibe can be started for its sign-in.
+    var hasVibeSignIn: Bool {
+        FileManager.default.isExecutableFile(atPath: vibeProgram)
+    }
+
+    /// Only while the plan is on; only the keychain item's presence.
+    func lookForSignIn() async {
+        guard coding.ownPlan == true, let look = env.mistralSignIn else {
+            coding.mistral = .unknown
+            return
+        }
+        let mine = epoch
+        let found = await offMain { look() }
+        guard mine == epoch else { return }
+        coding.mistral = found
+        coding.canSignIn = hasVibeSignIn
+        // Vibe remembers a missing sign-in until it is started again.
+        if case .running = run, signInMissingAtStart, found == .found { coding.restartForSignIn = true }
+        changed()
     }
 
     static let notPutBack = ComputerState.Problem.agents("The earlier connection could not be put back.")
@@ -249,6 +402,7 @@ extension ComputerEngine {
             return false
         }
         choices.accounts[account]?.switching = nil
+        choices.accounts[account]?.seen = PairingStamp.shape(record.directory)
         save()
         return true
     }

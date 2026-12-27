@@ -53,6 +53,7 @@ final class LiveDriver {
         environment.chatMade = { was, id in
             store.drafts.moved(was, to: id)
             store.renamedChats[id] = store.renamedChats[was] ?? was
+            store.visits.rename(.chat(was), to: .chat(id))
         }
         engine = ChatEngine(environment: environment)
 
@@ -64,7 +65,7 @@ final class LiveDriver {
         store.notifications = system.notificationSettings
         store.starters = liveStarters()
         connect()
-        MacDelegate.unsavedEdits = { [weak store] in store?.hasUnsavedEdits == true }
+        MacDelegate.unsavedEdits = { [weak store] in store?.mayHaveUnsavedEdits == true }
         MacDelegate.settleEdits = { [weak store] in await store?.settleEdits(goOn: L("Quit Anyway")) ?? true }
         startComputer()
         startAgents()
@@ -146,11 +147,14 @@ final class LiveDriver {
         }
     }
 
-    /// A reply grows many times a second: the screens follow it at most every 80 ms.
+    /// A reply grows many times a second: the screens follow it at most every 80 ms. Another chat
+    /// than the one drawn shows at once, also while a redraw is waiting.
     private func changed() {
-        guard !due else { return }
         let wait = Duration.milliseconds(80) - (ContinuousClock.now - drawn)
-        guard store.composer.streaming, wait > .zero else { return apply() }
+        let mayWait = ChatOpening.redrawMayWait(streaming: store.composer.streaming, open: engine.openChatID,
+                                                drawn: store.transcript.chat)
+        guard mayWait, wait > .zero else { return apply() }
+        guard !due else { return }
         due = true
         Task { [weak self] in
             try? await Task.sleep(for: wait)
@@ -198,19 +202,25 @@ final class LiveDriver {
         }
         actions.rename = { engine.rename($0, $1) }
         actions.move = { engine.move($0, to: $1) }
-        actions.delete = { [weak self] id in
-            self?.store.drafts.remove(id)
-            engine.delete(id)
+        actions.delete = { [weak self] id, sessions in
+            // Its draft goes with it, not before: a delete that fails gives the chat back.
+            engine.delete(id, sessions: sessions) {
+                self?.store.drafts.remove(id)
+                self?.store.visits.forget(.chat(id))
+            }
         }
         actions.reload = { engine.reload() }
         actions.loadMoreChats = { engine.loadMoreChats() }
         actions.regenerateTitle = { engine.regenerateTitle($0) }
         actions.reveal = { [weak self] chat, message in self?.reveal(message, in: chat) }
         actions.chatDeleted = { engine.isDeleted($0) }
-        actions.act = { [weak self] action, ids, done in
+        actions.act = { [weak self] action, ids, sessions, done in
             Task { @MainActor in
-                let failed = await engine.act(action, on: ids)
-                if action == .delete { for id in ids where !failed.contains(id) { self?.store.drafts.remove(id) } }
+                let failed = await engine.act(action, on: ids, sessions: sessions)
+                if action == .delete { for id in ids where !failed.contains(id) {
+                    self?.store.drafts.remove(id)
+                    self?.store.visits.forget(.chat(id))
+                } }
                 done(failed)
             }
         }
@@ -337,7 +347,7 @@ final class LiveDriver {
     private func afterEdits(_ goOn: String, keeping: Bool = false, _ then: @escaping @MainActor () -> Void) {
         // Saving or asking already: a second press adds nothing.
         guard !settling else { return }
-        guard store.hasUnsavedEdits else { return then() }
+        guard store.mayHaveUnsavedEdits else { return then() }
         settling = true
         Task { [weak self] in
             let goes = await self?.store.settleEdits(goOn: goOn, keeping: keeping) == true

@@ -90,6 +90,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         if PictureRunner.folder != nil { PictureRunner.start() }
         #endif
+        Self.keepShortcutsCurrent()
         guard LoginItem.openedTheApp else { return }
         Self.startingHidden = true
         Self.closeMainWindow()
@@ -101,6 +102,20 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             Self.startingHidden = false
+        }
+    }
+
+    /// SwiftUI brings a menu's items up to date only when the menu opens: until then a command that was
+    /// disabled stays so for its shortcut too. So they are brought up to date before a shortcut is looked up.
+    @MainActor private static func keepShortcutsCurrent() {
+        // For as long as the app runs.
+        _ = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.modifierFlags.contains(.command) {
+                MainActor.assumeIsolated {
+                    for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] { menu.delegate?.menuNeedsUpdate?(menu) }
+                }
+            }
+            return event
         }
     }
 
@@ -299,6 +314,10 @@ struct MacCommands: Commands {
             .keyboardShortcut("c", modifiers: [.command, .shift])
             .disabled(store.page != nil || store.openHead == nil && !store.lastReplyHasText)
             Divider()
+            Button(L("Back")) { show { store.goBack() } }
+                .keyboardShortcut("[").disabled(!signedIn || !store.canGoBack)
+            Button(L("Forward")) { show { store.goForward() } }
+                .keyboardShortcut("]").disabled(!signedIn || !store.canGoForward)
             Button(L("Previous Chat")) { show { store.step(-1) } }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option]).disabled(!signedIn)
             Button(L("Next Chat")) { show { store.step(1) } }
@@ -312,6 +331,9 @@ struct MacCommands: Commands {
             }
             .disabled(!signedIn || store.sidebarKey == nil)
             Button(store.openHead != nil ? L("Delete Session…") : L("Delete Chat…")) {
+                // A question is answered before the next one.
+                guard store.confirmingDelete == nil, store.deletingChats == nil,
+                      store.confirmingSessionDelete == nil, store.archivingChats == nil else { return }
                 show {
                     if let open = store.openHead { store.confirmingSessionDelete = open.top }
                     else { store.confirmingDelete = store.selection }

@@ -58,6 +58,11 @@ enum ComputerWords {
         return out + text[done...]
     }
 
+    /// What Vibe's own Mistral plan means, on the switch for it.
+    static var ownPlan: String {
+        L("Mistral's models appear next to your server's. They are billed to your own Mistral account, and your server doesn't track them. Vibe can also search the web when it is signed in to Mistral, unless you disable that: searches are billed to your Mistral account even when a session uses your server's models. For your personal use: don't share the account.")
+    }
+
     /// The question about what an earlier setup left, asked once.
     static func leftovers(_ found: ComputerState.Leftovers) -> (title: String, detail: String) {
         if found.connector {
@@ -79,6 +84,10 @@ enum ComputerWords {
              L("For your security, this needs a sign-in from the last 7 days."))
         case .pairingFailed(let why):
             (L("This Mac couldn't be connected."), words(why, or: L("Try again.")))
+        case .listedTwice(let why):
+            (L("This Mac is still listed twice"), plain(why))
+        case .twinUnlisted:
+            (L("Nothing was removed"), L("Your server no longer lists the other connection."))
         case .takeOverFailed(let why):
             (L("The existing connection couldn't be used."),
              words(why, or: L("Something started it again. Quit the other app, then try again.")))

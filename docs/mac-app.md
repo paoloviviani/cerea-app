@@ -1,6 +1,7 @@
 # The Mac app
 
-Native (SwiftUI/AppKit), for chat. The only web view is the sealed one for HTML artifacts. It uses the public API v3
+Native (SwiftUI/AppKit), for chat. Web views are sealed ones only: for HTML
+artifacts and for the formatted document editor. It uses the public API v3
 (Cerea 0.97.0 or newer), needs macOS 14 or newer and no Apple developer account. The iPhone and iPad app is a
 separate target.
 
@@ -11,6 +12,7 @@ separate target.
 - `Core/Sources/CereaCore/Live/ChatEngine` holds the state of the app as plain values; `Mac/Live` maps it
   one to one to view state and does what needs the Mac (browser, files, notifications, sleep, network).
   Sample data is used only for `--pictures`.
+- `Shared/EditorWebView.swift` shows the formatted document editor, sealed with the same layers (`SealedWebView.seal`).
 - `Shared/SealedWebView.swift` shows HTML artifacts. `MacTests/` loads hostile pages in it on the Mac job, with
   listeners on the same computer.
 - A self-signed certificate: the system's check runs first; only when it fails is the user shown the
@@ -25,6 +27,19 @@ separate target.
   web interface does. A new artifact opens the panel once while it is written, not over an edit, a session or a page,
   and not in a narrow window. Enlarged, the panel takes the whole pane; the same web view moves, so a page keeps its
   state. Closing it frees the web view and with it the page's scripts. The app's shortcuts reach the menu before the page.
+- "In This Chat" (toolbar, one click) is that panel's list, laid out as the web interface's: what was made here,
+  then "Helpers", "Background Work" and "Agent Sessions" (those the chat started or prompted), then its schedules,
+  then "Completed" and "Archived", closed at first and again for another chat. Only what finished folds: what
+  works, waits, failed, was stopped or interrupted stays in view, as does a session with a question open, one in a
+  state the app does not know and one on an offline computer that was never read. A row asked about before it is
+  deleted stays where it is. A helper's or task's transcript opens in the panel, with Back to the list (from a
+  card in the chat it is still a sheet). A click on a session follows it beside the chat. The logic is
+  `Core/…/Pages/ChatPanel.swift`, the view `Views/Chat/ChatPanelList.swift`.
+- The toolbar button shows a hand when something of the chat waits for the user, else a dot while something
+  works; the tooltip and the accessibility value say how many. It counts what the app already holds (open
+  questions, the reply and its helpers, the event stream's background tasks, the states of the chat's sessions),
+  so nothing is asked while the panel is closed, and a question that expired does not count. While the panel is
+  open the helpers and tasks are read again when a reply starts or ends, and every 3 s only while one works.
 - HTML, React, SVG, Mermaid and slides are drawn in the sealed view. A Mermaid block of a reply is code with a
   Preview button, and one in a document is drawn when the user asks, so no library loads before a click. Documents, tables, code, text files, PDFs and
   pictures are drawn natively; sound and video by Quick Look. A file is only ever opened in another app
@@ -41,6 +56,8 @@ separate target.
   while the assistant writes. An edit that can't be saved when the panel moves on is kept until the document is opened
   again (`UnsavedEdits`); quitting and signing out save it first, and ask when that fails. Changed files (PDFs) are
   never saved by themselves, see below.
+- A Markdown document is edited formatted, with the web interface's own editor (Milkdown Crepe), or as Markdown
+  source; "Formatted" is what Edit opens. See "The formatted editor" below.
 - The newest version of a PDF can be filled in and marked where the server takes new versions (`Core/…/Artifacts/
   FileEdit.swift`, `Shared/PDFMarks.swift`): PDFKit annotations of the kinds the web's editor writes, saved as a new
   version of the file. A signed or encrypted PDF, or a form that only exists as XFA, is only read, and so is the PDF
@@ -80,10 +97,103 @@ separate target.
   (`Screen/WorkingRidge.swift` has the art, its timing and where it stands). With Reduce Motion it is still.
 - Dictation records on the Mac and the server writes it down; the recording is removed afterwards.
 
+## A long chat
+It opens on its newest messages, what fills the view (`Screen/TranscriptWindow.swift`), in a stack that is not
+lazy: a lazy one only estimates heights. Older messages are laid out a step at a time, about one message, because
+laying out is what holds the main thread: up to some hundred milliseconds a message on a slow Mac. The steps run
+ahead of need (`Screen/EarlierMessages.swift`): while the view is still, until 4 screens are ready above it; under
+a moving hand only when fewer than 2.5 are left; while a reply is written, or in the first 1.5 s of a chat, only
+when the user is within a screen of the top. Where rows are lazy (more than 200 listed) nothing is laid out ahead
+either. For 0.4 s after a click or a key no step is laid out. Nothing is laid out further than that ahead of where
+the user has been, since every view laid out makes every turn of a scroll dearer. A chat's older pages are read from the
+server as early; a session, whose page is laid out all at once, asks as late as before.
+
+A step keeps the view where it is by its distance from the end of the content (`PlaceFromEnd`), applied in the
+same turn that lays the messages out, so it also works under a moving hand and its momentum, and a view at the
+end stays there. The place is dropped once the step's height has come and the user clicks or types, or a reply
+starts, or anything but older messages arrives, so that an opened fold or new text is not taken for them; older
+messages are likewise not new text to follow (`Screen/TranscriptStamp.swift`). Where rows are lazy, while a
+reply grows below, or on the way to a message, the view is put back by the message that was first instead, and
+a step is about 4,000 characters, so that there are fewer of them.
+
+Scrolling what is laid out costs by the number of AppKit views: each turn walks them for tracking areas, cursor
+rectangles and hit testing. So a code block, table or formula gets a scroll view of its own only when it is wider
+than the room (`SidewaysScroll`, which compares the two). Not with `ViewThatFits`: the content it shows does not
+follow when its texts become selectable.
+
+A selectable text is such a view too, so a transcript's text is selectable only where the user is about to
+select. A message is divided into parts (`.selectablePart()`): each of its cards, every few blocks of a text
+(`PointedSelection.parts`), eight items of a list, a table, or each cell of one with more than 40. The texts in a part (`.selectableWhenPointed()`) are selectable while the
+pointer rests on it, and in the part pressed last, which keeps its selection until another is pressed (a press
+on none, or in another window such as a sheet or popover, changes nothing). The size of a part is a balance,
+measured on a heavy chat: following the pointer over each single text costs a scroll about as much as having all
+of them selectable, and turning a whole long message takes up to a second. A scroll turns nothing until the
+pointer moves or a button goes down. A press on a text that is not selectable yet makes it so before the press
+is dispatched, so that the first drag selects; should SwiftUI not have built it by then, the change is taken back
+and made after the button is up, so that a link still opens. A selection can't cross texts in SwiftUI, so nothing
+is lost by it. The walk's step "selecting text" checks this with a real window. With VoiceOver on, and outside
+transcripts, texts are selectable all the time. In a debug build, `CEREA_ALWAYS_SELECTABLE` in the environment
+(`SelectableWhenPointed.alwaysSelectable`) brings that back everywhere, to measure against.
+
+Opening a chat that is kept in memory shows it in one commit. One that is not there yet shows an empty pane
+with the message box for 150 ms, and only then says that it is loading, the box still there
+(`Screen/ChatOpening.swift`): what comes within that moment does not flash. No other chat's messages are ever
+under the new title, and the model picker takes the chat's model from the list until the conversation is read;
+until then it can't be used and nothing is sent. A picture the model made has its own shape from the moment its
+thumbnail arrives.
+
+## The formatted editor
+
+The page is built from `Editor/` into `Mac/Resources/Editor`, which is committed, so building the app needs no Node.
+`Editor/web/` holds Cerea's editor files unchanged, at the commit in `Editor/web/CEREA_COMMIT`, and
+`Editor/package.json` pins Cerea's versions. Where the app needs something else, `Editor/build.mjs` changes the text
+while building and stops when the file no longer has it: the editor's own "Markdown updated" is listened to only
+when asked for, the drawn cursor is off, all pictures of a paste are handed to the app before the first is
+waited for, and the page's script can ask whether an input method's word is open. Where a picture goes is Cerea's
+own (`Editor/web/picturePlace.ts`): where it was pasted or dropped, whatever is selected by the time it arrives;
+text selected at the paste stays until then and makes way only when the picture arrives. After a change run `scripts/build-editor.sh` (`--from <cerea checkout>`
+copies the web's files again) and `npm test` in `Editor/`, which tries the built page in Chromium under the app's
+policy and guard scripts: untouched documents come back byte for byte, an edit changes its block only, no request
+leaves, what a field still holds or an answer that comes late arrives, and a long document of lists and tables opens
+and answers within the app's waits, and typing at the longest size stays comfortable (`-- --pictures <folder>` writes light and dark pictures). `LICENSES.txt` in the
+page's folder lists the packages; the build stops at a licence that is not an open-source one, or has no text.
+
+- The page is served from the app's own scheme with `SealedPolicy.editorPolicy`: no network, no inline or evaluated
+  script, an opaque origin. It is served its own files and the document's pictures (`EditorPage.asset`), which the app
+  fetches with the signed-in client. HTML written in a document is shown as text.
+- The app gives the page the document as a call's argument, never as script. The page answers with typed, bounded
+  messages (`EditorPage.Message`): text changed, a picture added, a link to ask about, a copied code block, a
+  document that could not be shown, an error. What it says of its text is numbered, and an older one is ignored.
+- `DocumentEditor.text` stays the truth; `EditorSession` (CereaCore) is what goes between it and a view's page, and
+  its tests use a page that stands in for the real one. The page sends changes a quarter of a second after the last key (at most a
+  second apart, and less often when writing the text was slow); Save, Done, leaving, locking and quitting first ask
+  it for what it holds (`DocumentEditor.collect`), which also takes a caption or a formula still being typed. After
+  3 s without an answer the edit counts as unsaved (`holding`) and says so; the view stays formatted until the words
+  arrive, or the user chooses "Go On Without Them". Words that can't arrive any more (the page ended, the text was
+  replaced or typed in the Markdown meanwhile) are said to be missing; when that happens under a save, Done, closing
+  the panel or quitting, the save reports failure once, so that it is read before the editor goes. A document nothing was done to stays exactly
+  as it was.
+- A picture that arrives when its view has gone, or while the document is locked, waits and is put at the end of the
+  text, or where the Markdown view's cursor is. One the page did not clearly answer for is added only if the text
+  does not show it.
+- No picture is put into an input method's word. The page gives the editor its reference once the word is done;
+  after 2 s, or when the document is locked or replaced meanwhile, it tells the editor to leave the picture, and the
+  app places it.
+- Mermaid blocks are drawn as the document opens, by the library inside the page; nothing is fetched.
+- Pictures at addresses outside the chat are not loaded; a box says so. Cmd-click on a link, or its address in the
+  link's card, asks before opening. Cmd-F finds in the document.
+- The page is loaded ahead while a document with an Edit button is on screen, and shown once the text is in it.
+- The Markdown is edited instead, with a line saying why, where this macOS can't seal a page, where the editor
+  doesn't start within 10 s or stops, and for a document over 100 KB, where typing would not be comfortable: with lists and tables a key takes about 100 ms
+  there, in running text far less. That view also
+  has Preview.
+
 ## The rail of a long chat
 From three messages of the user on, a thin rail at the right edge has a mark for each (`Screen/MessageRail.swift`,
 `Views/Chat/MessageRailView.swift`). Pointing at a mark shows the message and the start of the answer, a click goes
-there, and the turn being read is marked. It takes the keyboard (arrows, Home, End, Return, Escape) and VoiceOver
+there, and the turn being read is marked. With macOS's keyboard navigation on, Tab reaches it as it
+reaches buttons (arrows, Home, End, Return, Escape), and the mark the keyboard is on is drawn in colour, without a ring
+around the rail. VoiceOver
 reads each mark as "Go to: …". As in the web interface it covers messages not listed yet: their pages are read
 for the rail (`Live/Rail.swift`, at most 3,000 messages) and listed when the user jumps to one. The reading starts a
 little after the chat opens, pauses between pages and stops while the app is inactive; a chat that is left keeps only
@@ -100,15 +210,18 @@ The screens draw `AgentsState` (Core/Sources/CereaCore/Agents) and call `AgentsA
 is the one place they are filled: `Mac/Live/AgentsMapping.swift` turns a session's messages into the chats' view
 state, so the same transcript, cards and composer draw both. `LiveDriver.startAgents` makes the engine and sets
 `store.agentsActions` and `store.actions.signInAgain`.
-- The sidebar has one list of chats and the sessions the user started (30 days after their last activity), and
-  "Computers" below, closed at first.
+- The sidebar follows the web's: All Chats, Tools and Resources, then "Projects" and "Computers", which are pages
+  and open in place with the arrow at their end (closed at first; what is open is kept), then one list by date of
+  the chats and the sessions the user started (30 days after their last activity).
+- Back and Forward (toolbar, ⌘[ and ⌘]) go through the chats, sessions and pages the window showed
+  (`Mac/State/Visits.swift`, `Core/Sources/CereaCore/Screen/VisitHistory.swift`).
 - A session takes the window; its Changes, or a session followed beside a chat, take a panel on the right (`SidePanel`), which covers the pane where there is no room for both.
 - A chat's session card names the session and not its computer: it offers "Follow Here" and "Open Session"
   when the listed sessions name exactly one that fits.
 - A sub-agent's card opens the session with the card's id on the same computer.
 - Agent sessions that are absent (`hidden`) show nothing anywhere.
 
-The "Computers" page (API revision 2 and newer; its sidebar row is between "Projects" and "Tools") lists the
+The "Computers" page (API revision 2 and newer; its sidebar row is also a branch) lists the
 computers waiting for approval, the sessions that wait for the user on any online computer, and then each
 computer: whether it is online or when it was last seen, its folders with their git branch, and under each the
 5 latest sessions ("Show All" opens the folder). Online computers come first and offline ones last

@@ -82,6 +82,12 @@ private struct MainWindow: View {
         .modifier(PaletteSheet(store: store))
         .modifier(ComputerLeftoversQuestion(store: store))
         .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Button { store.goBack() } label: { Label(L("Back"), systemImage: "chevron.left") }
+                    .help(L("Back (⌘[)")).disabled(!store.canGoBack)
+                Button { store.goForward() } label: { Label(L("Forward"), systemImage: "chevron.right") }
+                    .help(L("Forward (⌘])")).disabled(!store.canGoForward)
+            }
             ToolbarItem(placement: .navigation) {
                 Button { store.newChat() } label: { Label(L("New Chat"), systemImage: "square.and.pencil") }
                     .help(L("New Chat (⌘N)"))
@@ -101,14 +107,6 @@ private struct MainWindow: View {
             Button(L("Cancel"), role: .cancel) { store.leaving.cancel() }
         } message: {
             Text(L("Save them as a new version of the file?"))
-        }
-        .confirmationDialog(L("Delete this chat?"),
-                            isPresented: Binding(get: { store.confirmingDelete != nil },
-                                                 set: { if !$0 { store.confirmingDelete = nil } }),
-                            presenting: store.confirmingDelete) { id in
-            Button(L("Delete"), role: .destructive) { store.actions.delete(id) }
-        } message: { id in
-            Text(L("“\(store.row(of: id)?.title ?? "")” will be deleted on all your devices."))
         }
         .confirmationDialog(L("Delete this session?"),
                             isPresented: Binding(get: { store.confirmingSessionDelete != nil },

@@ -69,7 +69,7 @@ struct MessageView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     FindableText(text: AttributedString(text)).textFont(14).lineSpacing(4)
                         .environment(\.findPlace, message.id + "/text")
-                        .textSelection(.enabled)
+                        .selectableWhenPointed()
                         .lineLimit(long && !unfolded && !holdsFound ? 12 : nil)
                         .fixedSize(horizontal: false, vertical: true)
                     if long {
@@ -77,6 +77,7 @@ struct MessageView: View {
                             .buttonStyle(.link).textFont(12)
                     }
                 }
+                    .selectablePart()
                     .directedBubble(text)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(Color.bubble, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
@@ -86,6 +87,7 @@ struct MessageView: View {
             ForEach(blocks, id: \.key) { item in
                 if case .failure(let failure) = item.block {
                     FailureView(failure: failure, blocked: message.retryBlocked) { retry() }
+                        .selectablePart()
                 }
             }
         }

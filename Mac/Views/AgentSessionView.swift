@@ -44,6 +44,9 @@ struct AgentSessionView: View {
                         Menu {
                             Button(L("Rename")) { store.startRename(session: session.ref) }
                             SessionActionsMenu(store: store, session: session)
+                            if session.canKeep {
+                                Button(L("Keep as Its Own Session")) { store.agentsDo { $0.keepAsOwn(session.ref) } }
+                            }
                             Divider()
                             Button(L("Open on the Web")) { store.actions.openAgentsOnTheWeb() }
                             Divider()
@@ -123,8 +126,7 @@ struct AgentSessionView: View {
                         .padding(.horizontal, 8).padding(.vertical, 4)
                 }
                 .buttonStyle(QuietButtonStyle())
-                .keyboardShortcut("[", modifiers: .command)
-                .help(L("Back to the session (⌘[)"))
+                .help(L("Back to the session"))
                 Text(L("Sub-agent: it is read, not written to.")).textFont(12).foregroundStyle(Color.inkMuted)
                 Spacer(minLength: 0)
             }
@@ -267,7 +269,7 @@ private struct PlanView: View {
                     Text(L("Plan")).textFont(13, .medium)
                     Text(L("\(done) of \(total)")).textFont(11).monospacedDigit().foregroundStyle(Color.inkFaint).fixedSize()
                     if !open, let current = PlanSummary.current(plan) {
-                        Text(verbatim: current).textFont(12).foregroundStyle(Color.inkMuted).lineLimit(1)
+                        Text(InlineMarkdown.codeOnly(current, codeSize: (11 * scale).rounded())).textFont(12).foregroundStyle(Color.inkMuted).lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right").textFont(9, .semibold).foregroundStyle(Color.inkFaint)
@@ -299,7 +301,7 @@ private struct PlanView: View {
                         .foregroundStyle(item.state == .running ? Color.brand : .inkFaint)
                         .frame(width: 14)
                         .accessibilityLabel(word(item.state))
-                    Text(verbatim: item.text).textFont(12)
+                    Text(InlineMarkdown.codeOnly(item.text, codeSize: (11 * scale).rounded())).textFont(12)
                         .foregroundStyle(item.state == .done || item.state == .cancelled ? Color.inkFaint : .ink)
                         .strikethrough(item.state == .cancelled)
                         .fixedSize(horizontal: false, vertical: true)

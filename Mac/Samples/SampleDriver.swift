@@ -30,7 +30,9 @@ final class SampleDriver {
         store.composer = Samples.composer
         store.chatActions = Samples.chatActions
         store.shownWork = nil
-        store.shownBackground = nil
+        store.sampleChatWork = nil
+        store.panelCompletedShown = false
+        store.panelArchivedShown = false
         store.sampleWork = nil
         store.sampleDictating = false
         store.sampleRail = nil
@@ -52,7 +54,9 @@ final class SampleDriver {
         store.renaming = nil
         store.editing = nil
         store.answers = [:]
+        store.projectsOpen = false
         store.openProjects = []
+        store.visits = VisitHistory(.chat(nil))
         store.hint = nil
         store.columns = .automatic
         store.hovered = nil
@@ -145,7 +149,7 @@ final class SampleDriver {
         actions.open = { [weak self] in self?.show($0) }
         actions.rename = { [weak self] id, title in self?.chat(id) { $0.title = title } }
         actions.move = { [weak self] id, project in self?.chat(id) { $0.projectID = project } }
-        actions.delete = { [weak self] id in
+        actions.delete = { [weak self] id, _ in
             guard let self else { return }
             store.sidebar.chats.removeAll { $0.id == id }
             store.drafts.remove(id)
@@ -156,7 +160,7 @@ final class SampleDriver {
             self?.store.scrollTarget = message
         }
         actions.regenerateTitle = { [weak self] id in self?.chat(id) { $0.title = "A new title for this chat" } }
-        actions.act = { [weak self] action, ids, done in
+        actions.act = { [weak self] action, ids, _, done in
             guard let self else { return }
             for id in ids {
                 switch action {

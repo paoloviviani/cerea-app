@@ -40,6 +40,37 @@ final class StickToBottomTests: XCTestCase {
         XCTAssertFalse(s.showsJump)
     }
 
+    /// A window that changes its size just before the view goes to a message far up: looked at while
+    /// still at the end, it must not follow again, or it is pulled back from the message.
+    func testOnTheWayToAMessageNothingIsFollowed() {
+        var s = StickToBottom()
+        XCTAssertNil(s.observe(offset: 500, content: 1000, viewport: 500))
+        s.hold()
+        XCTAssertNil(s.observe(offset: 500, content: 1000, viewport: 500, going: true))
+        XCTAssertFalse(s.following)
+        // The scroll to the message, then more height.
+        XCTAssertNil(s.observe(offset: 0, content: 1000, viewport: 500, going: true))
+        XCTAssertNil(s.observe(offset: 0, content: 1200, viewport: 500))
+        XCTAssertFalse(s.following)
+        XCTAssertTrue(s.showsJump)
+        // The message was the last one: it follows again once there.
+        XCTAssertNil(s.observe(offset: 700, content: 1200, viewport: 500, going: true))
+        XCTAssertFalse(s.following)
+        // A line was written meanwhile.
+        s.arrived(offset: 700, content: 1220, viewport: 500, written: true)
+        XCTAssertTrue(s.following)
+        XCTAssertEqual(s.observe(offset: 700, content: 1220, viewport: 500), 720)
+        // A long last message, gone to at its top, is not the end.
+        s.arrived(offset: 300, content: 1220, viewport: 500, written: true)
+        XCTAssertFalse(s.following)
+        // One whose top is just above the end, with nothing being written, is not moved past it.
+        s.arrived(offset: 700, content: 1220, viewport: 500, written: false)
+        XCTAssertFalse(s.following)
+        XCTAssertNil(s.observe(offset: 700, content: 1220, viewport: 500))
+        s.arrived(offset: 720, content: 1220, viewport: 500, written: false)
+        XCTAssertTrue(s.following)
+    }
+
     func testScrollingUpStopsFollowing() {
         var s = StickToBottom()
         _ = s.observe(offset: 500, content: 1000, viewport: 500)

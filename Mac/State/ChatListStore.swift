@@ -24,6 +24,7 @@ extension MacStore {
             switch await pages.newChat(in: id, key: UUID().uuidString) {
             case .success(let chat):
                 select(chat)
+                projectsOpen = true
                 openProjects.insert(id)
                 focusComposer += 1
             case .failure(let problem): hint = LiveMapping.words(problem)
@@ -37,6 +38,7 @@ extension MacStore {
             page = .project(id)
         } else {
             columns = .all
+            projectsOpen = true
             openProjects.insert(id)
         }
     }
@@ -47,9 +49,9 @@ extension MacStore {
         else { perform(.archive, on: chats.map(\.id)) }
     }
 
-    func perform(_ action: ChatAction, on ids: [String]) {
+    func perform(_ action: ChatAction, on ids: [String], sessions: SessionsDecision = .nothing) {
         guard !ids.isEmpty else { return }
-        actions.act(action, ids) { [weak self] failed in
+        actions.act(action, ids, sessions) { [weak self] failed in
             self?.picked.finished(ids, failed: failed)
         }
     }

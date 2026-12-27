@@ -107,7 +107,7 @@ extension Samples {
         browse.kind = .browse
         browse.phase = .stopped
         browse.failure = "The page asked for a sign-in."
-        var plan = TaskCardState(id: "p1", title: "Compare the contracts", state: .running)
+        var plan = TaskCardState(id: "p1", title: "Compare the contracts in `~/contracts/2026`", state: .running)
         plan.kind = .plan
         plan.steps = [LiveStep(label: "Read the contracts", state: .done), LiveStep(label: "List differences", state: .running),
                       LiveStep(label: "Ask legal", state: .skipped), LiveStep(label: "Write the summary", state: .pending)]
@@ -133,6 +133,19 @@ extension Samples {
         ].compactMap { decoded(TranscriptEntry.self, $0) }
         return WorkTranscriptState(title: "Read the three contracts", model: "qwen3-coder", state: "running",
                                    entries: entries, loading: false)
+    }
+
+    /// What "In This Chat" lists of a chat at work: helpers and tasks, one of each finished.
+    static var chatWork: ChatWorkList {
+        let helpers = [
+            #"{"uuid":"w1","messageId":"a","title":"Read the three contracts","model":"qwen3-coder","kind":"delegate","status":"running"}"#,
+            #"{"uuid":"w2","messageId":"a","title":"Research retry policies","model":"gpt-oss-120b","kind":"research","status":"done"}"#,
+        ].compactMap { decoded(SubAgent.self, $0) }
+        let tasks = [
+            #"{"id":"t1","conversationId":"markdown","title":"Index last year's tickets","state":"interrupted"}"#,
+            #"{"id":"t2","conversationId":"markdown","title":"Check the order totals","state":"done"}"#,
+        ].compactMap { decoded(CereaCore.BackgroundTask.self, $0) }
+        return ChatWorkList(subAgents: helpers, tasks: tasks)
     }
 
     static var details: TranscriptState {

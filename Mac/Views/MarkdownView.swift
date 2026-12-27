@@ -8,6 +8,7 @@ struct MarkdownText: View {
     /// Still being written.
     var streaming = false
     @Environment(\.textScale) private var scale
+    @Environment(\.selectsWhenPointed) private var pointed
 
     var body: some View {
         let read = MarkdownCache.groups(text, growing: streaming)
@@ -15,18 +16,31 @@ struct MarkdownText: View {
         // A code block is coloured when it closes.
         let open = read.openCode
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-                view(for: group, at: index, open: open && index == groups.count - 1,
-                     growing: streaming && index == groups.count - 1)
+            if pointed {
+                ForEach(PointedSelection<Int>.parts(of: groups.map { ($0.weight, $0.isMany) }), id: \.lowerBound) { range in
+                    VStack(alignment: .leading, spacing: 10) { views(for: groups, in: range, open: open) }
+                        .selectablePart(enabled: !groups[range.lowerBound].isMany)
+                }
+            } else {
+                views(for: groups, in: groups.indices, open: open)
             }
         }
         .foregroundStyle(color)
+    }
+
+    private func views(for groups: [MarkdownGroup], in range: Range<Int>, open: Bool) -> some View {
+        ForEach(Array(zip(range, groups[range])), id: \.0) { index, group in
+            view(for: group, at: index, open: open && index == groups.count - 1,
+                 growing: streaming && index == groups.count - 1)
+        }
     }
 
     /// `keep`: false for words still being written, which are different the next moment.
     private func inline(_ s: String, keep: Bool = true) -> AttributedString {
         InlineMarkdown.attributed(s, codeSize: ((size - 1) * scale).rounded(), keep: keep)
     }
+
+    private static let itemsInPart = 8
 
     /// A list item's words, and the box of a task in place of its marker.
     static func listText(_ item: MarkdownGroup.Item) -> (text: String, box: String?) {
@@ -40,7 +54,7 @@ struct MarkdownText: View {
     private func paragraph(_ s: String, at place: String, growing: Bool = false) -> some View {
         let text = inline(s, keep: !growing)
         return FindableText(text: text, place: place).textFont(size).lineSpacing(4)
-            .textSelection(.enabled)
+            .selectableWhenPointed()
             .fixedSize(horizontal: false, vertical: true)
             .linkHelp(text)
     }
@@ -49,8 +63,13 @@ struct MarkdownText: View {
         switch group {
         case .list(let items):
             VStack(alignment: .leading, spacing: 5) {
-                ForEach(Array(items.enumerated()), id: \.offset) { i, item in
-                    row(item, at: "\(index)/\(i)", growing: growing && i == items.count - 1)
+                ForEach(Array(stride(from: 0, to: items.count, by: Self.itemsInPart)), id: \.self) { start in
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(start..<min(start + Self.itemsInPart, items.count), id: \.self) { i in
+                            row(items[i], at: "\(index)/\(i)", growing: growing && i == items.count - 1)
+                        }
+                    }
+                    .selectablePart()
                 }
             }
         case .quote(let s):
@@ -66,10 +85,10 @@ struct MarkdownText: View {
             case .heading(let level, let s):
                 FindableText(text: inline(s, keep: !growing), place: "\(index)")
                     .textFont(level == 1 ? 20 : level == 2 ? 17 : 15, .semibold)
-                    .textSelection(.enabled)
+                    .accessibilityAddTraits(.isHeader)
+                    .selectableWhenPointed()
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, index == 0 ? 0 : 8)
-                    .accessibilityAddTraits(.isHeader)
                     .directed(by: s)
             case .code(let language, let code): CodeBlockView(language: language, code: code, plain: open).findPlace("\(index)")
             case .math(let source): MathBlockView(source: source, size: size)
@@ -165,6 +184,21 @@ enum InlineMarkdown {
     /// The words as shown, without keeping them: a search over a long chat would push out what
     /// the screen needs.
     @MainActor static func characters(_ s: String) -> String { String(parse(s, codeSize: 13).characters) }
+
+    /// A title in plain words, with only what stands in backticks shown as code.
+    static func codeOnly(_ s: String, codeSize: CGFloat) -> AttributedString {
+        let parts = s.components(separatedBy: "`")
+        // Backticks without a partner, or a fence: as written.
+        guard parts.count > 1, parts.count % 2 == 1, !s.contains("``") else { return AttributedString(s) }
+        return parts.enumerated().reduce(into: AttributedString()) { out, part in
+            var words = AttributedString(part.element)
+            if part.offset % 2 == 1 {
+                words.font = .system(size: codeSize, design: .monospaced)
+                words.backgroundColor = Color.selectedFill
+            }
+            out += words
+        }
+    }
 
     private static func parse(_ s: String, codeSize: CGFloat) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,

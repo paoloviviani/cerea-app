@@ -7,6 +7,11 @@ import SwiftUI
 struct ComputerCodingSections: View {
     @Bindable var store: MacStore
     @State private var confirmingOff = false
+    private enum Change { case plan(Bool), search(Bool), restart }
+
+    /// What is being asked about.
+    @State private var asked = Change.restart
+    @State private var confirmingRestart = false
 
     private var computer: ComputerState { store.computer }
     private var coding: ComputerCoding { store.computer.coding }
@@ -111,6 +116,9 @@ struct ComputerCodingSections: View {
                         .textFont(11).foregroundStyle(Color.inkMuted).lineLimit(2).truncationMode(.middle)
                 } else if let note = engine.note {
                     Text(verbatim: ComputerWords.plain(note)).textFont(11).foregroundStyle(Color.inkMuted).lineLimit(2)
+                } else if let path = engine.elsewhere {
+                    Text(L("Cerea needs its own copy. The one at \((path as NSString).abbreviatingWithTildeInPath) is not used here, and stays as it is."))
+                        .textFont(11).foregroundStyle(Color.inkMuted).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(engine.installed ? L("Installed") : L("Not installed"))
                         .textFont(11).foregroundStyle(engine.installed ? Color.inkMuted : Color.inkFaint)
@@ -154,6 +162,96 @@ struct ComputerCodingSections: View {
         } message: {
             Text(L("Cerea connects this Mac again without coding agents. You sign in once in your browser. Folders and connectors stay as they are. Agent sessions can't be continued until you turn coding agents on again."))
         }
+        .confirmationDialog(L("Restart this Mac's connection?"), isPresented: $confirmingRestart) {
+            Button(L("Restart")) { restartConfirmed() }
+        } message: {
+            Text(L("Agent sessions running on this Mac are interrupted."))
+        }
+    }
+
+    // MARK: The user's own Mistral plan
+
+    private var runningNow: Bool {
+        switch computer.phase {
+        case .connected(.running), .connected(.starting): true
+        default: false
+        }
+    }
+
+    private var heldElsewhere: Bool {
+        if case .connected(.heldByAnother) = computer.phase { return true }
+        return false
+    }
+
+    /// Makes a change that restarts the connection; asked first while it runs.
+    private func ask(_ change: Change) {
+        asked = change
+        if runningNow { confirmingRestart = true } else { restartConfirmed() }
+    }
+
+    private func restartConfirmed() {
+        switch asked {
+        case .plan(let on): actions?.setOwnPlan(on)
+        case .search(let on): actions?.setVibeSearch(on)
+        case .restart: actions?.restartConnection()
+        }
+    }
+
+    @ViewBuilder private func ownPlan(_ on: Bool) -> some View {
+        Toggle(isOn: Binding(get: { on }, set: { ask(.plan($0)) })) {
+            Text(L("Use my own Mistral plan")).textFont(13)
+        }
+        .disabled(computer.busy && !computer.confirming || heldElsewhere)
+        note(ComputerWords.ownPlan)
+        if on {
+            noSearch(Binding(get: { coding.options.noVibeSearch }, set: { ask(.search(!$0)) }))
+                .disabled(computer.busy && !computer.confirming || heldElsewhere)
+        }
+        if heldElsewhere {
+            note(L("Another app runs this connection. Stop it first, then change this."))
+        } else {
+            note(L("Changing this restarts the connection, which interrupts agent sessions running on this Mac."))
+        }
+        if coding.planIncomplete && runningNow {
+            status(L("The change isn't complete"), symbol: "exclamationmark.circle.fill", color: .warn)
+            note(on ? L("The server's models couldn't be fetched when the connection restarted, so Vibe still has its old settings. Press Restart when your server answers.")
+                    : L("The server's models couldn't be fetched when the connection restarted, so Vibe still has its old settings and may still spend on your Mistral account. Press Restart when your server answers."))
+            restartButton
+        }
+        if on { mistralSignIn }
+    }
+
+    @ViewBuilder private var mistralSignIn: some View {
+        switch coding.mistral {
+        case .found:
+            status(L("Vibe is signed in to Mistral on this Mac."), symbol: "checkmark.circle.fill", color: .ok)
+        case .notFound:
+            status(L("Vibe isn't signed in to Mistral on this Mac."), symbol: "exclamationmark.circle.fill", color: .warn)
+            signInButton
+        case .unknown:
+            note(L("Cerea can't tell whether Vibe is signed in to Mistral. To sign in, press Sign In to Mistral…, finish in Terminal, then restart the connection."))
+            signInButton
+            // One Restart button: an incomplete change has its own.
+            if runningNow && !coding.planIncomplete && !coding.restartForSignIn { restartButton }
+        }
+        if coding.restartForSignIn {
+            note(L("Restart the connection so that Vibe sees the new sign-in."))
+            if !coding.planIncomplete { restartButton }
+        }
+    }
+
+    @ViewBuilder private var signInButton: some View {
+        if coding.canSignIn {
+            Button(L("Sign In to Mistral…")) { actions?.signInToMistral() }.buttonStyle(AppButtonStyle())
+        } else {
+            note(L("Install Vibe under Coding engines to sign in."))
+        }
+    }
+
+    private var restartButton: some View {
+        Button(L("Restart")) { ask(.restart) }.buttonStyle(AppButtonStyle())
+            .accessibilityLabel(L("Restart this Mac's connection"))
+            .disabled(computer.busy && !computer.confirming)
     }
 
     private var installing: Bool { coding.engines.contains { $0.working != nil } }
@@ -167,6 +265,7 @@ struct ComputerCodingSections: View {
             progress(switching)
         } else if computer.codingAgents {
             confirmation
+            if let plan = coding.ownPlan { ownPlan(plan) }
             if coding.changeable {
                 Button(L("Turn Off…")) { confirmingOff = true }.buttonStyle(AppButtonStyle())
                     .disabled(computer.busy && !computer.confirming || coding.signInFirst != nil)
@@ -269,6 +368,7 @@ struct ComputerAgentsSheet: View {
         VStack(spacing: 0) {
             Form {
                 engine
+                if options.engine != "goose" { providers }
                 billing
                 permissions
                 folders
@@ -295,7 +395,8 @@ struct ComputerAgentsSheet: View {
 
     private var engine: some View {
         Section {
-            Picker(L("Engine"), selection: value(\.engine)) {
+            Picker(L("Engine"), selection: Binding(get: { options.engine },
+                                                   set: { store.computerAgentsForm?.choose(engine: $0) })) {
                 ForEach(ComputerCoding.engineIDs, id: \.self) { Text(verbatim: ComputerCoding.name($0)).tag($0) }
             }
             if engineMissing {
@@ -309,6 +410,24 @@ struct ComputerAgentsSheet: View {
             }
         } footer: {
             Text(L("The program that does the coding."))
+        }
+    }
+
+    /// Vibe has one switch for its own plan. Not shown for goose, which has no providers of its own.
+    private var providers: some View {
+        Section {
+            switch options.engine {
+            case "vibe":
+                Toggle(L("Use my own Mistral plan"), isOn: value(\.ownProviders))
+                note(ComputerWords.ownPlan)
+                if options.ownProviders { noSearch(value(\.noVibeSearch)) }
+            default:
+                Toggle(L("Keep opencode's own providers"), isOn: value(\.ownProviders))
+                    .disabled(options.projectConfig)
+                note(L("opencode's built-in providers stay available beside your server's models, and their models, its free ones included, are listed too. Your server doesn't bill or track them. Not together with a project's own opencode setup."))
+            }
+        } header: {
+            Text(L("Models"))
         }
     }
 
@@ -334,7 +453,7 @@ struct ComputerAgentsSheet: View {
             Toggle(L("Save files from the file browser"), isOn: value(\.saveFiles))
                 .disabled(!options.files)
             Toggle(L("Use a project's own opencode setup, which can run programs"), isOn: value(\.projectConfig))
-                .disabled(options.engine != "opencode")
+                .disabled(options.engine != "opencode" || options.ownProviders)
         }
     }
 
@@ -391,6 +510,14 @@ struct ComputerAgentsSheet: View {
         if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: done) }
         else { panel.begin(completionHandler: done) }
     }
+}
+
+/// Under "Use my own Mistral plan", as in the web's pairing dialog.
+@MainActor
+private func noSearch(_ off: Binding<Bool>) -> some View {
+    Toggle(isOn: off) { Text(L("Disable Vibe's web search")).textFont(12) }
+        .toggleStyle(.checkbox)
+        .padding(.leading, 20)
 }
 
 // An engine and a tool of the same name are two rows of one form. With the same identity for both,

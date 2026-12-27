@@ -43,7 +43,31 @@ public struct ComputerState: Equatable, Sendable {
         public var codingAgents: Bool
         /// Its galopin runs now, so it has to be stopped first.
         public var inUse: Bool
-        public init(codingAgents: Bool, inUse: Bool) { self.codingAgents = codingAgents; self.inUse = inUse }
+        /// `goose` or `vibe`, when its coding agents need an engine this app has no copy of yet:
+        /// installed first when the pairing is taken over.
+        public var engine: String?
+        /// Its coding agents use opencode, which this app can't find on this Mac.
+        public var opencodeMissing: Bool
+        public init(codingAgents: Bool, inUse: Bool, engine: String? = nil, opencodeMissing: Bool = false) {
+            self.codingAgents = codingAgents; self.inUse = inUse; self.engine = engine
+            self.opencodeMissing = opencodeMissing
+        }
+    }
+
+    /// Another pairing on this Mac for the same server and account, beside this app's own: the
+    /// server lists this Mac twice.
+    public struct ListedTwice: Equatable, Sendable {
+        public var other: ExistingPairing
+        /// The user chose "Not Now" for it: only a small way back is shown.
+        public var later: Bool
+        public init(other: ExistingPairing, later: Bool = false) { self.other = other; self.later = later }
+    }
+
+    /// The engine being installed before a pairing is taken over, and the last line of the install.
+    public struct TakeOverInstall: Equatable, Sendable {
+        public var engine: String
+        public var line: String
+        public init(engine: String, line: String) { self.engine = engine; self.line = line }
     }
 
     public struct Folder: Equatable, Sendable, Identifiable {
@@ -80,6 +104,10 @@ public struct ComputerState: Equatable, Sendable {
         case signInAgain
         case pairingFailed(String)
         case takeOverFailed(String)
+        /// One of this Mac's two entries could not be removed.
+        case listedTwice(String)
+        /// The second entry was gone from the server's list before anything was removed here.
+        case twinUnlisted
         /// This computer was removed or revoked on the server. The phase is `notConnected`: connect again.
         case removed
         /// The server does not list the pairing (another app's, or one just made) for this account.
@@ -112,6 +140,8 @@ public struct ComputerState: Equatable, Sendable {
     /// This pairing also runs coding agents.
     public var codingAgents = false
     public var coding = ComputerCoding()
+    public var takeOverInstall: TakeOverInstall? = nil
+    public var listedTwice: ListedTwice? = nil
     public var version = ""
     /// Left by an earlier way of running this computer, and not yet asked about.
     public var leftovers: Leftovers? = nil
@@ -133,9 +163,16 @@ public protocol ComputerActions: AnyObject {
     func refresh()
     /// Pairs this computer: the browser opens for the sign-in.
     func connect()
+    /// Stops waiting for the browser, or the install before a take-over.
     func cancelConnect()
     /// Uses the pairing another app made here. `stopOther`: the user agreed to stop its galopin.
     func takeOver(stopOther: Bool)
+    /// Listed twice: removes the other connection, on this Mac and on the server.
+    func keepThisConnection()
+    /// Listed twice: uses the other connection, and removes this app's own once that one is up.
+    func useOtherConnection()
+    /// Listed twice: not asked again for this other connection.
+    func keepBothForNow()
     func start()
     func stop()
     /// Stops galopin, removes this computer from the server and forgets the pairing.
@@ -162,6 +199,14 @@ public protocol ComputerActions: AnyObject {
     func cancelAgents()
     func installEngine(_ id: String)
     func stopEngineInstall()
+    /// Vibe's own Mistral plan beside the server's models. Restarts the connection.
+    func setOwnPlan(_ on: Bool)
+    /// Vibe's web search, with its own plan. Restarts the connection.
+    func setVibeSearch(_ on: Bool)
+    /// Stops the connection and starts it again; one the user stopped stays stopped.
+    func restartConnection()
+    /// Opens Terminal with Vibe's own sign-in.
+    func signInToMistral()
     /// Opens Terminal in `folder` with the tool, set up to use Cerea.
     func launchTool(_ id: String, folder: String)
     /// Whether typing the tool's name uses Cerea.

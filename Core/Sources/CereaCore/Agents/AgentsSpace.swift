@@ -80,6 +80,13 @@ final class AgentsSpace {
 
     /// Which chat started, or last prompted, a session.
     var links: [AgentRef: String] = [:]
+    /// Kept as their own: no chat's, also not that of a session above.
+    var detached: Set<AgentRef> = []
+    var archivedChats: Set<String> = []
+    /// The server says which sessions chats own, and lets one be taken out.
+    var ownership = false
+    /// Being deleted with their chat.
+    var hidden: Set<AgentRef> = []
     /// Sessions a finished read of the links covered; the others have no row yet.
     var linksAsked: Set<AgentRef> = []
     var linksFailed = false
@@ -501,6 +508,7 @@ final class AgentsSpace {
         var at = ref
         var seen: Set<AgentRef> = []
         while seen.insert(at).inserted {
+            if detached.contains(at) { return nil }
             if let chat = links[at] { return chat }
             let record = record(at)
             let starter = record?.startedBy
@@ -526,10 +534,11 @@ final class AgentsSpace {
     func readLinks() async {
         let covered = knownRefs
         let client = client
+        let newer = ((try? await client.session.discovery().revision) ?? 0) >= CereaClient.ownedSessionsRevision
         let found = await attempt { () -> [AgentChatLink] in
             var out: [AgentChatLink] = [], cursor: String?
             for _ in 0..<40 {
-                let page = try await client.agentChatLinks(cursor: cursor)
+                let page = try await client.agentChatLinks(cursor: cursor, all: newer)
                 out += page.items
                 cursor = page.nextCursor
                 if cursor == nil { break }
@@ -538,8 +547,12 @@ final class AgentsSpace {
         }
         switch found {
         case .success(let found):
-            links = Dictionary(found.map { (AgentRef(computer: $0.computerId, agent: $0.agentId), $0.conversationId) },
+            func ref(_ link: AgentChatLink) -> AgentRef { AgentRef(computer: link.computerId, agent: link.agentId) }
+            links = Dictionary(found.filter { $0.detached != true }.map { (ref($0), $0.conversationId) },
                                uniquingKeysWith: { _, new in new })
+            detached = Set(found.filter { $0.detached == true }.map(ref))
+            archivedChats = Set(found.filter { $0.archived == true }.map(\.conversationId))
+            ownership = newer
             linksAsked = covered
             linksFailed = false
             if !knownRefs.subtracting(covered).isEmpty { refreshLinks() }
@@ -562,6 +575,55 @@ final class AgentsSpace {
             linkRetry = nil
             refreshLinks()
         }
+    }
+
+    func chatsChanged() {
+        if !linksAsked.isEmpty { refreshLinks() }
+    }
+
+    func keepAsOwn(_ ref: AgentRef) {
+        guard !lapsed else { return }
+        let client = client
+        Task { [weak self] in
+            guard let self else { return }
+            switch await attempt({ try await client.detachAgent(ref) }) {
+            case .success: break
+            case .failure(let error): show(.keepOwn, error: error)
+            case nil: return
+            }
+            refreshLinks()
+        }
+    }
+
+    // MARK: Sessions deleted with their chat
+
+    func hide(_ refs: [AgentRef]) {
+        guard !refs.isEmpty else { return }
+        hidden.formUnion(refs)
+        changed()
+    }
+
+    func settle(_ refs: [AgentRef], deleted: Bool, unlisted: Bool) {
+        hidden.subtract(refs)
+        if deleted {
+            for ref in refs { forget(ref) }
+            // The computers no longer list a session that waits to be deleted.
+            for computer in unlisted ? Array(trees.keys) : Array(Set(refs.map(\.computer))) { refreshTree(computer) }
+            chatsChanged()
+        }
+        changed()
+    }
+
+    /// Also its sub-agents.
+    private func isHidden(_ ref: AgentRef) -> Bool {
+        var at = ref
+        var seen: Set<AgentRef> = []
+        while !hidden.isEmpty, seen.insert(at).inserted {
+            if hidden.contains(at) { return true }
+            guard let parent = record(at)?.parentId else { break }
+            at = AgentRef(computer: at.computer, agent: parent)
+        }
+        return false
     }
 
     // MARK: The feed
@@ -747,8 +809,6 @@ final class AgentsSpace {
 
     // MARK: State
 
-    private static let strength: [AgentRow.Mark] = [.none, .failed, .working, .needsYou]
-
     private func mark(_ record: AgentRecord, _ ref: AgentRef) -> AgentRow.Mark {
         guard isOnline(ref.computer) else { return .none }
         if record.treeState?.known == .waiting_approval
@@ -766,10 +826,12 @@ final class AgentsSpace {
             guard let tree = trees[machine.id] else { continue }
             for record in tree.agents.values where record.parentId == nil {
                 let ref = AgentRef(computer: machine.id, agent: record.id)
-                guard linksFailed || linksAsked.contains(ref) else { continue }
+                guard linksFailed || linksAsked.contains(ref), !isHidden(ref) else { continue }
                 var row = AgentRow(id: ref, title: record.title, computer: machine.name,
-                                   folder: tree.folder(record.workspaceId)?.name ?? "", folderID: record.workspaceId,
+                                   folder: tree.folder(record.workspaceId).map { AgentFolder.label($0.name) } ?? "", folderID: record.workspaceId,
                                    updated: record.updatedAt?.date, mark: mark(record, ref), chatID: chat(of: ref))
+                row.chatArchived = row.chatID.map(archivedChats.contains) ?? false
+                row.canKeep = ownership && row.chatID != nil
                 if let starter = record.startedBy {
                     row.startedBy = AgentRef(computer: starter.computerId ?? machine.id, agent: starter.agentId)
                 }
@@ -792,6 +854,13 @@ final class AgentsSpace {
                 return a != b ? a > b : $0.id < $1.id
             }
             for record in records {
+                let ref = AgentRef(computer: machine.id, agent: record.id), top = root(of: ref)
+                // A sub-agent goes with its session, which stays listed while on screen.
+                let putAway = chat(of: top).map(archivedChats.contains) == true && self.record(top).map {
+                    let mark = self.mark($0, top)
+                    return mark != .working && mark != .needsYou
+                } == true && openRef.map { root(of: $0) } != top
+                if isHidden(ref) || putAway { continue }
                 var mark = AgentRow.Mark.none
                 if isOnline(machine.id) {
                     switch record.state.known {
@@ -830,7 +899,7 @@ final class AgentsSpace {
             let tree = trees[machine.id]
             var computer = Self.listed(machine)
             computer.folders = tree?.folders.map {
-                AgentFolder(id: $0.id, name: $0.name, path: $0.path, isGitRepo: $0.isGitRepo != false,
+                AgentFolder(id: $0.id, name: AgentFolder.label($0.name), path: $0.path, isGitRepo: $0.isGitRepo != false,
                             branch: $0.branch, worktreeOf: $0.worktreeOf)
             } ?? []
             computer.reading = computer.status == .online && tree?.loaded != true && tree?.failed != true
@@ -847,9 +916,13 @@ final class AgentsSpace {
         out.sessions = rows()
         out.subagents = subRows()
         for row in out.sessions {
-            guard let chat = row.chatID, row.mark != .none else { continue }
-            if Self.strength.firstIndex(of: row.mark)! > Self.strength.firstIndex(of: out.chatMarks[chat] ?? .none)! {
-                out.chatMarks[chat] = row.mark
+            guard let chat = row.chatID else { continue }
+            // As on the web, a chat says that a session of it works or needs the user. A failed one says
+            // so on its own row and card, where the reason is: the chat itself did not fail.
+            switch row.mark {
+            case .needsYou: out.chatMarks[chat] = .needsYou
+            case .working where out.chatMarks[chat] == nil: out.chatMarks[chat] = .working
+            default: break
             }
         }
         out.chatSessions = chatSessions()

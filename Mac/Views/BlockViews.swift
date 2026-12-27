@@ -24,6 +24,18 @@ struct BlockView: View {
     }
 
     var body: some View {
+        shown.selectablePart(enabled: !divided)
+    }
+
+    /// Long texts are divided into parts of their own.
+    private var divided: Bool {
+        switch block {
+        case .markdown, .reasoning, .compaction, .subAgent: true
+        default: false
+        }
+    }
+
+    @ViewBuilder private var shown: some View {
         switch block {
         case .markdown(let text): SmoothMarkdown(text: text, streaming: streaming)
         case .reasoning(let reasoning): ReasoningView(state: reasoning)
@@ -156,7 +168,7 @@ struct MonoBox: View {
             .padding(.leading, 10).padding(.trailing, 4).padding(.top, 2)
             FindableText(text: AttributedString(short ?? text))
                 .textFont(11, design: .monospaced).lineSpacing(2)
-                .textSelection(.enabled)
+                .selectableWhenPointed()
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10).padding(.bottom, 8)
@@ -225,6 +237,26 @@ struct CachedImage<Placeholder: View>: View {
             Self.cache.setObject(image, forKey: id as NSString)
             picture = image
         }
+    }
+}
+
+/// A picture's width over its height, from its header alone, so that its place has the right shape
+/// before it is decoded.
+enum PictureShape {
+    nonisolated(unsafe) private static let kept = NSCache<NSString, NSNumber>()
+
+    static func of(id: String, data: Data?) -> CGFloat? {
+        if let held = kept.object(forKey: id as NSString) { return CGFloat(held.doubleValue) }
+        guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Double,
+              let height = properties[kCGImagePropertyPixelHeight] as? Double,
+              width > 0, height > 0 else { return nil }
+        // 5 to 8: shown turned by a quarter.
+        let turned = (properties[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
+        let shape = turned ? height / width : width / height
+        kept.setObject(NSNumber(value: shape), forKey: id as NSString)
+        return CGFloat(shape)
     }
 }
 
@@ -435,7 +467,7 @@ struct FailureView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(failure.title ?? L("The reply failed")).textFont(13, .semibold)
                 Text(verbatim: failure.reason).textFont(12).foregroundStyle(Color.inkMuted)
-                    .textSelection(.enabled)
+                    .selectableWhenPointed()
                     .fixedSize(horizontal: false, vertical: true)
                 if failure.canRetry {
                     Button(L("Try Again"), action: retry).buttonStyle(AppButtonStyle()).padding(.top, 6)

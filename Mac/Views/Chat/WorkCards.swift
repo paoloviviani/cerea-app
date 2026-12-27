@@ -163,8 +163,8 @@ struct SubAgentView: View {
                     Button(L("Open Transcript")) { store?.shownWork = ShownWork(chat: chat, subject: .subAgent(agent.id)) }
                         .buttonStyle(.link).textFont(11)
                         .accessibilityLabel(L("Open the transcript of \(agent.title)"))
-                } else if let chat {
-                    Button(L("Background Work")) { store?.shownBackground = chat }.buttonStyle(.link).textFont(11)
+                } else if chat != nil {
+                    Button(L("Background Work")) { store?.present(.list) }.buttonStyle(.link).textFont(11)
                 }
             }
             .padding(.horizontal, 12).padding(.bottom, 8)
@@ -191,7 +191,8 @@ struct SubAgentView: View {
             if let answer = agent.answer, !answer.isEmpty { MarkdownText(text: answer, size: 13) }
             else if let failure = agent.failure {
                 Text(verbatim: failure).textFont(12, design: .monospaced).foregroundStyle(Color.warn)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    .selectableWhenPointed().fixedSize(horizontal: false, vertical: true)
+                    .selectablePart()
             } else if let report = agent.report {
                 MarkdownText(text: report, size: 13)
             } else if phase == .working {
@@ -224,8 +225,9 @@ struct SubAgentView: View {
     private func fact(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(label).textFont(11).foregroundStyle(Color.inkFaint)
-            Text(verbatim: value).textFont(12).textSelection(.enabled).lineLimit(3)
+            Text(verbatim: value).textFont(12).selectableWhenPointed().lineLimit(3)
         }
+        .selectablePart()
     }
 
     private func step(_ step: ToolCallState) -> some View {

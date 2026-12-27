@@ -48,7 +48,9 @@ enum AgentPolicy {
     static func options(directory: String, fallbackEngine: String) -> ComputerCoding.Options {
         var out = ComputerCoding.Options()
         out.engine = fallbackEngine
+        var agents = false
         if let credentials = object(directory + "/credentials.json"), credentials["mode"] as? String != "connectors" {
+            agents = true
             if let engine = credentials["engine"] as? String, ComputerCoding.engineIDs.contains(engine) {
                 out.engine = engine
             } else {
@@ -58,7 +60,14 @@ enum AgentPolicy {
                 out.billing = .group(group)
             }
         }
-        guard let policy = object(file(directory)) else { return out }
+        let policy = object(file(directory))
+        let providers = policy?["allowEngineProviders"] as? Bool
+        // An older galopin records it for Vibe only. For opencode the field counts only while coding
+        // agents are on with it: otherwise it is what another engine left there.
+        out.ownProviders = out.engine == "vibe" ? providers == true
+            : out.engine == "opencode" && ((agents ? providers : nil) ?? opencodeKeepsProviders(directory))
+        out.noVibeSearch = policy?["noVibeSearch"] as? Bool == true
+        guard let policy else { return out }
         out.terminals = policy["terminal"] as? String == "allowed"
         out.files = policy["files"] as? String != "off"
         out.saveFiles = policy["fileWrite"] as? String == "allowed"
@@ -76,9 +85,58 @@ enum AgentPolicy {
         policy["files"] = options.files ? "read" : "off"
         policy["projectConfig"] = options.projectConfig ? "allowed" : "denied"
         if options.anyFolder { policy["workspaceRoots"] = [String]() }
+        policy["allowEngineProviders"] = options.ownProviders
+        // Never allowed by a new enrolment. A newer galopin writes false itself; an older one keeps
+        // a true it finds.
+        policy["allowFreeModels"] = false
+        // galopin keeps it when its flag is not given, and leaves it out when false. Another engine
+        // shows no such choice, so what a Vibe left is kept.
+        if options.engine == "vibe" { policy["noVibeSearch"] = options.noVibeSearch ? true : nil }
+        try write(policy, to: path)
+    }
+
+    /// opencode keeps that choice in its own config: no list of enabled providers beside the
+    /// server's one.
+    private static func opencodeKeepsProviders(_ directory: String) -> Bool {
+        guard let credentials = object(directory + "/credentials.json"),
+              let path = credentials["opencode_config"] as? String, let config = object(path),
+              (config["provider"] as? [String: Any])?["pystino"] != nil else { return false }
+        return config["enabled_providers"] == nil
+    }
+
+    /// Whether there is a policy that can be changed.
+    static func readable(directory: String) -> Bool { object(file(directory)) != nil }
+
+    /// Vibe's own Mistral plan, which galopin reads at every start. Every other field stays.
+    /// Without a policy that can be read nothing is written: a new one would not be galopin's.
+    /// Switched off, an `allowFreeModels` that is there goes false too: galopin still honours a true
+    /// one, so the models would stay offered (app 0.6.1 wrote both). Switched on, it is left as it is.
+    static func setOwnPlan(directory: String, on: Bool) throws {
+        try change(directory) { policy in
+            policy["allowEngineProviders"] = on
+            if !on, policy["allowFreeModels"] != nil { policy["allowFreeModels"] = false }
+        }
+    }
+
+    static func setVibeSearch(directory: String, on: Bool) throws {
+        try change(directory) { $0["noVibeSearch"] = on ? nil : true }
+    }
+
+    private static func change(_ directory: String, _ edit: (inout [String: Any]) -> Void) throws {
+        let path = file(directory)
+        guard var policy = object(path) else { throw CocoaError(.fileReadCorruptFile) }
+        edit(&policy)
+        try write(policy, to: path)
+    }
+
+    private static func write(_ policy: [String: Any], to path: String) throws {
         let data = try JSONSerialization.data(withJSONObject: policy, options: [.prettyPrinted, .sortedKeys])
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        let temporary = path + "." + UUID().uuidString
+        guard FileManager.default.createFile(atPath: temporary, contents: data, attributes: [.posixPermissions: 0o600]),
+              rename(temporary, path) == 0 else {
+            try? FileManager.default.removeItem(atPath: temporary)
+            throw CocoaError(.fileWriteUnknown)
+        }
     }
 }
 

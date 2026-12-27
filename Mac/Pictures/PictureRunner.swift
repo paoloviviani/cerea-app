@@ -336,7 +336,8 @@ enum PictureRunner {
         Shot(name: "366-word-simplified", settle: 3, prepare: file("budget.docx")),
         Shot(name: "112-picture", settle: 2, prepare: file("timeline.png")),
         Shot(name: "113-csv-file", settle: 2, prepare: file("orders.csv")),
-        Shot(name: "114-edit-document", prepare: edit("notes")),
+        // The formatted editor's page takes a moment to show the document.
+        Shot(name: "114-edit-document", settle: 4, prepare: edit("notes")),
         Shot(name: "115-edit-table", prepare: edit("tiers")),
         Shot(name: "116-edit-conflict", prepare: edit("notes", .conflict)),
         Shot(name: "117-writing", prepare: { $0.select(SampleArtifacts.writingChat) }),
@@ -774,6 +775,29 @@ enum PictureRunner {
                     await pause(0.5)
                     try capture(settings, to: folder, name: "250-engines-\(name)-\(look)")
                 }
+                for (name, state) in Samples.planStates {
+                    store.computer = state
+                    await pause(0.8)
+                    scroll(settings, to: 1)
+                    await pause(0.5)
+                    try capture(settings, to: folder, name: "251-plan-\(name)-\(look)")
+                }
+                store.computer = Samples.codingStates[0].1
+                var vibe = store.computer.coding.options
+                vibe.choose(engine: "vibe")
+                vibe.ownProviders = true
+                store.computerAgentsForm = vibe
+                await pause(1.2)
+                if let sheet = settings.attachedSheet { try capture(sheet, to: folder, name: "249-agents-choices-vibe-\(look)") }
+                store.computerAgentsForm = nil
+                await pause(0.8)
+                var goose = store.computer.coding.options
+                goose.choose(engine: "goose")
+                store.computerAgentsForm = goose
+                await pause(1.2)
+                if let sheet = settings.attachedSheet { try capture(sheet, to: folder, name: "249-agents-choices-goose-\(look)") }
+                store.computerAgentsForm = nil
+                await pause(0.8)
                 for (name, state) in Samples.toolStates {
                     store.computer = state
                     await pause(0.8)
@@ -835,6 +859,18 @@ enum PictureRunner {
             else { print("no sheet for the delete question") }
             store.confirmingDelete = nil
             await pause(0.8)
+            // With the sessions the chat started, and when they could not be checked.
+            let pages = store.pages
+            for (name, failed) in [("sessions", false), ("unchecked", true)] {
+                store.pages = SamplePages.deleting(failed: failed)
+                store.confirmingDelete = "markdown"
+                await pause(1.2)
+                if let sheet = window.attachedSheet { try capture(sheet, to: folder, name: "29-delete-\(name)-\(look)") }
+                else { print("no sheet for the delete question") }
+                store.confirmingDelete = nil
+                await pause(0.8)
+            }
+            store.pages = pages
         }
 
         NSApp.appearance = nil

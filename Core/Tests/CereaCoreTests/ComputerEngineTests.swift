@@ -20,7 +20,13 @@ final class FakeComputers: @unchecked Sendable {
     var computersStatus = 200
     var connectorsStatus = 200
     var patchStatus = 200
+    var deleteStatus = 204
     var patchDelay = 0.0
+    var deleteDelay = 0.0
+    /// A removal takes effect and its answer is lost.
+    var deleteLost = false
+    private var deletesSeen = 0
+    var deletesAsked: Int { locked { deletesSeen } }
     private var delayed = false
     var signInAddress = "https://id.example/authorize?x=1"
     private var patched: [String] = []
@@ -55,6 +61,12 @@ final class FakeComputers: @unchecked Sendable {
             reply.headers.append("WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", max_age=\"600\"")
             return reply
         }
+        let slow = locked { () -> TimeInterval in
+            guard r.method == "DELETE" else { return 0 }
+            deletesSeen += 1
+            return deleteDelay
+        }
+        if slow > 0 { Thread.sleep(forTimeInterval: slow) }
         return locked { answer(r) }
     }
 
@@ -73,8 +85,10 @@ final class FakeComputers: @unchecked Sendable {
                 }
                 return json(["items": items, "nextCursor": NSNull()])
             case ("DELETE", "/computers"):
+                if deleteStatus != 204 { return json(["code": "nope", "status": deleteStatus], status: deleteStatus) }
                 deleted.append(r.query["id"] ?? "")
                 computers.removeAll { $0.id == r.query["id"] }
+                if deleteLost { return json(["code": "nope", "status": 502], status: 502) }
                 return FakeCerea.Reply(status: 204)
             case ("GET", "/connectors"):
                 if connectorsStatus != 200 { return json(["code": "nope", "status": connectorsStatus], status: connectorsStatus) }
@@ -214,6 +228,7 @@ final class ComputerEngineTests: APITestCase {
           while [ -f $D/slowengine ]; do sleep 0.05; done
           [ -f $D/nouv ] && { echo "error: Mistral Vibe needs uv, which was not found"; exit 1; }
           own=$(dirname "$0")
+          [ -f $D/noinstall ] && exit 0
           if [ "$3" = goose ]; then mkdir -p "$own/galopin-goose"; echo x > "$own/galopin-goose/goose"
           else mkdir -p "$own/galopin-vibe/venv/bin"; echo x > "$own/galopin-vibe/venv/bin/python"; fi
           echo "Installed $3 1.0." ;;
@@ -231,7 +246,10 @@ final class ComputerEngineTests: APITestCase {
           *)
             [ -f "$at/machine-id" ] || echo \(Self.machine) > "$at/machine-id"
             cp $D/agentcreds.json "$creds"
-            echo '{"terminal":"allowed","files":"read","fileWrite":"denied","workspaceRoots":["/agreed"]}' > "$at/policy.json" ;;
+            own=""
+            case "$*" in *--allow-opencode-provider*) own="$own,\\"allowEngineProviders\\":true" ;; esac
+            case "$*" in *--no-vibe-search*) own="$own,\\"noVibeSearch\\":true" ;; esac
+            echo "{\\"terminal\\":\\"allowed\\",\\"files\\":\\"read\\",\\"fileWrite\\":\\"denied\\",\\"workspaceRoots\\":[\\"/agreed\\"]$own}" > "$at/policy.json" ;;
           esac
           while [ -f $D/linger ]; do sleep 0.05; done ;;
         run)
@@ -241,6 +259,7 @@ final class ComputerEngineTests: APITestCase {
           echo $$ > "$creds.running"
           echo $$ >> $D/runs
           echo "paired as \(Self.machine) token=abc123"
+          [ -f $D/norefresh ] && echo "galopin: warning: model refresh skipped: discovery failed"
           [ -f $D/nolink ] || echo "link: connected (device c1, status active)"
           trap 'exit 0' TERM
           while :; do
@@ -455,7 +474,10 @@ final class ComputerEngineTests: APITestCase {
         try write(Self.machine, to: defaultDirectory + "/machine-id")
         let running = try await other(defaultDirectory)
         let e = engine()
-        await until { e.state.phase == .notConnected(existing: .init(codingAgents: true, inUse: true)) }
+        await until {
+            guard case .notConnected(let found?) = e.state.phase else { return false }
+            return found.codingAgents && found.inUse
+        }
         XCTAssertEqual(alive.count, 1, "nothing is touched before the user's yes")
         e.takeOver(stopOther: false)
         await until { e.state.phase == .connected(.heldByAnother(pid: running.processIdentifier)) && !e.state.busy }

@@ -628,7 +628,7 @@ extension Account {
             if shown { openID = chat.id }
             engine.env.chatMade(old, chat.id)
             // Deleted while the choices were being set.
-            if chat.deleted { delete(chat.id); return .gone }
+            if chat.deleted { delete(chat.id, sessions: .nothing); return .gone }
             // Still on this chat: what was chosen since it was sent is this chat's. Elsewhere the
             // choices are of what is composed there now, and only those this chat took go.
             if shown {
@@ -825,7 +825,8 @@ extension Account {
         }
     }
 
-    func delete(_ id: String) {
+    /// `deleted` is told once the chat is really gone.
+    func delete(_ id: String, sessions: SessionsDecision, deleted: @escaping () -> Void = {}) {
         let chat = chats[id]
         let before = rows
         if openID == id { openID = nil }
@@ -837,23 +838,42 @@ extension Account {
             chats[id] = nil
             // A chat being created is left to finish, and then deleted on the server.
             if !chat.creating { chat.cancel() }
+            deleted()
             return changed()
         }
         chat?.stopFollowing()
+        let going = sessions.going(chats: [id])
+        engine.agents?.hide(going)
         changed()
+        func restore() {
+            deletingHere.remove(id)
+            if !rows.contains(where: { $0.id == id }), let row = before.first(where: { $0.id == id }) { rows.insert(row, at: 0) }
+            refreshList()
+        }
         Task { [weak self] in
             guard let self else { return }
-            switch await attempt({ try await self.client.delete(conversation: id) }) {
+            switch await attempt({ try await self.client.delete(conversation: id, agents: sessions.agents) }) {
             case .success:
                 chats.removeValue(forKey: id)?.cancel()
+                engine.agents?.settle(going, deleted: true, unlisted: sessions.unlisted)
+                deleted()
                 chatsChanged()
             case .failure(let error):
-                let problem = engine.problem(error)
-                if problem != .gone {
-                    deletingHere.remove(id)
-                    if !rows.contains(where: { $0.id == id }), let row = before.first(where: { $0.id == id }) { rows.insert(row, at: 0) }
-                    engine.show(.delete, problem)
-                    refreshList()
+                engine.agents?.settle(going, deleted: false)
+                if case .reauthRequired(let renewal)? = error as? SignInError {
+                    restore()
+                    // Sessions go only with a sign-in of the last days.
+                    engine.renew(renewal) { [weak self] done in
+                        if done { self?.engine.account?.delete(id, sessions: sessions, deleted: deleted) }
+                    }
+                } else {
+                    let problem = engine.problem(error)
+                    if problem != .gone {
+                        restore()
+                        engine.show(.delete, problem)
+                    } else {
+                        deleted()
+                    }
                 }
             case nil: return
             }

@@ -66,6 +66,11 @@ public struct AgentFolder: Identifiable, Equatable, Sendable {
         self.id = id; self.name = name; self.path = path; self.isGitRepo = isGitRepo; self.branch = branch
         self.worktreeOf = worktreeOf
     }
+
+    /// A folder that is named by its path goes by the last part of it, as on the web.
+    static func label(_ name: String) -> String {
+        name.split { $0 == "/" || $0 == "\\" }.last.map(String.init) ?? name
+    }
 }
 
 /// What can be done with a computer's folders: galopin's own abilities and what its owner allows.
@@ -135,6 +140,14 @@ public struct AgentRow: Identifiable, Equatable, Sendable {
     public var chatID: String? = nil
     /// The session that started it, when one did.
     public var startedBy: AgentRef? = nil
+    /// Its chat is archived.
+    public var chatArchived = false
+    /// It can be kept as its own session, out of its chat.
+    public var canKeep = false
+    /// Put away with its archived chat: left out of the lists until it works or needs the user.
+    public var putAway: Bool { chatArchived && mark != .working && mark != .needsYou }
+    /// Listed beside the chats: it is in none, or in an archived one and at work.
+    public var ownRow: Bool { chatID == nil || (chatArchived && !putAway) }
     public init(id: AgentRef, title: String, computer: String, folder: String, folderID: String,
                 updated: Date? = nil, mark: Mark = .none, chatID: String? = nil) {
         self.id = id; self.title = title; self.computer = computer; self.folder = folder
@@ -275,6 +288,7 @@ public struct AgentSession: Equatable, Sendable {
     public var parent: AgentRef? = nil
     /// The chat that started it.
     public var chatID: String? = nil
+    public var canKeep = false
     public init(ref: AgentRef) { self.ref = ref }
 }
 
@@ -366,7 +380,7 @@ public enum AgentsProblem: Equatable, Sendable {
 }
 
 public struct AgentsNotice: Equatable, Sendable {
-    public enum What: Equatable, Sendable { case send, stop, rename, delete, answer, setting, withdraw, attach, open, compact, undo }
+    public enum What: Equatable, Sendable { case send, stop, rename, delete, keepOwn, answer, setting, withdraw, attach, open, compact, undo }
     /// New with each notice.
     public var id: Int
     public var what: What
@@ -384,7 +398,12 @@ public struct AgentChatSession: Equatable, Sendable {
     public var state: State
     /// Its approvals and questions, its sub-agents' too.
     public var asks: [LiveAsk] = []
-    public init(state: State, asks: [LiveAsk] = []) { self.state = state; self.asks = asks }
+    /// Done for now: its turn is over, with nothing running or waiting under it. A computer that
+    /// sleeps keeps what was read last; one never read says nothing.
+    public var finished = false
+    public init(state: State, asks: [LiveAsk] = [], finished: Bool = false) {
+        self.state = state; self.asks = asks; self.finished = finished
+    }
 }
 
 public struct AgentsState: Equatable, Sendable {
@@ -405,7 +424,7 @@ public struct AgentsState: Equatable, Sendable {
     /// Newest first.
     public var sessions: [AgentRow] = []
     public var subagents: [AgentSubRow] = []
-    /// What each chat's own sessions are doing.
+    /// The chats with a session that works or needs the user; never `.failed`.
     public var chatMarks: [String: AgentRow.Mark] = [:]
     /// The sessions of the cards on screen (`watch`).
     public var chatSessions: [AgentRef: AgentChatSession] = [:]
@@ -465,6 +484,8 @@ public protocol AgentsActions: AnyObject {
     func removeAttachment(_ id: String, of ref: AgentRef)
     func rename(_ ref: AgentRef, to title: String)
     func delete(_ ref: AgentRef)
+    /// Takes the session out of its chat for good: it is not deleted with it.
+    func keepAsOwn(_ ref: AgentRef)
     /// Nil closes the panel.
     func showChanges(_ scope: AgentChanges.Scope?)
     func beginStart(computer: String?, folder: String?)

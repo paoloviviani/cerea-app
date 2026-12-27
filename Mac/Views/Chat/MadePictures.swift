@@ -24,7 +24,7 @@ private struct MadePicture: View {
                     Color.sunken
                     Image(systemName: "photo").textFont(22).foregroundStyle(Color.inkFaint)
                 }
-                .aspectRatio(4 / 3, contentMode: .fit)
+                .aspectRatio(PictureShape.of(id: image.id, data: image.data) ?? 4 / 3, contentMode: .fit)
             }
             .frame(maxWidth: 440, maxHeight: 360, alignment: .leading)
             .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
@@ -46,13 +46,12 @@ private struct MadePicture: View {
             }
             if let prompt = image.prompt, !prompt.isEmpty {
                 Group {
-                    Text(L("Prompt: \(prompt)"))
+                    Text(L("Prompt: \(prompt)")).selectableWhenPointed()
                     if let revised = image.revisedPrompt, !revised.isEmpty, revised != prompt {
-                        Text(L("The model drew it from: \(revised)"))
+                        Text(L("The model drew it from: \(revised)")).selectableWhenPointed()
                     }
                 }
                 .textFont(11).foregroundStyle(Color.inkFaint)
-                .textSelection(.enabled)
                 .lineLimit(6)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 440, alignment: .leading)

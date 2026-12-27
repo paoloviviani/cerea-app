@@ -76,7 +76,7 @@ enum EndToEnd {
                     }
                     exit(0)
                 } catch {
-                    print("e2e: \(error)")
+                    print("e2e: stopped, not: \(error)")
                     let computer = CommandLine.arguments.contains("--this-computer")
                     let agents = CommandLine.arguments.contains("--agents")
                     let realData = CommandLine.arguments.contains("--real-data")
@@ -175,6 +175,47 @@ private struct Walk {
     func picture(_ name: String, sheet: Bool = false) throws {
         guard let window else { throw Failure(description: "no window") }
         try PictureRunner.capture(sheet ? window.attachedSheet ?? window : window, to: folder, name: name)
+    }
+
+    /// A document the assistant wrote is edited as it reads (the formatted editor), and saved: what
+    /// was typed is in the new version and the rest is as it was written.
+    private func editedDocument() async throws {
+        try await answer(["content": ["<artifact identifier=\"walk-notes\" type=\"markdown\" title=\"Walk notes\">\n",
+                                      "# Walk notes\n\n* one\n* two\n\nSetext\n------", "\n</artifact>"], "finishReason": "stop"])
+        send("Write notes")
+        var notes: Artifact? { store.transcript.items.artifact("walk-notes") }
+        try await wait("a document") { notes?.latest.complete == true && !store.composer.streaming }
+        guard store.documentCalls, let written = notes?.latest.content else {
+            print("e2e: no document calls, editing not walked")
+            return
+        }
+        store.open(.artifact("walk-notes"))
+        await pause(1)
+        store.startEditing("walk-notes")
+        try await wait("the formatted editor shows the document", 30) {
+            EditorSurface.latest?.webView?.window === window && EditorSurface.latest?.webView?.alphaValue == 1
+        }
+        await pause(1)
+        try picture("10-editing-document")
+        try check("opening it changed nothing", store.editor?.dirty == false && store.editor?.text == written)
+        var typed = false
+        EditorSurface.latest?.webView.callAsyncJavaScript("""
+            const p = Array.from(document.querySelectorAll('.ProseMirror li p')).pop();
+            const range = document.createRange(); range.selectNodeContents(p); range.collapse(false);
+            document.querySelector('.ProseMirror').focus();
+            getSelection().removeAllRanges(); getSelection().addRange(range);
+            return document.execCommand('insertText', false, ' typed');
+            """, arguments: [:], in: nil, in: .page) { result in typed = (try? result.get()) as? Bool == true }
+        try await wait("words are typed in the document", 15) { typed }
+        // At once: the save asks the page for what it holds.
+        let saved = await store.editor?.save()
+        try check("the document is saved", saved == true)
+        let expected = written.replacingOccurrences(of: "* two", with: "* two typed")
+        try check("the typed words are in place and the rest is as written, not: \(store.editor?.text ?? "")",
+                  store.editor?.text == expected)
+        store.endEditing(saving: true)
+        try await wait("the chat has the new version") { notes?.versions.count == 2 && notes?.latest.content == expected }
+        store.closePage()
     }
 
     /// The page takes the whole pane and gives it back, and is the same page all along.
@@ -471,6 +512,7 @@ private struct Walk {
 
         try await wait("the project is listed") { store.sidebar.projects.contains { $0.id == project } }
         store.actions.move(spare[0], project)
+        store.projectsOpen = true
         store.openProjects.insert(project)
         try await wait("moved to the project") { row(spare[0])?.projectID == project }
         await pause(1.5)
@@ -513,11 +555,11 @@ private struct Walk {
         await pause(1.5)
         try picture("30-sent-with-file")
 
-        store.actions.delete(spare[1])
+        store.actions.delete(spare[1], .nothing)
         try await wait("deleted") { row(spare[1]) == nil }
 
         try await ask("approvals")
-        let start = "{\"prompt\":\"Tidy the build folder\",\"deviceId\":\"ffffffffffffffffffffffff\",\"workspaceId\":\"w\"}"
+        let start = "{\"prompt\":\"Tidy the build folder\",\"deviceId\":\"a-paired-box\",\"workspaceId\":\"w\"}"
         for (round, refuse) in [(1, false), (2, true)] {
             store.newChat()
             // An earlier step picked another model: this one calls tools.
@@ -881,6 +923,7 @@ private struct Walk {
                 await pause(0.5)
             }
             try check("the page was drawn every time, not: \(blank)", blank.isEmpty)
+            try await editedDocument()
         } else {
             print("e2e: no artifact model, artifact not walked")
         }
@@ -915,6 +958,7 @@ private struct Walk {
         try picture("14-sent-again")
 
         try await more(seed)
+        try await selectingText()
 
         // Left open, with words not sent: the second run looks for both.
         if let main = seed["main"] as? String, let spare = (seed["spare"] as? [String])?.first {
@@ -927,6 +971,252 @@ private struct Walk {
             // The second run starts on this chat.
             try await shown(main)
         }
+    }
+}
+
+// MARK: Selecting text
+
+extension Walk {
+    /// A chat's text is selectable only where the pointer is or was pressed: moved and pressed as by a
+    /// user, on a paragraph, a code block and a table cell.
+    fileprivate func selectingText() async throws {
+        print("e2e: selecting text")
+        guard let window else { throw Failure(description: "selecting text: no window") }
+        try check("selecting text: not every text is selectable all the time",
+                  !SelectableWhenPointed.alwaysSelectable && !NSWorkspace.shared.isVoiceOverEnabled)
+        // Four blocks are one part (`PointedSelection.parts`): each of the four texts begins its own.
+        let filler = { (lines: ClosedRange<Int>) in lines.map { "Filler line \($0).\n\n" }.joined() }
+        let reply = filler(1...28) + "Quince marmalade sets firmly when measured twice.\n\n" + filler(29...31)
+            + "```swift\nlet harvest = 4096 // walnut\n```\n\n" + filler(32...34)
+            + "```\nquinoa" + String(repeating: " wide", count: 60) + "\n```\n\n"
+            + "| Crate | Count |\n| --- | --- |\n| tangerine basket | 7 |\n\n" + filler(35...35)
+            + (1...4).map { "Closing line \($0)." }.joined(separator: "\n\n")
+        store.select(nil)
+        await pause(0.5)
+        try await answer(["content": [reply], "finishReason": "stop"])
+        send("Text to select")
+        try await wait("selecting text: the reply is there") { idle && replyText.contains("Closing line 4.") }
+        NSApp.appearance = NSAppearance(named: .aqua)
+        defer { NSApp.appearance = nil }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        await pause(1.5)
+
+        let pasteboard = NSPasteboard.general
+        let kept = (pasteboard.pasteboardItems ?? []).map { item in
+            item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
+        }
+        defer {
+            pasteboard.clearContents()
+            pasteboard.writeObjects(kept.map { types in
+                let item = NSPasteboardItem()
+                for (type, data) in types { item.setData(data, forType: type) }
+                return item
+            })
+        }
+
+        // Beside the text, in the transcript's margin, level with the paragraph.
+        let first = try place(of: "marmalade")
+        let scroll = try transcript(at: NSPoint(x: first.midX, y: first.midY))
+        let frame = scroll.convert(scroll.bounds, to: nil)
+        let margin = NSPoint(x: frame.minX + 6, y: frame.midY)
+
+        for (what, word) in [("a paragraph", "marmalade"), ("a code block", "harvest"),
+                             ("a wide code block", "quinoa"), ("a table cell", "tangerine")] {
+            pointer(margin)
+            await pause(0.6)
+            let text = try place(of: word)
+            // Vision's box may begin 2 points before the text, where a press would miss it.
+            let from = NSPoint(x: text.minX + 5, y: text.midY), to = NSPoint(x: text.maxX - 1, y: text.midY)
+            let most = word.dropFirst(2)
+            if word == "quinoa" {
+                // It keeps to the column and scrolls sideways in it.
+                var view = window.contentView?.hitTest(from), inner: NSScrollView?
+                while let each = view, inner == nil { inner = each as? NSScrollView; view = each.superview }
+                try check("selecting text: a wide code block scrolls in the column",
+                          inner !== scroll && (inner?.documentView?.frame.width ?? 0) > (inner?.frame.width ?? 0) + 100
+                          && inner.map { frame.contains($0.convert($0.bounds, to: nil)) } == true)
+            }
+            let around = text.insetBy(dx: -4, dy: -3)
+
+            // Looks the same, and stays the same size, when it becomes selectable.
+            let plain = try image(of: around)
+            let size = scroll.documentView?.frame.size
+            let hovers = SelectableWhenPointed.hovers, turns = SelectableWhenPointed.turns
+            pointer(from)
+            await pause(1)
+            guard SelectableWhenPointed.hovers > hovers else {
+                throw Failure(description: "selecting text: the pointer moved over \(what) and no text heard of it; "
+                    + "this check needs pointer events, and this process may\(CGPreflightPostEventAccess() ? "" : " not") "
+                    + "post them")
+            }
+            let rebuilt = SelectableWhenPointed.turns - turns
+            print("e2e: selecting text: \(rebuilt) turns in 1 s over \(what)")
+            try check("selecting text: \(what) became selectable, without flickering", (1...4).contains(rebuilt))
+            let difference = Self.difference(plain, try image(of: around))
+            print("e2e: selecting text: \(what) differs in \(String(format: "%.4f", difference)) of its pixels")
+            try check("selecting text: \(what) has some ink to compare", Self.ink(plain) > 0.005)
+            try check("selecting text: \(what) looks the same when selectable", difference <= 0.01
+                      && scroll.documentView?.frame.size == size)
+
+            drag(from, to)
+            await pause(0.8)
+            try check("selecting text: a drag selects in \(what)", copied()?.contains(most) == true)
+            pointer(margin)
+            await pause(0.8)
+            try check("selecting text: \(what) keeps it when the pointer has left", copied()?.contains(most) == true)
+        }
+
+        // A press right after a scroll, without a move: the text that came under the pointer is not
+        // selectable yet.
+        guard let document = scroll.documentView else { throw Failure(description: "selecting text: no document") }
+        // The hold goes to another text first, so that the paragraph is plain again.
+        let other = try place(of: "tangerine")
+        pointer(NSPoint(x: other.midX, y: other.midY))
+        await pause(0.6)
+        drag(NSPoint(x: other.midX, y: other.midY), NSPoint(x: other.midX + 1, y: other.midY))
+        await pause(0.6)
+        pointer(margin)
+        await pause(0.6)
+        let text = try place(of: "marmalade")
+        // Past the part it is in, which would be selectable by then.
+        let distance: CGFloat = 140
+        let under = NSPoint(x: text.minX + 5, y: text.midY - distance)
+        pointer(under)
+        await pause(0.8)
+        let clip = scroll.contentView
+        let before = clip.bounds.origin.y
+        let hovers = SelectableWhenPointed.hovers
+        // What a scroll by hand says, so that the app takes this for one and does not go back to the end.
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        defer { NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll) }
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: before + (document.isFlipped ? -distance : distance)))
+        scroll.reflectScrolledClipView(clip)
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+        try check("selecting text: the transcript scrolled", abs(abs(clip.bounds.origin.y - before) - distance) < 1)
+        await pause(0.3)
+        let late = SelectableWhenPointed.lateTurns, prompt = SelectableWhenPointed.promptTurns
+        drag(under, NSPoint(x: under.x + text.width - 6, y: under.y))
+        await pause(0.8)
+        let got = copied()
+        try check("selecting text: a press right after a scroll selects (copied \(got ?? "nothing"), "
+                  + "\(SelectableWhenPointed.lateTurns - late) turns too late for the press, "
+                  + "\(SelectableWhenPointed.hovers - hovers) hovers since the scroll)",
+                  got?.contains("marmalade") == true)
+        // Else the text was selectable before the press, and this showed nothing.
+        try check("selecting text: it was the press that made it selectable",
+                  SelectableWhenPointed.promptTurns == prompt + 1)
+        try picture("15-selected-text")
+        pointer(margin)
+        await pause(0.3)
+    }
+
+    /// Where the line holding `word` is, in the window's coordinates, as Vision reads it.
+    private func place(of word: String) throws -> CGRect {
+        guard let window else { throw Failure(description: "selecting text: no window") }
+        try picture("15-selecting")
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: try windowPicture(), options: [:]).perform([request])
+        let lines = request.results ?? []
+        guard let line = lines.first(where: { $0.topCandidates(1).first?.string.contains(word) == true }) else {
+            let seen = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            throw Failure(description: "selecting text: \"\(word)\" is not read in the window, which reads: \(seen.prefix(1500))")
+        }
+        let box = line.boundingBox, size = window.frame.size
+        return CGRect(x: box.minX * size.width, y: box.minY * size.height,
+                      width: box.width * size.width, height: box.height * size.height)
+    }
+
+    private func windowPicture() throws -> CGImage {
+        guard let image = NSImage(contentsOf: folder.appendingPathComponent("15-selecting.png"))?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            throw Failure(description: "selecting text: no picture of the window")
+        }
+        return image
+    }
+
+    /// A part of the window as the window server shows it.
+    private func image(of part: CGRect) throws -> CGImage {
+        guard let window else { throw Failure(description: "selecting text: no window") }
+        try picture("15-selecting")
+        let whole = try windowPicture()
+        let scale = Double(whole.width) / window.frame.width
+        let pixels = CGRect(x: part.minX * scale, y: (window.frame.height - part.maxY) * scale,
+                            width: part.width * scale, height: part.height * scale)
+        guard let cut = whole.cropping(to: pixels.integral) else {
+            throw Failure(description: "selecting text: the text is outside the picture")
+        }
+        return cut
+    }
+
+    /// The share of pixels that differ visibly.
+    private static func difference(_ one: CGImage, _ other: CGImage) -> Double {
+        guard one.width == other.width, one.height == other.height else { return 1 }
+        let a = NSBitmapImageRep(cgImage: one), b = NSBitmapImageRep(cgImage: other)
+        var differing = 0
+        for y in 0..<a.pixelsHigh {
+            for x in 0..<a.pixelsWide {
+                guard let p = a.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                      let q = b.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if abs(p.redComponent - q.redComponent) + abs(p.greenComponent - q.greenComponent)
+                    + abs(p.blueComponent - q.blueComponent) > 0.15 { differing += 1 }
+            }
+        }
+        return Double(differing) / Double(max(1, a.pixelsWide * a.pixelsHigh))
+    }
+
+    private func transcript(at point: NSPoint) throws -> NSScrollView {
+        var view = window?.contentView?.hitTest(point)
+        while let each = view {
+            if let scroll = each as? NSScrollView, let document = scroll.documentView,
+               document.frame.height > scroll.contentView.bounds.height { return scroll }
+            view = each.superview
+        }
+        throw Failure(description: "selecting text: no transcript that scrolls under the paragraph")
+    }
+
+    private func mouse(_ type: NSEvent.EventType, _ point: NSPoint) {
+        guard let window, let event = NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+            clickCount: type == .mouseMoved ? 0 : 1,
+            pressure: type == .leftMouseDown || type == .leftMouseDragged ? 1 : 0) else { return }
+        NSApp.postEvent(event, atStart: false)
+    }
+
+    /// Moves the pointer itself, which is what hovering follows. Where the process may not post to
+    /// the system, the cursor is put there and the app is told.
+    private func pointer(_ point: NSPoint) {
+        guard let window, let screen = NSScreen.screens.first else { return }
+        let onScreen = window.convertPoint(toScreen: point)
+        let global = CGPoint(x: onScreen.x, y: screen.frame.maxY - onScreen.y)
+        if CGPreflightPostEventAccess() {
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: global,
+                    mouseButton: .left)?.post(tap: .cghidEventTap)
+        } else {
+            CGWarpMouseCursorPosition(global)
+            mouse(.mouseMoved, point)
+        }
+    }
+
+    /// Queued all at once: a text view takes the moves from the queue while it holds the main thread.
+    private func drag(_ from: NSPoint, _ to: NSPoint) {
+        mouse(.leftMouseDown, from)
+        for step in 1...5 {
+            let part = CGFloat(step) / 5
+            mouse(.leftMouseDragged, NSPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
+        }
+        mouse(.leftMouseUp, to)
+    }
+
+    /// What Edit > Copy gives now, if anything.
+    private func copied() -> String? {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
+        return pasteboard.string(forType: .string)
     }
 }
 
@@ -1253,11 +1543,26 @@ extension Walk {
         throw Failure(description: "waited 45 s for: the reply to \(tool) says \(expecting); \(computerNow)")
     }
 
+    /// The real goose and Vibe, downloaded and installed from This Computer's own buttons.
+    private func engines(_ computer: ComputerActions) async throws {
+        for id in ["vibe", "goose"] {
+            func engine() -> ComputerCoding.Engine? { store.computer.coding.engines.first { $0.id == id } }
+            try check("\(id) is not installed yet", engine()?.installed == false)
+            print("e2e: \(id) of the user's own: \(engine()?.elsewhere ?? "none")")
+            computer.installEngine(id)
+            try await computerWait("\(id) installs", 30) { engine()?.working != nil }
+            try await computerWait("the install of \(id) ended", 600) { engine()?.working == nil }
+            print("e2e: \(id): \(engine()?.note ?? "no note"), \(store.computer.problem.map { "\($0)" } ?? "no problem")")
+            try check("\(id) is installed", engine()?.installed == true)
+        }
+        try await pictureSettings("67-computer-engines")
+    }
+
     /// Connect, share a folder, read it in a chat, a refused write, stop and start, disconnect, and
     /// quit while connected.
     func thisComputer(server: String, data: String) async throws {
         // Every step has its own limit; this is for one that hangs where no limit reaches.
-        giveUp(after: 300, "this computer")
+        giveUp(after: CommandLine.arguments.contains("--engines") ? 1500 : 300, "this computer")
         watchForFreezes("this-computer")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSApp.setActivationPolicy(.regular)
@@ -1293,6 +1598,7 @@ extension Walk {
         let running = await galopins(support)
         try check("a galopin of the app's runs", !running.isEmpty)
         try await pictureSettings("63-computer-connected")
+        if CommandLine.arguments.contains("--engines") { return try await engines(computer) }
 
         // Beside the app's data, not inside it, and with no symbolic link in the way.
         let shared = URL(fileURLWithPath: data).resolvingSymlinksInPath().deletingLastPathComponent()
@@ -1548,6 +1854,27 @@ extension Walk {
         store.openSession(ref)
         try await agentsWait("back in the session, as it was") {
             session?.ref == ref && session?.transcript.phase == .ready && sessionTexts(.user) == said
+        }
+
+        // From the folder to a session, and back the way the user came.
+        let folder = AppPage.folder(computer: computer, folder: workspace)
+        store.page = .agentsStart
+        store.page = folder
+        await pause(1)
+        try picture("87-folder")
+        store.openSession(ref)
+        try await agentsWait("the session again") { session?.ref == ref && session?.transcript.phase == .ready }
+        await pause(1)
+        press(33, "[", .command)
+        // The session stays open under the page.
+        try await agentsWait("Command-[ goes back to the folder") { store.page == folder }
+        press(33, "[", .command)
+        try await agentsWait("and to the computers") { store.page == .agentsStart }
+        press(30, "]", .command)
+        try await agentsWait("Command-] goes forward to the folder") { store.page == folder }
+        press(30, "]", .command)
+        try await agentsWait("Command-] goes to the session again") {
+            store.page == nil && session?.ref == ref && session?.transcript.phase == .ready
         }
 
         store.startRename(session: ref)

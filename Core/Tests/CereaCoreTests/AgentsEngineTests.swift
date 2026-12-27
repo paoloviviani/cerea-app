@@ -31,6 +31,24 @@ final class AgentsListTests: AgentsEngineCase {
         await until { $0.sessions.count == 1 }
     }
 
+    /// A failed session marks its own row only; beside others it does not hide what they do.
+    func testAFailedSessionDoesNotMarkItsChat() async throws {
+        agents.agents["c1"] = [FakeAgents.agent("f1", "Alone", state: "error"),
+                               FakeAgents.agent("f2", "Beside one that works", state: "error"),
+                               FakeAgents.agent("w2", "Works", state: "running"),
+                               FakeAgents.agent("w3", "Works too", state: "running"),
+                               FakeAgents.agent("n3", "Asks", state: "waiting_approval")]
+        agents.links = [("f1", "chat1"), ("f2", "chat2"), ("w2", "chat2"), ("w3", "chat3"), ("n3", "chat3")].map {
+            ["computerId": "c1", "agentId": $0.0, "conversationId": $0.1]
+        }
+        serve(); make()
+        await until { $0.sessions.count == 5 && $0.sessions.allSatisfy { $0.chatID != nil } }
+        let rows = Dictionary(uniqueKeysWithValues: engine.state.sessions.map { ($0.id.agent, $0.mark) })
+        XCTAssertEqual(rows["f1"], .failed)
+        XCTAssertEqual(rows["f2"], .failed)
+        XCTAssertEqual(engine.state.chatMarks, ["chat2": .working, "chat3": .needsYou])
+    }
+
     func testMarksChatsAndSubAgents() async throws {
         var started = FakeAgents.agent("s2", "Started by s1")
         started["startedBy"] = ["agentId": "s1"]
@@ -1387,6 +1405,21 @@ final class AgentsInChatEngineTests: EngineTestCase {
 final class AgentsCardTests: AgentsEngineCase {
     private var shown: AgentChatSession? { engine.state.chatSessions[ref] }
 
+    func testOnlyAnIdleSessionWithNothingAskedIsFinished() async throws {
+        serve(); make()
+        engine.watch([ref])
+        await until { $0.chatSessions[self.ref]?.state == .idle }
+        XCTAssertEqual(shown?.finished, true)
+    }
+
+    func testASessionThatAsksIsNotFinished() async throws {
+        agents.edit { $0.asks["c1"] = [FakeAgents.ask("a1", agent: "s1", root: "s1")] }
+        serve(); make()
+        engine.watch([ref])
+        await until { $0.chatSessions[self.ref]?.asks.count == 1 }
+        XCTAssertEqual(shown?.finished, false)
+    }
+
     func testAWatchedSessionHasItsStateAndAsksAndTheyAreAnswered() async throws {
         agents.edit { $0.asks["c1"] = [FakeAgents.ask("a1", agent: "s1", root: "s1")] }
         serve(); make()
@@ -1413,6 +1446,23 @@ final class AgentsCardTests: AgentsEngineCase {
         agents.edit { $0.asks["c1"] = [] }
         engine.answer(ask.id, action: allow.id, values: [:], of: ref)
         await until { $0.chatSessions[self.ref]?.asks.first.map { if case .answered = $0.status { true } else { false } } == true }
+    }
+
+    func testAnAnsweredAskDoesNotUnfinishASessionWhoseComputerSleeps() async throws {
+        agents.edit { $0.asks["c1"] = [FakeAgents.ask("a1", agent: "s1", root: "s1")] }
+        serve(); make()
+        engine.watch([ref])
+        await until { $0.chatSessions[self.ref]?.asks.count == 1 }
+        let ask = try XCTUnwrap(shown?.asks.first)
+        let allow = try XCTUnwrap(ask.actions.first { $0.role != .deny })
+        agents.edit { $0.asks["c1"] = [] }
+        engine.answer(ask.id, action: allow.id, values: [:], of: ref)
+        await until { $0.chatSessions[self.ref]?.finished == true }
+        XCTAssertEqual(shown?.asks.isEmpty, false, "the answered card stays")
+        agents.edit { $0.computers = [FakeAgents.computer("c1", "Laptop", online: false)] }
+        engine.take(.computer(id: "c1"))
+        await until { $0.chatSessions[self.ref]?.state == .offline }
+        XCTAssertEqual(shown?.finished, true)
     }
 
     func testOneThatIsNotOnItsComputerIsSaidSoAndAnOfflineComputerIsOffline() async throws {

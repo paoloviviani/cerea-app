@@ -23,6 +23,9 @@ public struct ComputerEnvironment: Sendable {
     public var findServer: @Sendable (String) -> Pairing.Server? = { ServerProbe.find($0) }
     /// Blocks: who the credentials in that file are signed in as; nil when it can't be told.
     var signedInEmail: @Sendable (String) -> String? = { SignedInAccount.email(credentialsFile: $0) }
+    /// Blocks: whether Vibe's Mistral sign-in is in the keychain, asking for no secret and showing
+    /// no dialog. Nil: this system can't tell.
+    public var mistralSignIn: (@Sendable () -> MistralSignIn)?
     /// Blocks: the processes of this computer.
     public var processes: @Sendable () -> [ProcessScan.Row] = { ComputerEnvironment.ps() }
     /// How long a sign-in to a connector is waited for.
@@ -104,6 +107,9 @@ struct ComputerChoices: Codable, Equatable {
         var foldersWaiting = false
         /// A new pairing the server has not yet listed for this account: no folders are added.
         var unverified = false
+        /// While unverified: the sign-in provider named another address for it, so only the server
+        /// seeing it online counts.
+        var accountDoubted = false
         /// Being made again with (`on`) or without (`off`) coding agents: until galopin has saved
         /// the new pairing, the one from before is put back.
         var switching: String?
@@ -112,6 +118,16 @@ struct ComputerChoices: Codable, Equatable {
         /// A pairing made again was not this account's: the user is asked about the browser before
         /// the next one.
         var askBrowser = false
+        /// The user's own plan was switched, and no start has rewritten Vibe's config since.
+        var planPending = false
+        /// The pairing as this app last took it, without its tokens (a hash): a change made elsewhere,
+        /// by `galopin enroll` in Terminal, is checked before it is run.
+        var seen: String?
+        /// The user keeps a second pairing on this Mac beside this one, for now (a hash of its
+        /// computer's machine id).
+        var keptBoth: String?
+        /// The app's own pairing that another one is taking the place of: removed once that one is up.
+        var replacing: String?
         var server: Server
 
         init(directory: String, takenOver: Bool = false, server: Server) {
@@ -129,9 +145,14 @@ struct ComputerChoices: Codable, Equatable {
             foldersPending = try c.decodeIfPresent(Bool.self, forKey: .foldersPending) ?? false
             foldersWaiting = try c.decodeIfPresent(Bool.self, forKey: .foldersWaiting) ?? false
             unverified = try c.decodeIfPresent(Bool.self, forKey: .unverified) ?? false
+            accountDoubted = try c.decodeIfPresent(Bool.self, forKey: .accountDoubted) ?? false
             switching = try c.decodeIfPresent(String.self, forKey: .switching)
             proving = try c.decodeIfPresent(String.self, forKey: .proving)
             askBrowser = try c.decodeIfPresent(Bool.self, forKey: .askBrowser) ?? false
+            planPending = try c.decodeIfPresent(Bool.self, forKey: .planPending) ?? false
+            seen = try c.decodeIfPresent(String.self, forKey: .seen)
+            keptBoth = try c.decodeIfPresent(String.self, forKey: .keptBoth)
+            replacing = try c.decodeIfPresent(String.self, forKey: .replacing)
             server = try c.decodeIfPresent(Server.self, forKey: .server)
                 ?? Server(Pairing.Server(address: "", origin: "", identityProvider: ""))
         }

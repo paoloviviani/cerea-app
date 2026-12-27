@@ -101,7 +101,7 @@ struct PairComputerView: View {
             option(L("Use a project's own opencode setup"),
                    L("Off (recommended): a project's own opencode settings, extensions and instructions are ignored. On: code that came with the project can run as soon as a session starts there."),
                    $choices.allowProjectConfig, risky: true)
-                .disabled(choices.allowOpencodeProvider)
+                .disabled(choices.keepsOwnProviders)
             if choices.engine == .opencode {
                 option(L("Install opencode"), L("For a computer that does not have it yet."), $choices.installOpencode)
             }
@@ -155,13 +155,21 @@ struct PairComputerView: View {
         option(L("No agent tools"),
                L("Sessions cannot find, read, start or message each other, or manage your schedules."),
                $choices.noAgentTools)
-        option(L("Allow free models"),
-               L("Accepts models from other providers, so spend can fall outside the account this computer enrolled under."),
-               $choices.allowFreeModels)
-        option(L("Keep the engine's own providers"),
-               L("Leaves the coding engine's built-in providers enabled beside the server's models."),
-               $choices.allowOpencodeProvider)
-            .disabled(choices.allowProjectConfig)
+        if choices.engine != .goose {
+            option(L("Keep the engine's own providers"),
+                   // An older server's galopin lists them only with a flag that is gone.
+                   choices.engine == .opencode && (store.pages?.revision ?? 0) >= 6
+                       ? L("Leaves opencode's built-in providers enabled beside the server's models, its free models included.")
+                       : L("Leaves the coding engine's built-in providers enabled beside the server's models."),
+                   $choices.allowOpencodeProvider)
+                .disabled(choices.allowProjectConfig)
+        }
+        // The galopin of an older server doesn't know the flag.
+        if choices.engine == .vibe, choices.allowOpencodeProvider, (store.pages?.revision ?? 0) >= 6 {
+            option(L("Disable Vibe's web search"),
+                   L("Vibe does not search the web with your Mistral account."), $choices.noVibeSearch)
+                .padding(.leading, 20)
+        }
     }
 
     @ViewBuilder private var fileOptions: some View {

@@ -102,23 +102,34 @@ struct TranscriptView: View {
                       path: messages.map(\.id))
     }
 
-    /// Lays out some more of what is already there.
+    /// Lays out some more of what is already there: a step, about one message.
     private func listEarlier() {
-        let messages = state.messages
-        let from = TranscriptWindow.start(before: start, weight: TranscriptWindow.step) { Self.weight(messages[$0]) }
-        guard from < messages.count else { return }
+        let messages = state.messages, start = self.start
+        func before(_ weight: Int) -> Int {
+            TranscriptWindow.start(before: start, least: 1, weight: weight) { Self.weight(messages[$0]) }
+        }
+        var from = before(TranscriptWindow.step)
+        // The view stays where it is, also under a moving hand. Where it can't, `keep` puts it back.
+        let exact = EarlierMessages.keepsFromEnd(listed: messages.count - from, lazyAbove: lazyAbove, live: live,
+                                                 going: target != nil || Date() < jumpingUntil)
+        if !exact { from = before(TranscriptWindow.largeStep) }
+        guard from < messages.count, from < start else { return }
+        if exact {
+            scroller.view?.keepPlace()
+        } else {
+            scroller.view?.releasePlace()
+        }
         listed = Listed(chat: state.chat, first: messages[from].id, count: messages.count - from,
                         path: messages.map(\.id))
     }
 
     /// What has arrived; a fold the user opens is not in it.
-    private var stamp: String {
-        var blocks = 0, pictures = 0
-        for message in state.messages[start...] {
-            blocks += message.blocks.count
+    private var stamp: TranscriptStamp {
+        TranscriptStamp(rows: state.messages[start...].map { message -> TranscriptStamp.Row in
+            var pictures = 0
             for case .images(let images) in message.blocks { pictures += images.filter { $0.data != nil }.count }
-        }
-        return "\(state.messages.last?.id ?? "") \(state.messages.count) \(blocks) \(pictures) \(scale)"
+            return TranscriptStamp.Row(id: message.id, blocks: message.blocks.count, pictures: pictures)
+        }, scale: Double(scale))
     }
 
     private var finding: Bool { place != .beside && store.find.shown }
@@ -175,22 +186,27 @@ struct TranscriptView: View {
                 .frame(maxWidth: .infinity)
                 .background(ScrollFollower(jump: jumps + sent, live: live, stamp: stamp, hold: holds,
                                            earlier: asksEarlier,
+                                           // Not where the rows are lazy: what is above is estimated.
+                                           ahead: place == nil && state.messages.count - start <= lazyAbove,
                                            onNearTop: { if start > 0 { listEarlier() } else { loadEarlier() } },
                                            scroller: scroller,
                                            rail: railed ? rail : nil,
                                            onResized: { proxy.scrollTo(Self.end, anchor: .bottom) }) { offersJump = $0 })
             }
             .environment(\.findMarks, marks)
+            .environment(\.selectsWhenPointed, true)
             .onChange(of: store.find.jumps) { _, _ in if finding { showFound(proxy) } }
             .onChange(of: target, initial: true) { _, found in
                 guard let found else { return }
-                holds += 1
+                let way = holds + 1
+                holds = way
                 // A message of the rail can arrive long after it was asked for.
                 if railed { jumpTarget = found; jumpingUntil = Date().addingTimeInterval(0.8) }
                 // After the list, which starts at its end, has settled; and once more when rows above are measured.
                 for delay in [0.1, 0.5] {
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { proxy.scrollTo(found, anchor: .top) }
                 }
+                arrives(way, after: 0.5)
                 store.scrollTarget = nil
             }
             .onChange(of: listing, initial: true) { _, now in if let now { listed = now } }
@@ -227,7 +243,8 @@ struct TranscriptView: View {
     private func showFound(_ proxy: ScrollViewProxy) {
         guard let hit = store.find.state.hit else { return }
         for fold in hit.opens { store.folds[fold, otherwise: false] = true }
-        holds += 1
+        let way = holds + 1
+        holds = way
         // The message first: a long chat has no rows far from the view. Then the words in it, at the
         // same height in the view as in their text, so that they are on screen however long it is.
         proxy.scrollTo(hit.message, anchor: .top)
@@ -235,6 +252,14 @@ struct TranscriptView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 if store.find.state.hit == hit { proxy.scrollTo(hit.place, anchor: UnitPoint(x: 0, y: hit.fraction)) }
             }
+        }
+        arrives(way, after: 0.3)
+    }
+
+    /// The last scroll to a message comes after `delay`: once it has happened, the view may follow again.
+    private func arrives(_ way: Int, after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { scroller.view?.arrived(way) }
         }
     }
 
@@ -256,6 +281,7 @@ struct TranscriptView: View {
         else if place == nil, state.instructions != nil { InstructionsPill(store: store) }
         ForEach(state.messages[from...]) { message in
             MessageView(message: message, isLast: message.id == state.messages.last?.id, store: store)
+                .followsPointerForItsParts()
                 .background { if railed && message.role == .user { RailAnchor(id: message.id, tracker: rail) } }
                 .id(message.id)
         }
@@ -268,7 +294,8 @@ struct TranscriptView: View {
         Color.clear.frame(height: 1).id(Self.end)
     }
 
-    /// Older messages are laid out, or asked for, when the user is near the top; nil while they can't be.
+    /// Older messages are laid out, or asked for, some screens before the user reaches them
+    /// (`EarlierMessages`); nil while they can't be.
     /// It names the first one laid out and how many are there, so that each step asks again.
     private var asksEarlier: String? {
         let start = self.start
@@ -300,7 +327,7 @@ struct TranscriptView: View {
             }
             return
         }
-        guard let view = scroller.view, !view.following, let offset = view.offset else { return }
+        guard let view = scroller.view, !view.keepsPlace, !view.following, let offset = view.offset else { return }
         let stood = Double(Self.top + Self.earlierHeight)
         let place = {
             proxy.scrollTo(first, anchor: .top)

@@ -56,6 +56,7 @@ extension Account {
     func transcript(_ chat: Chat) -> LiveTranscript {
         var out = LiveTranscript()
         out.chatID = chat.id
+        out.work = work(chat, helpers: 0)
         if !chat.loaded, chat.tree.count == 0 {
             out.phase = chat.failed ? .failed : .loading
             return out
@@ -85,6 +86,12 @@ extension Account {
         let built = builder.build(tree: chat.tree, path: path + unsent.map(Account.asShown))
         out.messages = built.messages
         out.items = built.items
+        let helpers = built.messages.last?.blocks.filter {
+            if case .subAgent(let agent) = $0 { return agent.phase == .working }
+            return false
+        }.count ?? 0
+        out.work = work(chat, helpers: helpers)
+        out.sessions = ChatStartedSession.collect(path, updates: chat.built.sessionUpdates)
         out.hasEarlier = hasEarlier
         out.rail = railTicks(chat, partial: out.hasEarlier, unsent: unsent.map(Account.asShown))
         out.items.elsewhere = ChatItems.identifiers(in: chat.tree.all, outside: Set(path.map(\.id)))
@@ -105,8 +112,26 @@ extension Account {
         return out
     }
 
+    /// What works or waits in this chat, counted as the sidebar's marks are.
+    private func work(_ chat: Chat, helpers: Int) -> LiveChatWork {
+        let asked = approvals.filter { $0.conversationId == chat.id }.map(\.id)
+            + feed.approvals.filter { $0.conversationId == chat.id }.map(\.id)
+        let asks = Set(asked.filter { answered[$0] == nil && !closedAsks.contains($0) })
+        let open = openID == chat.id
+        let replying = open && streaming
+            && (chat.unfinished?.status?.known != .awaiting_input || chat.pending.values.contains { $0.problem == nil })
+        // The chat on screen, once read and up to date, knows its own reply.
+        let current = open && chat.loaded && !chat.stale && chat.reading == nil && chat.wanted == nil
+        return LiveChatWork(feed: feed, chat: chat.id, asks: asks, replying: replying, current: current,
+                            helpers: helpers)
+    }
+
     private func composer() -> LiveComposer {
         var out = LiveComposer()
+        // Until the conversation is read, the list says its model: the picker keeps its name.
+        let modelID = self.modelID ?? openChat.flatMap { chat in
+            (rows + (searchResults ?? [])).first { $0.id == chat.id }?.model
+        }
         let catalogue = Dictionary(models.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         out.models = models.filter { $0.unlisted != true || $0.id == modelID }.map {
             LiveModel(id: $0.id, name: $0.name, detail: $0.description ?? "", efforts: $0.abilities?.reasoningEfforts ?? [],
@@ -136,7 +161,8 @@ extension Account {
             out.canQueue = queuesOnServer && streaming && chat.loaded
         }
         out.noModels = modelsRead && out.models.isEmpty
-        if modelsRead, !out.models.isEmpty, let modelID, let chat = openChat, !chat.isNew,
+        // Of the conversation as read, not of the list's row.
+        if modelsRead, !out.models.isEmpty, let modelID = self.modelID, let chat = openChat, !chat.isNew,
            !out.models.contains(where: { $0.id == modelID }) {
             if chat.modelSought == modelID { out.modelGone = true }
             else if chat.modelAsked != modelID {
