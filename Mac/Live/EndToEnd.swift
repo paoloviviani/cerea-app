@@ -1098,9 +1098,9 @@ extension Walk {
 
     fileprivate func selectionTrial() async throws {
         let filler = { (lines: ClosedRange<Int>) in lines.map { "Filler line \($0).\n\n" }.joined() }
-        let reply = filler(1...2) + "Quince marmalade sets firmly when measured twice.\n\n" + filler(9...9)
-            + "```swift\nlet harvest = 4096 // walnut\n```\n\n" + filler(12...12)
-            + "```\nplain damson words\n```\n\n" + filler(15...15)
+        let reply = "Quince marmalade sets firmly when measured twice.\n\n" + filler(9...9)
+            + "```swift\nlet harvest = 4096 // walnut\n```\n\n" + ""
+            + "```\nplain damson words\n```\n\n" + ""
             + "| Crate | Count |\n| --- | --- |\n| tangerine basket | 7 |\n\n```\nquinoa wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide\n```\n\n| A | B | C | D | E |\n| --- | --- | --- | --- | --- |\n| persimmon crate with many words in it for the width of a cell | crate with many words in it for the width of a cell | crate with many words in it for the width of a cell | crate with many words in it for the width of a cell | crate with many words in it for the width of a cell |\n\nClosing line 4."
         store.select(nil)
         await pause(0.5)
