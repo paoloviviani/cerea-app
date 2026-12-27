@@ -1,5 +1,7 @@
 import AppKit
 import CereaCore
+import LocalAuthentication
+import Security
 import ServiceManagement
 
 /// What the app asks of the engine behind "This Computer", beside what the screens ask.
@@ -24,6 +26,35 @@ enum ComputerHosting {
         environment.openTerminal = { NSWorkspace.shared.open($0) }
         environment.trash = { (try? FileManager.default.trashItem(at: $0, resultingItemURL: nil)) != nil }
         environment.applicationDirectories = ["/Applications", environment.homeDirectory + "/Applications"]
+        environment.mistralSignIn = { ComputerHosting.mistralSignIn() }
+    }
+
+    /// Whether Vibe's Mistral API key is in the keychain, under its name or the older one, which
+    /// Vibe moves over when it reads it. Only the item's attributes are asked for, never the
+    /// secret, and no dialog is shown: a keychain that would need one can't be read.
+    ///
+    /// The account sign-in (`ai.mistral.vibe.oidc`) is left out: Vibe 3.1.3, which galopin
+    /// installs, uses it only with an environment variable galopin strips. It counts once galopin
+    /// installs Vibe 3.2.9 or later.
+    private nonisolated static func mistralSignIn() -> MistralSignIn {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        var unknown = false
+        for service in ["ai.mistral.vibe", "vibe"] {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: "MISTRAL_API_KEY",
+                kSecReturnAttributes as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne,
+                kSecUseAuthenticationContext as String: context,
+            ]
+            var found: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &found)
+            if status == errSecSuccess { return .found }
+            if status != errSecItemNotFound { unknown = true }
+        }
+        return unknown ? .unknown : .notFound
     }
 }
 

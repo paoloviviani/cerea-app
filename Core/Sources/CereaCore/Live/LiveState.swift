@@ -101,6 +101,9 @@ public struct LiveSidebar: Equatable, Sendable {
 public enum LiveTranscriptPhase: Equatable, Sendable { case loading, failed, ready }
 
 public struct LiveTranscript: Equatable, Sendable {
+    /// The coding-agent sessions this chat started or prompted, the one asked last first.
+    public var sessions: [ChatStartedSession] = []
+    public var work = LiveChatWork()
     public var phase: LiveTranscriptPhase = .ready
     public var messages: [LiveMessage] = []
     public var hasEarlier = false
@@ -586,6 +589,29 @@ public struct UnsentText: Codable, Equatable, Sendable {
     public init(chatID: String?, text: String, after: String? = nil, messageID: String? = nil, take: String? = nil) {
         self.chatID = chatID; self.text = text; self.after = after
         self.messageID = messageID; self.take = take
+    }
+}
+
+/// What of a chat works or waits for the user, as the app already holds it: nothing is asked for it.
+public struct LiveChatWork: Equatable, Sendable {
+    public var working: Int
+    public var needsYou: Int
+    public init(working: Int = 0, needsYou: Int = 0) { self.working = working; self.needsYou = needsYou }
+
+    /// `asks` are the approvals and questions that are open: a reply whose question expired has
+    /// none, and does not count. A reply at work counts as one, or as many as its helpers.
+    public init(tasks: [FeedTask], asks: Set<String>, replying: Bool, helpers: Int) {
+        working = tasks.filter { $0.state.known == .running }.count + max(replying ? 1 : 0, helpers)
+        needsYou = tasks.filter { $0.state.known == .needs_user }.count + asks.count
+    }
+
+    /// `replying`: what the chat itself holds of its reply; `current`: that is all there is to know,
+    /// and the feed is not asked. A lost feed still lists what was: neither its replies nor its tasks count.
+    init(feed: FeedState, chat: String, asks: Set<String>, replying: Bool, current: Bool, helpers: Int) {
+        let told = !current && feed.connected
+            && feed.replies.contains { $0.conversationId == chat && $0.state.known != .awaiting_input }
+        self.init(tasks: feed.connected ? feed.tasks.filter { $0.conversationId == chat } : [], asks: asks,
+                  replying: replying || told, helpers: helpers)
     }
 }
 

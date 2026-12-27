@@ -23,6 +23,9 @@ public struct ComputerEnvironment: Sendable {
     public var findServer: @Sendable (String) -> Pairing.Server? = { ServerProbe.find($0) }
     /// Blocks: who the credentials in that file are signed in as; nil when it can't be told.
     var signedInEmail: @Sendable (String) -> String? = { SignedInAccount.email(credentialsFile: $0) }
+    /// Blocks: whether Vibe's Mistral sign-in is in the keychain, asking for no secret and showing
+    /// no dialog. Nil: this system can't tell.
+    public var mistralSignIn: (@Sendable () -> MistralSignIn)?
     /// Blocks: the processes of this computer.
     public var processes: @Sendable () -> [ProcessScan.Row] = { ComputerEnvironment.ps() }
     /// How long a sign-in to a connector is waited for.
@@ -112,6 +115,8 @@ struct ComputerChoices: Codable, Equatable {
         /// A pairing made again was not this account's: the user is asked about the browser before
         /// the next one.
         var askBrowser = false
+        /// The user's own plan was switched, and no start has rewritten Vibe's config since.
+        var planPending = false
         var server: Server
 
         init(directory: String, takenOver: Bool = false, server: Server) {
@@ -132,6 +137,7 @@ struct ComputerChoices: Codable, Equatable {
             switching = try c.decodeIfPresent(String.self, forKey: .switching)
             proving = try c.decodeIfPresent(String.self, forKey: .proving)
             askBrowser = try c.decodeIfPresent(Bool.self, forKey: .askBrowser) ?? false
+            planPending = try c.decodeIfPresent(Bool.self, forKey: .planPending) ?? false
             server = try c.decodeIfPresent(Server.self, forKey: .server)
                 ?? Server(Pairing.Server(address: "", origin: "", identityProvider: ""))
         }
