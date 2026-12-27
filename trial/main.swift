@@ -22,7 +22,7 @@ extension View {
         background(Color.white, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.gray, lineWidth: 1))
     }
 }
-struct Case: Identifiable { let id: String; let make: (Bool, String) -> AnyView }
+struct Case: Identifiable { let id: String; let make: @MainActor (Bool, String) -> AnyView }
 
 @MainActor func cell(_ w: String, _ late: Bool, frame: Bool = true, capped: Bool = true) -> AnyView {
     let t = Word(id: w, late: late).fixedSize(horizontal: false, vertical: true).spot(w)
@@ -42,25 +42,25 @@ struct Case: Identifiable { let id: String; let make: (Bool, String) -> AnyView 
 }
 let wide = String(repeating: " wide", count: 60)
 @MainActor let cases: [Case] = [
-    Case(id: "plain") { l, w in AnyView(Word(id: w, late: l).spot(w)) },
-    Case(id: "fixed") { l, w in AnyView(Word(id: w, late: l).fixedSize().spot(w)) },
-    Case(id: "scrollshort") { l, w in AnyView(ScrollView(.horizontal) { Word(id: w, late: l).fixedSize().spot(w) }) },
-    Case(id: "scrollwide") { l, w in AnyView(ScrollView(.horizontal) { HStack { Word(id: w, late: l).spot(w); Text(wide) }.fixedSize() }) },
-    Case(id: "scrollone") { l, w in AnyView(ScrollView(.horizontal) { Word(id: w + wide, late: l).fixedSize().spot(w) }) },
-    Case(id: "cellonly") { l, w in AnyView(cell(w, l)) },
-    Case(id: "cellnoframe") { l, w in AnyView(cell(w, l, frame: false)) },
-    Case(id: "cellnocap") { l, w in AnyView(cell(w, l, capped: false)) },
-    Case(id: "table") { l, w in AnyView(table(w, l).fixedSize()) },
-    Case(id: "tablenoparts") { l, w in AnyView(table(w, l, parts: false).fixedSize()) },
-    Case(id: "tablenoframe") { l, w in AnyView(table(w, l, frame: false).fixedSize()) },
-    Case(id: "tablenocap") { l, w in AnyView(table(w, l, capped: false).fixedSize()) },
-    Case(id: "tablebox") { l, w in AnyView(table(w, l).box().clipShape(RoundedRectangle(cornerRadius: 8)).fixedSize()) },
-    Case(id: "tableboxonly") { l, w in AnyView(table(w, l).box().fixedSize()) },
-    Case(id: "tableclip") { l, w in AnyView(table(w, l).clipShape(RoundedRectangle(cornerRadius: 8)).fixedSize()) },
-    Case(id: "clip") { l, w in AnyView(Word(id: w, late: l).spot(w).padding(6).clipShape(RoundedRectangle(cornerRadius: 8))) },
-    Case(id: "hover") { l, w in AnyView(Word(id: w, late: l).spot(w).contentShape(Rectangle()).onHover { _ in }) },
-    Case(id: "grid") { l, w in AnyView(Grid { GridRow { cell(w, l); cell("x" + w, l) } }.fixedSize()) },
-    Case(id: "direction") { l, w in AnyView(Word(id: w, late: l).spot(w).environment(\.layoutDirection, .leftToRight)) },
+    Case(id: "plain") { @MainActor l, w in AnyView(Word(id: w, late: l).spot(w)) },
+    Case(id: "fixed") { @MainActor l, w in AnyView(Word(id: w, late: l).fixedSize().spot(w)) },
+    Case(id: "scrollshort") { @MainActor l, w in AnyView(ScrollView(.horizontal) { Word(id: w, late: l).fixedSize().spot(w) }) },
+    Case(id: "scrollwide") { @MainActor l, w in AnyView(ScrollView(.horizontal) { HStack { Word(id: w, late: l).spot(w); Text(wide) }.fixedSize() }) },
+    Case(id: "scrollone") { @MainActor l, w in AnyView(ScrollView(.horizontal) { Word(id: w + wide, late: l).fixedSize().spot(w) }) },
+    Case(id: "cellonly") { @MainActor l, w in AnyView(cell(w, l)) },
+    Case(id: "cellnoframe") { @MainActor l, w in AnyView(cell(w, l, frame: false)) },
+    Case(id: "cellnocap") { @MainActor l, w in AnyView(cell(w, l, capped: false)) },
+    Case(id: "table") { @MainActor l, w in AnyView(table(w, l).fixedSize()) },
+    Case(id: "tablenoparts") { @MainActor l, w in AnyView(table(w, l, parts: false).fixedSize()) },
+    Case(id: "tablenoframe") { @MainActor l, w in AnyView(table(w, l, frame: false).fixedSize()) },
+    Case(id: "tablenocap") { @MainActor l, w in AnyView(table(w, l, capped: false).fixedSize()) },
+    Case(id: "tablebox") { @MainActor l, w in AnyView(table(w, l).box().clipShape(RoundedRectangle(cornerRadius: 8)).fixedSize()) },
+    Case(id: "tableboxonly") { @MainActor l, w in AnyView(table(w, l).box().fixedSize()) },
+    Case(id: "tableclip") { @MainActor l, w in AnyView(table(w, l).clipShape(RoundedRectangle(cornerRadius: 8)).fixedSize()) },
+    Case(id: "clip") { @MainActor l, w in AnyView(Word(id: w, late: l).spot(w).padding(6).clipShape(RoundedRectangle(cornerRadius: 8))) },
+    Case(id: "hover") { @MainActor l, w in AnyView(Word(id: w, late: l).spot(w).contentShape(Rectangle()).onHover { _ in }) },
+    Case(id: "grid") { @MainActor l, w in AnyView(Grid { GridRow { cell(w, l); cell("x" + w, l) } }.fixedSize()) },
+    Case(id: "direction") { @MainActor l, w in AnyView(Word(id: w, late: l).spot(w).environment(\.layoutDirection, .leftToRight)) },
 ]
 struct Page: View {
     let late: Bool
