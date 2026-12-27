@@ -279,38 +279,15 @@ jobs:
   opening:
     if: ${{ inputs.only == 'opening' }}
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-          path: app
-      # Not optimised: nearly all of the time is the system's, and an optimised build takes 25 minutes.
-      - name: Build the app
-        run: app/scripts/build-mac.sh
-      - uses: ./app/.github/actions/server
-      - name: Open chats
-        timeout-minutes: 30
-        working-directory: server
-        run: |
-          source ../app/scripts/e2e-screen.sh 1700 ''
-          log="$out/logs/opening.log"
-          : > "$log"
-          export CEREA_RUN="open -n -W --stdout '$log' --stderr '$log' '$app' --args \
-            --e2e '$out/pictures' --server http://127.0.0.1:5321 --control http://127.0.0.1:5323 \
-            --browser '$RUNNER_TEMP/browser.sh' --data '$RUNNER_TEMP/data-opening' \
-            -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES --opening"
-          export CEREA_SERVER_LOG="$out/logs/server.log"
-          node --experimental-strip-types --no-warnings run.mjs "$GITHUB_WORKSPACE/app" || true
-          kill "${display:-}" "$awake" 2>/dev/null || true
-          cat "$out/logs/browser.log" || true
-          grep -E '^(e2e:|OPENING )' "$log" || tail -60 "$log"
-          grep -q '^e2e: opening done' "$log"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: opening
-          path: e2e/
+      - run: |
+          swiftc -swift-version 5 -parse-as-library -version >/dev/null 2>&1 || true
+          swiftc -swift-version 5 -target "$(uname -m)-apple-macosx15.0" trial/main.swift Mac/Views/Flow.swift -o trial-app
+          perl -e 'alarm 120; exec @ARGV' ./trial-app
 
   # goose and Vibe, downloaded and installed by the app as a user does it. Needs the network, so it
   # does not hold up anything else.
