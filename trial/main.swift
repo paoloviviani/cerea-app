@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @MainActor @Observable final class Bench { var on = false; var frames: [String: CGRect] = [:] }
-@MainActor let bench = Bench()
+nonisolated(unsafe) let bench = MainActor.assumeIsolated { Bench() }
 
 /// A text that says where it is; selectable always, or once `bench.on`.
 struct Word: View {
