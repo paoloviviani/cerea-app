@@ -116,6 +116,53 @@ struct SidewaysScroll<Content: View>: View {
 }
 
 
+/// As the app has it: the real modifiers.
+struct Real: View {
+    let id: String
+    var body: some View { Text(id).selectableWhenPointed() }
+}
+@MainActor func realCell(_ w: String) -> some View {
+    Capped(cap: 280) { Real(id: w).fixedSize(horizontal: false, vertical: true) }
+        .spot(w).padding(.horizontal, 12).padding(.vertical, 7)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+}
+@MainActor func realTable(_ w: String, cells: Bool = true) -> some View {
+    TableLayout(columns: 2) {
+        Rectangle().fill(Color.yellow).layoutValue(key: TableLayout.Part.self, value: .fill(row: 0))
+        ForEach(0..<2, id: \.self) { r in
+            ForEach(0..<2, id: \.self) { c in
+                if cells { realCell(r == 1 && c == 0 ? w : "h\(r)\(c)" + w).selectablePart(enabled: false) }
+                else { realCell(r == 1 && c == 0 ? w : "h\(r)\(c)" + w) }
+            }
+        }
+        Divider().layoutValue(key: TableLayout.Part.self, value: .line(row: 1))
+    }
+    .box().clipShape(RoundedRectangle(cornerRadius: 8))
+}
+@MainActor let realCases: [Case] = [
+    Case(id: "plain") { @MainActor _, w in AnyView(Real(id: w).spot(w).selectablePart()) },
+    Case(id: "side") { @MainActor _, w in AnyView(SidewaysScroll(behind: .white) { Real(id: w).fixedSize().spot(w).padding(6) }.selectablePart()) },
+    Case(id: "wide") { @MainActor _, w in AnyView(SidewaysScroll(behind: .white) { Real(id: w + wide).fixedSize().spot(w).padding(6) }.selectablePart()) },
+    Case(id: "scroll") { @MainActor _, w in AnyView(ScrollView(.horizontal) { Real(id: w).fixedSize().spot(w).padding(6) }.selectablePart()) },
+    Case(id: "tableapp") { @MainActor _, w in AnyView(SidewaysScroll(behind: .white) { realTable(w) }.environment(\.layoutDirection, .leftToRight).selectablePart(enabled: true).selectablePart(enabled: false)) },
+    Case(id: "tablenoouter") { @MainActor _, w in AnyView(SidewaysScroll(behind: .white) { realTable(w) }.selectablePart()) },
+    Case(id: "tableplaincells") { @MainActor _, w in AnyView(SidewaysScroll(behind: .white) { realTable(w, cells: false) }.selectablePart()) },
+    Case(id: "tablenoside") { @MainActor _, w in AnyView(realTable(w, cells: false).fixedSize().selectablePart()) },
+    Case(id: "outeroff") { @MainActor _, w in AnyView(Real(id: w).spot(w).selectablePart(enabled: true).selectablePart(enabled: false)) },
+    Case(id: "inneroff") { @MainActor _, w in AnyView(Real(id: w).spot(w).selectablePart(enabled: false).selectablePart(enabled: true)) },
+]
+struct RealPage: View {
+    let mode: String
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(realCases) { c in c.make(true, mode + c.id) }
+            }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .environment(\.selectsWhenPointed, true)
+    }
+}
+
 struct Page: View {
     let late: Bool
     var body: some View {
@@ -133,13 +180,25 @@ struct Page: View {
 }
 @MainActor func walk(_ v: NSView, _ f: (NSView) -> Void) { f(v); v.subviews.forEach { walk($0, f) } }
 
+@MainActor func move(_ p: NSPoint, _ w: NSWindow) {
+    let on = w.convertPoint(toScreen: p)
+    let global = CGPoint(x: on.x, y: NSScreen.screens[0].frame.maxY - on.y)
+    if CGPreflightPostEventAccess() {
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: global, mouseButton: .left)?.post(tap: .cghidEventTap)
+    } else {
+        CGWarpMouseCursorPosition(global)
+        if let e = NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                      windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { NSApp.postEvent(e, atStart: false) }
+    }
+}
 @MainActor func run() async {
-    for late in [false, true] {
+    for (mode, always) in [("pointed", false), ("always", true)] {
+        SelectableWhenPointed.alwaysSelectable = always
         bench.on = false
         bench.frames = [:]
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 40, width: 760, height: 1250), styleMask: [.titled], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 40, width: 760, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
-        w.contentView = NSHostingView(rootView: Page(late: late))
+        w.contentView = NSHostingView(rootView: RealPage(mode: mode))
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         try? await Task.sleep(for: .seconds(2))
@@ -149,14 +208,22 @@ struct Page: View {
         var sel: [CGRect] = []
         walk(root) { v in if "\(type(of: v))".contains("SelectionTextField") { sel.append(v.convert(v.bounds, to: root)) } }
         print("TRIAL window \(root.bounds) key \(w.isKeyWindow) selection views \(sel.count)")
-        for c in cases {
-            let id = (late ? "late" : "now") + c.id
+        for c in realCases {
+            let id = mode + c.id
             guard let g = bench.frames[id] else { print("TRIAL \(id) no frame"); continue }
             // The title bar is in the global space and not in the content view.
-            let f = g.offsetBy(dx: 0, dy: 10 - (bench.frames[(late ? "late" : "now") + "plain"]?.minY ?? 10))
+            let f = g.offsetBy(dx: 0, dy: 10 - (bench.frames[mode + "plain"]?.minY ?? 10))
             // The hosting view is flipped, as is the global space.
             let at = root.convert(NSPoint(x: f.minX + 3, y: f.midY), to: nil)
             let end = root.convert(NSPoint(x: f.minX + 60, y: f.midY), to: nil)
+            move(NSPoint(x: 700, y: at.y), w)
+            try? await Task.sleep(for: .milliseconds(500))
+            let hovers = SelectableWhenPointed.hovers, turns = SelectableWhenPointed.turns
+            move(at, w)
+            try? await Task.sleep(for: .milliseconds(700))
+            let heard = "hovers \(SelectableWhenPointed.hovers - hovers) turns \(SelectableWhenPointed.turns - turns)"
+            sel = []
+            walk(root) { v in if "\(type(of: v))".contains("SelectionTextField") { sel.append(v.convert(v.bounds, to: root)) } }
             let over = sel.filter { $0.intersects(f) }.count
             let hit = names(root.hitTest(root.superview!.convert(at, from: nil)))
             NSPasteboard.general.clearContents()
@@ -166,7 +233,7 @@ struct Page: View {
             }
             try? await Task.sleep(for: .milliseconds(400))
             NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
-            print("TRIAL \(id): copied [\(NSPasteboard.general.string(forType: .string)?.prefix(24) ?? "-")] selection views there \(over), frame \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height)), hit \(hit)")
+            print("TRIAL \(id): \(heard) copied [\(NSPasteboard.general.string(forType: .string)?.prefix(24) ?? "-")] selection views there \(over), frame \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height)), hit \(hit)")
             w.makeFirstResponder(nil)
         }
         w.close()

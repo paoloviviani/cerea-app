@@ -286,7 +286,8 @@ jobs:
           persist-credentials: false
       - run: |
           swiftc -swift-version 5 -parse-as-library -version >/dev/null 2>&1 || true
-          swiftc -swift-version 5 -default-isolation MainActor -target "$(uname -m)-apple-macosx15.0" trial/main.swift Mac/Views/Flow.swift -o trial-app
+          sed '/^import CereaCore/d' Mac/Views/SelectableWhenPointed.swift > trial/Selectable.swift
+          swiftc -swift-version 5 -DDEBUG -default-isolation MainActor -target "$(uname -m)-apple-macosx15.0" trial/main.swift Mac/Views/Flow.swift trial/Selectable.swift Core/Sources/CereaCore/Screen/PointedSelection.swift -o trial-app
           perl -e 'alarm 120; exec @ARGV' ./trial-app
 
   # goose and Vibe, downloaded and installed by the app as a user does it. Needs the network, so it
