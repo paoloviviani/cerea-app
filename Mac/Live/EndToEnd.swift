@@ -2020,10 +2020,12 @@ extension Walk {
         // Up through what is not laid out yet, down, and up again with all of it there.
         func pass(_ name: String, _ points: CGFloat, _ seconds: Double, sample: Bool = false) async throws {
             if sample { try await sampled(name.replacingOccurrences(of: ", ", with: "-").replacingOccurrences(of: " ", with: "-")) }
+            let turned = SelectableWhenPointed.turns, hovered = SelectableWhenPointed.hovers
             clock.begin()
             await scroll(by: points, for: seconds)
             await pause(0.3)
-            print("SMOOTH scroll \(name): \(clock.end()) \(clock.changes.last ?? "")")
+            print("SMOOTH scroll \(name): \(SelectableWhenPointed.hovers - hovered) hovers, "
+                  + "\(SelectableWhenPointed.turns - turned) turns; \(clock.end()) \(clock.changes.last ?? "")")
             await pause(1)
         }
         try await pass("up first", -40, 12, sample: true)
