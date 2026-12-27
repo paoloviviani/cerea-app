@@ -43,7 +43,8 @@ extension MacStore {
     /// The window shows this session.
     func openSession(_ ref: AgentRef) {
         if !mayLeaveFile({ [weak self] in self?.openSession(ref) }) { return }
-        page = nil
+        goes(to: .session(ref))
+        putPageAway()
         editing = nil
         hint = nil
         panel = nil
@@ -139,6 +140,7 @@ extension MacStore {
         if inComputers, search.isEmpty {
             computersOpen = true
             closedComputers.remove(ref.computer)
+            if let folder = agents.row(ref)?.folderID { closedComputers.remove(ref.computer + "/" + folder) }
         }
         keyboard.wentElsewhere()
         renamingSession = SessionRename(ref: ref, inComputers: inComputers && search.isEmpty)
@@ -195,6 +197,10 @@ extension MacStore {
 
     func openSessionChanged(_ old: SessionHead?) {
         guard old?.ref != openHead?.ref else { return }
+        // One the engine opened, as a session just started.
+        if let ref = openHead?.ref, page == nil, !retracing, visits.current != .session(ref) {
+            visits.visit(.session(ref), from: old.map { .session($0.ref) } ?? .chat(selection))
+        }
         find.close()
         panel = nil
         editing = nil
@@ -207,5 +213,12 @@ extension MacStore {
         // Kept while the sheet is only hidden for a sign-in.
         if old.start != nil, agents.start == nil, agents.phase != .signInAgain { startText = "" }
         if let renaming = renamingSession, agents.row(renaming.ref) == nil { renamingSession = nil }
+        // Deleted, here or elsewhere: not one of a computer that is only out of reach.
+        if agents.phase == .ready, old.sessions != agents.sessions {
+            let left = Set(agents.sessions.map(\.id))
+            for row in old.sessions where !left.contains(row.id) && agents.computer(row.id.computer)?.status == .online {
+                visits.forget(.session(row.id))
+            }
+        }
     }
 }

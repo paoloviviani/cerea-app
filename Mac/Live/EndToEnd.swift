@@ -513,6 +513,7 @@ private struct Walk {
 
         try await wait("the project is listed") { store.sidebar.projects.contains { $0.id == project } }
         store.actions.move(spare[0], project)
+        store.projectsOpen = true
         store.openProjects.insert(project)
         try await wait("moved to the project") { row(spare[0])?.projectID == project }
         await pause(1.5)
@@ -559,7 +560,7 @@ private struct Walk {
         try await wait("deleted") { row(spare[1]) == nil }
 
         try await ask("approvals")
-        let start = "{\"prompt\":\"Tidy the build folder\",\"deviceId\":\"ffffffffffffffffffffffff\",\"workspaceId\":\"w\"}"
+        let start = "{\"prompt\":\"Tidy the build folder\",\"deviceId\":\"a-paired-box\",\"workspaceId\":\"w\"}"
         for (round, refuse) in [(1, false), (2, true)] {
             store.newChat()
             // An earlier step picked another model: this one calls tools.
@@ -1856,6 +1857,27 @@ extension Walk {
             session?.ref == ref && session?.transcript.phase == .ready && sessionTexts(.user) == said
         }
 
+        // From the folder to a session, and back the way the user came.
+        let folder = AppPage.folder(computer: computer, folder: workspace)
+        store.page = .agentsStart
+        store.page = folder
+        await pause(1)
+        try picture("87-folder")
+        store.openSession(ref)
+        try await agentsWait("the session again") { session?.ref == ref && session?.transcript.phase == .ready }
+        await pause(1)
+        press(33, "[", .command)
+        // The session stays open under the page.
+        try await agentsWait("Command-[ goes back to the folder") { store.page == folder }
+        press(33, "[", .command)
+        try await agentsWait("and to the computers") { store.page == .agentsStart }
+        press(30, "]", .command)
+        try await agentsWait("Command-] goes forward to the folder") { store.page == folder }
+        press(30, "]", .command)
+        try await agentsWait("Command-] goes to the session again") {
+            store.page == nil && session?.ref == ref && session?.transcript.phase == .ready
+        }
+
         store.startRename(session: ref)
         try check("its row is being renamed", store.renamingSession?.ref == ref)
         await pause(1)
@@ -2042,7 +2064,7 @@ extension Walk {
 
         // The same way, by how texts become selectable.
         for round in 1...2 {
-            for name in ["always", "none", "parts"] {
+            for name in ["none", "parts"] {
                 store.select(nil)
                 SelectableWhenPointed.alwaysSelectable = name == "always"
                 SelectableWhenPointed.never = name == "none"

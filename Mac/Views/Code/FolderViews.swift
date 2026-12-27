@@ -18,6 +18,7 @@ struct FolderRowName: View {
                     Text(verbatim: branch).textFont(10).foregroundStyle(Color.inkFaint).lineLimit(1)
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -304,6 +305,7 @@ struct RemoveFolderSheet: View {
             guard await model?.remove(worktreeToo: worktreeToo, force: force) == true else { return }
             store.code.sheet = nil
             if store.page == .folder(computer: computer, folder: folderID) { store.page = nil }
+            store.visits.forget(.page(.folder(computer: computer, folder: folderID)))
             store.agentsActions?.reload()
         }
     }
