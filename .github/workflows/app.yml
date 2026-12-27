@@ -41,21 +41,20 @@ jobs:
   compile:
     if: ${{ inputs.only == 'compile' }}
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - run: scripts/xcodegen.sh
-      - name: Build for macOS
-        run: |
-          mkdir -p logs
-          if ! xcodebuild -project CereaPad.xcodeproj -scheme CereaMac -destination 'generic/platform=macOS' \
-              -derivedDataPath build/mac CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES \
-              -IDEBuildingContinueBuildingAfterErrors=YES build > logs/macos.log 2>&1; then
-            grep -E 'error:|BUILD FAILED' logs/macos.log | sed "s|$PWD/||" | awk '!seen[$0]++' | head -200
-            exit 1
-          fi
+      - run: |
+          mkdir -p T.app/Contents/MacOS
+          swiftc -parse-as-library -swift-version 5 trial/Trial.swift -o T.app/Contents/MacOS/T
+          plutil -create xml1 T.app/Contents/Info.plist
+          plutil -insert CFBundleIdentifier -string org.cerea.trial T.app/Contents/Info.plist
+          plutil -insert CFBundleExecutable -string T T.app/Contents/Info.plist
+          plutil -insert CFBundlePackageType -string APPL T.app/Contents/Info.plist
+          perl -e 'alarm 60; exec @ARGV' open -n -W --stdout "$PWD/o.log" --stderr "$PWD/o.log" T.app || true
+          cat o.log
 
   mac:
     if: ${{ inputs.only != 'compile' && inputs.only != 'opening' && inputs.only != 'engines' }}

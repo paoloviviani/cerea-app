@@ -1,0 +1,71 @@
+import AppKit
+import SwiftUI
+
+@MainActor @Observable final class Store {
+    var back = 0
+    var page: Int? = nil
+    var canGoBack: Bool { back > 0 }
+    var log: [String] = []
+}
+@MainActor let store = Store()
+
+struct Cmds: Commands {
+    let store: Store
+    var body: some Commands {
+        CommandMenu("Chat") {
+            Button("Always") { print("GOT always") }.keyboardShortcut("l")
+            Button("Back") { print("GOT back") }.keyboardShortcut("[").disabled(!store.canGoBack)
+            Button("Forward") { print("GOT forward") }.keyboardShortcut("]")
+            Button("Braces") { print("GOT j, disabled until later") }.keyboardShortcut("j").disabled(!store.canGoBack)
+        }
+    }
+}
+struct Root: View {
+    @State private var text = "typed"
+    let store: Store
+    var body: some View {
+        NavigationSplitView { Text("side") } detail: {
+            VStack { TextEditor(text: $text); Text("\(store.back)") }
+                .toolbar { Button("Back") { print("GOT toolbar") }.disabled(!store.canGoBack) }
+        }
+        .frame(width: 700, height: 400)
+        .task { await run() }
+    }
+    func press(_ code: UInt16, _ c: String) {
+        let w = NSApp.windows.first { $0.isVisible && $0.canBecomeKey }!
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            NSApp.postEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
+                characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!, atStart: false)
+        }
+    }
+    func items(_ when: String) {
+        for i in NSApp.mainMenu?.items.first(where: { $0.title == "Chat" })?.submenu?.items ?? [] {
+            print("ITEM", when, i.title, "key", i.keyEquivalent, i.keyEquivalentModifierMask.rawValue, "enabled", i.isEnabled)
+        }
+        for top in NSApp.mainMenu?.items ?? [] { for i in top.submenu?.items ?? [] where i.keyEquivalent == "[" || i.keyEquivalent == "]" {
+            print("HOLDS", when, top.title, i.title) } }
+    }
+    func keys(_ when: String) async {
+        for (c, s) in [(37, "l"), (33, "["), (30, "]"), (38, "j")] as [(UInt16, String)] {
+            print("PRESS", when, s); press(c, s); try? await Task.sleep(for: .seconds(0.6))
+        }
+    }
+    func run() async {
+        NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true)
+        try? await Task.sleep(for: .seconds(2))
+        items("before"); await keys("before")
+        store.back = 1
+        print("PRESS at once ["); press(33, "[")
+        try? await Task.sleep(for: .seconds(1))
+        items("after"); await keys("after")
+        if let w = NSApp.keyWindow, let t = find(w.contentView!) { w.makeFirstResponder(t); print("in", type(of: t)) }
+        await keys("in the text")
+        exit(0)
+    }
+    func find(_ v: NSView) -> NSTextView? { if let t = v as? NSTextView { return t }; for s in v.subviews { if let t = find(s) { return t } }; return nil }
+}
+@main struct Trial: App {
+    init() { setvbuf(stdout, nil, _IONBF, 0) }
+    var body: some Scene { WindowGroup { Root(store: store) }.commands { Cmds(store: store) } }
+}
