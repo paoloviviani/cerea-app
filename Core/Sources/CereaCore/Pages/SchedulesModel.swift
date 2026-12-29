@@ -316,9 +316,34 @@ public final class ScheduleEditorModel {
     /// A schedule stored without a mode keeps none until the user chooses what it may do: naming one would
     /// switch the session it runs in, which could loosen it.
     private var keepsNoMode: Bool {
-        guard let stored = editing?.target.agent, stored.modeId == nil, stored.computerId == draft.computer,
-              !permissionTouched, !modeChosen else { return false }
-        return (stored.sessionMode == "existing" ? stored.agentId ?? "" : "") == (draft.makesWorkspace ? "" : draft.session)
+        guard let stored = editing?.target.agent, stored.modeId == nil else { return false }
+        return !moved(from: stored) && !permissionTouched && !modeChosen
+    }
+
+    /// Whether the runs go elsewhere than the stored schedule sends them.
+    private func moved(from stored: ScheduleTarget.Agent) -> Bool {
+        stored.computerId != draft.computer
+            || (stored.sessionMode == "existing" ? stored.agentId ?? "" : "") != (draft.makesWorkspace ? "" : draft.session)
+    }
+
+    /// Moving an old schedule must not loosen it. Without a stored mode, only a session left where it was has one
+    /// of its own, and an agent of the user's own stays on its computer: anywhere else on opencode the runs are on
+    /// Plan, so the form says so, until the user picks a step. Elsewhere, and back again, it is the stored step.
+    private func followTarget() {
+        guard let stored = editing?.target.agent, !permissionTouched, !(stored.modeId.map(AgentModes.isDriven) ?? false)
+        else { return }
+        let away = moved(from: stored)
+        let keeps = stored.modeId == nil ? !away && stored.sessionMode == "existing" : stored.computerId == draft.computer
+        let plan = !keeps && (engine != nil || away) && AgentModes.hasOwnAgents(engine)
+        let step = plan ? .deny : stored.permissionMode.flatMap(SchedulePermission.init) ?? .ask
+        if draft.permission != step { prefill { $0.permission = step } }
+    }
+
+    /// What is sent. Another engine's usual mode, which was filled in, must not stand over Plan.
+    private var toSend: [String: JSONValue] {
+        var draft = draft
+        if draft.permission == .deny, let engine, draft.mode == AgentModes.usual(engine) { draft.mode = "" }
+        return draft.body(namingMode: !keepsNoMode)
     }
 
     /// Reads what the form's choices are made from.
@@ -404,7 +429,8 @@ public final class ScheduleEditorModel {
             draft.computer = computer
             draft.workspace = ""
             draft.session = ""
-            draft.mode = ""
+            // Back on the stored computer, its agent is there again.
+            draft.mode = editing.map(ScheduleDraft.init).flatMap { $0.computer == computer ? $0.mode : nil } ?? ""
             draft.agentModel = ""
             draft.newPath = ""
             draft.workspaceName = ""
@@ -412,6 +438,8 @@ public final class ScheduleEditorModel {
         // Another computer, other models.
         agentModelTouched = false
         modeChosen = false
+        engine = nil
+        followTarget()
         await readComputer()
     }
 
@@ -447,16 +475,11 @@ public final class ScheduleEditorModel {
             self.modes = modes.map { AgentChoice(id: $0.id, name: $0.label) }
             self.engine = engine
             agentModels = models.map { Choice(id: $0.id, name: $0.label) }
-            if let engine {
-                if let usual = AgentModes.usual(engine) {
-                    // Its modes are its own permission setting: in the usual one the permissions decide.
-                    if draft.mode.isEmpty, modes.contains(where: { $0.id == usual }) { prefill { $0.mode = usual } }
-                } else if let stored = editing?.target.agent, stored.modeId == nil, stored.sessionMode == "new",
-                          stored.computerId == id, !permissionTouched {
-                    // Without a mode a new opencode session runs on Plan.
-                    prefill { $0.permission = .deny }
-                }
+            // Another engine's modes are its own permission setting: in the usual one the permissions decide.
+            if let usual = engine.flatMap(AgentModes.usual), draft.mode.isEmpty, modes.contains(where: { $0.id == usual }) {
+                prefill { $0.mode = usual }
             }
+            followTarget()
             if let wantedModel, !agentModelTouched, draft.agentModel.isEmpty, models.contains(where: { $0.id == wantedModel }) {
                 prefill { $0.agentModel = wantedModel }
                 self.wantedModel = nil
@@ -471,12 +494,14 @@ public final class ScheduleEditorModel {
         draft.workspace = workspace
         draft.session = ""
         draft.workspaceName = workspaces.first { $0.id == workspace }?.name ?? ""
+        followTarget()
         await readSessions()
     }
 
     public func choose(session: String) {
         draft.session = session
         draft.sessionName = sessions.first { $0.id == session }?.name ?? ""
+        followTarget()
     }
 
     private func readSessions() async {
@@ -532,7 +557,7 @@ public final class ScheduleEditorModel {
                 draft.workspaceName = made.name
                 guard isOpen() else { throw CancellationError() }
             }
-            var body = draft.body(namingMode: !keepsNoMode)
+            var body = toSend
             if let editing {
                 _ = try await client.changeSchedule(editing.id, body)
             } else {

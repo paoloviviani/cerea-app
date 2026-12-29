@@ -301,9 +301,20 @@ final class SchedulesTests: APITestCase {
         sent = try await saved(editor)
         XCTAssertEqual(sent, ["build", "allow"])
         editor = try await agentForm(existing)
+        // In a new session it would run on Plan: moving it does not loosen it, and back it is as it was.
+        editor.choose(session: "")
+        XCTAssertEqual(editor.draft.permission, .deny)
+        editor.choose(session: "s1")
+        XCTAssertEqual(editor.draft.permission, .ask)
         editor.choose(session: "")
         sent = try await saved(editor)
-        XCTAssertEqual(sent, ["build", "ask"])
+        XCTAssertEqual(sent, ["plan", "deny"])
+        // The step the user picks stays.
+        editor = try await agentForm(existing)
+        editor.draft.permission = .allow
+        editor.choose(session: "")
+        sent = try await saved(editor)
+        XCTAssertEqual(sent, ["build", "allow"])
         // In a new opencode session each run it runs on Plan, so that is what the form says.
         editor = try await agentForm(#""sessionMode":"new","permissionMode":"ask""#)
         XCTAssertEqual(editor.draft.permission, .deny)
@@ -312,11 +323,38 @@ final class SchedulesTests: APITestCase {
         XCTAssertEqual(sent, [nil, "deny"])
     }
 
+    func testAnAgentOfTheUsersOwnMovedToAnotherComputerIsOnPlan() async throws {
+        let docs = #""sessionMode":"new","modeId":"docs","permissionMode":"allow""#
+        server.list("/computers", ["d1", "d2"].map { #"{"id":"\#($0)","name":"\#($0)","online":true,"agents":{"used":true}}"# })
+        var editor = try await agentForm(docs, modes: ["build", "plan", "docs"])
+        XCTAssertEqual(editor.draft.permission, .allow)
+        await editor.choose(computer: "d2")
+        XCTAssertEqual(editor.draft.permission, .deny)
+        XCTAssertEqual(editor.draft.mode, "")
+        await editor.choose(workspace: "w1")
+        let sent = try await saved(editor)
+        XCTAssertEqual(sent, ["plan", "deny"])
+        editor = try await agentForm(docs, modes: ["build", "plan", "docs"])
+        await editor.choose(computer: "d2")
+        await editor.choose(computer: "d1")
+        XCTAssertEqual(editor.draft.permission, .allow)
+        XCTAssertEqual(editor.draft.mode, "docs")
+        // Another engine keeps the stored step.
+        editor = try await agentForm(docs, engine: "acp:goose", modes: ["approve"])
+        await editor.choose(computer: "d2")
+        XCTAssertEqual(editor.draft.permission, .allow)
+    }
+
     func testAnotherEngineRunsInItsUsualModeAndOffersAWayOutOfAnother() async throws {
         var editor = try await agentForm(nil, engine: "acp:goose", modes: ["approve", "auto"])
         XCTAssertEqual(editor.modeChoices, [])
         var sent = try await saved(editor)
         XCTAssertEqual(sent, ["approve", "allow"])
+        // Its usual mode does not stand over Plan.
+        editor = try await agentForm(nil, engine: "acp:goose", modes: ["approve", "auto"])
+        editor.draft.permission = .deny
+        sent = try await saved(editor)
+        XCTAssertEqual(sent, ["plan", "deny"])
         editor = try await agentForm(#""sessionMode":"new","modeId":"auto","permissionMode":"ask""#, engine: "acp:goose",
                                      modes: ["approve", "auto"])
         XCTAssertEqual(editor.modeChoices.map(\.id), ["approve", "auto"])
