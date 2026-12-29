@@ -72,7 +72,7 @@ extension ComputerEngine {
         let installer = GalopinClient(executable: binaries.galopin, home: home,
                                       environment: withToolDirectories(home.environment(base: env.processEnvironment,
                                                                                         nodeBinDirectory: binaries.node)),
-                                      onLine: { [log] line in log?.add(line); link.received(line) })
+                                      onLine: { [log, said] line in said.pass { log?.add(line); link.received(line) } })
         engineInstall = installer
         installing(engine, line: "", epoch: mine)
         let result = await offMain {

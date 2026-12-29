@@ -126,6 +126,8 @@ public final class ComputerEngine: ComputerActions {
     let stopping = DispatchGroup()
     var changeScheduled = false
     var log: ComputerLog!
+    /// The lines of what was started for this user.
+    var said = SaidLines()
     let link = ComputerLink()
 
     public init(environment: ComputerEnvironment) {
@@ -259,6 +261,8 @@ public final class ComputerEngine: ComputerActions {
 
     func reset() {
         epoch += 1
+        // What is still running writes until it has stopped: not into the next user's log and link.
+        said.close(); said = SaidLines()
         retire()
         lockTries = 0; replacedRemoval = nil; installingForStart = false; twin = nil; lookedForTwin = false
         endInstall(); engineInstall = nil
@@ -338,7 +342,7 @@ public final class ComputerEngine: ComputerActions {
                                  environment: withToolDirectories(home.environment(base: env.processEnvironment,
                                                                                   nodeBinDirectory: binaries.node)),
                                  // The log tells the engine, which then reads the link: the link is first.
-                                 onLine: { [link] in link.received($0); log.add($0) })
+                                 onLine: { [link, said] line in said.pass { link.received(line); log.add(line) } })
         client = made
         return made
     }
