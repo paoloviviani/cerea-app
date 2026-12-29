@@ -36,8 +36,8 @@ struct AgentsViewState: Equatable {
     var computers: [AgentComputer] = []
     /// Those for connectors only, and browsers.
     var others: [AgentComputer] = []
-    /// The computers the server lists, for connectors only and browsers included; nil: not read.
-    var listedComputers: Set<String>? = nil
+    /// The computers the user removed, by id.
+    var removedComputers: Set<String> = []
     /// Newest first.
     var sessions: [AgentRow] = []
     var subagents: [AgentSubRow] = []
@@ -53,9 +53,6 @@ struct AgentsViewState: Equatable {
     var ready: Bool { phase == .ready }
 
     func computer(_ id: String) -> AgentComputer? { computers.first { $0.id == id } }
-
-    /// The user removed it: an offline one is still listed.
-    func isRemoved(computer id: String) -> Bool { listedComputers.map { !$0.contains(id) } ?? false }
 
     func row(_ ref: AgentRef) -> AgentRow? { sessions.first { $0.id == ref } }
 }

@@ -7,6 +7,7 @@ final class FakeAgents: @unchecked Sendable {
     struct Answer { var status: Int; var code: String }
 
     private let lock = NSLock()
+    var removed: [String] = []
     var computers: [[String: Any]] = [FakeAgents.computer("c1", "Laptop")]
     var folders: [String: [[String: Any]]] = ["c1": [["id": "w1", "name": "code", "path": "/home/ada/code"]]]
     var agents: [String: [[String: Any]]] = ["c1": [FakeAgents.agent("s1", "Fix the build")]]
@@ -108,7 +109,7 @@ final class FakeAgents: @unchecked Sendable {
         let agent = r.query["agentId"] ?? body["agentId"] as? String ?? ""
         func index() -> Int? { agents[computer]?.firstIndex { $0["id"] as? String == agent } }
         switch route {
-        case "GET /computers": return list(computers)
+        case "GET /computers": return list(computers, ["removedIds": removed])
         case "GET /workspaces": return list(folders[computer] ?? [])
         case "GET /agents":
             return list(agents[computer] ?? [], partial.contains(computer) ? ["complete": false] : [:])

@@ -1511,26 +1511,25 @@ final class AgentsCardTests: AgentsEngineCase {
         await until { $0.chatSessions.values.first?.state == .missing }
     }
 
-    func testOnlyARemovedComputerLeavesTheList() async throws {
+    func testARemovedComputerIsOneTheServerNames() async throws {
         serve(); make()
         engine.watch([ref])
-        XCTAssertNil(engine.state.listedComputers, "nothing is read yet")
-        await until { $0.listedComputers == ["c1"] }
-        agents.edit { $0.computers = [FakeAgents.computer("c1", "Laptop", online: false)] }
-        engine.take(.computer(id: "c1"))
-        await until { $0.chatSessions[self.ref]?.state == .offline }
-        XCTAssertEqual(engine.state.listedComputers, ["c1"], "an offline computer is still there")
+        await until { $0.chatSessions[self.ref]?.state == .idle }
         // Kept for connectors only, beside one that runs agents.
         var kept = FakeAgents.computer("c1", "Laptop")
         kept["agents"] = ["used": false]
         agents.edit { $0.computers = [kept, FakeAgents.computer("c2", "Server")] }
         engine.take(.computer(id: "c1"))
-        await until { $0.listedComputers == ["c1", "c2"] }
-        XCTAssertEqual(shown?.state, .offline)
-        // The last one is removed too: no computer is left, and the agents are hidden.
-        agents.edit { $0.computers = [] }
+        await until { $0.chatSessions[self.ref]?.state == .offline }
+        // Out of the user's rights for now.
+        agents.edit { $0.computers = [FakeAgents.computer("c2", "Server")] }
         engine.take(.computer(id: "c1"))
-        await until { $0.listedComputers == [] }
+        await until { $0.chatSessions[self.ref]?.state == .missing }
+        XCTAssertEqual(engine.state.removedComputers, [])
+        // Said also when no computer is left and the agents are hidden.
+        agents.edit { $0.computers = []; $0.removed = ["c1"] }
+        engine.take(.computer(id: "c1"))
+        await until { $0.removedComputers == ["c1"] }
         XCTAssertEqual(engine.state.phase, .hidden)
     }
 }

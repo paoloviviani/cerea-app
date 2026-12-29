@@ -127,6 +127,13 @@ public struct AgentRecord: Decodable, Hashable, Sendable, Identifiable {
 }
 
 /// A page of `GET /agents`: `complete` false when a session that is missing may still be there.
+struct MachineListPage: Decodable, Sendable {
+    @Lossy var items: [AgentMachine]
+    var nextCursor: String?
+    /// Absent on later pages, and from a server before revision 8.
+    var removedIds: [String]?
+}
+
 public struct AgentListPage: Decodable, Sendable {
     @Lossy public var items: [AgentRecord]
     public var nextCursor: String?

@@ -75,8 +75,8 @@ final class AgentsSpace {
     var machines: [AgentMachine] = []
     /// Of the same list, those that run no coding agents.
     var others: [AgentMachine] = []
-    /// The two lists above are what the server said: it can hold none.
-    var machinesRead = false
+    /// Of the same answer, those the user removed.
+    var removedMachines: Set<String> = []
     var trees: [String: ComputerTree] = [:]
     let machineReads = Coalesced()
 
@@ -332,15 +332,16 @@ final class AgentsSpace {
         machines.first { $0.id == computer }.map { Self.status($0) == .online } ?? false
     }
 
-    private func allMachines() async throws -> [AgentMachine] {
-        var out: [AgentMachine] = [], cursor: String?
+    private func allMachines() async throws -> ([AgentMachine], removed: Set<String>) {
+        var out: [AgentMachine] = [], removed: Set<String> = [], cursor: String?
         for _ in 0..<20 {
-            let page = try await client.agentMachines(cursor: cursor)
+            let page = try await client.machineList(cursor: cursor)
             out += page.items
+            removed.formUnion(page.removedIds ?? [])
             cursor = page.nextCursor
             if cursor == nil { break }
         }
-        return out
+        return (out, removed)
     }
 
     /// The computers, and then the sessions of each that is online, all at once: none waits for
@@ -354,10 +355,10 @@ final class AgentsSpace {
             let all = sessionsWanted
             sessionsWanted = false
             switch await attempt({ try await self.allMachines() }) {
-            case .success(let found):
+            case .success(let (found, removed)):
+                removedMachines = removed
                 machines = found.filter(Self.runsAgents)
                 others = found.filter { !Self.runsAgents($0) }
-                machinesRead = true
                 phase = machines.isEmpty ? .hidden : .ready
                 for id in trees.keys where !machines.contains(where: { $0.id == id }) {
                     trees[id] = nil
@@ -383,7 +384,6 @@ final class AgentsSpace {
                 switch (error as? APIError)?.code.known {
                 case .forbidden?, .not_found?:
                     machines = []; others = []; trees = [:]; asks = [:]
-                    machinesRead = false
                     phase = .hidden
                 default:
                     if phase == .loading, !lapsed { phase = .failed }
@@ -899,7 +899,7 @@ final class AgentsSpace {
         out.phase = phase
         out.others = others.map(Self.listed)
         // Also with no computer left, when the rest is hidden.
-        out.listedComputers = machinesRead ? Set((machines + others).map(\.id)) : nil
+        out.removedComputers = removedMachines
         guard phase != .hidden else { return out }
         out.computers = machines.map { machine in
             let tree = trees[machine.id]

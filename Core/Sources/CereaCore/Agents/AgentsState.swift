@@ -421,9 +421,9 @@ public struct AgentsState: Equatable, Sendable {
     /// The computers that run no coding agents: those for connectors only, and browsers. They have
     /// no folders or sessions, and are only listed.
     public var others: [AgentComputer] = []
-    /// The ids of every computer the server lists, those of both lists above; nil while it has not
-    /// said. A computer that is not in it was removed: an offline one still is.
-    public var listedComputers: Set<String>? = nil
+    /// The ids of the computers the user removed, as the server says. One that is only missing from
+    /// the lists above may be out of the user's rights for now.
+    public var removedComputers: Set<String> = []
     /// Newest first.
     public var sessions: [AgentRow] = []
     public var subagents: [AgentSubRow] = []
