@@ -9,6 +9,7 @@ extension LiveMapping {
         out.phase = state.phase
         out.computers = state.computers
         out.others = state.others
+        out.removedComputers = state.removedComputers
         out.sessions = state.sessions.map { row in
             var row = row
             if row.title.isEmpty { row.title = L("New Session") }

@@ -14,6 +14,11 @@ extension CereaClient {
         try await page(["computers"], cursor: cursor, limit: 100, query: [("include", "agents")])
     }
 
+    /// The same list with the computers the user removed, which its first page names.
+    func machineList(cursor: String? = nil) async throws -> MachineListPage {
+        try await decode(Call(path: ["computers"], query: [("cursor", cursor), ("limit", "100"), ("include", "agents")]))
+    }
+
     public func workspaces(computer: String, cursor: String? = nil) async throws -> Page<WorkspaceRecord> {
         try await decode(Call(path: ["workspaces"], query: [("computerId", computer), ("cursor", cursor), ("limit", "200")],
                               timeout: Self.computerWait))

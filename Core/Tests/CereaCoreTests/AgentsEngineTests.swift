@@ -1507,8 +1507,35 @@ final class AgentsCardTests: AgentsEngineCase {
         let lost = AgentRef(computer: "c1", agent: "nothing")
         engine.watch([lost])
         await until { $0.chatSessions[lost]?.state == .missing }
-        engine.watch([AgentRef(computer: "gone", agent: "x")])
-        await until { $0.chatSessions.values.first?.state == .missing }
+        agents.edit { $0.removed = ["gone"] }
+        engine.take(.computer(id: "gone"))
+        let gone = AgentRef(computer: "gone", agent: "x"), away = AgentRef(computer: "away", agent: "x")
+        engine.watch([gone, away])
+        await until { $0.chatSessions[gone]?.state == .missing }
+        XCTAssertEqual(engine.state.chatSessions[away]?.state, .offline, "only missing from the list")
+    }
+
+    func testARemovedComputerIsOneTheServerNames() async throws {
+        serve(); make()
+        engine.watch([ref])
+        await until { $0.chatSessions[self.ref]?.state == .idle }
+        // Kept for connectors only, beside one that runs agents.
+        var kept = FakeAgents.computer("c1", "Laptop")
+        kept["agents"] = ["used": false]
+        agents.edit { $0.computers = [kept, FakeAgents.computer("c2", "Server")] }
+        engine.take(.computer(id: "c1"))
+        await until { $0.chatSessions[self.ref]?.state == .offline }
+        // Out of the user's rights for now.
+        agents.edit { $0.computers = [FakeAgents.computer("c2", "Server")] }
+        engine.take(.computer(id: "c1"))
+        await until { $0.others.isEmpty }
+        XCTAssertEqual(shown?.state, .offline)
+        XCTAssertEqual(engine.state.removedComputers, [])
+        // Said also when no computer is left and the agents are hidden.
+        agents.edit { $0.computers = []; $0.removed = ["c1"] }
+        engine.take(.computer(id: "c1"))
+        await until { $0.removedComputers == ["c1"] }
+        XCTAssertEqual(engine.state.phase, .hidden)
     }
 }
 

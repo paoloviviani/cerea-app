@@ -36,6 +36,8 @@ struct AgentsViewState: Equatable {
     var computers: [AgentComputer] = []
     /// Those for connectors only, and browsers.
     var others: [AgentComputer] = []
+    /// The computers the user removed, by id.
+    var removedComputers: Set<String> = []
     /// Newest first.
     var sessions: [AgentRow] = []
     var subagents: [AgentSubRow] = []
