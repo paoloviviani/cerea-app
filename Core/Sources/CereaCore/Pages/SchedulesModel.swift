@@ -331,14 +331,17 @@ public final class ScheduleEditorModel {
     }
 
     /// Moving an old schedule must not loosen it. Without a stored mode, only a session left where it was has one
-    /// of its own, and an agent of the user's own stays on its computer: anywhere else on opencode the runs are on
-    /// Plan, so the form says so, until the user picks a step. Elsewhere, and back again, it is the stored step.
+    /// of its own, and an agent of the user's own stays on its computer: anywhere else on opencode, or coming from
+    /// it, the form is on Plan until the user picks a step. Between other engines, and back again, it is the stored step.
     private func followTarget() {
         guard let stored = editing?.target.agent, !permissionTouched, !(stored.modeId.map(AgentModes.isDriven) ?? false)
         else { return }
         let away = moved(from: stored)
         let keeps = stored.modeId == nil ? !away && stored.sessionMode == "existing" : stored.computerId == draft.computer
-        let plan = !keeps && (engine != nil || away) && AgentModes.hasOwnAgents(engine)
+        // One that left opencode may have run on Plan there. A computer that is gone counts as opencode.
+        let left = stored.computerId != draft.computer
+            && AgentModes.hasOwnAgents(computers.first { $0.id == stored.computerId }?.engine)
+        let plan = !keeps && (left || (engine != nil || away) && AgentModes.hasOwnAgents(engine))
         let step = plan ? .deny : stored.permissionMode.flatMap(SchedulePermission.init) ?? .ask
         guard draft.permission != step else { return }
         // Away from what is stored, the form as opened keeps its own step.

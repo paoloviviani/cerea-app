@@ -339,10 +339,22 @@ final class SchedulesTests: APITestCase {
         await editor.choose(computer: "d1")
         XCTAssertEqual(editor.draft.permission, .allow)
         XCTAssertEqual(editor.draft.mode, "docs")
-        // Another engine keeps the stored step.
-        editor = try await agentForm(docs, engine: "acp:goose", modes: ["approve"])
-        await editor.choose(computer: "d2")
-        XCTAssertEqual(editor.draft.permission, .allow)
+        // Also on a computer with another engine, unless both have one: this fake says it for the one chosen, `/computers`
+        // for both.
+        func computers(_ engines: [String: String]) {
+            server.list("/computers", engines.sorted { $0.key < $1.key }.map {
+                #"{"id":"\#($0.key)","name":"\#($0.key)","online":true,"agents":{"used":true,"detail":{"engines":[{"id":"\#($0.value)"}]}}}"#
+            })
+        }
+        for (engines, step) in [(["d1": "opencode", "d2": "acp:goose"], SchedulePermission.deny), (["d2": "acp:goose"], .deny),
+                                (["d1": "acp:goose", "d2": "acp:goose"], .allow)] {
+            computers(engines)
+            for stored in [docs, #""sessionMode":"new","permissionMode":"allow""#] {
+                editor = try await agentForm(stored, engine: "acp:goose", modes: ["approve"])
+                await editor.choose(computer: "d2")
+                XCTAssertEqual(editor.draft.permission, step, "\(engines) \(stored)")
+            }
+        }
     }
 
     func testAnOfflineComputersEngineIsKnown() async throws {
