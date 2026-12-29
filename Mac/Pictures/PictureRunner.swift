@@ -601,6 +601,7 @@ enum PictureRunner {
     private struct Failure: Error { let what: String }
 
     nonisolated(unsafe) private static var lastPicture = Date()
+    static func alive() { lastPicture = Date() }
     nonisolated(unsafe) private static var atTheAlert = false
     nonisolated(unsafe) private static var watchdog: DispatchSourceTimer?
 

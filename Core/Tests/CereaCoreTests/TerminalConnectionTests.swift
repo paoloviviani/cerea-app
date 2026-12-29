@@ -204,6 +204,18 @@ final class TerminalConnectionTests: CodeModelCase {
         await wait("closed") { dialer.sockets.allSatisfy(\.closed) }
     }
 
+    func testAnotherNetworkTriesAgainWhatGaveUpWhileItIsShown() async {
+        server.on("POST /terminals/ticket", Scripted.problem(502, "bad_gateway"), Scripted.json(["ticket": "t1", "expiresAt": "x"]))
+        let connection = TerminalConnection(context, computer: "pc", terminal: "1", dialer: dialer)
+        let viewer = UUID()
+        connection.appeared(viewer)
+        await wait("the failure") { if case .failed(.problem) = connection.state { true } else { false } }
+        connection.reconnect()
+        await wait("live") { connection.state == .live }
+        connection.disappeared(viewer)
+        XCTAssertEqual(connection.state, .idle)
+    }
+
     /// After sleep the socket can be dead without an error: nothing comes, and what is typed is lost.
     func testConnectsAgainAfterSleepFromTheNextByte() async {
         let (connection, socket) = await connected()

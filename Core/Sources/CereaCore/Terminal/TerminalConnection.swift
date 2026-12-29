@@ -96,9 +96,17 @@ public final class TerminalConnection {
     /// The Mac woke up or is on another network: the socket can be dead without saying so, and what
     /// is typed into it is lost.
     public func reconnect() {
-        guard run != nil else { return }
+        guard run != nil || (!viewers.isEmpty && passing) else { return }
         close()
         connect()
+    }
+
+    /// It gave up for a reason that another network may not have, such as a portal that answers for the server.
+    private var passing: Bool {
+        switch state {
+        case .failed(.problem), .failed(.refused): true
+        default: false
+        }
     }
 
     public func connect() {

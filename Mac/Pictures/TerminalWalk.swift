@@ -114,6 +114,7 @@ enum TerminalWalk {
 
     /// Types one word without a click, as after coming back, and one after a click.
     private static func check(_ when: String, _ window: NSWindow, _ model: TerminalsModel, _ shell: EchoDialer) async {
+        PictureRunner.alive()
         // The first drawing takes a while on a new runner.
         for _ in 0..<40 where grid(window.contentView).isEmpty { await pause(0.25) }
         await pause(1.5)
