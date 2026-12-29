@@ -638,6 +638,7 @@ enum PictureRunner {
             throw Failure(what: "no main window among \(NSApp.windows.map { $0.identifier?.rawValue ?? $0.title })")
         }
         window.makeKeyAndOrderFront(nil)
+        if TerminalWalk.asked { return try await TerminalWalk.run(window: window, store: store) }
         let asked = NSWorkspace.shared
         print("reduce transparency \(asked.accessibilityDisplayShouldReduceTransparency), motion "
             + "\(asked.accessibilityDisplayShouldReduceMotion), contrast \(asked.accessibilityDisplayShouldIncreaseContrast)")
