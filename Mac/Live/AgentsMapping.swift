@@ -9,6 +9,7 @@ extension LiveMapping {
         out.phase = state.phase
         out.computers = state.computers
         out.others = state.others
+        out.listedComputers = state.listedComputers
         out.sessions = state.sessions.map { row in
             var row = row
             if row.title.isEmpty { row.title = L("New Session") }
@@ -23,7 +24,6 @@ extension LiveMapping {
         out.chatSessions = state.chatSessions.mapValues { found in
             ChatSessionState(state: found.state, asks: found.asks.map { ask($0) }, finished: found.finished)
         }
-        out.removedSessions = state.removedSessions
         let open = state.open.map { session($0) }, beside = state.beside.map { session($0) }
         out.start = state.start
         out.startProblem = state.start?.problem.map(Self.words)

@@ -36,13 +36,13 @@ struct AgentsViewState: Equatable {
     var computers: [AgentComputer] = []
     /// Those for connectors only, and browsers.
     var others: [AgentComputer] = []
+    /// The computers the server lists, for connectors only and browsers included; nil: not read.
+    var listedComputers: Set<String>? = nil
     /// Newest first.
     var sessions: [AgentRow] = []
     var subagents: [AgentSubRow] = []
     var chatMarks: [String: AgentRow.Mark] = [:]
     var chatSessions: [AgentRef: ChatSessionState] = [:]
-    /// Those whose computer the user removed.
-    var removedSessions: Set<AgentRef> = []
     var start: AgentStart? = nil
     /// Why the new session was not started, in words.
     var startProblem: String? = nil
@@ -53,6 +53,9 @@ struct AgentsViewState: Equatable {
     var ready: Bool { phase == .ready }
 
     func computer(_ id: String) -> AgentComputer? { computers.first { $0.id == id } }
+
+    /// The user removed it: an offline one is still listed.
+    func isRemoved(computer id: String) -> Bool { listedComputers.map { !$0.contains(id) } ?? false }
 
     func row(_ ref: AgentRef) -> AgentRow? { sessions.first { $0.id == ref } }
 }

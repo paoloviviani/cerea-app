@@ -45,7 +45,7 @@ struct ChatPanelList: View {
         let finished = sessions.map(\.ref).filter { found($0)?.finished == true }
         // Deleted on its computer, or gone with it.
         let gone = sessions.map(\.ref).filter {
-            store.agents.removedSessions.contains($0)
+            store.agents.isRemoved(computer: $0.computer)
                 || (found($0)?.state == .missing && store.agents.computer($0.computer) != nil)
         }
         return ChatPanelLists(work, sessions: sessions, finished: Set(finished), gone: Set(gone), asked: asked)

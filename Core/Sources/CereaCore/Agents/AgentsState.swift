@@ -421,6 +421,9 @@ public struct AgentsState: Equatable, Sendable {
     /// The computers that run no coding agents: those for connectors only, and browsers. They have
     /// no folders or sessions, and are only listed.
     public var others: [AgentComputer] = []
+    /// The ids of every computer the server lists, those of both lists above; nil while it has not
+    /// said. A computer that is not in it was removed: an offline one still is.
+    public var listedComputers: Set<String>? = nil
     /// Newest first.
     public var sessions: [AgentRow] = []
     public var subagents: [AgentSubRow] = []
@@ -428,9 +431,6 @@ public struct AgentsState: Equatable, Sendable {
     public var chatMarks: [String: AgentRow.Mark] = [:]
     /// The sessions of the cards on screen (`watch`).
     public var chatSessions: [AgentRef: AgentChatSession] = [:]
-    /// Those of them whose computer the user removed. Only a list that was read says so, never an
-    /// offline computer, and one kept for connectors only is still there.
-    public var removedSessions: Set<AgentRef> = []
     /// The session in the window; nil: a chat is there.
     public var open: AgentSession? = nil
     /// The session followed beside a chat.

@@ -899,7 +899,7 @@ final class AgentsSpace {
         out.phase = phase
         out.others = others.map(Self.listed)
         // Also with no computer left, when the rest is hidden.
-        out.removedSessions = removedSessions()
+        out.listedComputers = machinesRead ? Set((machines + others).map(\.id)) : nil
         guard phase != .hidden else { return out }
         out.computers = machines.map { machine in
             let tree = trees[machine.id]
