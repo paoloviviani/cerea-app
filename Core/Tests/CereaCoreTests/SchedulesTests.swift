@@ -345,6 +345,32 @@ final class SchedulesTests: APITestCase {
         XCTAssertEqual(editor.draft.permission, .allow)
     }
 
+    func testAnOfflineComputersEngineIsKnown() async throws {
+        let goose = #""sessionMode":"new","modeId":"approve","permissionMode":"allow""#
+        server.list("/computers", [#"{"id":"d1","name":"box","online":false,"agents":{"used":true,"detail":{"engines":[{"id":"acp:goose"}]}}}"#])
+        let editor = try await agentForm(goose, engine: "acp:goose")
+        XCTAssertEqual(editor.modeChoices, [])
+        editor.draft.permission = .deny
+        let sent = try await saved(editor)
+        XCTAssertEqual(sent, ["plan", "deny"])
+    }
+
+    func testAStepPickedWhileMovedCountsAsAChange() async throws {
+        let editor = try await agentForm(#""sessionMode":"existing","agentId":"s1","permissionMode":"allow""#)
+        editor.draft.name = "Report"
+        editor.draft.prompt = "Go"
+        XCTAssertFalse(editor.unsaved)
+        editor.choose(session: "")
+        editor.choose(session: "s1")
+        XCTAssertEqual(editor.draft.permission, .allow)
+        editor.choose(session: "")
+        editor.draft.permission = .ask
+        editor.draft.permission = .deny
+        editor.choose(session: "s1")
+        XCTAssertEqual(editor.draft.permission, .deny)
+        XCTAssertTrue(editor.unsaved)
+    }
+
     func testAnotherEngineRunsInItsUsualModeAndOffersAWayOutOfAnother() async throws {
         var editor = try await agentForm(nil, engine: "acp:goose", modes: ["approve", "auto"])
         XCTAssertEqual(editor.modeChoices, [])

@@ -8,7 +8,7 @@ public enum AgentModes {
     public static func isDriven(_ mode: String) -> Bool { driven.contains(mode) }
 
     /// Whether the user can have agents of their own there. An engine that is not known is taken for opencode.
-    static func hasOwnAgents(_ engine: String?) -> Bool { engine.map { usual($0) == nil } ?? true }
+    public static func hasOwnAgents(_ engine: String?) -> Bool { engine.map { usual($0) == nil } ?? true }
 
     /// What the menu lists: nothing, and there is no menu.
     public static func offered(_ modes: [AgentChoice], current: String?, engine: String,

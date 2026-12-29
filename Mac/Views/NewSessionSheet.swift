@@ -73,7 +73,7 @@ struct NewSessionSheet: View {
                 if !modes.isEmpty {
                     row(L("Mode")) {
                         // The one that goes with the permissions is no choice of its own.
-                        choices(L("Mode"), modes.map { AgentModes.isDriven($0.id) ? AgentChoice(id: $0.id, name: L("Default")) : $0 },
+                        choices(L("Mode"), modes.map { AgentModes.isDriven($0.id) && AgentModes.hasOwnAgents(start.engine) ? AgentChoice(id: $0.id, name: L("Default")) : $0 },
                                 start.mode) { id in choose { $0.mode = id } }
                     }
                 }

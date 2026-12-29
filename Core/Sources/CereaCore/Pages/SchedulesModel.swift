@@ -210,7 +210,11 @@ public final class ScheduleEditorModel {
         public var id: String
         public var name: String
         public var online: Bool
-        public init(id: String, name: String, online: Bool) { self.id = id; self.name = name; self.online = online }
+        /// Its first engine, said also of one that is offline.
+        public var engine: String?
+        public init(id: String, name: String, online: Bool, engine: String? = nil) {
+            self.id = id; self.name = name; self.online = online; self.engine = engine
+        }
     }
 
     public var draft: ScheduleDraft {
@@ -336,7 +340,9 @@ public final class ScheduleEditorModel {
         let keeps = stored.modeId == nil ? !away && stored.sessionMode == "existing" : stored.computerId == draft.computer
         let plan = !keeps && (engine != nil || away) && AgentModes.hasOwnAgents(engine)
         let step = plan ? .deny : stored.permissionMode.flatMap(SchedulePermission.init) ?? .ask
-        if draft.permission != step { prefill { $0.permission = step } }
+        guard draft.permission != step else { return }
+        // Away from what is stored, the form as opened keeps its own step.
+        if away { apply { draft.permission = step } } else { prefill { $0.permission = step } }
     }
 
     /// What is sent. Another engine's usual mode, which was filled in, must not stand over Plan.
@@ -384,7 +390,7 @@ public final class ScheduleEditorModel {
         case .success(let found):
             needsSignIn = false
             computers = found.filter { $0.pending != true && $0.agents?.used == true }
-                .map { Computer(id: $0.id, name: $0.name, online: $0.online) }
+                .map { Computer(id: $0.id, name: $0.name, online: $0.online, engine: $0.agents?.detail?.engines?.first?.id) }
         case .failure(let failure): computerProblem = failure
         case nil: return
         }
@@ -438,8 +444,6 @@ public final class ScheduleEditorModel {
         // Another computer, other models.
         agentModelTouched = false
         modeChosen = false
-        engine = nil
-        followTarget()
         await readComputer()
     }
 
@@ -451,7 +455,8 @@ public final class ScheduleEditorModel {
         workspaces = []
         sessions = []
         modes = []
-        engine = nil
+        engine = computers.first { $0.id == id }?.engine
+        followTarget()
         agentModels = []
         computerProblem = nil
         guard !id.isEmpty, computers.first(where: { $0.id == id })?.online == true else {
@@ -459,10 +464,10 @@ public final class ScheduleEditorModel {
             return
         }
         loadingComputer = true
-        let client = context.client
+        let client = context.client, listed = engine
         let answer = await context.attempt {
             let found = try await self.context.all { try await client.workspaces(computer: id, cursor: $0) }
-            let engine = (try? await client.agentEngines(computer: id))?.first?.id
+            let engine = (try? await client.agentEngines(computer: id))?.first?.id ?? listed
             let modes = (try? await client.agentModes(computer: id, engine: engine ?? "opencode", workspace: nil)) ?? []
             let models = (try? await client.agentModels(computer: id, engine: engine ?? "opencode", workspace: nil)) ?? []
             return (found, engine, modes, models)
