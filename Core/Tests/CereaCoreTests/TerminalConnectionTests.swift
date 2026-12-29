@@ -145,6 +145,81 @@ final class TerminalConnectionTests: CodeModelCase {
         XCTAssertEqual(dialer.sockets.count, 1)
     }
 
+    /// Back on the terminal, the new view can come before the old one goes.
+    func testStaysOpenWhileAViewShowsIt() async {
+        let (connection, socket) = await connected()
+        let old = UUID(), new = UUID()
+        connection.appeared(old)
+        await wait("live") { connection.state == .live }
+        connection.appeared(new)
+        connection.disappeared(old)
+        XCTAssertEqual(connection.state, .live)
+        XCTAssertFalse(socket.closed)
+        connection.type(Array("x".utf8))
+        await wait("input") { socket.typed == "x" }
+        connection.disappeared(new)
+        XCTAssertTrue(socket.closed)
+        XCTAssertEqual(connection.state, .idle)
+    }
+
+    /// What was ended may still be on its way out: it must not take the new connection with it.
+    func testClosedAndOpenedAgainAtOnceIsOneConnection() async {
+        let (connection, first) = await connected()
+        for _ in 0..<20 {
+            connection.close()
+            connection.connect()
+            await Task.yield()
+        }
+        await wait("live") { connection.state == .live }
+        XCTAssertTrue(first.closed)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(dialer.sockets.filter { !$0.closed }.count, 1)
+        connection.type(Array("x".utf8))
+        await wait("input") { dialer.sockets.last?.typed == "x" }
+        // Were the running one forgotten, this would leave it open.
+        connection.close()
+        await wait("closed") { dialer.sockets.allSatisfy(\.closed) }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(dialer.sockets.allSatisfy(\.closed))
+        XCTAssertEqual(connection.state, .idle)
+    }
+
+    /// Ended while it waits to try again, and opened again meanwhile.
+    func testAnEndedWaitDoesNotForgetTheNewConnection() async {
+        server.on("POST /terminals/ticket", Scripted.problem(503, "computer_offline"), Scripted.json(["ticket": "t1", "expiresAt": "x"]))
+        let gate = Clock()
+        let connection = TerminalConnection(context, computer: "pc", terminal: "1", columns: 20, rows: 4, dialer: dialer,
+                                            pause: { _ in while gate.now < 200 { await Task.yield() } })
+        connection.connect()
+        await wait("the first try") { server.calls("POST /terminals/ticket").count == 1 && connection.state != .connecting }
+        connection.close()
+        connection.connect()
+        await wait("live") { connection.state == .live }
+        gate.advance(200)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        connection.connect()
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(dialer.sockets.count, 1)
+        connection.close()
+        await wait("closed") { dialer.sockets.allSatisfy(\.closed) }
+    }
+
+    /// After sleep the socket can be dead without an error: nothing comes, and what is typed is lost.
+    func testConnectsAgainAfterSleepFromTheNextByte() async {
+        let (connection, socket) = await connected()
+        socket.output(0, "abc")
+        await wait("output") { row(connection) == "abc" }
+        connection.reconnect()
+        await wait("again") { dialer.sockets.count == 2 }
+        XCTAssertTrue(socket.closed)
+        XCTAssertTrue(dialer.addresses[1].contains("from=3"), dialer.addresses[1])
+        dialer.sockets[1].output(3, "d")
+        await wait("the rest") { row(connection) == "abcd" }
+        connection.close()
+        connection.reconnect()
+        XCTAssertEqual(connection.state, .idle)
+    }
+
     func testARefusedConnectionForTooManyStops() async {
         let (connection, socket) = await connected()
         socket.end(TerminalClosed(status: 429))

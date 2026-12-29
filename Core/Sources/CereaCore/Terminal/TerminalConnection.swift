@@ -34,6 +34,10 @@ public final class TerminalConnection {
     @ObservationIgnored public let computer: String
     @ObservationIgnored public let terminal: String
     @ObservationIgnored private var run: Task<Void, Never>?
+    /// Which `run` is the present one: one that was ended may still be on its way out.
+    @ObservationIgnored private var turn = 0
+    /// The views it is on. One can come before the one it replaces goes.
+    @ObservationIgnored private var viewers: Set<UUID> = []
     @ObservationIgnored private var socket: (any TerminalSocket)?
     @ObservationIgnored private var outbox: AsyncStream<TerminalMessage>.Continuation?
     @ObservationIgnored private var writer: Task<Void, Never>?
@@ -78,16 +82,44 @@ public final class TerminalConnection {
         }
     }
 
+    /// A view shows it: it is followed until the last one is gone.
+    public func appeared(_ viewer: UUID) {
+        viewers.insert(viewer)
+        connect()
+    }
+
+    public func disappeared(_ viewer: UUID) {
+        viewers.remove(viewer)
+        if viewers.isEmpty { close() }
+    }
+
+    /// The Mac woke up or is on another network: the socket can be dead without saying so, and what
+    /// is typed into it is lost.
+    public func reconnect() {
+        guard run != nil else { return }
+        close()
+        connect()
+    }
+
     public func connect() {
         if over { return }
         guard run == nil else { return }
         state = .connecting
-        run = Task { [weak self] in await self?.follow() }
+        turn += 1
+        run = Task { [weak self, turn] in
+            await self?.follow()
+            self?.ended(turn)
+        }
+    }
+
+    private func ended(_ turn: Int) {
+        if turn == self.turn { run = nil }
     }
 
     public func close() {
         run?.cancel()
         run = nil
+        turn += 1
         drop()
         if over { return }
         state = .idle
@@ -124,7 +156,9 @@ public final class TerminalConnection {
                 default: state = .failed(.problem(problem)); ending = .stop
                 }
             case .success(let ticket):
-                guard let url = try? await client.terminalSocket(ticket: ticket, from: next) else {
+                let url = try? await client.terminalSocket(ticket: ticket, from: next)
+                if Task.isCancelled { return }
+                guard let url else {
                     state = .failed(.refused)
                     ending = .stop
                     break
@@ -139,7 +173,7 @@ public final class TerminalConnection {
             }
             if heard { attempts = 0 }
             switch ending {
-            case .stop: run = nil; return
+            case .stop: return
             case .again(let wait):
                 if wait {
                     attempts += 1
@@ -147,7 +181,6 @@ public final class TerminalConnection {
                 }
             }
         }
-        run = nil
     }
 
     private func start(_ socket: any TerminalSocket) {
@@ -190,6 +223,8 @@ public final class TerminalConnection {
                     if let ending = event(text) { return (ending, heard) }
                 }
             } catch let closed as TerminalClosed {
+                // Closed here: what shows is no longer this one's to say.
+                if Task.isCancelled { return (.stop, heard) }
                 return (ending(closed, attempts: attempts), heard)
             } catch {
                 return (Task.isCancelled ? .stop : .again(wait: true), heard)
@@ -394,9 +429,9 @@ public final class TerminalsModel {
         }
     }
 
-    /// The screens stop following; the shells go on.
-    public func disconnect() {
-        for connection in connections.values { connection.close() }
+    /// See `TerminalConnection.reconnect`.
+    public func reconnect() {
+        for connection in connections.values { connection.reconnect() }
     }
 }
 #endif
