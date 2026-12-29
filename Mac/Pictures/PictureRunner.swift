@@ -634,7 +634,10 @@ enum PictureRunner {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         await pause(2)
-        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix(MacDelegate.mainWindow) == true }) else {
+        func main() -> NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(MacDelegate.mainWindow) == true } }
+        // The first start on a new runner is slow.
+        for _ in 0..<60 where main() == nil { await pause(0.5) }
+        guard let window = main() else {
             throw Failure(what: "no main window among \(NSApp.windows.map { $0.identifier?.rawValue ?? $0.title })")
         }
         window.makeKeyAndOrderFront(nil)
