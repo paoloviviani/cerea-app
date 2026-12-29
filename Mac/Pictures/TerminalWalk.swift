@@ -42,7 +42,7 @@ enum TerminalWalk {
         store.openSession(SampleAgents.approval)
         await check("another session of the folder", window, here, shell)
 
-        // One of another folder, with a terminal of its own.
+        // One of another folder, with a terminal of its own that has the same id.
         store.openSession(SampleAgents.failed)
         store.agentSession?.workspaceID = "w-other"
         await check("a session of another folder", window, other, shell)
@@ -114,6 +114,8 @@ enum TerminalWalk {
 
     /// Types one word without a click, as after coming back, and one after a click.
     private static func check(_ when: String, _ window: NSWindow, _ model: TerminalsModel, _ shell: EchoDialer) async {
+        // The first drawing takes a while on a new runner.
+        for _ in 0..<40 where grid(window.contentView).isEmpty { await pause(0.25) }
         await pause(1.5)
         let connection = model.connection("t1")
         let grids = grid(window.contentView)
