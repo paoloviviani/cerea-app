@@ -72,7 +72,9 @@ struct NewSessionSheet: View {
                 let modes = AgentModes.toStart(start.modes, permissions: start.permissions, current: start.mode)
                 if !modes.isEmpty {
                     row(L("Mode")) {
-                        choices(L("Mode"), modes, start.mode) { id in choose { $0.mode = id } }
+                        // The one that goes with the permissions is no choice of its own.
+                        choices(L("Mode"), modes.map { AgentModes.isDriven($0.id) ? AgentChoice(id: $0.id, name: L("Default")) : $0 },
+                                start.mode) { id in choose { $0.mode = id } }
                     }
                 }
                 if !start.models.isEmpty {

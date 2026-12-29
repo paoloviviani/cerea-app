@@ -11,6 +11,8 @@ final class FakeSchedules: @unchecked Sendable {
     private var log: [String] = []
     private var refusals: [String: (String, Int)] = [:]
     private var on = true
+    private var lists: [String: [String]] = [:]
+    func list(_ route: String, _ items: [String]) { locked { lists[route] = items } }
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
     var sent: [String] { locked { log } }
     func refuse(_ route: String, _ code: String, _ status: Int) { locked { refusals[route] = (code, status) } }
@@ -26,6 +28,9 @@ final class FakeSchedules: @unchecked Sendable {
         if r.method != "GET" { locked { log.append("\(r.method) \(r.route) \(r.body)") } }
         if let (code, status) = locked({ refusals.removeValue(forKey: r.route) }) {
             return .json(#"{"code":"\#(code)","detail":"Refused."}"#, status: status)
+        }
+        if r.method == "GET", let items = locked({ lists[r.route] }) {
+            return .json(#"{"items":[\#(items.joined(separator: ","))]}"#)
         }
         switch (r.method, r.route) {
         case ("GET", "/schedules"):
@@ -46,6 +51,7 @@ final class FakeSchedules: @unchecked Sendable {
         case ("GET", "/settings"): return .json(#"{"toolApprovalPolicy":"always-allow"}"#)
         case ("GET", "/schedules/access"): return .json(#"{"required":true,"granted":false,"active":false,"chatSchedules":1}"#)
         case ("POST", "/schedules/preview"): return .json(#"{"description":"x","next":["2026-01-02T15:00:00Z"]}"#)
+        case ("GET", "/workspaces"): return .json(#"{"items":[{"id":"w1","name":"repo","path":"/r"}]}"#)
         case ("GET", "/agents"):
             return .json(#"{"items":[{"id":"s1","workspaceId":"w1","engineId":"e","title":"Top","state":"idle"},{"id":"s2","workspaceId":"w1","engineId":"e","title":"Child","state":"idle","parentId":"s1"}]}"#)
         case ("POST", "/workspaces"): return .json(#"{"id":"w9","name":"new","path":"/x"}"#)
@@ -218,6 +224,108 @@ final class SchedulesTests: APITestCase {
         XCTAssertEqual(editor.draft.permission, .deny)
         await editor.loadComputers()
         XCTAssertEqual(editor.draft.permission, .deny)
+    }
+
+    // MARK: Plan, Ask or Auto
+
+    /// A form whose page is gone sends nothing.
+    private var kept: SchedulesModel?
+
+    /// The form of a stored agent schedule, or a new one, on a computer with this engine and these modes.
+    private func agentForm(_ stored: String?, engine: String = "opencode", modes: [String] = ["build", "plan"]) async throws
+        -> ScheduleEditorModel {
+        server.list("/agents/engines", [#"{"id":"\#(engine)","label":"E"}"#])
+        server.list("/agents/engines/modes", modes.map { #"{"id":"\#($0)","label":"\#($0)"}"# })
+        let model = SchedulesModel(context)
+        kept = model
+        if let stored {
+            let json = FakeSchedules.schedule("b", kind: "agent").replacingOccurrences(
+                of: #""sessionMode":"existing","agentId":"s1","permissionMode":"ask""#, with: stored)
+            model.edit(try JSONDecoder().decode(Schedule.self, from: Data(json.utf8)))
+        } else {
+            model.new(ScheduleDraft(kind: .agent))
+        }
+        let editor = try XCTUnwrap(model.editor)
+        await editor.load()
+        editor.draft.name = "n"
+        editor.draft.prompt = "p"
+        if editor.draft.workspace.isEmpty { editor.draft.workspace = "w1" }
+        return editor
+    }
+
+    /// The mode and permission sent on Save.
+    private func saved(_ editor: ScheduleEditorModel) async throws -> [String?] {
+        let done = await editor.save()
+        XCTAssertTrue(done)
+        let line = try XCTUnwrap(server.sent.last { $0.contains(" /schedules") })
+        let body = try JSONDecoder().decode(JSONValue.self, from: Data(line[line.firstIndex(of: "{")!...].utf8))
+        guard case .object(let all) = body, case .object(let target)? = all["target"],
+              case .object(let agent)? = target["agent"] else { XCTFail(line); return [] }
+        return ["modeId", "permissionMode"].map { if case .string(let text)? = agent[$0] { text } else { nil } }
+    }
+
+    func testANewScheduleSendsTheModeOfItsPermission() async throws {
+        for (step, mode) in [(SchedulePermission.deny, "plan"), (.ask, "build"), (.allow, "build")] {
+            let editor = try await agentForm(nil)
+            XCTAssertEqual(editor.modeChoices, [])
+            editor.draft.permission = step
+            let sent = try await saved(editor)
+            XCTAssertEqual(sent, [mode, step.rawValue])
+        }
+    }
+
+    func testAnAgentOfTheUsersOwnIsOfferedAndSentAsItIs() async throws {
+        let editor = try await agentForm(nil, modes: ["build", "plan", "docs"])
+        XCTAssertEqual(editor.modeChoices.map(\.id), ["docs"])
+        editor.draft.mode = "docs"
+        let sent = try await saved(editor)
+        XCTAssertEqual(sent, ["docs", "allow"])
+    }
+
+    func testAStoredPlanOpensAsPlanAndLeavesItWithTheStep() async throws {
+        let editor = try await agentForm(#""sessionMode":"new","modeId":"plan","permissionMode":"allow""#)
+        XCTAssertEqual(editor.draft.permission, .deny)
+        XCTAssertEqual(editor.modeChoices, [])
+        editor.draft.permission = .allow
+        let sent = try await saved(editor)
+        XCTAssertEqual(sent, ["build", "allow"])
+    }
+
+    func testAScheduleWithoutAModeKeepsNoneUntilTheUserChooses() async throws {
+        let existing = #""sessionMode":"existing","agentId":"s1","permissionMode":"ask""#
+        var editor = try await agentForm(existing)
+        var sent = try await saved(editor)
+        XCTAssertEqual(sent, [nil, "ask"])
+        editor = try await agentForm(existing)
+        editor.draft.permission = .allow
+        sent = try await saved(editor)
+        XCTAssertEqual(sent, ["build", "allow"])
+        editor = try await agentForm(existing)
+        editor.choose(session: "")
+        sent = try await saved(editor)
+        XCTAssertEqual(sent, ["build", "ask"])
+        // In a new opencode session each run it runs on Plan, so that is what the form says.
+        editor = try await agentForm(#""sessionMode":"new","permissionMode":"ask""#)
+        XCTAssertEqual(editor.draft.permission, .deny)
+        XCTAssertFalse(editor.draft.mode == "plan")
+        sent = try await saved(editor)
+        XCTAssertEqual(sent, [nil, "deny"])
+    }
+
+    func testAnotherEngineRunsInItsUsualModeAndOffersAWayOutOfAnother() async throws {
+        var editor = try await agentForm(nil, engine: "acp:goose", modes: ["approve", "auto"])
+        XCTAssertEqual(editor.modeChoices, [])
+        var sent = try await saved(editor)
+        XCTAssertEqual(sent, ["approve", "allow"])
+        editor = try await agentForm(#""sessionMode":"new","modeId":"auto","permissionMode":"ask""#, engine: "acp:goose",
+                                     modes: ["approve", "auto"])
+        XCTAssertEqual(editor.modeChoices.map(\.id), ["approve", "auto"])
+        XCTAssertEqual(editor.draft.permission, .ask)
+        // Without a mode stored it keeps none, and its permission is not said to be Plan.
+        editor = try await agentForm(#""sessionMode":"new","permissionMode":"ask""#, engine: "acp:goose", modes: ["approve"])
+        XCTAssertEqual(editor.draft.permission, .ask)
+        sent = try await saved(editor)
+        XCTAssertEqual(sent, [nil, "ask"])
     }
 
     func testAChoiceMadeBeforeTheSettingsAreThereIsKept() async {

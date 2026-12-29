@@ -256,15 +256,15 @@ struct ScheduleEditorView: View {
 
     private var how: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ResourceFormField(title: L("Agent mode")) {
-                Picker(L("Agent mode"), selection: $editor.draft.mode) {
-                    Text(L("Default (plan)")).tag("")
-                    ForEach(editor.modes) { Text(verbatim: $0.name).tag($0.id) }
-                    if !draft.mode.isEmpty && !editor.modes.contains(where: { $0.id == draft.mode }) {
-                        Text(verbatim: draft.mode).tag(draft.mode)
+            let modes = editor.modeChoices
+            if !modes.isEmpty {
+                ResourceFormField(title: L("Agent mode")) {
+                    Picker(L("Agent mode"), selection: $editor.draft.mode) {
+                        Text(L("Default")).tag("")
+                        ForEach(modes) { Text(verbatim: $0.name).tag($0.id) }
                     }
+                    .labelsHidden().fixedSize()
                 }
-                .labelsHidden().fixedSize()
             }
             ResourceFormField(title: L("Model")) {
                 Picker(L("Model"), selection: $editor.draft.agentModel) {

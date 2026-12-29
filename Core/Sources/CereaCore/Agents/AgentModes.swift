@@ -5,6 +5,10 @@
 /// setting, offered only to leave one that is not the usual.
 public enum AgentModes {
     static let driven = ["build", "plan"]
+    public static func isDriven(_ mode: String) -> Bool { driven.contains(mode) }
+
+    /// Whether the user can have agents of their own there. An engine that is not known is taken for opencode.
+    static func hasOwnAgents(_ engine: String?) -> Bool { engine.map { usual($0) == nil } ?? true }
 
     /// What the menu lists: nothing, and there is no menu.
     public static func offered(_ modes: [AgentChoice], current: String?, engine: String,
@@ -40,7 +44,7 @@ public enum AgentModes {
     }
 
     /// The mode a session of another engine normally is in; nil for opencode, and for an engine that is not known.
-    private static func usual(_ engine: String) -> String? {
+    static func usual(_ engine: String) -> String? {
         let name = (engine.hasPrefix("acp:") ? String(engine.dropFirst(4)) : engine).lowercased()
         return switch name {
         case "", "opencode": nil
@@ -51,7 +55,7 @@ public enum AgentModes {
     }
 
     /// `plan` is the permissions' own, unless the engine lists one, which only the menu leaves.
-    private static func isUnusual(_ mode: String?, usual: String, _ modes: [AgentChoice]) -> Bool {
+    static func isUnusual(_ mode: String?, usual: String, _ modes: [AgentChoice]) -> Bool {
         guard let mode, !mode.isEmpty, mode != "build", mode != usual else { return false }
         return mode != "plan" || modes.contains { $0.id == "plan" }
     }

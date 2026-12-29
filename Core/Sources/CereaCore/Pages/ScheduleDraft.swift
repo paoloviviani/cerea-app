@@ -41,6 +41,7 @@ public struct ScheduleDraft: Equatable, Sendable {
     public var newTitle = ""
     /// Empty: a new session each run.
     public var session = ""
+    /// A mode the permissions do not run by themselves, such as an opencode agent of the user's own.
     public var mode = ""
     public var agentModel = ""
     public var permission = SchedulePermission.ask
@@ -85,9 +86,10 @@ public struct ScheduleDraft: Equatable, Sendable {
             computer = agent.computerId
             workspace = agent.workspaceId
             session = agent.sessionMode == "existing" ? agent.agentId ?? "" : ""
-            mode = agent.modeId ?? ""
+            mode = agent.modeId.flatMap { ["build", "plan"].contains($0) ? nil : $0 } ?? ""
             agentModel = agent.modelId ?? ""
-            permission = agent.permissionMode.flatMap(SchedulePermission.init) ?? .ask
+            // A stored plan is Plan, whatever was stored beside it.
+            permission = agent.modeId == "plan" ? .deny : agent.permissionMode.flatMap(SchedulePermission.init) ?? .ask
             workspaceName = agent.names?.workspace ?? ""
             sessionName = agent.names?.agent ?? ""
         }
@@ -136,7 +138,7 @@ public struct ScheduleDraft: Equatable, Sendable {
         return nil
     }
 
-    private func target() -> JSONValue {
+    private func target(namingMode: Bool) -> JSONValue {
         if kind == .chat {
             var chat: [String: JSONValue] = ["mode": .string(chatMode.rawValue),
                                              "permissionMode": .string(chatPermission.rawValue)]
@@ -155,7 +157,7 @@ public struct ScheduleDraft: Equatable, Sendable {
             "sessionMode": .string(existing ? "existing" : "new"), "permissionMode": .string(permission.rawValue),
         ]
         if existing { agent["agentId"] = .string(session) }
-        if !mode.isEmpty { agent["modeId"] = .string(mode) }
+        if namingMode { agent["modeId"] = .string(mode.isEmpty ? (permission == .deny ? "plan" : "build") : mode) }
         if !agentModel.isEmpty { agent["modelId"] = .string(agentModel) }
         var names: [String: JSONValue] = [:]
         if !workspaceName.isEmpty { names["workspace"] = .string(workspaceName) }
@@ -165,9 +167,12 @@ public struct ScheduleDraft: Equatable, Sendable {
     }
 
     /// The whole form, for making a schedule and for changing one.
-    public var body: [String: JSONValue] {
+    public var body: [String: JSONValue] { body(namingMode: true) }
+
+    /// `namingMode` false leaves the agent's mode out, for a schedule that has none stored.
+    func body(namingMode: Bool) -> [String: JSONValue] {
         ["name": .string(clean(name)), "prompt": .string(clean(prompt)), "recurrence": recurrence.json,
          "timezone": .string(timezone), "enabled": .bool(enabled),
-         "maxOccurrences": stopAfterRuns.map { JSONValue.int($0) } ?? .null, "target": target()]
+         "maxOccurrences": stopAfterRuns.map { JSONValue.int($0) } ?? .null, "target": target(namingMode: namingMode)]
     }
 }

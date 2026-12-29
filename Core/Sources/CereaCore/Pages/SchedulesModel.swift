@@ -219,6 +219,7 @@ public final class ScheduleEditorModel {
             if draft.chatPermission != oldValue.chatPermission { chatPermissionTouched = true }
             if draft.permission != oldValue.permission { permissionTouched = true }
             if draft.agentModel != oldValue.agentModel { agentModelTouched = true }
+            if draft.mode != oldValue.mode { modeChosen = !draft.mode.isEmpty }
             if draft.computer != oldValue.computer { computerTouched = true }
         }
     }
@@ -234,7 +235,9 @@ public final class ScheduleEditorModel {
     public private(set) var computers: [Computer] = []
     public private(set) var workspaces: [Choice] = []
     public private(set) var sessions: [Choice] = []
-    public private(set) var modes: [Choice] = []
+    /// What the computer lists; the menu shows `modeChoices`.
+    private var modes: [AgentChoice] = []
+    private var engine: String?
     public private(set) var agentModels: [Choice] = []
     public private(set) var loadingComputer = false
     public private(set) var computerProblem: LiveProblem?
@@ -267,6 +270,7 @@ public final class ScheduleEditorModel {
     @ObservationIgnored private var chatPermissionTouched = false
     @ObservationIgnored private var permissionTouched = false
     @ObservationIgnored private var agentModelTouched = false
+    @ObservationIgnored private var modeChosen = false
     @ObservationIgnored private var computerTouched = false
 
     private func apply(_ change: () -> Void) {
@@ -296,6 +300,26 @@ public final class ScheduleEditorModel {
 
     public var grantMissing: Bool { access.map { $0.required && !$0.granted } ?? false }
     public var computerOnline: Bool { computers.first { $0.id == draft.computer }?.online == true }
+
+    /// The modes to choose from beside the permissions, as on the web: opencode agents of the user's own, and
+    /// on another engine only a way out of a mode that is not its usual one. Empty: there is no menu.
+    public var modeChoices: [Choice] {
+        var out = modes.filter { !AgentModes.driven.contains($0.id) }.map { Choice(id: $0.id, name: $0.name) }
+        if !AgentModes.hasOwnAgents(engine), let engine, let usual = AgentModes.usual(engine),
+           !AgentModes.isUnusual(draft.mode, usual: usual, modes) { return [] }
+        if !draft.mode.isEmpty, !out.contains(where: { $0.id == draft.mode }) {
+            out.append(Choice(id: draft.mode, name: modes.first { $0.id == draft.mode }?.name ?? draft.mode))
+        }
+        return out
+    }
+
+    /// A schedule stored without a mode keeps none until the user chooses what it may do: naming one would
+    /// switch the session it runs in, which could loosen it.
+    private var keepsNoMode: Bool {
+        guard let stored = editing?.target.agent, stored.modeId == nil, stored.computerId == draft.computer,
+              !permissionTouched, !modeChosen else { return false }
+        return (stored.sessionMode == "existing" ? stored.agentId ?? "" : "") == (draft.makesWorkspace ? "" : draft.session)
+    }
 
     /// Reads what the form's choices are made from.
     public func load() async {
@@ -387,6 +411,7 @@ public final class ScheduleEditorModel {
         }
         // Another computer, other models.
         agentModelTouched = false
+        modeChosen = false
         await readComputer()
     }
 
@@ -398,6 +423,7 @@ public final class ScheduleEditorModel {
         workspaces = []
         sessions = []
         modes = []
+        engine = nil
         agentModels = []
         computerProblem = nil
         guard !id.isEmpty, computers.first(where: { $0.id == id })?.online == true else {
@@ -408,21 +434,28 @@ public final class ScheduleEditorModel {
         let client = context.client
         let answer = await context.attempt {
             let found = try await self.context.all { try await client.workspaces(computer: id, cursor: $0) }
-            let engine = (try? await client.agentEngines(computer: id))?.first?.id ?? "opencode"
-            let modes = (try? await client.agentModes(computer: id, engine: engine, workspace: nil)) ?? []
-            let models = (try? await client.agentModels(computer: id, engine: engine, workspace: nil)) ?? []
-            return (found, modes, models)
+            let engine = (try? await client.agentEngines(computer: id))?.first?.id
+            let modes = (try? await client.agentModes(computer: id, engine: engine ?? "opencode", workspace: nil)) ?? []
+            let models = (try? await client.agentModels(computer: id, engine: engine ?? "opencode", workspace: nil)) ?? []
+            return (found, engine, modes, models)
         }
         guard read == computerRead else { return }
         loadingComputer = false
         switch answer {
-        case .success(let (found, modes, models)):
+        case .success(let (found, engine, modes, models)):
             workspaces = found.map { Choice(id: $0.id, name: $0.name) }
-            self.modes = modes.map { Choice(id: $0.id, name: $0.label) }
+            self.modes = modes.map { AgentChoice(id: $0.id, name: $0.label) }
+            self.engine = engine
             agentModels = models.map { Choice(id: $0.id, name: $0.label) }
-            if draft.mode.isEmpty && editing == nil {
-                let mode = modes.first { $0.id == "plan" }?.id ?? modes.first?.id ?? ""
-                prefill { $0.mode = mode }
+            if let engine {
+                if let usual = AgentModes.usual(engine) {
+                    // Its modes are its own permission setting: in the usual one the permissions decide.
+                    if draft.mode.isEmpty, modes.contains(where: { $0.id == usual }) { prefill { $0.mode = usual } }
+                } else if let stored = editing?.target.agent, stored.modeId == nil, stored.sessionMode == "new",
+                          stored.computerId == id, !permissionTouched {
+                    // Without a mode a new opencode session runs on Plan.
+                    prefill { $0.permission = .deny }
+                }
             }
             if let wantedModel, !agentModelTouched, draft.agentModel.isEmpty, models.contains(where: { $0.id == wantedModel }) {
                 prefill { $0.agentModel = wantedModel }
@@ -499,7 +532,7 @@ public final class ScheduleEditorModel {
                 draft.workspaceName = made.name
                 guard isOpen() else { throw CancellationError() }
             }
-            var body = draft.body
+            var body = draft.body(namingMode: !keepsNoMode)
             if let editing {
                 _ = try await client.changeSchedule(editing.id, body)
             } else {
@@ -517,7 +550,7 @@ public final class ScheduleEditorModel {
     #if DEBUG
     /// Filled by hand, for pictures.
     public func fill(chatModels: [Choice] = [], mayAllow: Bool = false, access: ScheduleAccess? = nil,
-                     computers: [Computer] = [], workspaces: [Choice] = [], modes: [Choice] = [],
+                     computers: [Computer] = [], workspaces: [Choice] = [], modes: [AgentChoice] = [],
                      preview: SchedulePreview? = nil, problem: ScheduleDraft.Problem? = nil) {
         fixed = true
         self.chatModels = chatModels
