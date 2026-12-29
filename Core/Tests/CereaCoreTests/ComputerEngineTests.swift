@@ -266,7 +266,7 @@ final class ComputerEngineTests: APITestCase {
           echo "paired as \(Self.machine) token=abc123"
           [ -f $D/norefresh ] && echo "galopin: warning: model refresh skipped: discovery failed"
           [ -f $D/nolink ] || echo "link: connected (device c1, status active)"
-          trap 'exit 0' TERM
+          trap '[ -f $D/lastword ] && echo "link: connected (late)"; exit 0' TERM
           while :; do
             [ -f $D/revoke ] && { rm $D/revoke; echo \(Self.machine) > "$at/revoked"; exit 78; }
             [ -f $D/exit78 ] && { rm $D/exit78; exit 78; }
@@ -639,6 +639,16 @@ final class ComputerEngineTests: APITestCase {
         none.connect()
         try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertEqual(enrolls, [])
+    }
+
+    func testWhatAStoppingGalopinStillSaysIsNotTheNextUsers() async throws {
+        let e = await connected()
+        try write("", to: dir + "/lastword")
+        e.setAccount(nil)
+        await until("signed out") { alive.isEmpty }
+        await e.stopped()
+        XCTAssertEqual(e.state.log, [])
+        XCTAssertFalse(e.link.isUp)
     }
 
     func testSignOutStopsGalopinAndAnotherAccountDoesNotGetIt() async throws {

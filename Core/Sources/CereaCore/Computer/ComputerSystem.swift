@@ -338,4 +338,17 @@ final class ComputerLog: @unchecked Sendable {
         return out
     }
 }
+
+/// Lets the lines of programs through until it is closed: after `close()` has returned, none is under way.
+final class SaidLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var closed = false
+
+    func pass(_ take: () -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        if !closed { take() }
+    }
+
+    func close() { lock.lock(); closed = true; lock.unlock() }
+}
 #endif
