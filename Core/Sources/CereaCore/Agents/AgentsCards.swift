@@ -24,9 +24,9 @@ extension AgentsSpace {
 
     private func chatSession(_ ref: AgentRef) -> AgentChatSession {
         guard let machine = machines.first(where: { $0.id == ref.computer }) else {
-            // One kept for connectors only may run agents again.
-            if others.contains(where: { $0.id == ref.computer }) { return AgentChatSession(state: .offline) }
-            return AgentChatSession(state: phase == .ready ? .missing : .checking)
+            guard phase == .ready else { return AgentChatSession(state: .checking) }
+            // One that was not removed may be back: kept for connectors only, or out of the user's rights.
+            return AgentChatSession(state: removedMachines.contains(ref.computer) ? .missing : .offline)
         }
         let asks = cardAsks(ref)
         // One answered from the card stays on it.

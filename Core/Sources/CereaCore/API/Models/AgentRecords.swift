@@ -126,7 +126,7 @@ public struct AgentRecord: Decodable, Hashable, Sendable, Identifiable {
     public var stalePolicy: Bool?
 }
 
-/// A page of `GET /agents`: `complete` false when a session that is missing may still be there.
+/// A page of `GET /computers?include=agents`.
 struct MachineListPage: Decodable, Sendable {
     @Lossy var items: [AgentMachine]
     var nextCursor: String?
@@ -134,6 +134,7 @@ struct MachineListPage: Decodable, Sendable {
     var removedIds: [String]?
 }
 
+/// A page of `GET /agents`: `complete` false when a session that is missing may still be there.
 public struct AgentListPage: Decodable, Sendable {
     @Lossy public var items: [AgentRecord]
     public var nextCursor: String?
