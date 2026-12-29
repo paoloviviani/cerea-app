@@ -41,6 +41,8 @@ struct AgentsViewState: Equatable {
     var subagents: [AgentSubRow] = []
     var chatMarks: [String: AgentRow.Mark] = [:]
     var chatSessions: [AgentRef: ChatSessionState] = [:]
+    /// Those whose computer the user removed.
+    var removedSessions: Set<AgentRef> = []
     var start: AgentStart? = nil
     /// Why the new session was not started, in words.
     var startProblem: String? = nil

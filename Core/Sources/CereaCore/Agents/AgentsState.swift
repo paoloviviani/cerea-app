@@ -428,6 +428,9 @@ public struct AgentsState: Equatable, Sendable {
     public var chatMarks: [String: AgentRow.Mark] = [:]
     /// The sessions of the cards on screen (`watch`).
     public var chatSessions: [AgentRef: AgentChatSession] = [:]
+    /// Those of them whose computer the user removed. Only a list that was read says so, never an
+    /// offline computer, and one kept for connectors only is still there.
+    public var removedSessions: Set<AgentRef> = []
     /// The session in the window; nil: a chat is there.
     public var open: AgentSession? = nil
     /// The session followed beside a chat.

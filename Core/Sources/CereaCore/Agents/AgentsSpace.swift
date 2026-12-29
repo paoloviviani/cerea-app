@@ -75,6 +75,8 @@ final class AgentsSpace {
     var machines: [AgentMachine] = []
     /// Of the same list, those that run no coding agents.
     var others: [AgentMachine] = []
+    /// The two lists above are what the server said: it can hold none.
+    var machinesRead = false
     var trees: [String: ComputerTree] = [:]
     let machineReads = Coalesced()
 
@@ -355,6 +357,7 @@ final class AgentsSpace {
             case .success(let found):
                 machines = found.filter(Self.runsAgents)
                 others = found.filter { !Self.runsAgents($0) }
+                machinesRead = true
                 phase = machines.isEmpty ? .hidden : .ready
                 for id in trees.keys where !machines.contains(where: { $0.id == id }) {
                     trees[id] = nil
@@ -380,6 +383,7 @@ final class AgentsSpace {
                 switch (error as? APIError)?.code.known {
                 case .forbidden?, .not_found?:
                     machines = []; others = []; trees = [:]; asks = [:]
+                    machinesRead = false
                     phase = .hidden
                 default:
                     if phase == .loading, !lapsed { phase = .failed }
@@ -894,6 +898,8 @@ final class AgentsSpace {
         }
         out.phase = phase
         out.others = others.map(Self.listed)
+        // Also with no computer left, when the rest is hidden.
+        out.removedSessions = removedSessions()
         guard phase != .hidden else { return out }
         out.computers = machines.map { machine in
             let tree = trees[machine.id]

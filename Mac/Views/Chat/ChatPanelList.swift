@@ -43,8 +43,11 @@ struct ChatPanelList: View {
         let work: ChatWorkList = store.sampleChatWork ?? model?.list ?? ChatWorkList()
         let sessions = store.transcript.sessions
         let finished = sessions.map(\.ref).filter { found($0)?.finished == true }
-        // One whose computer was removed stays, and says so.
-        let gone = sessions.map(\.ref).filter { found($0)?.state == .missing && store.agents.computer($0.computer) != nil }
+        // Deleted on its computer, or gone with it.
+        let gone = sessions.map(\.ref).filter {
+            store.agents.removedSessions.contains($0)
+                || (found($0)?.state == .missing && store.agents.computer($0.computer) != nil)
+        }
         return ChatPanelLists(work, sessions: sessions, finished: Set(finished), gone: Set(gone), asked: asked)
     }
 
@@ -272,16 +275,14 @@ struct ChatPanelList: View {
         let ref = session.ref
         let state: AgentChatSession.State? = found(ref)?.state
         let computer = store.agents.computer(ref.computer)
-        let removed = store.agents.ready && computer == nil
         let live = !store.agents.hidden && computer != nil && state != .signInAgain
         let listed: AgentRow? = store.agents.row(ref)
         let name = session.computer.isEmpty ? computer?.name ?? "" : session.computer
-        var detail = [name, session.folder].filter { !$0.isEmpty }.joined(separator: " › ")
-        if removed { detail = [detail, L("Computer removed")].filter { !$0.isEmpty }.joined(separator: " · ") }
+        let detail = [name, session.folder].filter { !$0.isEmpty }.joined(separator: " › ")
         let title = session.title.isEmpty ? listed?.title ?? "" : session.title
         let follow: (() -> Void)? = live ? { store.follow(ref) } : nil
         return PanelRow(symbol: "chevron.left.forwardslash.chevron.right", title: title, detail: detail,
-                        state: removed ? nil : state, hint: L("Follow \(title) beside the chat"), open: follow) { EmptyView() }
+                        state: state, hint: L("Follow \(title) beside the chat"), open: follow) { EmptyView() }
             .contextMenu {
                 if live {
                     Button(L("Open Session")) { store.openSession(ref) }

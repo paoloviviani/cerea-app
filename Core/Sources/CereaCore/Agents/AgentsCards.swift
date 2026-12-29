@@ -22,6 +22,12 @@ extension AgentsSpace {
         return Dictionary(uniqueKeysWithValues: watched.map { ($0, chatSession($0)) })
     }
 
+    func removedSessions() -> Set<AgentRef> {
+        guard machinesRead else { return [] }
+        let there = Set((machines + others).map(\.id))
+        return watched.filter { !there.contains($0.computer) }
+    }
+
     private func chatSession(_ ref: AgentRef) -> AgentChatSession {
         guard let machine = machines.first(where: { $0.id == ref.computer }) else {
             return AgentChatSession(state: phase == .ready ? .missing : .checking)

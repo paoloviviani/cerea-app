@@ -1510,6 +1510,23 @@ final class AgentsCardTests: AgentsEngineCase {
         engine.watch([AgentRef(computer: "gone", agent: "x")])
         await until { $0.chatSessions.values.first?.state == .missing }
     }
+
+    func testOnlyASessionWhoseComputerWasRemovedIsRemoved() async throws {
+        serve(); make()
+        let gone = AgentRef(computer: "gone", agent: "x")
+        engine.watch([ref, gone])
+        XCTAssertEqual(engine.state.removedSessions, [], "nothing is read yet")
+        await until { $0.removedSessions == [gone] }
+        agents.edit { $0.computers = [FakeAgents.computer("c1", "Laptop", online: false)] }
+        engine.take(.computer(id: "c1"))
+        await until { $0.chatSessions[self.ref]?.state == .offline }
+        XCTAssertEqual(engine.state.removedSessions, [gone], "an offline computer is still there")
+        // The last one is removed too: no computer is left, and the agents are hidden.
+        agents.edit { $0.computers = [] }
+        engine.take(.computer(id: "c1"))
+        await until { $0.removedSessions == [self.ref, gone] }
+        XCTAssertEqual(engine.state.phase, .hidden)
+    }
 }
 
 /// Trying a turn again, and what the session says it holds.
