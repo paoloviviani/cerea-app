@@ -88,6 +88,7 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
         }
         watch(workspace, NSWorkspace.didWakeNotification) { [weak self] in
             engine.resume()
+            self?.store?.code.reconnectTerminals()
             self?.computer?.resume()
         }
         monitor.pathUpdateHandler = { [weak self] path in
@@ -101,7 +102,10 @@ final class LiveSystem: NSObject, UNUserNotificationCenterDelegate {
                 // Another network: the old streams are dead. Asleep, the wake does it.
                 if up && changed { engine.networkChanged() }
                 // This computer's connection also wants to know that the network is back.
-                if up && (changed || !self.wasUp) { self.computer?.networkChanged() }
+                if up && (changed || !self.wasUp) {
+                    self.computer?.networkChanged()
+                    self.store?.code.reconnectTerminals()
+                }
                 self.wasUp = up
             }
         }

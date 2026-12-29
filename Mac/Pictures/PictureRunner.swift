@@ -601,6 +601,7 @@ enum PictureRunner {
     private struct Failure: Error { let what: String }
 
     nonisolated(unsafe) private static var lastPicture = Date()
+    static func alive() { lastPicture = Date() }
     nonisolated(unsafe) private static var atTheAlert = false
     nonisolated(unsafe) private static var watchdog: DispatchSourceTimer?
 
@@ -634,10 +635,14 @@ enum PictureRunner {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         await pause(2)
-        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix(MacDelegate.mainWindow) == true }) else {
+        func main() -> NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(MacDelegate.mainWindow) == true } }
+        // The first start on a new runner is slow.
+        for _ in 0..<60 where main() == nil { await pause(0.5) }
+        guard let window = main() else {
             throw Failure(what: "no main window among \(NSApp.windows.map { $0.identifier?.rawValue ?? $0.title })")
         }
         window.makeKeyAndOrderFront(nil)
+        if TerminalWalk.asked { return try await TerminalWalk.run(window: window, store: store) }
         let asked = NSWorkspace.shared
         print("reduce transparency \(asked.accessibilityDisplayShouldReduceTransparency), motion "
             + "\(asked.accessibilityDisplayShouldReduceMotion), contrast \(asked.accessibilityDisplayShouldIncreaseContrast)")

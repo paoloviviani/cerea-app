@@ -27,6 +27,11 @@ final class CodeUI {
         return made
     }
 
+    /// After sleep or on another network the terminals' sockets are dead, often without an error.
+    @MainActor func reconnectTerminals() {
+        for case let model as TerminalsModel in models.values { model.reconnect() }
+    }
+
     /// Nothing of one account stays for the next. Files with typed words stay through a sign-in
     /// that ended: the same account goes on with them, and another one has them thrown away first
     /// (`discardFiles`).
