@@ -37,7 +37,8 @@ struct TerminalsPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: computer.id + "/" + folderID) { await model.load() }
-        .onDisappear { model.disconnect() }
+        .onAppear { print("terminal: . panel appears") }
+        .onDisappear { print("terminal: . panel goes"); model.disconnect() }
         .alert(L("Rename Terminal"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
                presenting: renaming) { terminal in
             TextField(L("Name"), text: $name)
@@ -110,8 +111,8 @@ private struct TerminalPane: View {
             TerminalView(connection: connection, version: connection.version, ask: { $link.ask($0) })
         }
         .modifier(LinkQuestion(link: $link, open: store.actions.openLink))
-        .onAppear { connection.connect() }
-        .onDisappear { connection.close() }
+        .onAppear { print("terminal: . pane appears, \(connection.state)"); connection.connect() }
+        .onDisappear { print("terminal: . pane goes, \(connection.state)"); connection.close() }
     }
 
     @ViewBuilder private var status: some View {
