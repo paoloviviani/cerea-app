@@ -37,7 +37,6 @@ struct TerminalsPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: computer.id + "/" + folderID) { await model.load() }
-        .onDisappear { model.disconnect() }
         .alert(L("Rename Terminal"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
                presenting: renaming) { terminal in
             TextField(L("Name"), text: $name)
@@ -100,6 +99,8 @@ private struct TerminalPane: View {
     let connection: TerminalConnection
     let remove: () -> Void
     @State private var link: ExternalLink? = nil
+    /// This view, among those that show the terminal: back on it, the new one can come before the old goes.
+    @State private var viewer = UUID()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -110,8 +111,8 @@ private struct TerminalPane: View {
             TerminalView(connection: connection, version: connection.version, ask: { $link.ask($0) })
         }
         .modifier(LinkQuestion(link: $link, open: store.actions.openLink))
-        .onAppear { connection.connect() }
-        .onDisappear { connection.close() }
+        .onAppear { connection.appeared(viewer) }
+        .onDisappear { connection.disappeared(viewer) }
     }
 
     @ViewBuilder private var status: some View {
