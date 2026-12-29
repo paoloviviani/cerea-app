@@ -87,6 +87,7 @@
     "A chat": {},
     "A chat reply that took more than a minute and a half finished.": {},
     "A chat started this session.": {},
+    "A chat that starts a session here uses the default too, unless you ask it for another model.": {},
     "A cloud environment reaches the models through your sign-in, and yours has run out.": {},
     "A cloud environment. Right-click to start or stop it.": {},
     "A coding agent": {},

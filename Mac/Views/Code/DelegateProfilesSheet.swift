@@ -15,6 +15,11 @@ struct DelegateProfilesSheet: View {
             Text(verbatim: found?.name ?? "").textFont(12).foregroundStyle(Color.inkMuted)
             Text(L("A profile is a name and a model. When the agent on this computer hands work to another session and names no profile, the default's model is used; with no profiles it uses its own. A model never changes what a delegate may do."))
                 .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
+            // The Cerea release that brought revision 8 is also the first where this is so.
+            if (store.pages?.revision ?? 0) >= 8 {
+                Text(L("A chat that starts a session here uses the default too, unless you ask it for another model."))
+                    .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
+            }
             if let unavailable {
                 Label(reason(unavailable), systemImage: "info.circle")
                     .textFont(12).fixedSize(horizontal: false, vertical: true)
