@@ -66,7 +66,8 @@ public struct AgentEnrollment: Equatable, Sendable {
     /// Each flag with its value, one to a line of the command.
     public var flags: [String] {
         var out: [String] = []
-        if engine != .opencode { out.append("--engine \(engine.rawValue)") }
+        // Always named: a computer paired before with another engine would keep that one.
+        out.append("--engine \(engine.rawValue)")
         if billToDefault { out.append("--default-group") }
         if !allowTerminal { out.append("--no-terminal") }
         else if maxTerminals >= 1, maxTerminals != Self.defaultTerminals { out.append("--max-terminals \(maxTerminals)") }

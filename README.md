@@ -19,7 +19,7 @@ It covers what Cerea's web interface offers its users, natively.
   inside the app.
 
 It needs **macOS 14 or newer** and **Cerea 0.97.0 or newer** (it uses the public API v3). Some features need a newer
-Cerea; 0.106.0 has all of them. You sign in in your browser.
+Cerea; 0.107.0 has all of them. You sign in in your browser.
 
 What it lacks:
 

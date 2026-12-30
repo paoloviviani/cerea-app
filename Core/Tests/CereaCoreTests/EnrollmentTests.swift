@@ -7,6 +7,7 @@ final class EnrollmentTests: XCTestCase {
         curl -fsSL 'https://chat.example.org/chat/galopin/install.sh' | sh &&
         ~/.local/bin/galopin enroll \\
           --cerea 'https://chat.example.org/chat' \\
+          --engine opencode \\
           --default-group &&
         ~/.local/bin/galopin run
         """)
@@ -46,7 +47,7 @@ final class EnrollmentTests: XCTestCase {
         XCTAssertEqual(choices.flags, ["--engine vibe", "--default-group", "--allow-opencode-provider", "--no-vibe-search"])
         XCTAssertEqual(choices.advancedChanged, 3)
         choices.engine = .opencode
-        XCTAssertEqual(choices.flags, ["--default-group", "--allow-opencode-provider"])
+        XCTAssertEqual(choices.flags, ["--engine opencode", "--default-group", "--allow-opencode-provider"])
         // Ticked before the engine was changed: goose has no providers of its own.
         choices.engine = .goose
         XCTAssertEqual(choices.flags, ["--engine goose", "--default-group"])
@@ -60,9 +61,9 @@ final class EnrollmentTests: XCTestCase {
         choices.allowProjectConfig = true
         choices.engine = .opencode
         XCTAssertFalse(choices.allowOpencodeProvider)
-        XCTAssertEqual(choices.flags, ["--default-group", "--allow-project-config"])
+        XCTAssertEqual(choices.flags, ["--engine opencode", "--default-group", "--allow-project-config"])
         choices.allowOpencodeProvider = true
-        XCTAssertEqual(choices.flags, ["--default-group", "--allow-project-config"])
+        XCTAssertEqual(choices.flags, ["--engine opencode", "--default-group", "--allow-project-config"])
     }
 
     func testOffSwitchesTheirDependents() {
@@ -70,7 +71,7 @@ final class EnrollmentTests: XCTestCase {
         choices.allowTerminal = false
         choices.maxTerminals = 3
         choices.installOpencode = true
-        XCTAssertEqual(choices.flags, ["--default-group", "--no-terminal"])
+        XCTAssertEqual(choices.flags, ["--engine opencode", "--default-group", "--no-terminal"])
         XCTAssertTrue(choices.command(server: "https://c.example").contains("| sh -s -- --with-opencode &&"))
         XCTAssertEqual(AgentEnrollment.download("SHA256SUMS", server: "https://c.example/"),
                        "https://c.example/galopin/SHA256SUMS")
