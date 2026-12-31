@@ -136,14 +136,27 @@ final class AccountAgentPageTests: APITestCase {
         XCTAssertEqual(try draft(#"{"enabled":true,"decisionModelId":null}"#).approvalModel, "")
     }
 
-    func testEachFormSendsOnlyItsOwnFields() async throws {
+    func testAChoiceForNewSessionsIsSavedAloneAtOnce() async throws {
         let page = AgentSettingsPageModel(context)
         await page.load()
         try XCTUnwrap(page.form).value.threshold = 0.9
-        try XCTUnwrap(page.sessions).value.startStep = "auto"
-        await page.saveSessions()
+        await page.chooseStart(.step("auto"))
         XCTAssertEqual(try XCTUnwrap(patches().last).keys.sorted(), ["sessionStartStep"])
+        await page.chooseStart(.model("swift"))
+        XCTAssertEqual(try XCTUnwrap(patches().last).keys.sorted(), ["sessionStartModel"])
         XCTAssertEqual(page.form?.value.threshold, 0.9)
+    }
+
+    func testARefusedChoiceForNewSessionsIsPutBack() async {
+        routes { [server] request in
+            request.method == "PATCH" ? .json(#"{"code":"forbidden","detail":"Not now."}"#, status: 403)
+                : server.handle(request)
+        }
+        let page = AgentSettingsPageModel(context)
+        await page.load()
+        await page.chooseStart(.step("allow"))
+        XCTAssertEqual(page.startStep, "ask")
+        XCTAssertNotNil(page.startProblem)
     }
 
     func testAnEditKeepsWhatChangedElsewhere() {

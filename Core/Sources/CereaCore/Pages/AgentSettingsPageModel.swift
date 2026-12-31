@@ -7,11 +7,14 @@ import Observation
 @MainActor
 @Observable
 public final class AgentSettingsPageModel {
+    public enum StartChoice: Equatable, Sendable { case step(String), model(String) }
+
     public private(set) var phase = ListPhase.loading
     public private(set) var approval: AutoApproval?
     public private(set) var form: ResourceForm<AutoApprovalDraft>?
-    /// How new coding sessions start: a form of its own, so that neither saves what the other shows.
-    public private(set) var sessions: ResourceForm<AutoApprovalDraft>?
+    /// The mode or model new coding sessions start with, being chosen until the server has answered.
+    public private(set) var choosingStart: StartChoice?
+    public private(set) var startProblem: LiveProblem?
     /// The model being chosen, until the server has answered; empty is None.
     public private(set) var choosing: String?
     public private(set) var modelProblem: LiveProblem?
@@ -66,14 +69,12 @@ public final class AgentSettingsPageModel {
         phase = .loaded
     }
 
-    /// What the server has now. What is being edited in either form stays.
+    /// What the server has now. What is being edited in the form stays.
     private func take(_ found: AutoApproval) {
         approval = found
         let now = AutoApprovalDraft(found)
         if let form { form.reload(now) { $0.follow($1, from: $2) } }
         else { form = ResourceForm(context, now) }
-        if let sessions { sessions.reload(now) { $0.follow($1, from: $2) } }
-        else { sessions = ResourceForm(context, now) }
     }
 
     /// The approval model shown: what is being chosen, or what the server has. Empty is None.
@@ -138,12 +139,44 @@ public final class AgentSettingsPageModel {
         if case .failed(let problem) = outcome, phase != .loaded { phase = .failed(problem) }
     }
 
-    /// The rules, threshold and policy of a server that leaves them to the user.
-    public func save() async { await save(form) }
-    public func saveSessions() async { await save(sessions) }
+    /// The mode and model of new sessions shown: what is being chosen, or what the server has.
+    public var startStep: String {
+        if case .step(let step) = choosingStart { return step }
+        return approval.map { AutoApprovalDraft($0).startStep } ?? AutoApprovalDraft().startStep
+    }
+    /// Empty is the computer's default.
+    public var startModel: String {
+        if case .model(let id) = choosingStart { return id }
+        return approval.map { AutoApprovalDraft($0).startModel } ?? ""
+    }
 
-    /// Only what was changed in this form is sent.
-    private func save(_ form: ResourceForm<AutoApprovalDraft>?) async {
+    /// Saved at once. Only the field chosen is sent: nothing of the rules, edited or not.
+    public func chooseStart(_ choice: StartChoice) async {
+        guard choosingStart == nil, let approval else { return }
+        let saved = AutoApprovalDraft(approval)
+        var changed = saved
+        switch choice {
+        case .step(let step): changed.startStep = step
+        case .model(let id): changed.startModel = id
+        }
+        let draft = changed
+        guard draft != saved else { return }
+        choosingStart = choice
+        defer { choosingStart = nil }
+        startProblem = nil
+        let client = context.client
+        let outcome = await context.attemptSignedIn {
+            let now = try await self.guarded { try await client.setAutoApproval(draft, since: saved) }
+            self.approvalSaves += 1
+            self.needsSignIn = false
+            self.take(now)
+        }
+        if case .failed(let problem) = outcome { startProblem = problem }
+    }
+
+    /// The rules, threshold and policy of a server that leaves them to the user. Only what was changed
+    /// is sent.
+    public func save() async {
         guard let form, form.value.fieldsValid else { return }
         let client = context.client
         let saved = form.saved

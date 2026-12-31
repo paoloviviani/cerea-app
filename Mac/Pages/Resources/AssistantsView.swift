@@ -63,9 +63,10 @@ struct AssistantsView: View {
                 Divider()
                 Button(L("Delete…"), role: .destructive) { deleting = assistant }
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis").textFont(12, .medium).foregroundStyle(Color.inkMuted)
+                    .frame(width: 22, height: 20).contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel(L("Actions for \(assistant.name)"))
         }
     }

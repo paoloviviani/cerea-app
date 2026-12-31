@@ -46,52 +46,48 @@ struct AgentSignInNotice: View {
 struct SessionDefaultsView: View {
     let store: MacStore
     let page: AgentSettingsPageModel
-    @State private var confirming = false
 
     var body: some View {
         PageScaffold(title: ResourcePage.sessions.title,
                      subtitle: L("How a coding session starts. Allow is hands off: it asks you nothing.")) {
             AgentPageStates(page: page) {
-                if let approval = page.approval, let form = page.sessions { fields(approval, form) }
+                if let approval = page.approval { fields(approval) }
             }
         }
     }
 
-    private func fields(_ approval: AutoApproval, _ form: ResourceForm<AutoApprovalDraft>) -> some View {
-        @Bindable var form = form
-        return VStack(alignment: .leading, spacing: 12) {
-            PagePart {
-                Box {
-                    BoxRow(title: L("Begin in")) {
-                        Picker(L("Begin in"), selection: $form.value.startStep) {
-                            Text(L("Plan")).tag("deny")
-                            Text(L("Ask")).tag("ask")
-                            Text(L("Auto")).tag("auto")
-                            Text(L("Allow")).tag("allow")
-                        }
-                        .labelsHidden().pickerStyle(.segmented).fixedSize()
+    /// Each choice is saved as it is made.
+    private func fields(_ approval: AutoApproval) -> some View {
+        PagePart {
+            Box {
+                BoxRow(title: L("Begin in")) {
+                    if case .step = page.choosingStart { ProgressView().controlSize(.small) }
+                    Picker(L("Begin in"), selection: Binding(
+                        get: { page.startStep }, set: { step in Task { await page.chooseStart(.step(step)) } })) {
+                        Text(L("Plan")).tag("deny")
+                        Text(L("Ask")).tag("ask")
+                        Text(L("Auto")).tag("auto")
+                        Text(L("Allow")).tag("allow")
                     }
-                    BoxRow(title: L("Model")) {
-                        Picker(L("Model"), selection: $form.value.startModel) {
-                            Text(L("Computer's default")).tag("")
-                            ForEach(approval.sessionModels) { Text(verbatim: $0.name).tag($0.id) }
-                            if !form.value.startModel.isEmpty,
-                               !approval.sessionModels.contains(where: { $0.id == form.value.startModel }) {
-                                Text(verbatim: form.value.startModel).tag(form.value.startModel)
-                            }
+                    .labelsHidden().pickerStyle(.segmented).fixedSize()
+                    .disabled(page.choosingStart != nil)
+                }
+                BoxRow(title: L("Model")) {
+                    if case .model = page.choosingStart { ProgressView().controlSize(.small) }
+                    Picker(L("Model"), selection: Binding(
+                        get: { page.startModel }, set: { id in Task { await page.chooseStart(.model(id)) } })) {
+                        Text(L("Computer's default")).tag("")
+                        ForEach(approval.sessionModels) { Text(verbatim: $0.name).tag($0.id) }
+                        if !page.startModel.isEmpty,
+                           !approval.sessionModels.contains(where: { $0.id == page.startModel }) {
+                            Text(verbatim: page.startModel).tag(page.startModel)
                         }
-                        .labelsHidden().fixedSize()
                     }
+                    .labelsHidden().fixedSize()
+                    .disabled(page.choosingStart != nil)
                 }
             }
-            ResourceFormBar(canSave: form.dirty, canDiscard: form.dirty, saving: form.saving,
-                            problem: form.failure, onSave: { confirming = true }, onDiscard: { form.discard() })
-        }
-        .confirmationDialog(L("Save these settings?"), isPresented: $confirming) {
-            Button(L("Save")) { Task { await page.saveSessions() } }
-            Button(L("Cancel"), role: .cancel) {}
-        } message: {
-            Text(L("They apply to the sessions you start from now on."))
+            ResourceProblemLine(problem: page.startProblem, what: L("Not saved."))
         }
     }
 }
@@ -458,9 +454,9 @@ struct AgentConnectorsView: View {
     private func row(_ option: AgentConnectorChoices.Option) -> some View {
         let why: String? = switch option.unavailable ?? "" {
         case "": nil
-        case "needs sign-in": L("needs sign-in")
-        case "same name": L("same name as another connector")
-        default: L("switched off")
+        case "needs sign-in": L("Needs sign-in")
+        case "same name": L("Same name as another connector")
+        default: L("Switched off")
         }
         let detail = why ?? [option.detail, option.summary].compactMap { $0 }.first { !$0.isEmpty }
         return BoxRow(title: option.name, detail: detail, detailColor: why == nil ? .inkMuted : .warn,

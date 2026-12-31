@@ -246,7 +246,7 @@ struct CodingAgentsSettingsView: View {
         } else if !coding.changeable {
             note(L("Another app made this connection. To run coding agents from here, disconnect, then connect this Mac again."))
         } else {
-            note(L("Off. When they are on, Cerea can run coding agents on this Mac, in the folders you choose."))
+            status(L("Off"), symbol: "circle", color: .inkMuted)
             Button(L("Turn On…")) { store.computerAgentsForm = coding.options }
                 .disabled(computer.busy || coding.allowed != true || installing || coding.signInFirst != nil)
             if installing { note(L("You can turn them on when the engine is installed.")) }

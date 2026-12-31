@@ -222,7 +222,7 @@ struct AppButtonStyle: ButtonStyle {
 
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-            // The main action stays the filled one, dimmed while it can't be pressed.
+            // The main action stays the filled one. Any button is dimmed while it can't be pressed.
             let primary = kind == .primary
             configuration.label
                 .textFont(13, .medium)
@@ -235,7 +235,7 @@ struct AppButtonStyle: ButtonStyle {
                 .overlay(shape.fill(configuration.isPressed ? Color.selectedFill : over && enabled ? Color.hoverFill : .clear))
                 .overlay(shape.strokeBorder(primary ? Color.clear : Color.lineStrong.opacity(0.6)))
                 .contentShape(shape)
-                .opacity(primary && !enabled ? 0.45 : 1)
+                .opacity(enabled ? 1 : primary ? 0.45 : 0.6)
                 .onHover { over = $0 }
         }
     }
