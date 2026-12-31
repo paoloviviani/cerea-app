@@ -60,6 +60,8 @@ final class FakeChats: @unchecked Sendable {
     var chosen: [String: String] = [:]
     var customModels: [[String: Any]] = []
     var customFailures = 0
+    /// New chats start with an empty system message, as the server's do.
+    var startsWithSystem = false
     /// The newest page holds this many messages, and the pages before it follow by cursor.
     var pageSize: Int?
 
@@ -146,7 +148,7 @@ final class FakeChats: @unchecked Sendable {
                 next += 1
                 let id = "new\(next)"
                 chats.insert((id, "A new chat"), at: 0)
-                messages[id] = []
+                messages[id] = startsWithSystem ? [Stored(id: id + "-system", parent: nil, role: "system", text: "", status: nil)] : []
                 return conversation(id, "A new chat")
             })
             wait("create")
@@ -266,12 +268,13 @@ final class FakeChats: @unchecked Sendable {
                 lock.unlock()
                 return problem(404, "message_not_found")
             }
-            if mode == "send", named == nil, !there.isEmpty {
+            let system = messages[chat, default: []].last.flatMap { $0.role == "system" ? $0.id : nil }
+            if mode == "send", named == nil, !there.isEmpty, system == nil {
                 lock.unlock()
                 return problem(400, "invalid_request")
             }
             var userID = body["messageId"] as? String
-            var parent = body["parentId"] as? String
+            var parent = body["parentId"] as? String ?? system
             if mode != "send", let target = body["targetId"] as? String, let found = messages[chat]?.first(where: { $0.id == target }) {
                 parent = found.parent
                 if mode == "retry" { userID = found.parent }
@@ -476,6 +479,33 @@ class EngineTestCase: XCTestCase {
 
 @MainActor
 final class ChatEngineTests: EngineTestCase {
+    /// Read while its first message is on its way, a new chat holds only the server's empty system
+    /// message: no other version of what the user wrote.
+    func testTheFirstMessageOfANewChatHasNoOtherVersion() async throws {
+        chats.startsWithSystem = true
+        chats.holdReplies = true
+        await signIn()
+        engine.open(nil)
+        let arrived = expectation(description: "post")
+        let gate = chats.hold("post") { arrived.fulfill() }
+        engine.send("hello")
+        await fulfillment(of: [arrived], timeout: 10)
+        let chat = try XCTUnwrap(engine.account?.openChat)
+        engine.account?.refresh(chat)
+        await until { _ in chat.tree.all.contains { $0.role.known == .system } }
+        XCTAssertEqual(engine.state.transcript.messages.map(\.branchIndex), [nil, nil])
+        gate.signal()
+        await until { _ in chat.pending.isEmpty && chat.path.first?.role.known == .system }
+        XCTAssertEqual(engine.state.transcript.messages.map(\.branchIndex), [nil, nil])
+        XCTAssertEqual(chats.posts.count, 1)
+        // Written again, it does have one.
+        chats.release(all: true)
+        await until { $0.transcript.messages.last?.streaming == false }
+        engine.edit(engine.state.transcript.messages[0].id, "hello again")
+        await until { $0.transcript.messages.first?.branchCount == 2 }
+        XCTAssertEqual(engine.state.transcript.messages.first?.branchIndex, 2)
+    }
+
     func testSignInListAndSignOut() async throws {
         XCTAssertEqual(engine.state.phase, .setup(LiveSetup()))
         engine.submitServer("http://example.org")

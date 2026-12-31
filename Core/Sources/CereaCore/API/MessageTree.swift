@@ -77,10 +77,13 @@ public struct MessageTree: Sendable, Equatable {
     }
 
     /// The other answers to the same message, this one among them, oldest first. Includes ids not
-    /// loaded yet, when the parent says them.
+    /// loaded yet, when the parent says them. Of the first messages only those of the same role: a new
+    /// chat has the server's empty system message, which the first question follows only once it is taken.
     public func siblings(of id: String) -> [String] {
         guard let message = byID[id] else { return [] }
-        guard let parent = message.parentId else { return childIDs[""] ?? [id] }
+        guard let parent = message.parentId else {
+            return (childIDs[""] ?? [id]).filter { byID[$0]?.role == message.role }
+        }
         let all = children(of: parent)
         return all.contains(id) ? all : all + [id]
     }
