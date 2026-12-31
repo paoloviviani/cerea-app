@@ -559,6 +559,12 @@ final class Account {
                 case .success(let page):
                     approvalFailures = 0
                     approvals = page.items.filter { self.answered[$0.id] == nil && !self.closedAsks.contains($0.id) }
+                    // Asked for again while this was read: the feed has said something newer, and the next
+                    // read can fail. What the feed no longer lists is not put back.
+                    if approvalsAgain, feed.connected {
+                        let listed = Set(feed.approvals.map(\.id))
+                        approvals.removeAll { !listed.contains($0.id) }
+                    }
                     answering.formIntersection(page.items.map(\.id))
                     // A lost feed still lists what was answered since: a whole list says what is left.
                     if !feed.connected, page.nextCursor == nil {

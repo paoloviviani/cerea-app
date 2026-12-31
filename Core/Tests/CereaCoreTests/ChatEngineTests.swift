@@ -214,7 +214,9 @@ final class FakeChats: @unchecked Sendable {
             if locked({ let fail = approvalFailures > 0; if fail { approvalFailures -= 1 }; return fail }) {
                 return problem(500, "internal")
             }
-            return .json(json(["items": locked { approvals }]))
+            let items = json(["items": locked { approvals }])
+            wait("approvals")
+            return .json(items)
         case ("GET", 7, "conversations") where path[6] == "content":
             if locked({ let fail = imageFailures > 0; if fail { imageFailures -= 1 }; return fail }) {
                 return problem(500, "internal")

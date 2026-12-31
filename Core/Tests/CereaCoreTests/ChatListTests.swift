@@ -313,4 +313,32 @@ final class OpenChatRowTests: EngineTestCase {
         again.signal()
         await until { $0.sidebar.waiting == 0 }
     }
+
+    /// A list asked for before the snapshot and answered after it still has the old ask.
+    func testAListOvertakenByTheSnapshotDoesNotBringBackAnAsk() async throws {
+        chats.approvals = [approval()]
+        let again = DispatchSemaphore(value: 0)
+        feed { out, number in
+            if number == 1 {
+                out.write(Self.snapshot(approvals: Self.askA))
+                again.wait()
+                return
+            }
+            out.write(Self.snapshot())
+            out.waitForHangUp()
+        }
+        await signIn()
+        await until { $0.sidebar.waiting == 1 }
+        let arrived = expectation(description: "list")
+        let gate = chats.hold("approvals") { arrived.fulfill() }
+        engine.account?.recheckWaiting(computers: [])
+        await fulfillment(of: [arrived], timeout: 10)
+        chats.approvalFailures = 1000
+        again.signal()
+        await until { $0.sidebar.waiting == 0 }
+        gate.signal()
+        // The next read, which fails, comes after the old list was taken.
+        while chats.approvalFailures == 1000 { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(engine.account?.approvals.map(\.id), [])
+    }
 }
