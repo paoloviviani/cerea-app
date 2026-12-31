@@ -283,6 +283,10 @@ struct FilePane: View {
             opening
         case .pdf(let pdf):
             PDFPane(store: store, url: pdf).id(pdf)
+        case .simplified(let again) where url != nil && !MacPreview.quickLooks(name):
+            PanelMessage(text: L("There is no preview for this kind of file."), symbol: "doc.questionmark") {
+                if again { Button(L("Try Again")) { previewTries += 1 } }
+            }
         case .simplified(let again):
             VStack(spacing: 0) {
                 if url != nil { SimplifiedPreviewNote(tryAgain: again ? { previewTries += 1 } : nil) }

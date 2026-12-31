@@ -154,7 +154,7 @@ private struct ShownFileContent: View {
             } else if let drawn {
                 // The server makes no PDF of a session's files.
                 VStack(spacing: 0) {
-                    if OfficePreview.makes(file.fileName) { SimplifiedPreviewNote() }
+                    if OfficePreview.makes(file.fileName), MacPreview.quickLooks(file.fileName) { SimplifiedPreviewNote() }
                     FileView(store: store, url: drawn, name: file.fileName).id(drawn)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }

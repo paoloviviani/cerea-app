@@ -235,12 +235,16 @@ public final class ShownFileModel {
 
     private nonisolated static func downloaded(_ client: CereaClient, _ computer: String, _ workspace: String,
                                                _ path: String, room: Int) async throws -> Data {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("cerea-shown-" + UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: file) }
-        try await client.downloadWorkspaceFile(computer: computer, workspace: workspace, path: path, zip: false, to: file)
-        let data = try Data(contentsOf: file)
-        guard data.count <= room else { throw PageBundler.ReadProblem.tooLarge }
-        return data
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(MacPreview.copies + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("file")
+        do {
+            try await client.downloadWorkspaceFile(computer: computer, workspace: workspace, path: path, zip: false,
+                                                   to: file, limit: room)
+        } catch let error as APIError where error.code == .file_too_large { throw PageBundler.ReadProblem.tooLarge }
+        return try Data(contentsOf: file)
     }
 
     private func computerReader() -> PageBundler.Reader {
