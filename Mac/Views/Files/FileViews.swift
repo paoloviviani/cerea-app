@@ -22,9 +22,9 @@ struct FileView: View {
         case "md", "markdown": .markdown
         case "txt", "log", "json", "yaml", "yml", "xml", "html", "htm", "svg", "css", "js", "jsx", "ts", "tsx", "py", "swift",
              "sh", "sql", "toml", "ini", "c", "h", "cpp", "java", "go", "rs", "rb", "php", "r", "tex": .text
-        case "mp3", "m4a", "wav", "mp4", "mov", "zip": .quickLook
-        // Only where the server draws no PDF of it.
-        default: OfficePreview.makes(name) ? .quickLook : .other
+        case "zip": .quickLook
+        // An Office file only where the server draws no PDF of it.
+        default: MacPreview.quickLooks(name) ? .quickLook : .other
         }
     }
 

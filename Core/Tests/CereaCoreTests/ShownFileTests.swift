@@ -217,6 +217,9 @@ final class ShownFileTests: APITestCase {
         XCTAssertEqual(alone.fileName, "memo.docx")
         XCTAssertEqual(alone.kind, "file")
         XCTAssertTrue(alone.isKeptOnly)
+        let called = try JSONDecoder().decode(CodeAgentArtifact.self, from: Data(
+            #"{"id":"f1","path":"a.md","versions":[{"id":"v0","callIds":["c1","c2"]},{"id":"v1","author":"user","callIds":[]}]}"#.utf8))
+        XCTAssertEqual(called.presented(among: []).callID, "c2")
     }
 
     /// Its card is in a part of the session that is not here: the copy is read, and none is asked for.

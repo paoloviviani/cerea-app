@@ -289,5 +289,43 @@ final class CodeFilesTests: CodeModelCase {
         XCTAssertEqual(try? String(contentsOf: to, encoding: .utf8), "zip!")
         XCTAssertEqual(server.calls("GET /workspaces/files/download").first?.query["as"], "zip")
     }
+
+    private func previewFolders() -> Set<String> {
+        let names = try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)
+        return Set((names ?? []).filter { $0.hasPrefix("cerea-shown-") })
+    }
+
+    func testAFileIsFetchedToBeLookedAtOnlyWhenAsked() async throws {
+        server.on("GET /workspaces/files/content", json: ["path": "a/plan.docx", "revision": "r1", "size": 4, "kind": "binary"])
+        server.on("GET /workspaces/files/download", .init(headers: ["Content-Type: application/octet-stream"], body: Data("word".utf8)))
+        let files = model()
+        await files.open("a/plan.docx")
+        XCTAssertEqual(files.currentFile?.kind, .other)
+        XCTAssertEqual(server.calls("GET /workspaces/files/download").count, 0)
+        guard case .success(let url)? = await files.fetchPreview("a/plan.docx") else { return XCTFail("not fetched") }
+        XCTAssertEqual(url.lastPathComponent, "plan.docx")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "word")
+        try FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+
+    func testAFileThatCannotBeLookedAtLeavesNothingBehind() async {
+        let before = previewFolders()
+        server.on("GET /workspaces/files/download", Scripted.problem(409, "computer_offline"),
+                  .init(headers: ["Content-Type: application/octet-stream"], body: Data(count: CodeFilesModel.previewLimit + 1)))
+        let files = model()
+        let offline = await files.fetchPreview("plan.docx")
+        XCTAssertEqual(offline, .failure(.computerOffline))
+        let large = await files.fetchPreview("plan.docx")
+        XCTAssertEqual(large, .failure(.other))
+        XCTAssertEqual(previewFolders().subtracting(before), [])
+    }
+
+    func testWhatTheMacDraws() {
+        for name in ["a.docx", "a.PDF", "b/song.mp3", "font.otf", "x.numbers", "photo.heic"] {
+            XCTAssertTrue(MacPreview.draws(name), name)
+        }
+        // A saved web page could load from the network.
+        for name in ["a.bin", "a.webarchive", "a.zip", "Makefile", "a.sqlite"] { XCTAssertFalse(MacPreview.draws(name), name) }
+    }
 }
 #endif

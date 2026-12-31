@@ -186,14 +186,15 @@ enum PictureRunner {
         }
     }
 
-    private static func openFile(_ store: MacStore, _ context: PageContext) {
+    private static func openFile(_ store: MacStore, _ context: PageContext, _ path: String = "src/checkout.ts") {
         let model = store.code.model(context, "files/" + SampleAgents.laptop + "/" + SampleCode.folder) {
             CodeFilesModel($0, computer: SampleAgents.laptop, folder: SampleCode.folder)
         }
         Task { @MainActor in
             await model.refresh()
             if let source = model.rows.first(where: { $0.entry.path == "src" }) { await model.toggle(source.entry) }
-            await model.open("src/checkout.ts")
+            model.sample = { SampleArtifacts.url(for: $0) }
+            await model.open(path)
         }
     }
 
@@ -207,6 +208,10 @@ enum PictureRunner {
         Shot(name: "210-session-files", settle: 1.6, prepare: code { store, context in
             store.code.tab = .files
             openFile(store, context)
+        }),
+        Shot(name: "210-session-files-word", settle: 3, prepare: code { store, context in
+            store.code.tab = .files
+            openFile(store, context, "Budget.docx")
         }),
         Shot(name: "211-session-review", settle: 1.6, prepare: code { store, _ in
             store.agentsActions?.showChanges(.session)

@@ -52,7 +52,7 @@ private struct WorkspaceFilesView: View {
                 if wide { Divider() }
                 if let file = model.currentFile {
                     FileEditor(store: store, model: model, file: file, ref: ref, narrow: !wide,
-                               canWrite: abilities.write, close: close)
+                               canWrite: abilities.write, canDownload: abilities.download, close: close)
                         .id(file.path)
                 } else if wide {
                     PlaceholderView(symbol: "doc.text", title: L("No file is open"),
@@ -388,6 +388,7 @@ private struct FileEditor: View {
     let ref: AgentRef?
     let narrow: Bool
     let canWrite: Bool
+    let canDownload: Bool
     let close: (String) -> Void
     @State private var selection: CodeSelection?
     @State private var comparing = false
@@ -510,8 +511,12 @@ private struct FileEditor: View {
                 PlaceholderView(symbol: "photo", title: L("This picture can't be shown"))
             }
         case .other:
-            PlaceholderView(symbol: "doc", title: L("No preview"),
-                            detail: L("Download it to open it on this Mac."))
+            if canDownload, MacPreview.draws(file.name) {
+                FetchedFile(store: store, model: model, file: file)
+            } else {
+                PlaceholderView(symbol: "doc", title: L("No preview"),
+                                detail: L("Download it to open it on this Mac."))
+            }
         case .text:
             if comparing, file.dirty || file.theirs != nil {
                 compare
@@ -548,6 +553,52 @@ private struct FileEditor: View {
             } else {
                 ScrollView { DiffView(path: file.path, hunks: hunks) }
             }
+        }
+    }
+}
+
+/// A file that is not text, fetched when it is opened and drawn as the card of a shown file draws it.
+/// The fetched copy is there only as long as this is.
+private struct FetchedFile: View {
+    let store: MacStore
+    let model: CodeFilesModel
+    let file: CodeOpenFile
+    @State private var drawn: URL?
+    @State private var problem: CodeProblem?
+    @State private var tries = 0
+
+    var body: some View {
+        Group {
+            if file.size > CodeFilesModel.previewLimit {
+                PlaceholderView(symbol: "doc", title: L("This file is too large to show here."),
+                                detail: L("Download it to open it on this Mac."))
+            } else if let drawn {
+                VStack(spacing: 0) {
+                    if OfficePreview.makes(file.name) { SimplifiedPreviewNote() }
+                    FileView(store: store, url: drawn, name: file.name).id(drawn)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else if let problem {
+                CodeStates(phase: .failed(problem), retry: { tries += 1 }) { EmptyView() }
+            } else {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: "\(tries) \(file.size) \(file.revision ?? "")") { await show() }
+    }
+
+    private func show() async {
+        drawn = nil
+        problem = nil
+        guard file.size <= CodeFilesModel.previewLimit else { return }
+        switch await model.fetchPreview(file.path) {
+        case .success(let url):
+            drawn = url
+            // Until the view goes, or the file is another one.
+            while !Task.isCancelled { try? await Task.sleep(nanoseconds: 3_600_000_000_000) }
+            try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        case .failure(let failed): problem = failed
+        case nil: break
         }
     }
 }

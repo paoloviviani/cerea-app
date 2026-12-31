@@ -11,6 +11,9 @@ enum SampleCode {
             if method == "POST" && path == "terminals/ticket" { return (200, #"{"ticket":"sample"}"#) }
             guard method == "GET" else { return (204, "") }
             if path == "workspaces/files" && query["path"] == "src" { return (200, source) }
+            if path == "workspaces/files/content", query["path"] == "Budget.docx" {
+                return (200, json(["path": "Budget.docx", "revision": "r1", "kind": "binary", "size": 9000]))
+            }
             if let body = answers[path] { return (200, body) }
             return (404, #"{"code":"not_found","detail":""}"#)
         }
@@ -42,7 +45,7 @@ enum SampleCode {
     private static let answers: [String: String] = [
         "workspaces/files": json(["path": "", "entries": [
             entry("src", "directory"), entry("test", "directory"), entry("node_modules", "directory", ignored: true),
-            entry(".env"), entry("package.json"), entry("README.md"),
+            entry(".env"), entry("Budget.docx"), entry("package.json"), entry("README.md"),
         ]]),
         "workspaces/files/status": json(["isGitRepo": true, "entries": [["path": "src/checkout.ts", "x": ".", "y": "M"]]]),
         "workspaces/files/content": json(["path": "src/checkout.ts", "revision": "r1", "kind": "text", "eof": true,
