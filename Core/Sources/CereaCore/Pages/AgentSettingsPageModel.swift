@@ -10,6 +10,11 @@ public final class AgentSettingsPageModel {
     public private(set) var phase = ListPhase.loading
     public private(set) var approval: AutoApproval?
     public private(set) var form: ResourceForm<AutoApprovalDraft>?
+    /// How new coding sessions start: a form of its own, so that neither saves what the other shows.
+    public private(set) var sessions: ResourceForm<AutoApprovalDraft>?
+    /// The model being chosen, until the server has answered; empty is None.
+    public private(set) var choosing: String?
+    public private(set) var modelProblem: LiveProblem?
     public private(set) var test: AutoApprovalTest?
     public private(set) var testing = false
     public private(set) var testProblem: LiveProblem?
@@ -57,10 +62,39 @@ public final class AgentSettingsPageModel {
         let found = try await guarded { try await client.autoApproval() }
         needsSignIn = false
         if saves != approvalSaves { return }
-        approval = found
-        if let form { form.reload(AutoApprovalDraft(found)) { $0.follow($1, from: $2) } }
-        else { form = ResourceForm(context, AutoApprovalDraft(found)) }
+        take(found)
         phase = .loaded
+    }
+
+    /// What the server has now. What is being edited in either form stays.
+    private func take(_ found: AutoApproval) {
+        approval = found
+        let now = AutoApprovalDraft(found)
+        if let form { form.reload(now) { $0.follow($1, from: $2) } }
+        else { form = ResourceForm(context, now) }
+        if let sessions { sessions.reload(now) { $0.follow($1, from: $2) } }
+        else { sessions = ResourceForm(context, now) }
+    }
+
+    /// The approval model shown: what is being chosen, or what the server has. Empty is None.
+    public var approvalModel: String {
+        choosing ?? approval.map { AutoApprovalDraft($0).approvalModel } ?? ""
+    }
+
+    /// Saved at once.
+    public func chooseModel(_ id: String) async {
+        guard choosing == nil, approval != nil, id != approvalModel else { return }
+        choosing = id
+        defer { choosing = nil }
+        modelProblem = nil
+        test = nil
+        let outcome = await context.attemptSignedIn {
+            let now = try await self.guarded { try await self.context.client.setApprovalModel(id.isEmpty ? nil : id) }
+            self.approvalSaves += 1
+            self.needsSignIn = false
+            self.take(now)
+        }
+        if case .failed(let problem) = outcome { modelProblem = problem }
     }
 
     private func readConnectors() async {
@@ -99,16 +133,22 @@ public final class AgentSettingsPageModel {
         if case .failed(let problem) = outcome, phase != .loaded { phase = .failed(problem) }
     }
 
-    public func save() async {
-        guard let form, form.value.valid else { return }
+    /// The rules, threshold and policy of a server that leaves them to the user.
+    public func save() async { await save(form) }
+    public func saveSessions() async { await save(sessions) }
+
+    /// Only what was changed in this form is sent.
+    private func save(_ form: ResourceForm<AutoApprovalDraft>?) async {
+        guard let form, form.value.fieldsValid else { return }
         let client = context.client
         let saved = form.saved
-        await form.save { draft in
+        let done = await form.save { draft in
             let now = try await self.guarded { try await client.setAutoApproval(draft, since: saved) }
             self.approvalSaves += 1
             self.approval = now
             return AutoApprovalDraft(now)
         }
+        if done, let approval { take(approval) }
     }
 
     public func runTest() async {

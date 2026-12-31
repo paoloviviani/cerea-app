@@ -171,4 +171,13 @@ public struct BillingAccount: Decodable, Hashable, Sendable, Identifiable {
 public struct DocumentReader: Decodable, Hashable, Sendable, Identifiable {
     public var id: String
     public var isDefault: Bool?
+
+    /// What the user can choose from besides the administrator's default: only shown when they have
+    /// readers of their own (`my/…`). The one chosen stays listed. Nil: there is nothing to choose.
+    public static func ownChoices(_ readers: [DocumentReader], chosen: String?) -> [String]? {
+        var ids = readers.map(\.id).filter { $0.hasPrefix("my/") }
+        guard !ids.isEmpty else { return nil }
+        if let chosen, !chosen.isEmpty, !ids.contains(chosen) { ids.append(chosen) }
+        return ids
+    }
 }

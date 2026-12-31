@@ -83,6 +83,41 @@ final class AccountAgentPageTests: APITestCase {
         XCTAssertEqual(AutoApprovalDraft.threshold(typed: "high"), 0)
     }
 
+    private func patches() throws -> [[String: Any]] {
+        try server.sent.filter { $0.hasPrefix("PATCH /agents/auto-approval ") }.map {
+            let json = String($0.dropFirst("PATCH /agents/auto-approval ".count))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        }
+    }
+
+    func testChoosingTheApprovalModelSavesAtOnce() async throws {
+        let page = AgentSettingsPageModel(context)
+        await page.load()
+        XCTAssertEqual(page.approvalModel, "")
+        await page.chooseModel("judge")
+        var sent = try XCTUnwrap(patches().last)
+        XCTAssertEqual(sent.keys.sorted(), ["decisionModelId", "enabled"])
+        XCTAssertEqual(sent["enabled"] as? Bool, true)
+        XCTAssertEqual(sent["decisionModelId"] as? String, "judge")
+        // The fake answers "off" again, so None is what is shown and choosing it sends nothing.
+        await page.chooseModel("")
+        XCTAssertEqual(try patches().count, 1)
+        _ = try await client.setApprovalModel(nil)
+        sent = try XCTUnwrap(patches().last)
+        XCTAssertEqual(sent.keys.sorted(), ["enabled"])
+        XCTAssertEqual(sent["enabled"] as? Bool, false)
+    }
+
+    func testEachFormSendsOnlyItsOwnFields() async throws {
+        let page = AgentSettingsPageModel(context)
+        await page.load()
+        try XCTUnwrap(page.form).value.threshold = 0.9
+        try XCTUnwrap(page.sessions).value.startStep = "auto"
+        await page.saveSessions()
+        XCTAssertEqual(try XCTUnwrap(patches().last).keys.sorted(), ["sessionStartStep"])
+        XCTAssertEqual(page.form?.value.threshold, 0.9)
+    }
+
     func testAnEditKeepsWhatChangedElsewhere() {
         var old = AutoApprovalDraft(), new = AutoApprovalDraft()
         new.enabled = true

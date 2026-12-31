@@ -44,6 +44,11 @@ public final class SchedulesModel {
 
     public func schedule(_ id: String) -> Schedule? { schedules.first { $0.id == id } }
 
+    /// A scheduled chat that can't run while the user is away: they sign in again on the web.
+    public func accessMissing(_ schedule: Schedule) -> Bool {
+        schedule.kind == .chat && schedule.enabled && access.map { $0.required && !$0.granted } == true
+    }
+
     private func guarded<T: Sendable>(_ body: () async throws -> T) async throws -> T {
         do { return try await body() } catch let error as SignInError {
             if case .reauthRequired = error { needsSignIn = true }

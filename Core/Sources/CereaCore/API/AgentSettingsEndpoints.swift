@@ -17,6 +17,11 @@ public enum AgentPermissionKinds {
 }
 
 public struct AutoApproval: Decodable, Hashable, Sendable {
+    /// From this API revision the server decides by fixed rules what happens to each kind of request on
+    /// Auto, and the user only chooses the approval model. The number is not known yet: no released
+    /// server does it.
+    public static let fixedAutoPolicyRevision = Int.max
+
     public struct Stored: Decodable, Hashable, Sendable {
         public var enabled: Bool
         public var decisionModelId: String?
@@ -93,7 +98,11 @@ public struct AutoApprovalDraft: Equatable, Sendable {
     public var tooLong: Bool { trimmed(instructions).utf16.count > Self.longest }
     public var badThreshold: Bool { !(threshold >= Self.lowest && threshold <= Self.highest) }
     public var noModel: Bool { enabled && modelID.isEmpty }
-    public var valid: Bool { marker == nil && !tooLong && !badThreshold && !noModel }
+    public var valid: Bool { fieldsValid && !noModel }
+    /// What a form that does not choose the model can get wrong.
+    public var fieldsValid: Bool { marker == nil && !tooLong && !badThreshold }
+    /// The approval model in use. Empty is None, also for one switched off with a model still stored.
+    public var approvalModel: String { enabled ? modelID : "" }
 
     /// What was typed in the threshold's field; 0, which is refused, when it is no number.
     public static func threshold(typed: String) -> Double {
@@ -192,6 +201,14 @@ extension CereaClient {
     public func setAutoApproval(_ draft: AutoApprovalDraft, since saved: AutoApprovalDraft) async throws -> AutoApproval {
         try await decode(Call(method: "PATCH", path: ["agents", "auto-approval"],
                               body: try Self.json(draft.body(since: saved)), timeout: 60))
+    }
+
+    /// None switches the approval model off and keeps the stored one; a model switches it on with it.
+    public func setApprovalModel(_ id: String?) async throws -> AutoApproval {
+        var body: [String: JSONValue] = ["enabled": .bool(id != nil)]
+        if let id { body["decisionModelId"] = .string(id) }
+        return try await decode(Call(method: "PATCH", path: ["agents", "auto-approval"],
+                                     body: try Self.json(body), timeout: 60))
     }
 
     /// Tries what is in the form on sample actions. Nothing is saved.
