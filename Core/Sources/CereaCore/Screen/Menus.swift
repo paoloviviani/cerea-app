@@ -63,8 +63,7 @@ extension ResourcePage {
         case .memory: server.revision >= 2 && server.has("memory")
         case .knowledge: server.revision >= 2 && server.has("knowledge")
         case .skills: server.revision >= 2
-        // As the computers were listed under Connectors.
-        case .localConnectors: server.revision >= 2 && ["localConnectors", "browser", "agents"].contains(where: server.has)
+        case .localConnectors: server.revision >= 2 && server.has("localConnectors")
         case .sessions, .approval, .coordination, .agentConnectors: server.hasAgents
         }
     }

@@ -222,7 +222,7 @@ private struct PermissionsSheet: View {
                     ForEach(AgentPermissions.allCases, id: \.self) { Text(permissionName($0)).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden()
-                Text(permissionHelp(current)).textFont(11).foregroundStyle(Color.inkMuted)
+                Text(permissionHelp(current, fixedAuto: store.fixedAutoPolicy)).textFont(11).foregroundStyle(Color.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 Divider()
             }
@@ -246,9 +246,13 @@ private struct PermissionsSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 CodeProblemLine(problem: model.problem)
                 if model.reviewer?.noDecisionModel == true {
-                    note(L("No approval model is chosen: what it would decide asks you."))
+                    note(store.fixedAutoPolicy
+                         ? L("Auto has no approval model, so commands and secrets come to you.")
+                         : L("No approval model is chosen: what it would decide asks you."))
                 } else if model.reviewer?.degraded == true {
-                    note(L("The approval model is failing: what it would answer asks you."))
+                    note(store.fixedAutoPolicy
+                         ? L("Auto: approval model unavailable. Commands and secrets come to you until it answers again.")
+                         : L("The approval model is failing: what it would answer asks you."))
                 }
                 heading(L("Allowed with “Always”"))
                 let exceptions = model.rules?.exceptions ?? []

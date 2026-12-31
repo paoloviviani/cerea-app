@@ -171,12 +171,14 @@ public struct DocumentReader: Decodable, Hashable, Sendable, Identifiable {
     public var isDefault: Bool?
 
     /// What the user can choose from besides the administrator's default: only shown when they have
-    /// readers of their own (`my/…`, all that a server from revision 9 lists). The one chosen stays
-    /// listed, so that it is not lost unless the user changes it. Nil: there is nothing to choose.
+    /// readers of their own (`my/…`, all that a server from revision 9 lists) or have one of those
+    /// stored. The one chosen stays listed, so that it is not lost unless the user changes it. Nil:
+    /// there is nothing to choose.
     public static func ownChoices(_ readers: [DocumentReader], chosen: String?) -> [String]? {
         var ids = readers.map(\.id).filter { $0.hasPrefix("my/") }
-        guard !ids.isEmpty else { return nil }
-        if let chosen, !chosen.isEmpty, !ids.contains(chosen) { ids.append(chosen) }
-        return ids
+        if let chosen, !chosen.isEmpty, !ids.contains(chosen), !ids.isEmpty || chosen.hasPrefix("my/") {
+            ids.append(chosen)
+        }
+        return ids.isEmpty ? nil : ids
     }
 }

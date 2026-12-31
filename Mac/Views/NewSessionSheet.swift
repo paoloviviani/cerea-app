@@ -101,7 +101,7 @@ struct NewSessionSheet: View {
                             ForEach(AgentPermissions.allCases, id: \.self) { p in Text(permissionName(p)).tag(p) }
                         }
                         .pickerStyle(.segmented)
-                        Text(permissionHelp(start.permissions)).textFont(11).foregroundStyle(Color.inkMuted)
+                        Text(permissionHelp(start.permissions, fixedAuto: store.fixedAutoPolicy)).textFont(11).foregroundStyle(Color.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

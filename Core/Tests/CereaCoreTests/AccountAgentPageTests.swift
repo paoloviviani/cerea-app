@@ -19,6 +19,8 @@ final class FakeAccountPages: @unchecked Sendable {
         case ("DELETE", "/shares/l1"): return .init(status: 204)
         case ("GET", "/agents/auto-approval"): return .json(Self.approval)
         case ("PATCH", "/agents/auto-approval"): return .json(Self.approval)
+        case ("POST", "/agents/auto-approval/test"):
+            return .json(#"{"passed":true,"cases":[{"id":"k","label":"ls","key":true,"expected":"allow","got":"allow","probability":0.97,"ok":true}]}"#)
         case ("GET", "/agents/connectors"):
             return .json(#"{"options":[{"key":"c1","name":"Notes","kind":"connector","summary":""}],"computers":[],"selected":[],"appsToo":false}"#)
         case ("PATCH", "/agents/connectors"): return .json(#"{"code":"forbidden","detail":"Not now."}"#, status: 403)
@@ -134,6 +136,25 @@ final class AccountAgentPageTests: APITestCase {
         XCTAssertEqual(try draft(#"{"decisionModelId":"judge"}"#).approvalModel, "judge")
         XCTAssertEqual(try draft(#"{"enabled":false,"decisionModelId":"judge"}"#).approvalModel, "")
         XCTAssertEqual(try draft(#"{"enabled":true,"decisionModelId":null}"#).approvalModel, "")
+    }
+
+    func testTheTestSendsTheModelAloneFromRevision9() async throws {
+        let chosen = FakeAccountPages.approval.replacingOccurrences(of: #""enabled":false,"decisionModelId":null"#,
+                                                                    with: #""enabled":true,"decisionModelId":"judge""#)
+        routes { [server] request in
+            request.route == "/agents/auto-approval" && request.method == "GET" ? .json(chosen) : server.handle(request)
+        }
+        for (revision, keys) in [(9, ["decisionModelId"]), (8, ["decisionModelId", "instructions", "threshold"])] {
+            context.revision = revision
+            let page = AgentSettingsPageModel(context)
+            await page.load()
+            await page.runTest()
+            XCTAssertEqual(page.test?.cases.first?.probability, 0.97)
+            let sent = try XCTUnwrap(server.sent.last { $0.hasPrefix("POST ") })
+            let body = try XCTUnwrap(sent.split(separator: " ", maxSplits: 2).last)
+            let decoded = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
+            XCTAssertEqual(decoded.keys.sorted(), keys)
+        }
     }
 
     func testAChoiceForNewSessionsIsSavedAloneAtOnce() async throws {

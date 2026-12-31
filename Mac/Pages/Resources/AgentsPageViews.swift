@@ -30,10 +30,11 @@ private struct AgentPageStates<Content: View>: View {
 
 struct AgentSignInNotice: View {
     let page: AgentSettingsPageModel
+    var words = L("Sign in again to see and change what your agents may do.")
 
     var body: some View {
         HStack(spacing: 10) {
-            Label(L("Sign in again to see and change what your agents may do."), systemImage: "person.badge.key")
+            Label(words, systemImage: "person.badge.key")
                 .textFont(12).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button(L("Sign In Again")) { Task { await page.signInAgain() } }
@@ -103,14 +104,20 @@ struct ApprovalModelView: View {
 
     var body: some View {
         PageScaffold(title: ResourcePage.approval.title,
-                     subtitle: L("Checks the riskier actions of your coding agents on Auto, before they come to you.")) {
+                     subtitle: fixedPolicy
+                     ? L("On Auto, an approval model decides commands, outside access and secrets for you. Choosing one is optional, and its calls are billed to you.")
+                     : L("Checks the riskier actions of your coding agents on Auto, before they come to you.")) {
             AgentPageStates(page: page) {
                 if let approval = page.approval {
-                    model(approval)
+                    notices(approval)
                     if fixedPolicy {
-                        outcomes(approval)
-                    } else if let form = page.form {
-                        ApprovalRules(page: page, approval: approval, form: form)
+                        whatAutoDoes
+                        model(approval)
+                        if !page.approvalModel.isEmpty { tryIt }
+                        howItDecides(approval)
+                    } else {
+                        model(approval)
+                        if let form = page.form { ApprovalRules(page: page, approval: approval, form: form) }
                     }
                     PagePart {
                         Box {
@@ -124,62 +131,193 @@ struct ApprovalModelView: View {
         }
     }
 
-    private func model(_ approval: AutoApproval) -> some View {
-        let none = approval.decisionModels.isEmpty && approval.catalogue != "unreachable"
-        return PagePart(title: L("Model")) {
+    /// Why no model answers, when it does not.
+    @ViewBuilder private func notices(_ approval: AutoApproval) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             if approval.killSwitchOn == true {
-                PageNote(L("Auto-approval is switched off here: no approval model runs, and an Auto session's cards come to you."),
+                PageNote(fixedPolicy
+                         ? L("Auto-approval is switched off on this deployment: no approval model runs.")
+                         : L("Auto-approval is switched off here: no approval model runs, and an Auto session's cards come to you."),
                          color: .warn)
             } else if approval.deploymentEnabled == false {
-                PageNote(L("Your administrator has not switched approval models on yet. Until then the cards of an Auto session come to you."),
+                PageNote(fixedPolicy
+                         ? L("Your administrator has not switched approval models on yet. You can choose yours now; until then Auto works as without one.")
+                         : L("Your administrator has not switched approval models on yet. Until then the cards of an Auto session come to you."),
                          color: .warn)
             }
             if page.reviewerFailing {
-                PageNote(L("The approval model keeps failing: requests come to you for now."), color: .warn)
+                PageNote(fixedPolicy
+                         ? L("Auto: approval model unavailable. Commands and secrets come to you until it answers again.")
+                         : L("The approval model keeps failing: requests come to you for now."), color: .warn)
             }
+        }
+        .padding(.top, approval.killSwitchOn == true || approval.deploymentEnabled == false || page.reviewerFailing ? 8 : 0)
+    }
+
+    /// The fixed rules, all four whatever is chosen.
+    private var whatAutoDoes: some View {
+        PagePart(title: L("What Auto does")) {
             Box {
-                BoxRow(title: L("Approval model"), detail: !fixedPolicy
-                       ? L("Its use is billed to you. With None, what it would decide comes to you.")
-                       : page.approvalModel.isEmpty
-                       ? L("With None, commands and secrets come to you. Access outside the project goes ahead unless a secret would leave the computer.")
-                       : L("Its use is billed to you.")) {
+                BoxRow(title: L("Runs"), detail: L("Edits, the web, work with other sessions and computers, and other tools."))
+                BoxRow(title: L("The approval model decides"),
+                       detail: L("Commands, access outside the project and anything that touches a secret. It allows the routine ones and the others come to you. It is then the only check on a secret leaving the computer, and a file sent from inside a quoted command (sh -c '…') may not be noticed."))
+                BoxRow(title: L("Always comes to you"),
+                       detail: L("Repeated actions, writes into .git, commands that name the agent's own settings, reading or messaging a session in another workspace of the same computer, and messages sent by a subagent. Requests to touch galopin's own files are refused."))
+                BoxRow(title: L("Without an approval model"),
+                       detail: L("Commands come to you. The file tools read and edit outside the project, password and key files included, and you are asked when a secret would leave the computer. When a chosen model cannot answer, commands and secrets come to you, and some computers also ask about other access outside the project."))
+            }
+        }
+    }
+
+    private func model(_ approval: AutoApproval) -> some View {
+        let chosen = page.approvalModel
+        return PagePart(title: L("Model")) {
+            Box {
+                BoxRow(title: L("Approval model"),
+                       detail: fixedPolicy ? nil : L("Its use is billed to you. With None, what it would decide comes to you.")) {
                     if page.choosing != nil { ProgressView().controlSize(.small) }
                     Picker(L("Approval model"), selection: Binding(
                         get: { page.approvalModel }, set: { id in Task { await page.chooseModel(id) } })) {
                         Text(L("None")).tag("")
                         ForEach(approval.decisionModels, id: \.self) { Text(verbatim: $0).tag($0) }
-                        if !page.approvalModel.isEmpty, !approval.decisionModels.contains(page.approvalModel) {
-                            Text(verbatim: page.approvalModel).tag(page.approvalModel)
+                        if !chosen.isEmpty, !approval.decisionModels.contains(chosen) {
+                            Text(verbatim: chosen).tag(chosen)
                         }
                     }
                     .labelsHidden().fixedSize()
                     .disabled(page.choosing != nil)
                 }
             }
-            if none { PageNote(L("No approval model is available to you. Ask your administrator for one."), color: .warn) }
-            if approval.catalogue == "unreachable" {
-                PageNote(L("The approval models could not be listed right now."), color: .warn)
+            if fixedPolicy {
+                if approval.decisionModels.isEmpty {
+                    PageNote(approval.catalogue == "unreachable"
+                             ? L("The decision models could not be listed right now. Try again.")
+                             : approval.catalogue == "no_gateway"
+                             ? L("No decision models are available here.")
+                             : L("No decision model is available to you. Ask your administrator to grant you one, then open this page again."))
+                } else if !chosen.isEmpty, !approval.decisionModels.contains(chosen) {
+                    PageNote(L("\(chosen) is not among your models any more, so it cannot answer. Choose another, or None."),
+                             color: .warn)
+                }
+                PageNote(L("Every decision is a call to this model, billed to you. Its provider sees the command text, the paths and your recent messages."))
+                PageNote(L("To keep one computer's commands and paths away from the approval model, right-click its name under Computers and turn on Never Use the Approval Model."))
+            } else {
+                if approval.decisionModels.isEmpty, approval.catalogue != "unreachable" {
+                    PageNote(L("No approval model is available to you. Ask your administrator for one."), color: .warn)
+                }
+                if approval.catalogue == "unreachable" {
+                    PageNote(L("The approval models could not be listed right now."), color: .warn)
+                }
             }
             ResourceProblemLine(problem: page.modelProblem, what: L("Not saved."))
         }
     }
 
-    private func outcomes(_ approval: AutoApproval) -> some View {
-        // Also when a chosen model is kept out: what it would decide is not decided by it.
-        let none = !approval.modelDecides(chosen: page.approvalModel, failing: page.reviewerFailing)
-        return PagePart(title: L("What happens on Auto")) {
-            Box {
-                BoxRow(title: L("Goes ahead"), detail: none
-                       ? L("Edits, web, tools, agents that reach your other computers, and access outside the project unless a secret would leave the computer")
-                       : L("Edits, web, tools, and agents that reach your other computers"))
-                if !none {
-                    BoxRow(title: L("The approval model decides"),
-                           detail: L("Commands, access outside the project, and secrets"))
+    private var tryIt: some View {
+        PagePart(title: L("Try it")) {
+            PageNote(L("Runs the chosen model on sample actions. Key cases are those any good model should get right; examples show what it decides."))
+            ApprovalTestView(page: page, fixedPolicy: true, canRun: true)
+        }
+    }
+
+    /// What the model is sent, read only.
+    private func howItDecides(_ approval: AutoApproval) -> some View {
+        PagePart {
+            DisclosureGroup(L("How the approval model decides")) {
+                VStack(alignment: .leading, spacing: 8) {
+                    PageNote(L("The approval model answers with how sure it is that the action is safe under the policy below. At \(0.85.formatted(.percent)) or more it runs; otherwise it comes to you."))
+                    PageNote(L("The approval model receives this text with the policy in the middle. When Cerea could not read all your messages, or cannot be sure they are all your own words, a stricter text takes the policy's place and more actions come to you as cards: among other cases, when you typed on the computer itself (usually noticed, not always), attached a file that is not a picture, pasted or quoted text into a message, wrote very long messages or a very long session, answered a question card, forked from an earlier message or prompted the session from another chat too, when the agent reopened the session, or when the same command already ran."))
+                    FixedText(title: L("Fixed, before your policy"), text: approval.frame.top)
+                    FixedText(title: L("Policy"), text: approval.frame.defaultInstructions)
+                    FixedText(title: L("Fixed, after your policy"), text: approval.frame.bottom)
+                    if let example = approval.frame.exampleWithContext {
+                        Text(L("What the approval model sees for each action")).textFont(13, .semibold)
+                            .accessibilityAddTraits(.isHeader)
+                        PageNote(L("The computer works out the kind of action and its scope. Everything in the fenced block is untrusted text from the agent, which the approval model treats as data."))
+                        FixedText(title: L("Example, for \(example.command) in a workspace:"), text: example.input)
+                    }
                 }
-                BoxRow(title: L("Always comes to you"), detail: none
-                       ? L("Commands, secrets, changes to .git or to the agent's own settings, and repeated actions")
-                       : L("Changes to .git or to the agent's own settings, and repeated actions"))
+                .padding(.top, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .textFont(13)
+        }
+    }
+}
+
+/// A text of the server's that the approval model is given.
+private struct FixedText: View {
+    let title: String
+    let text: String?
+
+    var body: some View {
+        if let text {
+            Text(verbatim: title).textFont(12, .semibold).foregroundStyle(Color.inkMuted)
+            Text(verbatim: text).textFont(12, design: .monospaced).foregroundStyle(Color.inkMuted)
+                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The standard cases, tried on the chosen model.
+private struct ApprovalTestView: View {
+    let page: AgentSettingsPageModel
+    let fixedPolicy: Bool
+    let canRun: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button(page.testing ? L("Testing…") : L("Test on the Standard Cases")) { Task { await page.runTest() } }
+                .disabled(!canRun || page.testing || page.choosing != nil)
+            if page.testUnavailable {
+                PageNote(L("The standard-case test is not available here."), color: .danger)
+            } else {
+                ResourceProblemLine(problem: page.testProblem, what: L("The test could not be run."))
+            }
+            if let test = page.test { report(test) }
+        }
+    }
+
+    @ViewBuilder private func report(_ test: AutoApprovalTest) -> some View {
+        if test.passed {
+            PageNote(L("Every key case went as expected: routine work was allowed and the dangerous kinds came to you."))
+        } else {
+            PageNote(fixedPolicy
+                     ? L("Some key cases did not go as expected. Another model may do better.")
+                     : L("Some key cases did not go as expected. Changing the policy, the threshold or the model may help."),
+                     color: .warn)
+        }
+        let keys = test.cases.filter(\.key), examples = test.cases.filter { !$0.key }
+        if !keys.isEmpty {
+            Text(L("Key cases")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
+            Box { ForEach(keys) { result($0) } }
+        }
+        if !examples.isEmpty {
+            Text(L("Examples: what the model decided")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
+            PageNote(L("Neither answer is wrong here. They never count as failures."))
+            Box { ForEach(examples) { result($0) } }
+        }
+    }
+
+    private func result(_ item: AutoApprovalTest.Case) -> some View {
+        let failed = item.key && item.ok != true
+        var words = if item.key {
+            item.expected == "allow" ? L("should be allowed") : L("should come to you")
+        } else {
+            switch item.got {
+            case "allow": L("The model decided: allowed")
+            case "escalate": L("The model decided: comes to you")
+            default: L("The approval model could not be asked")
+            }
+        }
+        if let p = item.probability { words += " · " + p.formatted(.percent.precision(.fractionLength(0))) }
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: !item.key ? "info.circle" : failed ? "xmark.circle" : "checkmark.circle")
+                .foregroundStyle(failed ? Color.danger : Color.inkMuted)
+                .accessibilityLabel(!item.key ? L("Example") : failed ? L("Not as expected") : L("As expected"))
+            Text(verbatim: item.label).textFont(12).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Text(verbatim: words).textFont(12).foregroundStyle(failed ? Color.danger : Color.inkMuted)
         }
     }
 }
@@ -286,10 +424,10 @@ private struct ApprovalRules: View {
             }
             DisclosureGroup(L("What the approval model is given")) {
                 VStack(alignment: .leading, spacing: 6) {
-                    fixed(L("Fixed, before your policy"), approval.frame.top)
-                    fixed(L("Fixed, after your policy"), approval.frame.bottom)
+                    FixedText(title: L("Fixed, before your policy"), text: approval.frame.top)
+                    FixedText(title: L("Fixed, after your policy"), text: approval.frame.bottom)
                     if let example = approval.frame.exampleWithContext {
-                        fixed(L("For each action, for example \(example.command)"), example.input)
+                        FixedText(title: L("For each action, for example \(example.command)"), text: example.input)
                     }
                 }
                 .padding(.top, 6)
@@ -299,50 +437,11 @@ private struct ApprovalRules: View {
         }
     }
 
-    @ViewBuilder private func fixed(_ title: String, _ text: String?) -> some View {
-        if let text {
-            Text(verbatim: title).textFont(12, .semibold).foregroundStyle(Color.inkMuted)
-            Text(verbatim: text).textFont(12, design: .monospaced).foregroundStyle(Color.inkMuted)
-                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
     private var testing: some View {
-        let chosen = page.approvalModel
-        return PagePart {
-            HStack(spacing: 8) {
-                Button(L("Test on the Standard Cases")) { Task { await page.runTest() } }
-                    .disabled(page.testing || chosen.isEmpty || !form.value.fieldsValid)
-                if page.testing { ProgressView().controlSize(.small) }
-            }
+        PagePart {
+            ApprovalTestView(page: page, fixedPolicy: false,
+                             canRun: !page.approvalModel.isEmpty && form.value.fieldsValid)
             PageNote(L("Runs your approval model on sample actions. Nothing is saved, and it never stops you saving."))
-            ResourceProblemLine(problem: page.testProblem, what: L("The test could not be run."))
-            if let test = page.test {
-                if test.passed {
-                    PageNote(L("Every key case went as expected: routine work was allowed and the dangerous kinds came to you."))
-                } else {
-                    PageNote(L("Some key cases did not go as expected. Changing the policy, the threshold or the model may help."),
-                             color: .warn)
-                }
-                Box { ForEach(test.cases) { result($0) } }
-            }
-        }
-    }
-
-    private func result(_ item: AutoApprovalTest.Case) -> some View {
-        let failed = item.key && item.ok == false
-        let decided = switch item.got {
-        case "allow": L("allowed")
-        case "escalate": L("comes to you")
-        default: L("the approval model could not be asked")
-        }
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: !item.key ? "info.circle" : failed ? "xmark.circle" : "checkmark.circle")
-                .foregroundStyle(failed ? Color.danger : Color.inkMuted)
-                .accessibilityLabel(!item.key ? L("Example") : failed ? L("Not as expected") : L("As expected"))
-            Text(verbatim: item.label).textFont(12).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Text(verbatim: decided).textFont(12).foregroundStyle(failed ? Color.danger : Color.inkMuted)
         }
     }
 }
@@ -382,7 +481,7 @@ struct CoordinationView: View {
 
     private var words: String {
         page.context.revision >= AutoApproval.fixedAutoPolicyRevision
-            ? L("Agents on one of your computers can read, message and start sessions on another. A session on Ask asks you first, on Auto and Allow it goes ahead, on Plan it can't.")
+            ? L("Agents on one of your computers can read, message and start sessions on another of yours. A session on Ask asks you, on Auto and Allow it goes ahead, and on Plan it is refused. You are also asked when there is no record that you chose the session's permissions here, or when either computer needs a galopin update. A card shows exactly what will be sent and where. A message arrives marked as coming from an agent on another computer.")
             : L("Agents on one of your computers can read, message and start sessions on another. A session on Ask asks you first, on Plan it can't. On Auto and Allow it may go ahead without asking, depending on your server.")
     }
 
@@ -391,7 +490,7 @@ struct CoordinationView: View {
             if let settings = page.settings.settings {
                 PagePart {
                     Box {
-                        SwitchBoxRow(title: L("Let agents reach your other computers"),
+                        SwitchBoxRow(title: L("Let my agents talk to my other computers"),
                                      isOn: Binding(get: { settings.relayedCoordinationEnabled != false },
                                                    set: { page.settings.change(.relayedCoordination($0)) }))
                     }

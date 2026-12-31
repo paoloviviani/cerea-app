@@ -74,7 +74,7 @@ private struct RemoteConnectorsView: View {
 
     var body: some View {
         PageScaffold(title: ResourcePage.connectors.title,
-                     subtitle: L("Apps and services on the internet that the assistant can use in your chats."),
+                     subtitle: L("Connect Cerea to other apps and services so the assistant can use them."),
                      actions: {
             Button(L("Add Connector…")) {
                 let draft = ConnectorDraft()
@@ -110,7 +110,7 @@ private struct LocalConnectorsView: View {
 
     var body: some View {
         PageScaffold(title: ResourcePage.localConnectors.title,
-                     subtitle: L("Connectors that run on your computers. Your chats can use them while the computer is connected."),
+                     subtitle: L("Connectors that run on your own computers, used in your chats while the computer is connected. Only you see them."),
                      actions: {
             if page.canAddComputer {
                 Button(L("Add a Computer…")) { adding.toggle() }

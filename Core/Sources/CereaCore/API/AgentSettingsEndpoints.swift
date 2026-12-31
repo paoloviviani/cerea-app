@@ -146,6 +146,8 @@ public struct AutoApprovalTest: Decodable, Hashable, Sendable {
         public var expected: String?
         public var got: String
         public var ok: Bool?
+        /// How sure the model was; missing where it could not be asked.
+        public var probability: Double?
     }
     public var passed: Bool
     @Lossy public var cases: [Case]
@@ -218,13 +220,16 @@ extension CereaClient {
                                      body: try Self.json(body), timeout: 60))
     }
 
-    /// Tries what is in the form on sample actions. Nothing is saved.
-    public func testAutoApproval(_ draft: AutoApprovalDraft) async throws -> AutoApprovalTest {
-        try await decode(Call(method: "POST", path: ["agents", "auto-approval", "test"],
-                              body: try Self.json(["decisionModelId": .string(draft.modelID),
-                                                   "threshold": .number(draft.threshold),
-                                                   "instructions": .string(draft.storedInstructions)]),
-                              timeout: 180))
+    /// Tries what is in the form on sample actions. Nothing is saved. A server of the fixed rules
+    /// takes the model alone.
+    public func testAutoApproval(_ draft: AutoApprovalDraft, revision: Int) async throws -> AutoApprovalTest {
+        var body: [String: JSONValue] = ["decisionModelId": .string(draft.modelID)]
+        if revision < AutoApproval.fixedAutoPolicyRevision {
+            body["threshold"] = .number(draft.threshold)
+            body["instructions"] = .string(draft.storedInstructions)
+        }
+        return try await decode(Call(method: "POST", path: ["agents", "auto-approval", "test"],
+                              body: try Self.json(body), timeout: 180))
     }
 
     public func agentConnectors() async throws -> AgentConnectorChoices {

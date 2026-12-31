@@ -5,6 +5,12 @@ final class MenusTests: XCTestCase {
     private let all = ["memory": true, "knowledge": true, "agents": true, "localConnectors": true,
                        "usage": true, "schedules": true]
 
+    func testLocalConnectorsAreHiddenWhereTheyAreNotAvailable() {
+        let server = MenuServer(revision: 9, features: ["agents": true, "browser": true])
+        XCTAssertFalse(ResourcePage.localConnectors.available(server))
+        XCTAssertTrue(ResourcePage.connectors.available(server))
+    }
+
     func testResourcesHaveTheRowsTheServerHas() {
         let full = Menus.resources(MenuServer(revision: 3, features: all))
         XCTAssertEqual(full.map(\.group), [.forChats, .forAgents])
@@ -94,5 +100,8 @@ final class MenusTests: XCTestCase {
         XCTAssertNil(DocumentReader.ownChoices([readers[0]], chosen: "a/ocr"))
         // A newer server lists the user's own only, and none means nothing to choose.
         XCTAssertNil(DocumentReader.ownChoices([], chosen: nil))
+        // One of the user's own that is stored stays shown, also when the list did not come.
+        XCTAssertEqual(DocumentReader.ownChoices([], chosen: "my/scan"), ["my/scan"])
+        XCTAssertNil(DocumentReader.ownChoices([], chosen: "a/ocr"))
     }
 }
