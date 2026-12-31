@@ -97,6 +97,7 @@ struct CommandPalette: View {
     /// Administration, the console and connected apps are in the web interface.
     private func open(_ page: AppPage) {
         guard case .settings(let row) = page, row.opensBrowser else {
+            if page == .resources(.models) { store.resourceView.showModels() }
             store.page = page
             return
         }

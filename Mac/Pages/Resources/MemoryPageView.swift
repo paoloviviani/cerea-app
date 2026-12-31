@@ -16,7 +16,7 @@ struct MemoryPageView: View {
         PageScaffold(title: ResourcePage.memory.title, subtitle: L("What the assistant remembers in every chat."),
                      actions: {
             Button(L("Instructions for Every Chat")) {
-                store.resourceView.modelsTab = .instructions
+                store.resourceView.showInstructions()
                 store.page = .resources(.models)
             }
         }) {

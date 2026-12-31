@@ -97,17 +97,6 @@ struct MacActions {
     var openAgentsOnTheWeb: () -> Void = {}
 }
 
-/// A session's title being edited, in the list or under "Computers": the same session can be in both.
-struct SessionRename: Equatable {
-    var ref: AgentRef
-    var inComputers: Bool
-    /// The row of the Computers page that is edited; nil: a row of the sidebar. One at a time.
-    var onPage: ComputersRow? = nil
-
-    /// A session can stand on the page twice: among those that wait, and under its folder.
-    enum ComputersRow: Equatable { case waiting, folder }
-}
-
 /// What is chosen and typed in a question, by field id.
 struct AnswerDraft: Equatable {
     var chosen: [String: Set<String>] = [:]
@@ -122,6 +111,7 @@ struct AnswerDraft: Equatable {
 final class MacStore {
     var phase: Phase = .signedIn {
         didSet {
+            if phase != .signedIn, phase.asksForSomething(after: oldValue) { outsideSettings = nil }
             guard phase == .signedIn, oldValue != .signedIn else { return }
             keyboard.screenAppeared()
             outsideSettings = nil
@@ -245,9 +235,13 @@ final class MacStore {
         get { shownPage }
         set {
             guard newValue != shownPage else { return }
-            if newValue != nil, !mayLeaveFile({ [weak self] in self?.page = newValue }) { return }
+            let covers = ShownPlace.keepsConversation(keptUnderSettings, from: Self.place(of: shownPage),
+                                                      to: Self.place(of: newValue))
+            // Under Settings everything stays as it is: there is nothing to ask about.
+            if newValue != nil, !covers, !mayLeaveFile({ [weak self] in self?.page = newValue }) { return }
             // Without a page the chat under it is there again, or a session just started on it.
             goes(to: newValue.map(VisitedPlace.page) ?? openHead.map { .session($0.ref) } ?? .chat(selection))
+            keptUnderSettings = covers
             shownPage = newValue
             pairingShown = false
             if newValue != nil { pageOpened() }
@@ -256,6 +250,7 @@ final class MacStore {
     /// The page makes room for a chat or session, which is where the window goes.
     func putPageAway() {
         guard shownPage != nil else { return }
+        keptUnderSettings = false
         shownPage = nil
         pairingShown = false
     }
@@ -264,6 +259,12 @@ final class MacStore {
     /// Back or Forward is what moves the window.
     @ObservationIgnored var retracing = false
     private var shownPage: AppPage? = nil
+    /// The chat or session stays, unseen, under Settings, which was opened from it.
+    private(set) var keptUnderSettings = false
+    private static func place(of page: AppPage?) -> ShownPlace {
+        guard let page else { return .conversation }
+        return page.area == .settings ? .settings : .page
+    }
     @ObservationIgnored var pendingLink: URL?
     /// What the pages work with; another one for each sign-in.
     var pages: PageContext? {
@@ -502,6 +503,12 @@ final class MacStore {
     }
 
     func select(_ id: String?) {
+        // Back from Settings to the chat under it: nothing of it is opened anew.
+        if keptUnderSettings, id == selection, openHead == nil {
+            goes(to: .chat(id))
+            putPageAway()
+            return
+        }
         if id != selection, !mayLeaveFile({ [weak self] in self?.select(id) }) { return }
         goes(to: .chat(id))
         putPageAway()

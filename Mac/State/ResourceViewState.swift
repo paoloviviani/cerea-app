@@ -13,6 +13,8 @@ final class ResourceViewState {
     /// A model's id, when its settings are open.
     var openModel: String?
     var assistantForm: AssistantForm?
+    /// Custom models left with changes in them, while another page shows.
+    var assistantShelf = FormShelf<AssistantForm>()
     var instructionsForm: ResourceForm<String>?
     var openConnector: String?
     var connectorForm: ConnectorForm?
@@ -31,12 +33,33 @@ final class ResourceViewState {
         return made
     }
 
+    /// The open custom model's form makes way. One with changes is kept for later.
+    @MainActor func putAssistantAside() {
+        guard let open = assistantForm else { return }
+        assistantShelf.put(open, for: open.id, dirty: open.form.dirty)
+        assistantForm = nil
+    }
+
+    /// The Models page as a link or a button asks for it: the list, or one model.
+    @MainActor func showModels(model: String? = nil) {
+        putAssistantAside()
+        modelsTab = .models
+        openModel = model
+    }
+
+    @MainActor func showInstructions() {
+        putAssistantAside()
+        openModel = nil
+        modelsTab = .instructions
+    }
+
     func forget() {
         account = nil
         kept = [:]
         modelsTab = .models
         openModel = nil
         assistantForm = nil
+        assistantShelf = FormShelf()
         instructionsForm = nil
         openConnector = nil
         connectorForm = nil

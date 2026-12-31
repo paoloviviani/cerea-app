@@ -31,14 +31,26 @@ extension MacStore {
 
     private func retrace(_ again: @escaping (MacStore) -> Void,
                          step: (inout VisitHistory<VisitedPlace>, VisitedPlace) -> VisitedPlace?) {
-        if !mayLeaveFile({ [weak self] in if let self { again(self) } }) { return }
-        guard let place = step(&visits, shownPlace) else { return }
+        var after = visits
+        guard let place = step(&after, shownPlace) else { return }
+        // Back from Settings to what waits under it leaves nothing, so nothing is asked.
+        if !waitsUnderSettings(place), !mayLeaveFile({ [weak self] in if let self { again(self) } }) { return }
+        visits = after
         retracing = true
         defer { retracing = false }
         switch place {
         case .chat(let id): select(id)
         case .session(let ref): openSession(ref)
         case .page(let page): self.page = page
+        }
+    }
+
+    private func waitsUnderSettings(_ place: VisitedPlace) -> Bool {
+        guard keptUnderSettings else { return false }
+        return switch place {
+        case .chat(let id): id == selection && openHead == nil
+        case .session(let ref): openHead?.ref == ref
+        case .page(let page): page.area == .settings
         }
     }
 }

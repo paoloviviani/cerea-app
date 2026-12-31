@@ -477,6 +477,14 @@ private struct Walk {
         await pause(0.8)
         try picture("21-editing")
         store.editText = "Question number 3, asked better"
+        // Settings is over the chat: what was being edited is there on the way back.
+        store.openSettings(.general)
+        await pause(0.8)
+        try picture("21b-settings-over-editing")
+        store.goBack()
+        await pause(0.8)
+        try check("Settings left the message being edited as it was",
+                  store.page == nil && store.editing == question.id && store.editText == "Question number 3, asked better")
         try await answer(["content": ["A better answer."], "finishReason": "stop"], in: main)
         try check("the edit was taken", store.actions.edit(question.id, store.editText))
         store.editing = nil
@@ -1876,7 +1884,7 @@ extension Walk {
         try check("its row is being renamed", store.renamingSession?.ref == ref)
         await pause(1)
         try picture("88-renaming")
-        store.renameSession(ref, to: "Walked session")
+        if let asked = store.renamingSession { store.renameSession(asked, to: "Walked session") }
         try await agentsWait("renamed") {
             store.agents.row(ref)?.title == "Walked session" && session?.title == "Walked session"
         }

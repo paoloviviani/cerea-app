@@ -14,6 +14,13 @@ struct AssistantsView: View {
         }) {
             PageNote(L("A model plus instructions of your own. Only you can use them."))
             ResourceProblemLine(problem: page.problem, what: L("Not deleted."))
+            if store.resourceView.assistantShelf.has(nil) {
+                Box {
+                    BoxRow(title: L("A new custom model, not saved yet")) {
+                        Button(L("Continue")) { AssistantsView.begin(nil, store: store, page: page) }
+                    }
+                }
+            }
             ListStates(phase: page.assistantsPhase, empty: page.assistants.isEmpty,
                        nothing: L("No custom models yet. Pick a model, write its instructions, and you can choose it like any model."),
                        retry: { Task { await page.load() } }) {
@@ -22,7 +29,10 @@ struct AssistantsView: View {
         }
         .confirmationDialog(L("Delete “\(deleting?.name ?? "")”?"), isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { assistant in
-            Button(L("Delete"), role: .destructive) { Task { await page.delete(assistant.id) } }
+            Button(L("Delete"), role: .destructive) {
+                _ = store.resourceView.assistantShelf.take(assistant.id)
+                Task { await page.delete(assistant.id) }
+            }
             Button(L("Cancel"), role: .cancel) {}
         } message: { _ in
             Text(L("Chats on it move to the original model."))
@@ -33,9 +43,13 @@ struct AssistantsView: View {
         let base = page.base(of: assistant)
         var tags: [ResourceTag] = []
         if page.defaultID == assistant.id { tags.append(ResourceTag(text: L("Default"), color: .brand)) }
+        if store.resourceView.assistantShelf.has(assistant.id) {
+            tags.append(ResourceTag(text: L("Unsaved changes"), color: .warn))
+        }
         if let base { tags.append(ResourceTag(text: L("based on \(base.name)"))) }
         else if page.phase == .loaded { tags.append(ResourceTag(text: L("\(assistant.baseModelId) is unavailable"), color: .danger)) }
-        return BoxRow(title: assistant.name, detail: assistant.description ?? assistant.systemPrompt, tags: tags,
+        return BoxRow(title: assistant.name, detail: assistant.description ?? assistant.systemPrompt, theirs: true,
+                      tags: tags,
                       open: { AssistantsView.begin(assistant, store: store, page: page) }) {
             Menu {
                 Button(L("Edit")) { AssistantsView.begin(assistant, store: store, page: page) }
@@ -57,6 +71,11 @@ struct AssistantsView: View {
     }
 
     static func begin(_ assistant: CustomModel?, store: MacStore, page: ModelsPageModel) {
+        store.resourceView.putAssistantAside()
+        if let kept = store.resourceView.assistantShelf.take(assistant?.id) {
+            store.resourceView.assistantForm = kept
+            return
+        }
         var draft = assistant.map(CustomModelDraft.init) ?? CustomModelDraft()
         if draft.baseModelID.isEmpty { draft.baseModelID = page.shown.first?.id ?? page.models.first?.id ?? "" }
         store.resourceView.assistantForm = AssistantForm(id: assistant?.id, form: ResourceForm(page.context, draft))

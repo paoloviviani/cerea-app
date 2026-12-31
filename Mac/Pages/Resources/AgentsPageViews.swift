@@ -107,12 +107,12 @@ struct ApprovalModelView: View {
 
     var body: some View {
         PageScaffold(title: ResourcePage.approval.title,
-                     subtitle: L("On Auto, your coding agents work without asking you. This model checks the riskier actions first.")) {
+                     subtitle: L("Checks the riskier actions of your coding agents on Auto, before they come to you.")) {
             AgentPageStates(page: page) {
                 if let approval = page.approval {
                     model(approval)
                     if fixedPolicy {
-                        outcomes
+                        outcomes(approval)
                     } else if let form = page.form {
                         ApprovalRules(page: page, approval: approval, form: form)
                     }
@@ -168,8 +168,9 @@ struct ApprovalModelView: View {
         }
     }
 
-    private var outcomes: some View {
-        let none = page.approvalModel.isEmpty
+    private func outcomes(_ approval: AutoApproval) -> some View {
+        // Also when a chosen model is kept out: what it would decide is not decided by it.
+        let none = !approval.modelDecides(chosen: page.approvalModel, failing: page.reviewerFailing)
         return PagePart(title: L("What happens on Auto")) {
             Box {
                 BoxRow(title: L("Goes ahead"), detail: none
@@ -386,7 +387,7 @@ struct CoordinationView: View {
     private var words: String {
         page.context.revision >= AutoApproval.fixedAutoPolicyRevision
             ? L("Agents on one of your computers can read, message and start sessions on another. A session on Ask asks you first, on Auto and Allow it goes ahead, on Plan it can't.")
-            : L("Agents on one of your computers can read, message and start sessions on another. A session on Ask asks you first, on Allow it goes ahead, on Plan it can't. On Auto it follows what you set for Agents (coordination) under Approval model.")
+            : L("Agents on one of your computers can read, message and start sessions on another. A session on Ask asks you first, on Plan it can't. On Auto and Allow it may go ahead without asking, depending on your server.")
     }
 
     var body: some View {
@@ -416,11 +417,18 @@ struct AgentConnectorsView: View {
     var body: some View {
         PageScaffold(title: ResourcePage.agentConnectors.title,
                      subtitle: L("None is on by default. Agents ask before each call as their mode says.")) {
-            AgentPageStates(page: page) {
-                ResourceProblemLine(problem: page.connectorProblem).padding(.top, 8)
-                if let choices = page.connectors { list(choices) }
+            // Its own reading: it does not wait for the approval settings.
+            if page.needsSignIn { AgentSignInNotice(page: page).padding(.top, 8) }
+            ResourceProblemLine(problem: page.connectorProblem).padding(.top, 8)
+            if let choices = page.connectors {
+                list(choices)
+            } else if page.connectorProblem != nil {
+                Button(L("Try Again")) { Task { await page.loadConnectors() } }.padding(.top, 8)
+            } else if !page.needsSignIn {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 24)
             }
         }
+        .task(id: ObjectIdentifier(page)) { await page.loadConnectors() }
     }
 
     @ViewBuilder private func list(_ choices: AgentConnectorChoices) -> some View {
@@ -428,12 +436,12 @@ struct AgentConnectorsView: View {
             PagePart { PageNote(L("You have no connectors to offer yet.")) }
         }
         if !choices.options.isEmpty {
-            PagePart { Box { ForEach(choices.options, id: \.key) { row($0) } } }
+            PagePart { Box(lazy: true) { ForEach(choices.options, id: \.key) { row($0) } } }
         }
         ForEach(choices.computers, id: \.computerId) { computer in
             if !computer.options.isEmpty {
                 PagePart(title: L("On \(computer.name)")) {
-                    Box { ForEach(computer.options, id: \.key) { row($0) } }
+                    Box(lazy: true) { ForEach(computer.options, id: \.key) { row($0) } }
                 }
             }
         }
@@ -455,7 +463,8 @@ struct AgentConnectorsView: View {
         default: L("switched off")
         }
         let detail = why ?? [option.detail, option.summary].compactMap { $0 }.first { !$0.isEmpty }
-        return BoxRow(title: option.name, detail: detail, detailColor: why == nil ? .inkMuted : .warn) {
+        return BoxRow(title: option.name, detail: detail, detailColor: why == nil ? .inkMuted : .warn,
+                      theirs: why == nil) {
             RowSwitch(name: option.name, isOn: Binding(get: { page.allows(option.key) },
                                                        set: { on in Task { await page.setAllowed(option.key, on) } }))
                 // One that is on can always be taken off.

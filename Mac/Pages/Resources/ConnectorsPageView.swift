@@ -97,7 +97,7 @@ private struct RemoteConnectorsView: View {
     @ViewBuilder private func section(_ title: String, _ connectors: [ConnectorInfo]) -> some View {
         if !connectors.isEmpty {
             PagePart(title: title) {
-                Box { ForEach(connectors) { ConnectorRow(store: store, page: page, connector: $0, title: $0.name) } }
+                Box(lazy: true) { ForEach(connectors) { ConnectorRow(store: store, page: page, connector: $0, title: $0.name) } }
             }
         }
     }
@@ -145,6 +145,7 @@ struct ConnectorRow: View {
                    detail: needs ?? connector.detail?.description ?? connector.computer?.description
                        ?? connector.detail?.url,
                    detailColor: needs == nil ? .inkMuted : connector.stateColor,
+                   theirs: true,
                    open: { store.resourceView.openConnector = connector.id }) {
                 ConnectorSignInButton(store: store, page: page, connector: connector)
                 if ownKey, !connector.canSignIn {

@@ -302,7 +302,7 @@ private struct ComputersSessionRow: View {
     var body: some View {
         if store.renamingSession == renaming {
             RenameField(title: row.title, label: L("Title"), size: (13 * scale).rounded()) {
-                store.renameSession(row.id, to: $0)
+                store.renameSession(renaming, to: $0)
             }
             .padding(.horizontal, 10).frame(minHeight: 28)
             // A row that goes takes its field with it.

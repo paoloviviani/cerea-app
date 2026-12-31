@@ -8,10 +8,9 @@ import SwiftUI
 struct CodingAgentsSettingsView: View {
     let store: MacStore
     @State private var confirmingOff = false
-    private enum Change { case plan(Bool), search(Bool), restart }
 
     /// What is being asked about.
-    @State private var asked = Change.restart
+    @State private var asked = RestartingChange.restart
     @State private var confirmingRestart = false
 
     private var computer: ComputerState { store.computer }
@@ -31,6 +30,8 @@ struct CodingAgentsSettingsView: View {
             if computer.codingAgents { tools }
             if !coding.engines.isEmpty { engines }
         }
+        // A sheet left open by going elsewhere does not come back by itself.
+        .onDisappear { store.computerAgentsForm = nil }
         .sheet(isPresented: Binding(get: { store.computerAgentsForm != nil },
                                     set: { if !$0 { store.computerAgentsForm = nil } })) {
             ComputerAgentsSheet(store: store)
@@ -150,7 +151,7 @@ struct CodingAgentsSettingsView: View {
     }
 
     /// Makes a change that restarts the connection; asked first while it runs.
-    private func ask(_ change: Change) {
+    private func ask(_ change: RestartingChange) {
         asked = change
         if runningNow { confirmingRestart = true } else { restartConfirmed() }
     }
@@ -171,7 +172,7 @@ struct CodingAgentsSettingsView: View {
                     .disabled(computer.busy && !computer.confirming || heldElsewhere)
                 if on {
                     SwitchBoxRow(title: L("Disable Vibe's web search"),
-                                 isOn: Binding(get: { coding.options.noVibeSearch }, set: { ask(.search($0)) }))
+                                 isOn: Binding(get: { coding.options.noVibeSearch }, set: { ask(.webSearchSwitch(disabled: $0)) }))
                         .disabled(computer.busy && !computer.confirming || heldElsewhere)
                 }
             }

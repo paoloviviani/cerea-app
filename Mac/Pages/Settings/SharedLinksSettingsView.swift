@@ -22,7 +22,7 @@ struct SharedLinksSettingsView: View {
                 ResourceProblemLine(problem: page.problem, what: L("Not revoked."))
                 ListStates(phase: page.phase, empty: page.links.isEmpty, nothing: L("No shared links yet."),
                            retry: { Task { await page.load() } }) {
-                    Box { ForEach(page.links) { row(page, $0) } }
+                    Box(lazy: true) { ForEach(page.links) { row(page, $0) } }
                 }
             }
         }

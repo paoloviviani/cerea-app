@@ -44,7 +44,7 @@ struct ApprovalLogView: View {
         ListStates(phase: page.logPhase, empty: page.log.isEmpty, nothing: L("Nothing decided yet."),
                    retry: { Task { await page.readLog() } }) {
             VStack(alignment: .leading, spacing: 8) {
-                Box { ForEach(page.log) { row($0) } }
+                Box(lazy: true) { ForEach(page.log) { row($0) } }
                 if page.logCursor != nil {
                     ResourceProblemLine(problem: page.logMoreProblem)
                     Button(L("Older Entries")) { Task { await page.readLog(more: true) } }

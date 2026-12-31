@@ -55,29 +55,68 @@ struct PageScaffold<Actions: View, Content: View>: View {
         .buttonStyle(AppButtonStyle())
     }
 
-    /// The actions go under the title where there is no room for both.
+    /// The actions stay at the right of the title, and the line under it wraps. They go under the title
+    /// only where the title itself has no room beside them.
     private var header: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 16) {
-                titles.frame(minWidth: 260, maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 8) { actions() }.fixedSize()
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                titles
+        VStack(alignment: .leading, spacing: 3) {
+            SideOrUnder(spacing: 16) {
+                Text(verbatim: title).textFont(22, .semibold).accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 8) { actions() }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var titles: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: title).textFont(22, .semibold).accessibilityAddTraits(.isHeader)
-                .fixedSize(horizontal: false, vertical: true)
             if let subtitle {
                 Text(verbatim: subtitle).textFont(13).foregroundStyle(Color.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+}
+
+/// Words and, at their right, controls; under the words where there is no room for both. Its own
+/// layout: what `ViewThatFits` shows does not follow a text that becomes selectable.
+struct SideOrUnder: Layout {
+    var spacing: CGFloat
+    /// The most the words ask for before the controls go under them; nil: their whole width.
+    var cap: CGFloat? = nil
+
+    private struct Frames {
+        var size: CGSize
+        var words: CGRect
+        var controls: CGRect
+    }
+
+    private func frames(_ width: CGFloat?, _ subviews: Subviews) -> Frames {
+        let words = subviews[0], controls = subviews[1]
+        let wanted = controls.sizeThatFits(.unspecified)
+        let ideal = words.sizeThatFits(.unspecified).width
+        let gap = wanted.width > 0 ? spacing : 0
+        let total = width.flatMap { $0.isFinite ? $0 : nil } ?? ideal + gap + wanted.width
+        if wanted.width == 0 || min(ideal, cap ?? ideal) + gap + wanted.width <= total {
+            let left = max(0, total - gap - wanted.width)
+            let used = words.sizeThatFits(ProposedViewSize(width: left, height: nil))
+            let height = max(used.height, wanted.height)
+            return Frames(size: CGSize(width: total, height: height),
+                          words: CGRect(x: 0, y: (height - used.height) / 2, width: left, height: used.height),
+                          controls: CGRect(x: total - wanted.width, y: (height - wanted.height) / 2,
+                                           width: wanted.width, height: wanted.height))
+        }
+        let above = words.sizeThatFits(ProposedViewSize(width: total, height: nil))
+        let below = controls.sizeThatFits(ProposedViewSize(width: total, height: nil))
+        return Frames(size: CGSize(width: total, height: above.height + 8 + below.height),
+                      words: CGRect(x: 0, y: 0, width: total, height: above.height),
+                      controls: CGRect(x: 0, y: above.height + 8, width: below.width, height: below.height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        frames(proposal.width, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let found = frames(bounds.width, subviews)
+        for (view, frame) in zip(subviews, [found.words, found.controls]) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       proposal: ProposedViewSize(width: frame.width, height: frame.height))
         }
     }
 }
@@ -127,21 +166,33 @@ extension PagePart where Actions == EmptyView {
     }
 }
 
-/// One boxed group: each view in it is a row, with a line between two.
+/// One boxed group: each view in it is a row, with a line between two. `lazy`: for a list that can
+/// be long, whose rows are made as they come into sight.
 struct Box<Content: View>: View {
+    var lazy = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        _VariadicView.Tree(BoxRows()) { content() }
+        _VariadicView.Tree(BoxRows(lazy: lazy)) { content() }
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(radius: 10)
     }
 }
 
 private struct BoxRows: _VariadicView_UnaryViewRoot {
-    func body(children: _VariadicView.Children) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(children) { child in
+    let lazy: Bool
+
+    @ViewBuilder func body(children: _VariadicView.Children) -> some View {
+        if lazy {
+            LazyVStack(alignment: .leading, spacing: 0) { rows(children) }
+        } else {
+            VStack(alignment: .leading, spacing: 0) { rows(children) }
+        }
+    }
+
+    private func rows(_ children: _VariadicView.Children) -> some View {
+        ForEach(children) { child in
+            VStack(alignment: .leading, spacing: 0) {
                 if child.id != children.first?.id {
                     Rectangle().fill(Color.line).frame(height: 1).padding(.horizontal, 14)
                 }
@@ -172,6 +223,9 @@ struct BoxRow<Controls: View>: View {
     let title: String
     var detail: String? = nil
     var detailColor: Color = .inkMuted
+    /// The second line was written by the server or a user, at any length: it is cut at four lines,
+    /// with the whole of it under the pointer. The app's own texts are never cut.
+    var theirs = false
     var tags: [ResourceTag] = []
     var icon: String? = nil
     var iconColor: Color = .inkMuted
@@ -184,13 +238,17 @@ struct BoxRow<Controls: View>: View {
                 Image(systemName: icon).textFont(15).foregroundStyle(iconColor).frame(width: 20)
                     .accessibilityHidden(true)
             }
-            if let open {
-                Button(action: open) { words.contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-            } else {
-                words.accessibilityElement(children: .combine)
+            SideOrUnder(spacing: 12, cap: 220) {
+                Group {
+                    if let open {
+                        Button(action: open) { words.contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
+                    } else {
+                        words.accessibilityElement(children: .combine)
+                    }
+                }
+                HStack(spacing: 10) { controls() }
             }
-            HStack(spacing: 10) { controls() }
             if let open {
                 Button(action: open) {
                     Image(systemName: "chevron.right").textFont(12, .semibold).foregroundStyle(Color.inkFaint)
@@ -210,8 +268,9 @@ struct BoxRow<Controls: View>: View {
                 ForEach(Array(tags.enumerated()), id: \.offset) { $0.element }
             }
             if let detail, !detail.isEmpty {
-                Text(verbatim: detail).textFont(12).foregroundStyle(detailColor).lineLimit(4)
+                Text(verbatim: detail).textFont(12).foregroundStyle(detailColor).lineLimit(theirs ? 4 : nil)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .help(theirs ? detail : "")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -219,9 +278,9 @@ struct BoxRow<Controls: View>: View {
 }
 
 extension BoxRow where Controls == EmptyView {
-    init(title: String, detail: String? = nil, detailColor: Color = .inkMuted, tags: [ResourceTag] = [],
-         icon: String? = nil, iconColor: Color = .inkMuted, open: (() -> Void)? = nil) {
-        self.init(title: title, detail: detail, detailColor: detailColor, tags: tags, icon: icon,
+    init(title: String, detail: String? = nil, detailColor: Color = .inkMuted, theirs: Bool = false,
+         tags: [ResourceTag] = [], icon: String? = nil, iconColor: Color = .inkMuted, open: (() -> Void)? = nil) {
+        self.init(title: title, detail: detail, detailColor: detailColor, theirs: theirs, tags: tags, icon: icon,
                   iconColor: iconColor, open: open) { EmptyView() }
     }
 }
@@ -231,9 +290,12 @@ struct RowSwitch: View {
     /// Its name for VoiceOver.
     let name: String
     let isOn: Binding<Bool>
+    /// What it does, where a line beside it says so.
+    var hint: String? = nil
 
     var body: some View {
         Toggle(name, isOn: isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            .accessibilityHint(hint ?? "")
     }
 }
 
@@ -244,7 +306,7 @@ struct SwitchBoxRow: View {
     let isOn: Binding<Bool>
 
     var body: some View {
-        BoxRow(title: title, detail: detail) { RowSwitch(name: title, isOn: isOn) }
+        BoxRow(title: title, detail: detail) { RowSwitch(name: title, isOn: isOn, hint: detail) }
     }
 }
 

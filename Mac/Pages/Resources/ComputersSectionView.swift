@@ -57,7 +57,7 @@ struct ComputersSectionView: View {
                 PageNote(L("Must be enrolled again: run “galopin enroll” on it."), color: .warn)
             }
             if computer.pending == true || browser != nil || forAgents || !connectors.isEmpty {
-                Box {
+                Box(lazy: true) {
                     if computer.pending == true { approval(computer, busy) }
                     if let browser { browserRow(computer, browser, busy) }
                     if browser != nil {

@@ -604,7 +604,7 @@ private struct SessionListRow: View {
         Group {
             if store.renamingSession == SessionRename(ref: row.id, inComputers: inComputers) {
                 RenameField(title: row.title, label: L("Title"), size: (13 * scale).rounded()) {
-                    store.renameSession(row.id, to: $0)
+                    store.renameSession(SessionRename(ref: row.id, inComputers: inComputers), to: $0)
                 }
                 .padding(.leading, indent)
                 .frame(minHeight: 28)

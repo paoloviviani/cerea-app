@@ -65,28 +65,19 @@ private struct MainWindow: View {
             SidebarView(store: store)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 264, max: 380)
         } detail: {
-            // A page the assistant made, the Changes of the session, or the session followed beside the chat.
-            Group {
-            if let page = store.page, page.area == .settings || store.pages != nil {
-                PageHost(store: store, page: page, context: store.pages)
-            }
-            else {
-            SidePanel(shown: panelShown, fills: store.panel != nil && store.artifactFills,
-                      wide: store.panel != nil || store.openHead != nil) {
-                Group {
-                    if store.openHead != nil { AgentSessionView(store: store, place: .window) }
-                    else { ChatDetail(store: store) }
+            // Settings is over the chat or session it was opened from, which stays as it was.
+            let over = store.page.flatMap { $0.area == .settings || store.pages != nil ? $0 : nil }
+            ZStack {
+                if over == nil || store.keptUnderSettings {
+                    conversation
+                        .opacity(over == nil ? 1 : 0)
+                        // The message field gives the keyboard up by itself when disabled.
+                        .disabled(over != nil)
+                        .allowsHitTesting(over == nil)
+                        .accessibilityHidden(over != nil)
+                        .environment(\.coveredBySettings, over != nil)
                 }
-            } panel: {
-                if let content = store.panel {
-                    FilePanel(store: store, content: content)
-                } else if store.openHead != nil {
-                    if let session = store.session(in: .window) { SessionWorkbench(store: store, session: session) }
-                } else {
-                    AgentSessionView(store: store, place: .beside)
-                }
-            }
-            }
+                if let over { PageHost(store: store, page: over, context: store.pages) }
             }
             // Whether there is room beside the chat: a new artifact does not take a small window over.
             .onGeometryChange(for: Bool.self) { $0.size.width >= 660 } action: { store.roomForPanel = $0 }
@@ -100,9 +91,16 @@ private struct MainWindow: View {
             }
             .frame(minWidth: 320)
         }
-        .overlay { McpAppFullScreen(store: store) }
+        .overlay {
+            McpAppFullScreen(store: store)
+                .opacity(store.keptUnderSettings ? 0 : 1)
+                .disabled(store.keptUnderSettings)
+                .allowsHitTesting(!store.keptUnderSettings)
+        }
         // Another page takes the chat's place: what its tools showed is closed.
-        .onChange(of: store.page == nil && store.openHead == nil) { _, chat in if !chat { store.apps.closeAll() } }
+        .onChange(of: (store.page == nil || store.keptUnderSettings) && store.openHead == nil) { _, chat in
+            if !chat { store.apps.closeAll() }
+        }
         .codeSheets(store)
         .sheet(isPresented: $store.waitingShown) { WaitingSheet(store: store).environment(store) }
         .sheet(isPresented: Binding(get: { store.agents.start != nil },
@@ -150,6 +148,25 @@ private struct MainWindow: View {
         }
     }
 
+    /// The chat or session, with the page, changes or session beside it.
+    private var conversation: some View {
+        SidePanel(shown: panelShown, fills: store.panel != nil && store.artifactFills,
+                  wide: store.panel != nil || store.openHead != nil) {
+            Group {
+                if store.openHead != nil { AgentSessionView(store: store, place: .window) }
+                else { ChatDetail(store: store) }
+            }
+        } panel: {
+            if let content = store.panel {
+                FilePanel(store: store, content: content)
+            } else if store.openHead != nil {
+                if let session = store.session(in: .window) { SessionWorkbench(store: store, session: session) }
+            } else {
+                AgentSessionView(store: store, place: .beside)
+            }
+        }
+    }
+
     private var panelShown: Bool {
         store.panel != nil || (store.openHead != nil ? store.agentChanges != nil || store.code.tab != nil
                                : store.besideHead != nil)
@@ -173,6 +190,8 @@ private struct NoticeBar: View {
 }
 
 extension EnvironmentValues {
+    /// Settings is over the chat or session, which puts nothing in the title bar meanwhile.
+    @Entry var coveredBySettings = false
     @Entry var showArtifact: (ArtifactState) -> Void = { _ in }
 }
 

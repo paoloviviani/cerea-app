@@ -47,7 +47,8 @@ struct ConnectorDetailView: View {
             PagePart {
                 Box {
                     if connector.needs != nil || page.signingIn.contains(connector.id) {
-                        BoxRow(title: L("State"), detail: connector.needs, detailColor: connector.stateColor) {
+                        BoxRow(title: L("State"), detail: connector.needs, detailColor: connector.stateColor,
+                               theirs: true) {
                             ConnectorSignInButton(store: store, page: page, connector: connector)
                         }
                     }

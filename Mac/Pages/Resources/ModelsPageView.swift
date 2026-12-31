@@ -54,7 +54,7 @@ private struct ModelListView: View {
         for ability in ModelsPageModel.Ability.allCases where ability != .artifacts && page.may(ability, model) {
             tags.append(ResourceTag(text: ability.word))
         }
-        return BoxRow(title: model.name, detail: model.description ?? model.id, tags: tags,
+        return BoxRow(title: model.name, detail: model.description ?? model.id, theirs: true, tags: tags,
                       open: { store.resourceView.openModel = model.id })
     }
 }

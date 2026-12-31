@@ -59,6 +59,12 @@ extension AppPage {
 
 extension MacStore {
     func pageOpened() {
+        // Settings is looked at and left: the chat or session and what is open in it wait underneath.
+        if page?.area == .settings {
+            hint = nil
+            keyboard.wentElsewhere()
+            return
+        }
         editing = nil
         hint = nil
         panel = nil

@@ -67,7 +67,7 @@ private struct KnowledgeListView: View {
         if (counts?.total ?? 0) == 0 { tags.append(ResourceTag(text: L("empty"))) }
         else if let ready = counts?.completed, ready > 0 { tags.append(ResourceTag(text: L("\(ready) ready"))) }
         if base.owned != true, base.project == nil { tags.append(ResourceTag(text: L("shared with you"))) }
-        return BoxRow(title: base.project?.name ?? base.name, detail: base.description, tags: tags,
+        return BoxRow(title: base.project?.name ?? base.name, detail: base.description, theirs: true, tags: tags,
                       open: { page.show(base.id) })
     }
 }

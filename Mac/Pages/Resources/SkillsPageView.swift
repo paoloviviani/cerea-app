@@ -43,7 +43,7 @@ struct SkillsPageView: View {
                        retry: { Task { await page.load() } }) {
                 VStack(alignment: .leading, spacing: 0) {
                     if !page.own.isEmpty {
-                        PagePart { Box { ForEach(page.own) { row(page, $0) } } }
+                        PagePart { Box(lazy: true) { ForEach(page.own) { row(page, $0) } } }
                     }
                     if !page.provided.isEmpty {
                         PagePart(title: L("Built in (read only)")) {
@@ -60,7 +60,7 @@ struct SkillsPageView: View {
         var tags: [ResourceTag] = []
         if !skill.enabled { tags.append(ResourceTag(text: L("Off"))) }
         if !skill.files.isEmpty { tags.append(ResourceTag(text: skill.files.count == 1 ? L("1 file") : L("\(skill.files.count) files"))) }
-        return BoxRow(title: skill.name, detail: skill.description, tags: tags,
+        return BoxRow(title: skill.name, detail: skill.description, theirs: true, tags: tags,
                       open: { Task { await page.show(skill.id) } }) {
             if skill.own {
                 RowSwitch(name: L("Use \(skill.name)"),

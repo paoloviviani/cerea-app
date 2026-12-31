@@ -114,7 +114,7 @@ struct KnowledgeDetailView: View {
                 if page.documents.isEmpty {
                     PageNote(L("Nothing in it yet."))
                 } else {
-                    Box { ForEach(page.documents) { row($0) } }
+                    Box(lazy: true) { ForEach(page.documents) { row($0) } }
                 }
             }
         }

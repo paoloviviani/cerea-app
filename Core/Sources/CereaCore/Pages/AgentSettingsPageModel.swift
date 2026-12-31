@@ -98,13 +98,14 @@ public final class AgentSettingsPageModel {
         if case .failed(let problem) = outcome { modelProblem = problem }
     }
 
-    private func readConnectors() async {
+    /// The connectors for agents, on their own: they don't wait for the approval settings.
+    public func loadConnectors() async {
         let client = context.client
         let saves = connectorSaves
         let answer = await context.attempt { try await self.guarded { try await client.agentConnectors() } }
         if saves != connectorSaves { return }
         switch answer {
-        case .success(let found): connectors = found; connectorProblem = nil
+        case .success(let found): connectors = found; connectorProblem = nil; needsSignIn = false
         case .failure(let problem): connectorProblem = problem
         case nil: break
         }
@@ -117,7 +118,7 @@ public final class AgentSettingsPageModel {
         case .failure(let problem): if phase != .loaded { phase = .failed(problem) }
         default: break
         }
-        await readConnectors()
+        await loadConnectors()
         if phase == .loaded,
            case .success(let failing)? = await context.attempt({ try await context.client.autoApprovalDegraded() }) {
             reviewerFailing = failing
@@ -127,8 +128,11 @@ public final class AgentSettingsPageModel {
     /// Opens the browser for a new sign-in, then reads again.
     public func signInAgain() async {
         let outcome = await context.attemptSignedIn {
-            try await self.read()
-            await self.readConnectors()
+            do { try await self.read() } catch {
+                await self.loadConnectors()
+                throw error
+            }
+            await self.loadConnectors()
             if self.logPhase != .loaded { await self.readLog() }
         }
         if case .failed(let problem) = outcome, phase != .loaded { phase = .failed(problem) }

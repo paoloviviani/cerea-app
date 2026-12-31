@@ -55,9 +55,7 @@ extension MacStore {
         guard found == wanted else { return }
         switch wanted {
         case .models:
-            guard let item else { return }
-            resourceView.modelsTab = .models
-            resourceView.openModel = item
+            resourceView.showModels(model: item)
         case .knowledge:
             // One being made keeps what was typed.
             guard let item, resourceView.knowledgeForm == nil else { return }
@@ -76,13 +74,15 @@ extension MacStore {
         guard let context = pages, can(.resources(.models)) else { return }
         if page != .resources(.models), !mayLeaveFile({ [weak self] in self?.open(link) }) { return }
         page = .resources(.models)
-        resourceView.modelsTab = .models
-        resourceView.openModel = nil
-        guard resourceView.assistantForm?.form.dirty != true else { return }
+        resourceView.showModels()
+        if let kept = resourceView.assistantShelf.take(id) {
+            resourceView.assistantForm = kept
+            return
+        }
         let model = resourceView.model(context, "models") { ModelsPageModel($0) }
         Task {
             await model.load()
-            guard pages === context, resourceView.assistantForm?.form.dirty != true,
+            guard pages === context, resourceView.assistantForm == nil,
                   let found = model.assistants.first(where: { $0.id == id }) else { return }
             resourceView.assistantForm = AssistantForm(id: found.id,
                                                        form: ResourceForm(context, CustomModelDraft(found)))

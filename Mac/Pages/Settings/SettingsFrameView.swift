@@ -19,6 +19,9 @@ struct SettingsFrameView: View {
         }
         // The values beside this Mac's rows are read again, also after the browser or the Finder.
         .onAppear { store.computerActions?.refresh() }
+        .onChange(of: row) { _, now in
+            if now == .connection || now?.needsConnectedMac == true { store.computerActions?.refresh() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.computerActions?.refresh()
             store.actions.readLoginItem()

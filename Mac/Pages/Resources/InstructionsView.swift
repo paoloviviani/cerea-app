@@ -69,7 +69,7 @@ struct InstructionsSummary: View {
         PagePart(title: L("Instructions for every chat")) {
             if let current = settings.settings {
                 Box {
-                    BoxRow(title: L("Your instructions"), detail: words(current.instructions)) {
+                    BoxRow(title: L("Your instructions"), detail: words(current.instructions), theirs: true) {
                         Button(L("Edit…")) { store.resourceView.modelsTab = .instructions }
                             .accessibilityLabel(L("Edit your instructions"))
                     }

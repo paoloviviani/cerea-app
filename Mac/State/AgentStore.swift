@@ -42,6 +42,12 @@ extension MacStore {
 
     /// The window shows this session.
     func openSession(_ ref: AgentRef) {
+        // Back from Settings to the session under it: as it was left.
+        if keptUnderSettings, openHead?.ref == ref {
+            goes(to: .session(ref))
+            putPageAway()
+            return
+        }
         if !mayLeaveFile({ [weak self] in self?.openSession(ref) }) { return }
         goes(to: .session(ref))
         putPageAway()
@@ -153,8 +159,10 @@ extension MacStore {
         renamingSession = SessionRename(ref: ref, inComputers: false, onPage: row)
     }
 
-    func renameSession(_ ref: AgentRef, to title: String?) {
-        guard renamingSession?.ref == ref else { return }
+    /// `asked`: the row whose field this is. Another may be edited by now.
+    func renameSession(_ asked: SessionRename, to title: String?) {
+        guard renamingSession == asked else { return }
+        let ref = asked.ref
         renamingSession = nil
         let new = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !new.isEmpty, new != agents.row(ref)?.title { agentsDo { $0.rename(ref, to: new) } }

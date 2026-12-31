@@ -7,6 +7,7 @@ struct ChatDetail: View {
     @State private var dropping = false
     /// The chat whose moment of grace is over (`ChatOpening.grace`).
     @State private var waited: String?? = nil
+    @Environment(\.coveredBySettings) private var covered
 
     private var title: String { store.selection == nil ? L("New Chat") : store.selectedRow?.title ?? "Cerea" }
     /// Only the chat that is selected is ever shown.
@@ -63,11 +64,13 @@ struct ChatDetail: View {
             try? await Task.sleep(for: ChatOpening.grace)
             if !Task.isCancelled { waited = .some(chat) }
         }
-        .navigationTitle(title)
+        .navigationTitle(covered ? L("Settings") : title)
         .modifier(ChatSheets(store: store))
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { InThisChatButton(store: store) }
-            ToolbarItem(placement: .primaryAction) { ChatActionsMenu(store: store) }
+            if !covered {
+                ToolbarItem(placement: .primaryAction) { InThisChatButton(store: store) }
+                ToolbarItem(placement: .primaryAction) { ChatActionsMenu(store: store) }
+            }
         }
     }
 }

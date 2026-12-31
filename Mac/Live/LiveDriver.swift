@@ -107,7 +107,10 @@ final class LiveDriver {
         computer = made
         store.computer = made.state
         store.computerActions = made
-        store.signInForComputer = { engine.signInForComputer() }
+        store.signInForComputer = { [weak store] in
+            store?.outsideSettings = nil
+            engine.signInForComputer()
+        }
         MacDelegate.shutdown = { await made.shutdownInBackground() }
         engine.computer = made
     }
@@ -124,7 +127,10 @@ final class LiveDriver {
         let made = AgentsEngine(environment: environment)
         made.onChange = { [weak self] in self?.agentsChanged() }
         store.agentsActions = made
-        store.actions.signInAgain = { engine.signInForAgents() }
+        store.actions.signInAgain = { [weak store] in
+            store?.outsideSettings = nil
+            engine.signInForAgents()
+        }
         engine.agents = made
         showAgents(made.state)
     }
@@ -185,10 +191,13 @@ final class LiveDriver {
             self?.afterEdits(L("Switch Account"), keeping: true) { engine.switchAccount() }
         }
         actions.trustCertificate = { engine.trustCertificate() }
+        // These lead to a sign-in screen, which Settings must not stand over.
         actions.changeServer = { [weak self] in
+            self?.store.outsideSettings = nil
             self?.afterEdits(L("Change Server"), keeping: true) { engine.changeServer() }
         }
         actions.signOut = { [weak self] in
+            self?.store.outsideSettings = nil
             self?.afterEdits(L("Sign Out")) {
                 self?.forget()
                 engine.signOut()

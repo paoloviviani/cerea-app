@@ -11,6 +11,20 @@ enum Phase: Equatable {
     case signedIn
 }
 
+extension Phase {
+    /// A sign-in screen that was not there before, or that has something new to ask or to say: it must
+    /// be seen, so Settings does not stay over it.
+    func asksForSomething(after old: Phase) -> Bool {
+        switch (old, self) {
+        case (.setup(let before), .setup(let now)):
+            (now.certificate != nil && now.certificate != before.certificate)
+                || (now.problem != nil && now.problem != before.problem)
+        case (.signingIn, .signingIn): false
+        default: true
+        }
+    }
+}
+
 struct SetupState: Equatable {
     var address = ""
     var checking = false

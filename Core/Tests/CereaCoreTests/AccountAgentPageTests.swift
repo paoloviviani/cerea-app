@@ -172,6 +172,17 @@ final class AccountAgentPageTests: APITestCase {
         XCTAssertNil(page.logMoreProblem)
     }
 
+    func testConnectorsDontWaitForTheApprovalSettings() async {
+        routes { [server] request in
+            request.route == "/agents/auto-approval" ? .json(#"{"code":"internal","detail":"Later."}"#, status: 500)
+                : server.handle(request)
+        }
+        let page = AgentSettingsPageModel(context)
+        await page.load()
+        XCTAssertNil(page.approval)
+        XCTAssertEqual(page.connectors?.options.map(\.key), ["c1"])
+    }
+
     func testARefusedConnectorChoiceGoesBack() async {
         let page = AgentSettingsPageModel(context)
         await page.load()

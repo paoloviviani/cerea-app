@@ -365,8 +365,13 @@ UI text: short, user-side, says "users" not "people", no marketing.
   (`Screen/Menus.swift`): a row is there only when the server and the account have what it needs.
 - Settings is a page of the main window (`Mac/Pages/Settings`), not a window of its own: the app menu and ⌘,, the
   account menu, ⌘K and Computers open it. Signed out, and on the certificate and error screens, it opens over them
-  with the rows that need no account, and Back returns.
+  with the rows that need no account, and Back returns. Whatever asks for a sign-in screen closes it again.
+  Opened from a chat or session, that view stays in place underneath, unseen and disabled (`ShownPlace`), so an
+  edit, the side panel, tool pages and a dictation are there on the way back, and nothing is asked.
 - The pages of the three menus are built from the pieces in `Mac/Theme/Pieces.swift` (page, part, box, row).
+  A row's controls, and a page's button beside its title, go underneath only where there is no room
+  (`SideOrUnder`, a layout of its own for the reason `SidewaysScroll` is not `ViewThatFits`). The app's own
+  texts are never cut; a description from a server or a user (`BoxRow.theirs`) is, after four lines.
 - Settings, "Approval model" (in Resources, "For your agents") chooses the model that answers in an agent's
   Auto mode, or none. A server of API revision 9 or newer (`AutoApproval.fixedAutoPolicyRevision`) decides what
   Auto does, and a save sends the model alone, null for None; with None, commands and secrets ask, and access

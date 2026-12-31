@@ -7,6 +7,7 @@ struct AgentSessionView: View {
     @Bindable var store: MacStore
     let place: AgentPlace
     @State private var dropping = false
+    @Environment(\.coveredBySettings) private var covered
 
     private var session: SessionState? { store.session(in: place) }
     private var gutter: CGFloat { place == .beside ? 14 : Metrics.gutter }
@@ -29,10 +30,11 @@ struct AgentSessionView: View {
 
     private func window(_ session: SessionState) -> some View {
         content(session)
-            .navigationTitle(session.title)
-            .navigationSubtitle([session.folder, session.computer].filter { !$0.isEmpty }.joined(separator: " · "))
+            .navigationTitle(covered ? L("Settings") : session.title)
+            .navigationSubtitle(covered ? ""
+                : [session.folder, session.computer].filter { !$0.isEmpty }.joined(separator: " · "))
             .toolbar {
-                if session.parent == nil {
+                if session.parent == nil && !covered {
                     ToolbarItem(placement: .primaryAction) {
                         Button { store.toggleChanges() } label: {
                             Label(L("Changes"), systemImage: "plus.forwardslash.minus")
