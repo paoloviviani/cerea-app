@@ -53,7 +53,7 @@ struct CereaMacApp: App {
         .defaultSize(width: 1180, height: 780)
         .windowToolbarStyle(.unified)
         .commands { MacCommands(store: store) }
-        MenuBarExtra("Cerea", systemImage: "bubble.left.and.bubble.right", isInserted: $menuBarIcon) {
+        MenuBarExtra("Cerea", image: "MenuBar", isInserted: $menuBarIcon) {
             StatusMenu(store: store)
         }
     }
