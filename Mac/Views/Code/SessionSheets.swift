@@ -246,9 +246,9 @@ private struct PermissionsSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 CodeProblemLine(problem: model.problem)
                 if model.reviewer?.noDecisionModel == true {
-                    note(L("No reviewer model is chosen: what would be reviewed asks you."))
+                    note(L("No approval model is chosen: what it would decide asks you."))
                 } else if model.reviewer?.degraded == true {
-                    note(L("The reviewer is failing: what it would answer asks you."))
+                    note(L("The approval model is failing: what it would answer asks you."))
                 }
                 heading(L("Allowed with “Always”"))
                 let exceptions = model.rules?.exceptions ?? []
@@ -292,7 +292,7 @@ private struct PermissionsSheet: View {
         case "allow": L("Allowed")
         case "ask": L("Asks you")
         case "deny": L("Refused")
-        case "auto": L("Reviewed")
+        case "auto": L("Approval model")
         default: action
         }
     }

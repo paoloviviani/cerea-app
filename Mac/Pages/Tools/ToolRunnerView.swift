@@ -68,7 +68,7 @@ struct ToolRunnerView<Fields: View, Notes: View>: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: source.name).textFont(13, .medium).lineLimit(1).truncationMode(.middle)
                     Text(verbatim: Int64(source.size).formatted(.byteCount(style: .file)))
-                        .textFont(11).foregroundStyle(Color.inkMuted)
+                        .textFont(12).foregroundStyle(Color.inkMuted)
                 }
                 Spacer(minLength: 8)
                 Button(L("Clear")) { model.clear() }.buttonStyle(AppButtonStyle()).disabled(model.busy)
@@ -153,7 +153,7 @@ struct ToolRunnerView<Fields: View, Notes: View>: View {
     private func output(_ result: ToolResult) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(verbatim: resultTitle).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
+                Text(verbatim: resultTitle).textFont(15, .semibold).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 Button(L("Copy")) { ToolClipboard.copy(result.text) }.buttonStyle(AppButtonStyle())
                 if endings.count == 1 {
@@ -171,7 +171,7 @@ struct ToolRunnerView<Fields: View, Notes: View>: View {
                 notes(result)
                 if result.cached == true { Text(L("This is the stored result: nothing was run or billed.")) }
             }
-            .textFont(11).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
+            .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
             text(result)
         }
     }
@@ -201,7 +201,7 @@ struct ToolRunnerView<Fields: View, Notes: View>: View {
             .card(radius: Radius.sm)
             if model.textIsCut {
                 Text(L("Only the beginning is shown. Copy or save to get all of it."))
-                    .textFont(11).foregroundStyle(Color.inkMuted)
+                    .textFont(12).foregroundStyle(Color.inkMuted)
             }
         }
     }
@@ -223,8 +223,8 @@ struct ToolRunnerView<Fields: View, Notes: View>: View {
         let list = model.history
         return VStack(alignment: .leading, spacing: 6) {
             Divider().padding(.vertical, 4)
-            Text(L("Recent")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
-            Text(verbatim: kept).textFont(11).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
+            Text(L("Recent")).textFont(15, .semibold).accessibilityAddTraits(.isHeader)
+            Text(verbatim: kept).textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
             if let failed = model.deleteFailed {
                 ProblemLine(problem: failed)
             }
@@ -264,7 +264,7 @@ struct ToolRunnerView<Fields: View, Notes: View>: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: run.name).textFont(13, .medium).lineLimit(1).truncationMode(.middle)
                     Text(verbatim: parts.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .textFont(11).foregroundStyle(Color.inkMuted).lineLimit(1)
+                        .textFont(12).foregroundStyle(Color.inkMuted).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 6).padding(.horizontal, 10)

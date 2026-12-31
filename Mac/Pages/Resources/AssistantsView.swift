@@ -1,38 +1,23 @@
 import CereaCore
 import SwiftUI
 
-/// The user's own assistants: a model with instructions of its own.
+/// The user's own custom models, a model with instructions of its own: a part of the Models page.
 struct AssistantsView: View {
     let store: MacStore
     let page: ModelsPageModel
     @State private var deleting: CustomModel?
 
     var body: some View {
-        if let open = store.resourceView.assistantForm {
-            AssistantFormView(store: store, page: page, open: open)
-        } else {
-            list
-        }
-    }
-
-    private var list: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(L("A model plus instructions of your own. Only you can use them.")).textFont(12).foregroundStyle(Color.inkMuted)
-                Spacer(minLength: 8)
-                Button(L("New Assistant")) { begin(nil) }.disabled(page.models.isEmpty)
-            }
+        PagePart(title: L("Your custom models"), actions: {
+            Button(L("New Custom Model…")) { AssistantsView.begin(nil, store: store, page: page) }
+                .disabled(page.models.isEmpty)
+        }) {
+            PageNote(L("A model plus instructions of your own. Only you can use them."))
             ResourceProblemLine(problem: page.problem, what: L("Not deleted."))
-            SettingFailure(store: page.settings, field: "defaultModel")
             ListStates(phase: page.assistantsPhase, empty: page.assistants.isEmpty,
-                       nothing: L("No assistants yet. Pick a model, write its instructions, and you can choose it like any model."),
+                       nothing: L("No custom models yet. Pick a model, write its instructions, and you can choose it like any model."),
                        retry: { Task { await page.load() } }) {
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(page.assistants) { row($0) }
-                    }
-                    .padding(.bottom, 16)
-                }
+                Box { ForEach(page.assistants) { row($0) } }
             }
         }
         .confirmationDialog(L("Delete “\(deleting?.name ?? "")”?"), isPresented: Binding(
@@ -50,13 +35,13 @@ struct AssistantsView: View {
         if page.defaultID == assistant.id { tags.append(ResourceTag(text: L("Default"), color: .brand)) }
         if let base { tags.append(ResourceTag(text: L("based on \(base.name)"))) }
         else if page.phase == .loaded { tags.append(ResourceTag(text: L("\(assistant.baseModelId) is unavailable"), color: .danger)) }
-        return ResourceRow(title: assistant.name, detail: assistant.description ?? assistant.systemPrompt ?? "",
-                           tags: tags, open: { begin(assistant) }) {
+        return BoxRow(title: assistant.name, detail: assistant.description ?? assistant.systemPrompt, tags: tags,
+                      open: { AssistantsView.begin(assistant, store: store, page: page) }) {
             Menu {
-                Button(L("Edit")) { begin(assistant) }
+                Button(L("Edit")) { AssistantsView.begin(assistant, store: store, page: page) }
                 Button(L("Set as Default")) { page.makeDefault(assistant.id) }
                     .disabled(base == nil || page.defaultID == assistant.id)
-                Button(L("New Chat with This Assistant")) {
+                Button(L("New Chat with This Model")) {
                     store.newChat()
                     store.actions.selectModel(assistant.id)
                 }
@@ -71,24 +56,27 @@ struct AssistantsView: View {
         }
     }
 
-    private func begin(_ assistant: CustomModel?) {
+    static func begin(_ assistant: CustomModel?, store: MacStore, page: ModelsPageModel) {
         var draft = assistant.map(CustomModelDraft.init) ?? CustomModelDraft()
         if draft.baseModelID.isEmpty { draft.baseModelID = page.shown.first?.id ?? page.models.first?.id ?? "" }
         store.resourceView.assistantForm = AssistantForm(id: assistant?.id, form: ResourceForm(page.context, draft))
     }
 }
 
-private struct AssistantFormView: View {
+struct AssistantFormView: View {
     let store: MacStore
     let page: ModelsPageModel
-    let open: AssistantForm
 
     var body: some View {
+        if let open = store.resourceView.assistantForm { fields(open) }
+    }
+
+    private func fields(_ open: AssistantForm) -> some View {
         @Bindable var form = open.form
-        ScrollView {
+        return PageScaffold(title: open.id == nil ? L("New Custom Model") : L("Edit Custom Model"),
+                            detail: DetailBack(title: L("All Models"), asks: form.dirty,
+                                               back: { store.resourceView.assistantForm = nil })) {
             VStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: L("All Assistants"), asks: form.dirty) { store.resourceView.assistantForm = nil }
-                Text(verbatim: open.id == nil ? L("New Assistant") : L("Edit Assistant")).textFont(17, .semibold)
                 ResourceFormField(title: L("Name"), help: L("Shown when you choose a model. Each one needs its own name."),
                                   problem: form.refused("name") ? L("Give it a name of its own, at most 60 characters.") : nil) {
                     TextField(L("Name"), text: $form.value.name).textFieldStyle(.roundedBorder).labelsHidden()
@@ -109,22 +97,22 @@ private struct AssistantFormView: View {
                     TextField(L("Description"), text: $form.value.description).textFieldStyle(.roundedBorder).labelsHidden()
                 }
                 ResourceFormField(title: L("Instructions"),
-                                  help: L("Used in every chat on this assistant, after your instructions for every chat."),
+                                  help: L("Used in every chat on this model, after your instructions for every chat."),
                                   problem: form.refused("systemPrompt") ? L("Write its instructions.") : nil) {
                     ResourceTextArea(label: L("Instructions"), text: $form.value.instructions, height: 200)
                 }
                 ResourceFormBar(save: open.id == nil ? L("Create") : L("Save"),
                                 canSave: form.value.complete && (open.id == nil || form.dirty),
                                 canDiscard: true, saving: form.saving, problem: form.failure,
-                                onSave: { save() }, discard: form.dirty ? L("Discard") : L("Close"),
+                                onSave: { save(open) }, discard: form.dirty ? L("Discard") : L("Close"),
                                 onDiscard: { store.resourceView.assistantForm = nil })
             }
+            .padding(.top, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
         }
     }
 
-    private func save() {
+    private func save(_ open: AssistantForm) {
         let id = open.id
         Task { @MainActor in
             let saved = await open.form.save { try await CustomModelDraft(page.save($0, id: id)) }

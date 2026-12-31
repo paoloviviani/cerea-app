@@ -1,7 +1,7 @@
 import CereaCore
 import SwiftUI
 
-/// Settings, "This Computer": this Mac listed twice on the server, and the offer to keep one
+/// Settings, "Connection": this Mac listed twice on the server, and the offer to keep one
 /// connection.
 @MainActor
 struct ComputerListedTwiceSection: View {
@@ -15,12 +15,12 @@ struct ComputerListedTwiceSection: View {
     private var actions: (any ComputerActions)? { store.computerActions }
 
     var body: some View {
-        Section {
+        PagePart {
             if twice.later && !shown {
                 Button(L("This Mac is listed twice…")) { shown = true }
                     .buttonStyle(.link).textFont(12)
             } else {
-                offer
+                Box { offer }
             }
         }
         .confirmationDialog(L("Remove the other connection?"), isPresented: $confirmingKeep) {
@@ -37,7 +37,7 @@ struct ComputerListedTwiceSection: View {
 
     private var offer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L("This Mac is listed twice")).textFont(14, .semibold).accessibilityAddTraits(.isHeader)
+            Text(L("This Mac is listed twice")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
             note(L("Another app, such as the Cerea desktop app or the command line, has its own connection from this Mac to your server. You can keep one."))
             if twice.other.codingAgents { note(L("The other one also runs coding agents.")) }
             if twice.other.opencodeMissing {

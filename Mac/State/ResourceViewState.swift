@@ -18,7 +18,6 @@ final class ResourceViewState {
     var connectorForm: ConnectorForm?
     var knowledgeForm: KnowledgeForm?
     var skillForm: SkillForm?
-    var showsReviewLog = false
 
     /// The page model of the account that is signed in, made once. Another account starts anew.
     @MainActor
@@ -43,7 +42,6 @@ final class ResourceViewState {
         connectorForm = nil
         knowledgeForm = nil
         skillForm = nil
-        showsReviewLog = false
     }
 }
 

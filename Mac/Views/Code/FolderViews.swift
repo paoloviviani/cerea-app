@@ -60,7 +60,7 @@ struct ComputerMenu: View {
         if let context = store.pages, context.revision >= 2 {
             Button(L("Add Folder…")) { store.code.sheet = .addFolder(computer: computer.id) }
                 .disabled(computer.status != .online)
-            Toggle(L("Reviewer Never Answers for It"), isOn: Binding(
+            Toggle(L("Approval Model Never Answers for It"), isOn: Binding(
                 get: { computer.abilities.neverReview },
                 set: { on in
                     let model = ComputerActionsModel(context, computer: computer.id)

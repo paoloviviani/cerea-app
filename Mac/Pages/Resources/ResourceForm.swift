@@ -13,13 +13,13 @@ struct ResourceFormField<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: title).textFont(12, .semibold).foregroundStyle(Color.ink)
+            Text(verbatim: title).textFont(13, .medium).foregroundStyle(Color.ink)
             content()
             if let problem {
                 Label(problem, systemImage: "exclamationmark.circle").textFont(12).foregroundStyle(Color.danger)
             }
             if let help {
-                Text(verbatim: help).textFont(11).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: help).textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -64,9 +64,9 @@ struct ResourceFormBar: View {
             }
             HStack(spacing: 8) {
                 Button(save, action: onSave)
-                    .buttonStyle(.borderedProminent).keyboardShortcut("s", modifiers: .command)
+                    .buttonStyle(AppButtonStyle(kind: .primary)).keyboardShortcut("s", modifiers: .command)
                     .disabled(!canSave || saving)
-                Button(discard, action: onDiscard).disabled(!canDiscard || saving)
+                Button(discard, action: onDiscard).buttonStyle(AppButtonStyle()).disabled(!canDiscard || saving)
                 if saving { ProgressView().controlSize(.small) }
                 Spacer(minLength: 0)
             }
@@ -87,55 +87,6 @@ struct ResourceProblemLine: View {
     }
 }
 
-/// A small word beside a name.
-struct ResourceTag: View {
-    let text: String
-    var color: Color = .inkMuted
-
-    var body: some View {
-        Text(verbatim: text).textFont(10, .medium).foregroundStyle(color)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Color.sunken, in: Capsule())
-            .fixedSize()
-    }
-}
-
-/// A row of a list on a Resources page, opened by pressing it.
-struct ResourceRow<Trailing: View>: View {
-    let title: String
-    var detail: String = ""
-    var tags: [ResourceTag] = []
-    let open: () -> Void
-    @ViewBuilder var trailing: () -> Trailing
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Button(action: open) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(verbatim: title).textFont(13, .medium).lineLimit(1)
-                        ForEach(Array(tags.enumerated()), id: \.offset) { $0.element }
-                    }
-                    if !detail.isEmpty {
-                        Text(verbatim: detail).textFont(11).foregroundStyle(Color.inkMuted).lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8).padding(.horizontal, 10)
-            }
-            .buttonStyle(RowButtonStyle(selected: false))
-            trailing()
-        }
-    }
-}
-
-extension ResourceRow where Trailing == EmptyView {
-    init(title: String, detail: String = "", tags: [ResourceTag] = [], open: @escaping () -> Void) {
-        self.init(title: title, detail: detail, tags: tags, open: open) { EmptyView() }
-    }
-}
-
 /// "‹ All models" above a detail.
 struct ResourceBackButton: View {
     let title: String
@@ -146,7 +97,7 @@ struct ResourceBackButton: View {
 
     var body: some View {
         Button(action: { if asks { asking = true } else { back() } }) {
-            Label(title, systemImage: "chevron.left").textFont(12)
+            Label(title, systemImage: "chevron.left").textFont(13)
         }
         .buttonStyle(.link)
         .confirmationDialog(L("Discard your changes?"), isPresented: $asking) {

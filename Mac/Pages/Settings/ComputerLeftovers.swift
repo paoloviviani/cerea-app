@@ -1,7 +1,7 @@
 import CereaCore
 import SwiftUI
 
-/// What an earlier setup left on this Mac, with the two answers. In "This Computer" until answered.
+/// What an earlier setup left on this Mac, with the two answers. On "Connection" until answered.
 @MainActor
 struct ComputerLeftoversSection: View {
     @Bindable var store: MacStore
@@ -10,14 +10,15 @@ struct ComputerLeftoversSection: View {
 
     var body: some View {
         let words = ComputerWords.leftovers(found)
-        Section {
+        PagePart {
+            Box {
             VStack(alignment: .leading, spacing: 8) {
                 Text(verbatim: words.title).textFont(13, .medium)
                 Text(verbatim: words.detail).textFont(12).foregroundStyle(Color.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 if found.service {
                     Toggle(isOn: $startAtLogin) { Text(L("Start Cerea at login instead")).textFont(12) }
-                        .toggleStyle(.checkbox)
+                        .toggleStyle(.switch).controlSize(.small)
                 }
                 HStack {
                     Button(L("Remove It")) {
@@ -31,12 +32,13 @@ struct ComputerLeftoversSection: View {
                 .disabled(store.computer.busy)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 }
 
 /// The same question in the main window, once each time the app is open. "Not Now" leaves it in
-/// "This Computer".
+/// "Connection".
 @MainActor
 struct ComputerLeftoversQuestion: ViewModifier {
     @Bindable var store: MacStore
@@ -46,7 +48,7 @@ struct ComputerLeftoversQuestion: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: store.computer.leftovers, initial: true) { _, found in
-                // Answered in "This Computer": the question here goes too.
+                // Answered in "Connection": the question here goes too.
                 guard let found else { shown = nil; return }
                 guard !asked else { return }
                 asked = true

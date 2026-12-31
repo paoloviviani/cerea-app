@@ -23,20 +23,18 @@ struct KnowledgeDetailView: View {
     private var changes: Bool { base?.owned == true && base?.project == nil }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: L("All Knowledge Bases")) { page.show(nil) }
+        PageScaffold(title: base?.project?.name ?? base?.name ?? "",
+                     subtitle: base?.description?.isEmpty == false ? base?.description : nil,
+                     detail: DetailBack(title: L("All Knowledge Bases"), back: { page.show(nil) })) {
+            VStack(alignment: .leading, spacing: 0) {
                 header
-                ResourceProblemLine(problem: page.problem)
-                if changes { adding }
+                if changes { PagePart(title: L("Add documents")) { adding } }
                 documents
                 if changes {
                     sharing
                     settings
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
         }
         .task(id: "\(page.openID ?? "") \(page.work)") { await page.follow() }
         .task(id: page.openID) { await page.readShares() }
@@ -60,18 +58,12 @@ struct KnowledgeDetailView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: base?.project?.name ?? base?.name ?? "").textFont(17, .semibold).textSelection(.enabled)
-            if let text = base?.description, !text.isEmpty {
-                Text(verbatim: text).textFont(13).foregroundStyle(Color.inkMuted).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        VStack(alignment: .leading, spacing: 6) {
             if base?.owned != true {
-                Text(L("Shared with you. Only its owner can change it.")).textFont(12).foregroundStyle(Color.inkMuted)
+                PageNote(L("Shared with you. Only its owner can change it."))
             }
             if base?.project != nil {
-                Text(L("The search index of a project. Manage it on the project's page.")).textFont(12)
-                    .foregroundStyle(Color.inkMuted)
+                PageNote(L("The search index of a project. Manage it on the project's page."))
             }
             if changes, base?.stale == true || (base?.documentCounts?.failed ?? 0) > 0 {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -82,7 +74,9 @@ struct KnowledgeDetailView: View {
                     Button(L("Reindex…")) { reindexing = Reindexing(model: nil) }.disabled(page.busy)
                 }
             }
+            ResourceProblemLine(problem: page.problem)
         }
+        .padding(.top, 8)
     }
 
     private var adding: some View {
@@ -96,21 +90,20 @@ struct KnowledgeDetailView: View {
             DisclosureGroup(L("Add a note"), isExpanded: $noteShown) {
                 VStack(alignment: .leading, spacing: 6) {
                     ResourceTextArea(label: L("Note"), text: $bound.noteDraft, height: 100)
-                    Text(L("Its first line becomes the title.")).textFont(11).foregroundStyle(Color.inkFaint)
+                    PageNote(L("Its first line becomes the title."))
                     Button(L("Add Note")) { Task { await page.addNote() } }
                     .disabled(page.noteDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || page.busy)
                 }
                 .padding(.top, 6)
             }
-            .textFont(12)
+            .textFont(13)
             // A note that is not added yet is shown.
             .onChange(of: page.noteDraft, initial: true) { if !page.noteDraft.isEmpty { noteShown = true } }
         }
     }
 
     private var documents: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L("Documents (\(page.documents.count))")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
+        PagePart(title: L("Documents (\(page.documents.count))")) {
             switch page.documentsPhase {
             case .loading:
                 ProgressView().controlSize(.small)
@@ -119,9 +112,10 @@ struct KnowledgeDetailView: View {
                 Button(L("Try Again")) { Task { await page.readDocuments() } }
             case .loaded:
                 if page.documents.isEmpty {
-                    Text(L("Nothing in it yet.")).textFont(12).foregroundStyle(Color.inkMuted)
+                    PageNote(L("Nothing in it yet."))
+                } else {
+                    Box { ForEach(page.documents) { row($0) } }
                 }
-                ForEach(page.documents) { row($0) }
             }
         }
     }
@@ -131,12 +125,13 @@ struct KnowledgeDetailView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(verbatim: document.title.isEmpty ? L("untitled") : document.title)
-                        .textFont(13).lineLimit(1).truncationMode(.middle)
-                    ResourceTag(text: state(document), color: color(document))
+                        .textFont(13, .medium).lineLimit(1).truncationMode(.middle)
+                    // Said only while it is not ready.
+                    if document.status != "ready" { ResourceTag(text: state(document), color: color(document)) }
                     if document.preparing { ProgressView().controlSize(.mini) }
                 }
                 if let detail = detail(document) {
-                    Text(verbatim: detail).textFont(11)
+                    Text(verbatim: detail).textFont(12)
                         .foregroundStyle(document.status == "failed" ? Color.danger : Color.inkMuted)
                         .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
@@ -144,8 +139,6 @@ struct KnowledgeDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             menu(document)
         }
-        .padding(.vertical, 6).padding(.horizontal, 10)
-        .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
     }
 
     private func menu(_ document: KnowledgeDocument) -> some View {
@@ -181,7 +174,6 @@ struct KnowledgeDetailView: View {
 
     private func state(_ document: KnowledgeDocument) -> String {
         switch document.status {
-        case "ready": L("ready")
         case "failed": L("failed")
         case "extracting": L("reading")
         case "embedding": L("preparing")
@@ -210,17 +202,16 @@ struct KnowledgeDetailView: View {
     }
 
     private var sharing: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L("Share it")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
-            Text(L("Sharing lets someone read it. Only you can change it.")).textFont(12).foregroundStyle(Color.inkMuted)
+        PagePart(title: L("Share it")) {
+            PageNote(L("Sharing lets someone read it. Only you can change it."))
             ForEach(page.shares) { share in
                 HStack(spacing: 8) {
-                    Image(systemName: share.kind == "group" ? "person.3" : "person").foregroundStyle(Color.inkFaint)
+                    Image(systemName: share.kind == "group" ? "person.3" : "person").foregroundStyle(Color.inkMuted)
                         .accessibilityLabel(share.kind == "group" ? L("Group") : L("User"))
                     Text(verbatim: share.principal).textFont(12).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                     Spacer(minLength: 8)
                     Button(L("Stop Sharing")) { Task { await page.stopSharing(share) } }
-                        .controlSize(.small).disabled(page.busy)
+                        .disabled(page.busy)
                 }
             }
             HStack(spacing: 8) {
@@ -252,8 +243,7 @@ struct KnowledgeDetailView: View {
     }
 
     private var settings: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(L("Settings")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
+        PagePart(title: L("Settings")) {
             if !page.readers.isEmpty {
                 ResourceFormField(title: L("Read documents with"),
                                   help: L("Applies to files you add from now on.")) {
@@ -294,8 +284,7 @@ private struct KnowledgeTextView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if text.text.count > most {
-                    Text(L("Showing the first \(most) of \(text.text.count) characters.")).textFont(11)
-                        .foregroundStyle(Color.inkFaint)
+                    PageNote(L("Showing the first \(most) of \(text.text.count) characters."))
                 }
                 HStack {
                     Spacer()

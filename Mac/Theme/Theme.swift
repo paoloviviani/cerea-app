@@ -226,7 +226,8 @@ struct AppButtonStyle: ButtonStyle {
             let primary = kind == .primary
             configuration.label
                 .textFont(13, .medium)
-                .foregroundStyle(primary ? .onSolid : !enabled ? Color.inkFaint : kind == .deny ? .danger : .ink)
+                .foregroundStyle(primary ? .onSolid : !enabled ? Color.inkFaint
+                                 : kind == .deny || configuration.role == .destructive ? .danger : .ink)
                 .padding(.horizontal, 14).padding(.vertical, 6)
                 .frame(maxWidth: wide ? .infinity : nil)
                 .background(primary ? Color.brandSolid : Color.surface, in: shape)

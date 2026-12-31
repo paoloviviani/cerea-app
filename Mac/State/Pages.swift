@@ -10,15 +10,34 @@ enum AppPage: Hashable {
     case agentsStart
     /// A folder of a computer.
     case folder(computer: String, folder: String)
+    /// The list of a menu, where the pane has no room for it beside a page.
+    case menu(MenuArea)
     case tools(ToolPage)
     case resources(ResourcePage)
+    case settings(SettingsPage)
+
+    /// The menu the page belongs to.
+    var area: MenuArea? {
+        switch self {
+        case .menu(let area): area
+        case .tools: .tools
+        case .resources: .resources
+        case .settings: .settings
+        default: nil
+        }
+    }
 }
 
-/// The web's Tools.
-enum ToolPage: String, CaseIterable, Hashable { case schedules, extraction, transcription, speech }
+/// The three pages with a menu of their own.
+enum MenuArea: Hashable { case resources, tools, settings }
 
-/// The web's Resources.
-enum ResourcePage: String, CaseIterable, Hashable { case knowledge, memory, skills, models, connectors, agents }
+extension PageContext {
+    /// What the menus need to know of the server.
+    var menuServer: MenuServer {
+        MenuServer(revision: revision, features: features, administration: webPages.administration != nil,
+                   console: webPages.console != nil)
+    }
+}
 
 extension AppPage {
     /// Whether the app has the page and the server what it needs. A page that is not there has no row.
@@ -30,6 +49,10 @@ extension AppPage {
         case .agentsStart: context.has("agents") && context.revision >= 2
         case .resources(let kind): kind.available(context)
         case .tools(let tool): tool.available(context)
+        case .menu(.resources): !ResourcePage.available(context.menuServer).isEmpty
+        case .menu(.tools): !ToolPage.available(context.menuServer).isEmpty
+        // Settings has rows for this app with or without a server.
+        case .menu(.settings), .settings: true
         }
     }
 }
@@ -45,17 +68,35 @@ extension MacStore {
     }
 
     @MainActor func can(_ page: AppPage) -> Bool { pages.map { page.available($0) } ?? false }
+
+    /// Settings, asked for from anywhere: the menu, the palette, another page. One already open stays.
+    @MainActor func openSettings(_ row: SettingsPage? = nil) {
+        if row == nil, (phase == .signedIn ? page : outsideSettings)?.area == .settings { return }
+        showSettings(row)
+    }
+
+    /// A row of Settings, or nil for its list.
+    @MainActor func showSettings(_ row: SettingsPage?) {
+        let wanted = row.map(AppPage.settings) ?? .menu(.settings)
+        if phase == .signedIn { page = wanted } else { outsideSettings = wanted }
+    }
+
+    /// What Settings' rows depend on.
+    @MainActor var settingsState: SettingsState {
+        let signedIn = phase == .signedIn
+        return SettingsState(server: signedIn ? pages?.menuServer : nil,
+                             accountHeld: signedIn || !account.name.isEmpty, macConnected: computer.isConnected)
+    }
 }
 
 extension ResourcePage {
-    /// Each kind adds itself once it works.
     @MainActor func available(_ context: PageContext) -> Bool {
-        switch self {
-        case .models, .connectors: true
-        case .knowledge: context.has("knowledge") && context.revision >= 2
-        case .memory: context.has("memory") && context.revision >= 2
-        case .skills: context.revision >= 2
-        case .agents: context.has("agents") && context.revision >= 2
-        }
+        ResourcePage.available(context.menuServer).contains(self)
+    }
+}
+
+extension ToolPage {
+    @MainActor func available(_ context: PageContext) -> Bool {
+        ToolPage.available(context.menuServer).contains(self)
     }
 }

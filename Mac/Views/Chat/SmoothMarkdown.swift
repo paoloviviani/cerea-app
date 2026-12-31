@@ -2,19 +2,16 @@ import CereaCore
 import SwiftUI
 
 /// A reply's text while it is written: word by word at the pace it arrives (web: "Smooth"), unless the
-/// setting says as it comes or the Mac asks for less motion. A written reply is shown as it is.
+/// Mac asks for less motion. A written reply is shown as it is.
 struct SmoothMarkdown: View {
-    static let asTheyComeKey = "repliesAsTheyCome"
-
     let text: String
     let streaming: Bool
-    @AppStorage(SmoothMarkdown.asTheyComeKey, store: AppDefaults.current) private var asTheyCome = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pacer: ReplyPacer? = nil
     /// Nil: all of it.
     @State private var written: String? = nil
 
-    private var paced: Bool { streaming && !asTheyCome && !reduceMotion }
+    private var paced: Bool { streaming && !reduceMotion }
 
     var body: some View {
         MarkdownText(text: paced ? written ?? text : text, streaming: streaming)

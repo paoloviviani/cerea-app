@@ -48,17 +48,11 @@ struct CereaMacApp: App {
         Window("Cerea", id: MacDelegate.mainWindow) {
             MacRootView(store: store)
                 .frame(minWidth: 760, minHeight: 520)
-                #if DEBUG
-                .background(PictureHooks())
-                #endif
                 .background(WindowOpener())
         }
         .defaultSize(width: 1180, height: 780)
         .windowToolbarStyle(.unified)
         .commands { MacCommands(store: store) }
-        Settings {
-            MacSettingsView(store: store)
-        }
         MenuBarExtra("Cerea", systemImage: "bubble.left.and.bubble.right", isInserted: $menuBarIcon) {
             StatusMenu(store: store)
         }
@@ -194,7 +188,6 @@ private struct WindowOpener: View {
 struct StatusMenu: View {
     let store: MacStore
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
 
     private var signedIn: Bool { store.phase == .signedIn }
 
@@ -226,10 +219,9 @@ struct StatusMenu: View {
                 Button(L("Stop Connection")) { store.computerActions?.stop() }.disabled(store.computer.busy && !store.computer.confirming)
             }
         }
-        Button(L("This Computer…")) {
-            store.settingsTab = .computer
-            NSApp.activate()
-            openSettings()
+        Button(L("This Mac…")) {
+            open()
+            store.openSettings(.connection)
         }
         Divider()
         Button(L("Quit Cerea")) { NSApp.terminate(nil) }.keyboardShortcut("q")
@@ -258,6 +250,10 @@ struct MacCommands: Commands {
     var body: some Commands {
         let _ = register()
         SidebarCommands()
+        // Settings is a page of the window.
+        CommandGroup(replacing: .appSettings) {
+            Button(L("Settings…")) { show { store.openSettings() } }.keyboardShortcut(",")
+        }
         CommandGroup(replacing: .newItem) {
             Button(L("New Chat")) { show { store.newChat() } }.keyboardShortcut("n").disabled(!signedIn)
             Button(L("New Session…")) { show { store.startSession() } }

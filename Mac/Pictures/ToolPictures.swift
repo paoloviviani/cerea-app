@@ -4,10 +4,10 @@ import SwiftUI
 
 /// The Tools and the schedules: pictures 190 to 209.
 extension PictureRunner {
-    private static func tool(_ page: ToolPage, unavailable: Bool = false, empty: Bool = false,
+    private static func tool(_ page: ToolPage, unavailable: Bool = false, empty: Bool = false, noAccess: Bool = false,
                              _ then: @escaping @MainActor (MacStore, PageContext) -> Void = { _, _ in }) -> (MacStore) -> Void {
         { store in
-            guard let context = SampleTools.context(unavailable: unavailable, empty: empty) else { return }
+            guard let context = SampleTools.context(unavailable: unavailable, empty: empty, noAccess: noAccess) else { return }
             store.pages = context
             store.page = .tools(page)
             then(store, context)
@@ -77,6 +77,11 @@ extension PictureRunner {
         }),
         Shot(name: "196-tools-not-set-up", both: false, prepare: tool(.extraction, unavailable: true)),
         Shot(name: "197-schedules", prepare: tool(.schedules)),
+        Shot(name: "197-schedules-no-access", both: false, prepare: tool(.schedules, noAccess: true)),
+        Shot(name: "203-menu-tools") { store in
+            tool(.extraction)(store)
+            store.page = .menu(.tools)
+        },
         Shot(name: "198-schedules-empty", both: false, prepare: tool(.schedules, empty: true)),
         Shot(name: "199-schedule-history", prepare: tool(.schedules) { store, context in
             store.schedules(context).showHistory("s1")

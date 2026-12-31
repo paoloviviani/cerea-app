@@ -29,7 +29,7 @@ struct QuotaRow: View {
     }
 
     private var figureText: some View {
-        Text(verbatim: figures).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+        Text(verbatim: figures).textFont(12).foregroundStyle(Color.inkMuted).monospacedDigit()
     }
 
     private var bar: some View {

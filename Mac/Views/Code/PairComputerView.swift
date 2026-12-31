@@ -53,7 +53,7 @@ struct PairComputerView: View {
                     options
                     arrived
                     keep
-                    Text(L("This Mac is connected from Settings, under This Computer."))
+                    Text(L("This Mac is connected from Settings, under This Mac."))
                         .textFont(11).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

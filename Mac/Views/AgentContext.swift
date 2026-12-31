@@ -70,7 +70,7 @@ func permissionHelp(_ permissions: AgentPermissions) -> String {
     switch permissions {
     case .plan: L("Reads and plans. Anything that would change something is refused.")
     case .ask: L("Actions ask you first. Reading inside the folder doesn't.")
-    case .auto: L("Each kind of action runs, is checked by your reviewer or comes to you, as you set it on the web.")
+    case .auto: L("Each action runs, is checked by your approval model or comes to you, as your server and your settings say.")
     case .allow: L("Never asks. Everything runs, apart from a few limits that always hold.")
     }
 }

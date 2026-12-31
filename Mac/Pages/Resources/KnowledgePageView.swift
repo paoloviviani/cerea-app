@@ -30,35 +30,32 @@ private struct KnowledgeListView: View {
     let page: KnowledgePageModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(L("Documents the assistant can search. They are yours, and you can share them."))
-                    .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Button(L("New Knowledge Base")) {
-                    store.resourceView.knowledgeForm = KnowledgeForm(form: ResourceForm(page.context, KnowledgeBaseDraft()))
-                }
-                .disabled(page.phase != .loaded)
+        PageScaffold(title: ResourcePage.knowledge.title,
+                     subtitle: L("Documents the assistant can search. They are yours, and you can share them."),
+                     actions: {
+            Button(L("New Knowledge Base")) {
+                store.resourceView.knowledgeForm = KnowledgeForm(form: ResourceForm(page.context, KnowledgeBaseDraft()))
             }
-            KnowledgeNotice(status: page.status)
+            .buttonStyle(AppButtonStyle(kind: .primary))
+            .disabled(page.phase != .loaded)
+        }) {
+            KnowledgeNotice(status: page.status).padding(.top, 8)
             ListStates(phase: page.phase, empty: page.bases.isEmpty,
                        nothing: L("No knowledge bases yet. Add some documents and the assistant can search them."),
                        retry: { Task { await page.load() } }) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(page.own) { row($0) }
-                        if !page.ofProjects.isEmpty {
-                            Text(L("Project search indexes")).textFont(12, .semibold).foregroundStyle(Color.inkMuted)
-                                .padding(.top, 12).padding(.leading, 10)
-                            Text(L("Each project keeps its own search index of its files and, when on, its past chats. It goes with the project."))
-                                .textFont(11).foregroundStyle(Color.inkFaint).padding(.leading, 10)
-                                .fixedSize(horizontal: false, vertical: true)
-                            ForEach(page.ofProjects) { row($0) }
+                VStack(alignment: .leading, spacing: 0) {
+                    if !page.own.isEmpty {
+                        PagePart { Box { ForEach(page.own) { row($0) } } }
+                    }
+                    if !page.ofProjects.isEmpty {
+                        PagePart(title: L("Project search indexes")) {
+                            PageNote(L("Each project keeps its own search index of its files and, when on, its past chats. It goes with the project."))
+                            Box { ForEach(page.ofProjects) { row($0) } }
                         }
                     }
-                    .padding(.bottom, 16)
                 }
             }
+            .padding(.top, 4)
         }
     }
 
@@ -70,9 +67,8 @@ private struct KnowledgeListView: View {
         if (counts?.total ?? 0) == 0 { tags.append(ResourceTag(text: L("empty"))) }
         else if let ready = counts?.completed, ready > 0 { tags.append(ResourceTag(text: L("\(ready) ready"))) }
         if base.owned != true, base.project == nil { tags.append(ResourceTag(text: L("shared with you"))) }
-        return ResourceRow(title: base.project?.name ?? base.name, detail: base.description ?? "", tags: tags) {
-            page.show(base.id)
-        }
+        return BoxRow(title: base.project?.name ?? base.name, detail: base.description, tags: tags,
+                      open: { page.show(base.id) })
     }
 }
 
@@ -109,13 +105,11 @@ private struct KnowledgeCreateView: View {
         @Bindable var form = form
         let needsModel = page.status?.ready == true && page.status?.embeddingModelId == nil
         let named = !form.value.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return ScrollView {
+        return PageScaffold(title: L("New Knowledge Base"),
+                            detail: DetailBack(title: L("All Knowledge Bases"),
+                                               asks: form.dirty || !open.files.isEmpty || !open.note.isEmpty,
+                                               back: { store.resourceView.knowledgeForm = nil })) {
             VStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: L("All Knowledge Bases"),
-                                   asks: form.dirty || !open.files.isEmpty || !open.note.isEmpty) {
-                    store.resourceView.knowledgeForm = nil
-                }
-                Text(L("New Knowledge Base")).textFont(17, .semibold)
                 KnowledgeNotice(status: page.status)
                 ResourceFormField(title: L("Name"), problem: form.refused("name") ? L("Give it another name.") : nil) {
                     TextField(L("Team handbook"), text: $form.value.name).textFieldStyle(.roundedBorder).labelsHidden()
@@ -165,8 +159,8 @@ private struct KnowledgeCreateView: View {
                                 onSave: { create() }, discard: L("Cancel"),
                                 onDiscard: { store.resourceView.knowledgeForm = nil })
             }
+            .padding(.top, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
         }
     }
 

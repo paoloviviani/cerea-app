@@ -46,24 +46,25 @@ private struct ScheduleListView: View {
     @State private var deleting: Schedule?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            head
-            ProblemLine(problem: model.problem)
-            if model.needsSignIn {
-                ScheduleSignIn { Task { await model.signInAgain() } }
-            } else {
-                ListStates(phase: model.phase, empty: model.shown.isEmpty,
-                           nothing: L("No schedules yet. Make one here, or choose “Schedule…” in a chat's or a session's menu to start from it."),
-                           retry: { Task { await model.load() } }) {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
+        PageScaffold(title: ToolPage.schedules.title, subtitle: L("Prompts that run on a timetable."), actions: {
+            Button(L("New Schedule")) { model.new() }.buttonStyle(AppButtonStyle(kind: .primary))
+        }) {
+            VStack(alignment: .leading, spacing: 10) {
+                head
+                ProblemLine(problem: model.problem)
+                if model.needsSignIn {
+                    ScheduleSignIn { Task { await model.signInAgain() } }
+                } else {
+                    ListStates(phase: model.phase, empty: model.shown.isEmpty,
+                               nothing: L("No schedules yet. Make one here, or choose “Schedule…” in a chat's or a session's menu to start from it."),
+                               retry: { Task { await model.load() } }) {
+                        VStack(alignment: .leading, spacing: 10) {
                             ForEach(model.shown) { card($0) }
-                            footer
                         }
-                        .padding(.bottom, 16)
                     }
                 }
             }
+            .padding(.top, 14)
         }
         .confirmationDialog(L("Delete “\(deleting?.name ?? "")”?"), isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { schedule in
@@ -87,10 +88,8 @@ private struct ScheduleListView: View {
             }
             if model.phase == .loaded, let most = model.maxSchedules {
                 let running = String(model.schedules.filter(\.enabled).count), allowed = String(most)
-                Text(L("\(running) on · up to \(allowed)")).textFont(11).foregroundStyle(Color.inkMuted)
+                Text(L("\(running) on · up to \(allowed)")).textFont(12).foregroundStyle(Color.inkMuted)
             }
-            Spacer(minLength: 8)
-            Button(L("New Schedule")) { model.new() }.buttonStyle(AppButtonStyle(kind: .primary))
         }
     }
 
@@ -101,7 +100,7 @@ private struct ScheduleListView: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text(verbatim: schedule.name).textFont(14, .semibold).fixedSize(horizontal: false, vertical: true)
+                        Text(verbatim: schedule.name).textFont(13, .medium).fixedSize(horizontal: false, vertical: true)
                         ResourceTag(text: schedule.kind == .chat ? L("Chat") : L("Agent"))
                     }
                     if let label = schedule.targetLabel {
@@ -118,9 +117,14 @@ private struct ScheduleListView: View {
             if let reason = schedule.disabledReason, !schedule.enabled {
                 Label(reason, systemImage: "exclamationmark.triangle").textFont(12).foregroundStyle(Color.danger)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if let issue = schedule.accessIssue, schedule.enabled {
-                Label(issue, systemImage: "exclamationmark.triangle").textFont(12).foregroundStyle(Color.warn)
-                    .fixedSize(horizontal: false, vertical: true)
+            } else if model.accessMissing(schedule) || (schedule.enabled && schedule.accessIssue != nil) {
+                Label(schedule.accessIssue
+                        ?? L("This can't run while you are away. Sign in again on the web to allow it."),
+                      systemImage: "exclamationmark.triangle")
+                    .textFont(12).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
+                if schedule.kind == .chat {
+                    Button(L("Sign In on the Web")) { store.actions.openLink(model.context.client.webPage("login")) }
+                }
             } else if offline && schedule.enabled {
                 Text(L("That computer is offline; runs are recorded as missed until it is back."))
                     .textFont(12).foregroundStyle(Color.inkMuted)
@@ -141,7 +145,7 @@ private struct ScheduleListView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card(radius: Radius.md)
+        .card(radius: 10)
     }
 
     private func facts(_ schedule: Schedule) -> some View {
@@ -165,28 +169,9 @@ private struct ScheduleListView: View {
 
     private func fact(_ label: String, _ value: String) -> some View {
         GridRow {
-            Text(verbatim: label).textFont(11).foregroundStyle(Color.inkFaint)
+            Text(verbatim: label).textFont(12).foregroundStyle(Color.inkMuted)
             Text(verbatim: value).textFont(12).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    /// Scheduled chats run with access the sign-in gave. It is given and stopped on the web.
-    @ViewBuilder private var footer: some View {
-        if let access = model.access, access.required {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L("Running while you are away")).textFont(12, .semibold).accessibilityAddTraits(.isHeader)
-                let used = String(access.chatSchedules ?? 0)
-                Text(verbatim: access.granted
-                     ? L("Scheduled chats may run while you are away. Chat schedules: \(used).")
-                     : L("Scheduled chats can't run while you are away. Sign in again on the web to allow it."))
-                    .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
-                Button(access.granted ? L("Stop on the Web…") : L("Sign In on the Web")) {
-                    store.actions.openLink(model.context.client.webPage(access.granted ? "settings/application" : "login"))
-                }
-                .buttonStyle(.link).textFont(12)
-            }
-            .padding(.top, 8)
         }
     }
 }
@@ -197,28 +182,28 @@ private struct ScheduleHistoryView: View {
     let id: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ResourceBackButton(title: L("All Schedules")) { model.showList() }
-            if let schedule = model.schedule(id) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: schedule.name).textFont(17, .semibold).lineLimit(2)
-                        Text(verbatim: [schedule.targetLabel, ScheduleWords.repeats(schedule.recurrence), schedule.timezone]
-                            .compactMap { $0 }.joined(separator: " · "))
-                            .textFont(12).foregroundStyle(Color.inkMuted).lineLimit(3)
-                    }
-                    Spacer(minLength: 8)
-                    Button(L("Run Now")) { Task { await model.runNow(id) } }.disabled(model.busy.contains(id))
-                    Button(L("Edit")) { model.edit(schedule) }
+        let schedule = model.schedule(id)
+        PageScaffold(title: schedule?.name ?? ToolPage.schedules.title,
+                     subtitle: schedule.map { item in
+                         [item.targetLabel, ScheduleWords.repeats(item.recurrence), item.timezone]
+                             .compactMap { $0 }.joined(separator: " · ")
+                     },
+                     detail: DetailBack(title: L("All Schedules"), back: { model.showList() }),
+                     actions: {
+            if let schedule {
+                Button(L("Run Now")) { Task { await model.runNow(id) } }.disabled(model.busy.contains(id))
+                Button(L("Edit")) { model.edit(schedule) }
+            }
+        }) {
+            VStack(alignment: .leading, spacing: 8) {
+                ProblemLine(problem: model.problem)
+                if model.needsSignIn {
+                    ScheduleSignIn { Task { await model.signInAgain() } }
+                } else if let list = model.history {
+                    runs(list)
                 }
-                .buttonStyle(AppButtonStyle())
             }
-            ProblemLine(problem: model.problem)
-            if model.needsSignIn {
-                ScheduleSignIn { Task { await model.signInAgain() } }
-            } else if let list = model.history {
-                runs(list)
-            }
+            .padding(.top, 14)
         }
         .task(id: id) { await model.history?.load() }
     }
@@ -227,8 +212,7 @@ private struct ScheduleHistoryView: View {
         ListStates(phase: list.phase, empty: list.items.isEmpty,
                    nothing: L("No runs yet. Every occurrence is listed here, including the ones that did not fire and why."),
                    retry: { Task { await list.load() } }) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
+            LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(list.items) { row($0) }
                     if list.hasMore {
                         HStack(spacing: 8) {
@@ -238,8 +222,6 @@ private struct ScheduleHistoryView: View {
                             ProblemLine(problem: list.moreFailed)
                         }
                     }
-                }
-                .padding(.bottom, 16)
             }
         }
     }
@@ -249,8 +231,8 @@ private struct ScheduleHistoryView: View {
             HStack(spacing: 8) {
                 ResourceTag(text: ScheduleWords.status(run.status), color: ScheduleWords.color(run.status))
                 Text(verbatim: ScheduleWords.when(run.firedAt)).textFont(13)
-                if run.trigger == "manual" { Text(L("Run now")).textFont(11).foregroundStyle(Color.inkMuted) }
-                if run.trigger == "again" { Text(L("Extra check")).textFont(11).foregroundStyle(Color.inkMuted) }
+                if run.trigger == "manual" { Text(L("Run now")).textFont(12).foregroundStyle(Color.inkMuted) }
+                if run.trigger == "again" { Text(L("Extra check")).textFont(12).foregroundStyle(Color.inkMuted) }
             }
             if let detail = run.detail {
                 Text(verbatim: detail).textFont(12).foregroundStyle(Color.inkMuted).textSelection(.enabled)
@@ -270,6 +252,6 @@ private struct ScheduleHistoryView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card(radius: Radius.md)
+        .card(radius: 10)
     }
 }

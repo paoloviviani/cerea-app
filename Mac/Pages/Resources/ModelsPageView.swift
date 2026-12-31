@@ -1,30 +1,23 @@
 import CereaCore
 import SwiftUI
 
-/// Resources, Models: the models, the user's assistants, and the instructions for every chat.
+/// Resources, "Models": the models, the user's custom ones, and the instructions for every chat.
 struct ModelsPageView: View {
-    @Bindable var store: MacStore
+    let store: MacStore
     let context: PageContext
 
     var body: some View {
         let model = store.resourceView.model(context, "models") { ModelsPageModel($0) }
-        @Bindable var view = store.resourceView
-        VStack(alignment: .leading, spacing: 12) {
-            Picker(L("Show"), selection: $view.modelsTab) {
-                Text(L("Models")).tag(ModelsTab.models)
-                Text(L("Your Assistants")).tag(ModelsTab.assistants)
-                Text(L("Instructions")).tag(ModelsTab.instructions)
-            }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-            switch view.modelsTab {
-            case .models:
-                if let id = view.openModel, let chosen = model.model(id) {
-                    ModelDetailView(store: store, page: model, chosen: chosen)
-                } else {
-                    ModelListView(store: store, page: model)
-                }
-            case .assistants: AssistantsView(store: store, page: model)
-            case .instructions: InstructionsView(store: store, context: context)
+        let view = store.resourceView
+        Group {
+            if view.assistantForm != nil {
+                AssistantFormView(store: store, page: model)
+            } else if view.modelsTab == .instructions {
+                InstructionsView(store: store, context: context)
+            } else if let id = view.openModel, let chosen = model.model(id) {
+                ModelDetailView(store: store, page: model, chosen: chosen)
+            } else {
+                ModelListView(store: store, context: context, page: model)
             }
         }
         .task { await model.load() }
@@ -33,22 +26,25 @@ struct ModelsPageView: View {
 
 private struct ModelListView: View {
     let store: MacStore
+    let context: PageContext
     @Bindable var page: ModelsPageModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SearchField(text: $page.search, placeholder: L("Search models"), focus: 0).frame(maxWidth: 320)
+        PageScaffold(title: ResourcePage.models.title,
+                     subtitle: L("The models you can chat with. Open one to see what it may do."),
+                     actions: {
+            SearchField(text: $page.search, placeholder: L("Search models"), focus: 0).frame(width: 220)
+        }) {
             SettingFailure(store: page.settings, field: "defaultModel")
-            ListStates(phase: page.phase, empty: page.shown.isEmpty,
-                       nothing: page.search.isEmpty ? L("No model is available to you.") : L("No model matches your search."),
-                       retry: { Task { await page.load() } }) {
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(page.shown) { model in row(model) }
-                    }
-                    .padding(.bottom, 16)
+            PagePart {
+                ListStates(phase: page.phase, empty: page.shown.isEmpty,
+                           nothing: page.search.isEmpty ? L("No model is available to you.") : L("No model matches your search."),
+                           retry: { Task { await page.load() } }) {
+                    Box { ForEach(page.shown) { model in row(model) } }
                 }
             }
+            AssistantsView(store: store, page: page)
+            InstructionsSummary(store: store, context: context)
         }
     }
 
@@ -58,8 +54,8 @@ private struct ModelListView: View {
         for ability in ModelsPageModel.Ability.allCases where ability != .artifacts && page.may(ability, model) {
             tags.append(ResourceTag(text: ability.word))
         }
-        return ResourceRow(title: model.name, detail: model.description ?? model.id, tags: tags,
-                           open: { store.resourceView.openModel = model.id })
+        return BoxRow(title: model.name, detail: model.description ?? model.id, tags: tags,
+                      open: { store.resourceView.openModel = model.id })
     }
 }
 
@@ -98,20 +94,13 @@ private struct ModelDetailView: View {
     let chosen: ChatModel
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: L("All Models")) { store.resourceView.openModel = nil }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: chosen.name).textFont(17, .semibold).textSelection(.enabled)
-                    Text(verbatim: chosen.id).textFont(11, design: .monospaced).foregroundStyle(Color.inkFaint)
-                        .textSelection(.enabled)
-                    if let description = chosen.description {
-                        Text(verbatim: description).textFont(13).foregroundStyle(Color.inkMuted).textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let length = chosen.contextLength {
-                        Text(L("It reads up to \(length.formatted()) tokens at once.")).textFont(12).foregroundStyle(Color.inkMuted)
-                    }
+        PageScaffold(title: chosen.name, subtitle: chosen.description,
+                     detail: DetailBack(title: L("All Models"), back: { store.resourceView.openModel = nil })) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: chosen.id).textFont(12, design: .monospaced).foregroundStyle(Color.inkMuted)
+                    .textSelection(.enabled)
+                if let length = chosen.contextLength {
+                    PageNote(L("It reads up to \(length.formatted()) tokens at once."))
                 }
                 HStack(spacing: 8) {
                     if page.defaultID == chosen.id {
@@ -125,31 +114,24 @@ private struct ModelDetailView: View {
                     }
                 }
                 SettingFailure(store: page.settings, field: "defaultModel")
-                Text(L("What it may do")).textFont(13, .semibold)
-                ForEach(ModelsPageModel.Ability.allCases, id: \.self) { ability in row(ability) }
-                Text(L("These follow what the model says it can do. Change them if that is wrong or missing. They are your own settings, for your next message on."))
-                    .textFont(11).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
+            PagePart(title: L("What it may do")) {
+                Box { ForEach(ModelsPageModel.Ability.allCases, id: \.self) { ability in row(ability) } }
+                PageNote(L("These follow what the model says it can do. Change them if that is wrong or missing. They are your own settings, for your next message on."))
+            }
         }
     }
 
     private func row(_ ability: ModelsPageModel.Ability) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle(isOn: Binding(get: { page.may(ability, chosen) }, set: { on in set(ability, on) })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: ability.title).textFont(13)
-                    Text(verbatim: ability.help).textFont(11).foregroundStyle(Color.inkMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            BoxRow(title: ability.title, detail: ability.help) {
+                RowSwitch(name: ability.title, isOn: Binding(get: { page.may(ability, chosen) },
+                                                              set: { on in set(ability, on) }))
             }
-            .toggleStyle(.switch)
             if page.override(ability, of: chosen) != nil {
                 HStack(spacing: 6) {
-                    Text(L("Changed by you.")).textFont(11).foregroundStyle(Color.warn)
-                    Button(L("Follow the Model")) { set(ability, nil) }.buttonStyle(.link).textFont(11)
+                    Text(L("Changed by you.")).textFont(12).foregroundStyle(Color.warn)
+                    Button(L("Follow the Model")) { set(ability, nil) }.buttonStyle(.link).textFont(12)
                         .accessibilityLabel(L("Follow the model for \(ability.title)"))
                 }
             }

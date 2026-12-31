@@ -1,57 +1,52 @@
 import CereaCore
 import SwiftUI
 
-/// Resources, as in the web interface: one page with its kinds side by side.
+/// Resources, as in the web interface: the menu of what the chats and the agents have, and one page.
 struct ResourcesPage: View {
-    @Bindable var store: MacStore
+    let store: MacStore
     let context: PageContext
-    let kind: ResourcePage
+    /// Nil: the list.
+    let row: ResourcePage?
+
+    private var agents: AgentSettingsPageModel {
+        store.resourceView.model(context, "agents") { AgentSettingsPageModel($0) }
+    }
 
     var body: some View {
-        PageFrame(title: L("Resources"), width: Metrics.settingsPage) {
-        } content: {
-            VStack(alignment: .leading, spacing: 14) {
-                picker
-                Group {
-                    switch kind {
-                    case .knowledge: KnowledgePageView(store: store, context: context)
-                    case .memory: MemoryPageView(store: store, context: context)
-                    case .skills: SkillsPageView(store: store, context: context)
-                    case .models: ModelsPageView(store: store, context: context)
-                    case .connectors: ConnectorsPageView(store: store, context: context)
-                    case .agents: AgentsPageView(store: store, context: context)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
+        let sections = Menus.resources(context.menuServer)
+        MenuFrame(title: L("Resources"), sections: sections, asked: row, otherwise: .models,
+                  info: { info($0) }, choose: { store.page = .resources($0) }, list: { store.page = .menu(.resources) }) { shown in
+            page(shown)
+        }
+        // For the values beside the agents' rows.
+        .task(id: ObjectIdentifier(context)) {
+            if ResourcePage.approval.available(context.menuServer), agents.approval == nil { await agents.load() }
         }
     }
 
-    /// Side by side where there is room, a menu where there is not.
-    private var picker: some View {
-        ViewThatFits(in: .horizontal) {
-            kinds.pickerStyle(.segmented).fixedSize()
-            kinds.pickerStyle(.menu).fixedSize()
+    private func info(_ row: ResourcePage) -> MenuRowInfo {
+        let value: MenuValue? = switch row {
+        case .sessions: MenuValue.sessions(agents.approval)
+        case .approval: MenuValue.approval(agents.approval)
+        case .coordination: agents.settings.settings.map { .onOff($0.relayedCoordinationEnabled != false) }
+        case .agentConnectors: MenuValue.agentConnectors(agents.connectors)
+        default: nil
         }
+        return MenuRowInfo(title: row.title, symbol: row.symbol, value: value?.words)
     }
 
-    private var kinds: some View {
-        Picker(L("Kind of resource"), selection: Binding(get: { kind }, set: { store.page = .resources($0) })) {
-            ForEach(ResourcePage.allCases.filter { store.can(.resources($0)) }, id: \.self) { Text($0.title).tag($0) }
-        }
-        .labelsHidden()
-    }
-}
-
-extension ResourcePage {
-    var title: String {
-        switch self {
-        case .knowledge: L("Knowledge")
-        case .memory: L("Memory")
-        case .skills: L("Skills")
-        case .models: L("Models")
-        case .connectors: L("Connectors")
-        case .agents: L("Agents")
+    @ViewBuilder private func page(_ shown: ResourcePage) -> some View {
+        switch shown {
+        case .models: ModelsPageView(store: store, context: context)
+        case .memory: MemoryPageView(store: store, context: context)
+        case .knowledge: KnowledgePageView(store: store, context: context)
+        case .skills: SkillsPageView(store: store, context: context)
+        case .connectors: ConnectorsPageView(store: store, context: context, local: false)
+        case .localConnectors: ConnectorsPageView(store: store, context: context, local: true)
+        case .sessions: SessionDefaultsView(store: store, page: agents)
+        case .approval: ApprovalModelView(store: store, page: agents)
+        case .coordination: CoordinationView(page: agents)
+        case .agentConnectors: AgentConnectorsView(page: agents)
         }
     }
 }

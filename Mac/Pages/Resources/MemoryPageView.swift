@@ -12,48 +12,38 @@ struct MemoryPageView: View {
 
     var body: some View {
         let page = page
-        VStack(alignment: .leading, spacing: 10) {
-            head(page)
-            ResourceProblemLine(problem: page.problem, what: L("Not saved."))
-            adding(page)
-            ListStates(phase: page.phase, empty: page.memories.isEmpty,
-                       nothing: L("Nothing remembered yet. Add something here, or tell the assistant to remember it while you talk."),
-                       retry: { Task { await page.load() } }) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        ForEach(page.memories) { row(page, $0) }
-                    }
-                    .padding(.bottom, 16)
+        let on = page.settings.settings?.memoryEnabled
+        PageScaffold(title: ResourcePage.memory.title, subtitle: L("What the assistant remembers in every chat."),
+                     actions: {
+            Button(L("Instructions for Every Chat")) {
+                store.resourceView.modelsTab = .instructions
+                store.page = .resources(.models)
+            }
+        }) {
+            PagePart {
+                Box {
+                    SwitchBoxRow(title: L("Use memory in chats"), detail: state(page, on),
+                                 isOn: Binding(get: { on == true }, set: { page.settings.change(.memory($0)) }))
+                        .disabled(on == nil)
+                }
+                SettingFailure(store: page.settings, field: "memory")
+                if on == false {
+                    PageNote(L("Memory is off. The assistant does not see these and remembers nothing new. What is saved stays here."),
+                             color: .warn)
+                }
+            }
+            PagePart(title: L("Remembered")) {
+                ResourceProblemLine(problem: page.problem, what: L("Not saved."))
+                adding(page)
+                PageNote(L("Never keep a password or key here: every chat would see it."))
+                ListStates(phase: page.phase, empty: page.memories.isEmpty,
+                           nothing: L("Nothing remembered yet. Add something here, or tell the assistant to remember it while you talk."),
+                           retry: { Task { await page.load() } }) {
+                    Box { ForEach(page.memories) { row(page, $0) } }
                 }
             }
         }
         .task(id: ObjectIdentifier(page)) { await page.load() }
-    }
-
-    private func head(_ page: MemoryPageModel) -> some View {
-        let on = page.settings.settings?.memoryEnabled
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Toggle(L("Use memory in chats"), isOn: Binding(get: { on == true },
-                                                                set: { page.settings.change(.memory($0)) }))
-                    .toggleStyle(.switch)
-                    .disabled(on == nil)
-                Text(verbatim: state(page, on)).textFont(12).foregroundStyle(Color.inkMuted)
-                Spacer(minLength: 8)
-                Button(L("Instructions for Every Chat")) {
-                    store.resourceView.modelsTab = .instructions
-                    store.page = .resources(.models)
-                }
-                .buttonStyle(.link)
-            }
-            SettingFailure(store: page.settings, field: "memory")
-            if on == false {
-                Text(L("Memory is off. The assistant does not see these and remembers nothing new. What is saved stays here."))
-                    .textFont(12).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
-            }
-            Text(L("Never keep a password or key here: every chat would see it."))
-                .textFont(11).foregroundStyle(Color.inkFaint)
-        }
     }
 
     private func state(_ page: MemoryPageModel, _ on: Bool?) -> String {
@@ -90,7 +80,7 @@ struct MemoryPageView: View {
                         ResourceTag(text: memory.source == "model" ? L("Remembered for you") : L("You added this"))
                         if memory.inPrompt == false { ResourceTag(text: L("Not used any more"), color: .warn) }
                         if let chat = memory.conversationId {
-                            Button(L("Chat it came from")) { store.select(chat) }.buttonStyle(.link).textFont(11)
+                            Button(L("Chat it came from")) { store.select(chat) }.buttonStyle(.link).textFont(12)
                         }
                     }
                 }
@@ -103,8 +93,6 @@ struct MemoryPageView: View {
                     .buttonStyle(.plain).foregroundStyle(Color.inkMuted).disabled(page.busy)
                     .help(L("Delete")).accessibilityLabel(L("Delete this memory"))
             }
-            .padding(10)
-            .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
         }
     }
 
@@ -117,7 +105,7 @@ struct MemoryPageView: View {
                 }
             HStack(spacing: 8) {
                 Button(L("Save")) { Task { await page.saveEdit() } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(AppButtonStyle(kind: .primary))
                     .disabled(page.editDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || page.busy)
                 Button(L("Cancel")) { page.editing = nil }.keyboardShortcut(.cancelAction)
             }

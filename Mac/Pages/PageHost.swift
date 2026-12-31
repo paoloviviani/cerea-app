@@ -6,10 +6,44 @@ import SwiftUI
 struct PageHost: View {
     let store: MacStore
     let page: AppPage
-    let context: PageContext
+    /// Nil where no account's pages can be read: then only Settings is shown.
+    let context: PageContext?
 
     var body: some View {
         Group {
+            if page.area == .settings {
+                SettingsFrameView(store: store, row: settingsRow)
+            } else if let context {
+                content(context)
+            }
+        }
+        // A page, or another project or account, starts anew. A menu stays from row to row.
+        .id(page.area == nil ? page : nil)
+        .id(page.area)
+        .id(context.map(ObjectIdentifier.init))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.page)
+    }
+
+    private var settingsRow: SettingsPage? {
+        if case .settings(let row) = page { row } else { nil }
+    }
+
+    private var toolShown: ToolPage? {
+        if case .tools(let tool) = page { tool } else { nil }
+    }
+
+    private var resourceShown: ResourcePage? {
+        if case .resources(let row) = page { row } else { nil }
+    }
+
+    @ViewBuilder private func content(_ context: PageContext) -> some View {
+        switch page.area {
+        case .tools:
+            ToolsPage(store: store, context: context, tool: toolShown)
+        case .resources:
+            ResourcesPage(store: store, context: context, row: resourceShown)
+        default:
             switch page {
             case .chats: ChatsPage(store: store, context: context)
             case .projects: ProjectsPage(store: store, context: context)
@@ -17,15 +51,9 @@ struct PageHost: View {
             case .project(let id): ProjectPage(store: store, context: context, id: id)
             case .folder(let computer, let folder):
                 FolderPage(store: store, context: context, computer: computer, folderID: folder)
-            case .tools(let tool): ToolsPage(store: store, context: context, tool: tool)
-            case .resources(let kind): ResourcesPage(store: store, context: context, kind: kind)
+            case .menu, .tools, .resources, .settings: EmptyView()
             }
         }
-        // A page, or another project or account, starts anew.
-        .id(page)
-        .id(ObjectIdentifier(context))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.page)
     }
 }
 
@@ -35,12 +63,12 @@ struct PageRows: View {
 
     var body: some View {
         if store.can(.chats) { row(L("All Chats"), "tray.full", .chats) { $0 == .chats } }
-        if let first = ToolPage.allCases.first(where: { store.can(.tools($0)) }) {
-            row(L("Tools"), "wrench.and.screwdriver", .tools(first)) { if case .tools = $0 { true } else { false } }
+        if store.can(.menu(.tools)) {
+            row(L("Tools"), "wrench.and.screwdriver", .menu(.tools)) { $0.area == .tools }
                 .overlay(alignment: .trailing) { SidebarScheduleCount(store: store) }
         }
-        if let first = ResourcePage.allCases.first(where: { store.can(.resources($0)) }) {
-            row(L("Resources"), "books.vertical", .resources(first)) { if case .resources = $0 { true } else { false } }
+        if store.can(.menu(.resources)) {
+            row(L("Resources"), "books.vertical", .menu(.resources)) { $0.area == .resources }
         }
     }
 

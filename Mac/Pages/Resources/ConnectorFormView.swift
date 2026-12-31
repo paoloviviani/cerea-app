@@ -11,10 +11,10 @@ struct ConnectorFormView: View {
 
     var body: some View {
         @Bindable var form = open.form
-        ScrollView {
+        return PageScaffold(title: adding ? L("Add Connector") : L("Edit Connector"),
+                            detail: DetailBack(title: adding ? ResourcePage.connectors.title : L("Back"), asks: form.dirty,
+                                               back: { close() })) {
             VStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: adding ? L("All Connectors") : L("Back"), asks: form.dirty) { close() }
-                Text(verbatim: adding ? L("Add Connector") : L("Edit Connector")).textFont(17, .semibold)
                 ResourceFormField(title: L("Name"),
                                   problem: form.refused("name") ? L("Choose another name.") : nil) {
                     TextField(L("Name"), text: $form.value.name, prompt: Text(verbatim: "Notion"))
@@ -38,8 +38,8 @@ struct ConnectorFormView: View {
                                 onSave: { save() }, discard: form.dirty ? L("Discard") : L("Close"),
                                 onDiscard: { close() })
             }
+            .padding(.top, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
         }
     }
 

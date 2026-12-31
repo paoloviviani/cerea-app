@@ -63,7 +63,7 @@ struct ApprovalMenu: View {
         Menu {
             Picker(L("Permissions"), selection: Binding(get: { choices.asks }, set: { store.chatActions.setAsks($0) })) {
                 Text(L("Ask: asks before actions that change something")).tag(true)
-                Text(choices.reviewer ? L("Auto: a reviewer checks each action and asks you when unsure")
+                Text(choices.reviewer ? L("Auto: the approval model checks each action and asks you when unsure")
                                       : L("Allow: goes ahead without asking, in this chat only")).tag(false)
             }
             .pickerStyle(.inline)

@@ -14,11 +14,13 @@ struct SpeechToolView: View {
 
     var body: some View {
         let model = model
-        ScrollView {
+        PageScaffold(title: ToolPage.speech.title,
+                     subtitle: L("Turn text into speech. Choose a voice and speaking speed, then play or save the audio.")) {
             VStack(alignment: .leading, spacing: 14) {
-                let limit = status.maxChars.formatted()
-                ToolIntro(text: L("Turn text into speech. Choose a voice and speaking speed, then play or save the audio."),
-                          limits: status.available ? L("Up to \(limit) characters per request.") : "")
+                if status.available {
+                    let limit = status.maxChars.formatted()
+                    PageNote(L("Up to \(limit) characters per request."))
+                }
                 if status.available {
                     form(model)
                 } else {
@@ -29,8 +31,8 @@ struct SpeechToolView: View {
                             : L("The speech service could not be reached just now. Try again in a moment."))
                 }
             }
+            .padding(.top, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
         }
         .task(id: ObjectIdentifier(model)) { if status.available { await model.start(status) } }
     }
@@ -114,14 +116,14 @@ struct SpeechToolView: View {
     private func result(_ audio: SpeechModel.Audio) -> some View {
         let used = audio.model, speed = audio.speed.formatted(), voice = audio.voice
         return VStack(alignment: .leading, spacing: 8) {
-            Text(L("Your audio")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
+            Text(L("Your audio")).textFont(15, .semibold).accessibilityAddTraits(.isHeader)
             HStack(spacing: 10) {
                 AudioBar(data: audio.data)
                 Button(L("Save Audio…")) { store.actions.saveData(audio.name, audio.data) }.buttonStyle(AppButtonStyle())
             }
             Text(verbatim: voice.isEmpty ? L("Model: \(used) · Default voice · Speed: \(speed)")
                     : L("Model: \(used) · Voice: \(voice) · Speed: \(speed)"))
-                .textFont(11).foregroundStyle(Color.inkMuted)
+                .textFont(12).foregroundStyle(Color.inkMuted)
         }
     }
 }
@@ -145,7 +147,7 @@ struct AudioBar: View {
                 .frame(minWidth: 140)
                 .accessibilityLabel(L("Audio of your text"))
             Text(verbatim: toolDuration(at) + " / " + toolDuration(player?.duration ?? 0))
-                .textFont(11).monospacedDigit().foregroundStyle(Color.inkMuted)
+                .textFont(12).monospacedDigit().foregroundStyle(Color.inkMuted)
         }
         .padding(8)
         .card(radius: Radius.md)

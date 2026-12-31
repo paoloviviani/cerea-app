@@ -61,7 +61,8 @@ final class SampleDriver {
         store.columns = .automatic
         store.hovered = nil
         store.dropTargeted = false
-        store.settingsTab = .general
+        store.outsideSettings = nil
+        store.putPageAway()
         store.confirmingDelete = nil
         store.picked.clear()
         store.paletteShown = false

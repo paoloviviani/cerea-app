@@ -8,7 +8,8 @@ struct InstructionsView: View {
 
     var body: some View {
         let settings = context.userSettings
-        ScrollView {
+        PageScaffold(title: L("Instructions for every chat"),
+                     detail: DetailBack(title: L("All Models"), back: { store.resourceView.modelsTab = .models })) {
             VStack(alignment: .leading, spacing: 14) {
                 if let current = settings.settings {
                     if let admin = current.adminInstructions, !admin.isEmpty {
@@ -28,8 +29,8 @@ struct InstructionsView: View {
                     ProgressView().controlSize(.small)
                 }
             }
+            .padding(.top, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
         }
         .task(id: ObjectIdentifier(settings)) { await settings.load() }
         // Not after the load above: another read of the settings may overtake it, and the field would
@@ -47,7 +48,7 @@ struct InstructionsView: View {
         @Bindable var form = form
         return VStack(alignment: .leading, spacing: 10) {
             ResourceFormField(title: L("Instructions for every chat"),
-                              help: L("Used in every chat, before an assistant's own instructions and a project's. Not used by Agents, or to name a chat."),
+                              help: L("Used in every chat, before a custom model's own instructions and a project's. Not used by Agents, or to name a chat."),
                               problem: form.refused("instructions") ? L("These are too long.") : nil) {
                 ResourceTextArea(label: L("Instructions for every chat"), text: $form.value, height: 220)
             }
@@ -55,5 +56,42 @@ struct InstructionsView: View {
                             onSave: { Task { @MainActor in await form.save { try await settings.saveInstructions($0) } } },
                             onDiscard: { form.discard() })
         }
+    }
+}
+
+/// The instructions on the Models page: what they are now, and the way to change them.
+struct InstructionsSummary: View {
+    let store: MacStore
+    let context: PageContext
+
+    var body: some View {
+        let settings = context.userSettings
+        PagePart(title: L("Instructions for every chat")) {
+            if let current = settings.settings {
+                Box {
+                    BoxRow(title: L("Your instructions"), detail: words(current.instructions)) {
+                        Button(L("Edit…")) { store.resourceView.modelsTab = .instructions }
+                            .accessibilityLabel(L("Edit your instructions"))
+                    }
+                    if let admin = current.adminInstructions, !admin.isEmpty {
+                        BoxRow(title: L("From your administrator"), detail: words(admin)) {
+                            Button(L("Read…")) { store.resourceView.modelsTab = .instructions }
+                                .accessibilityLabel(L("Read your administrator's instructions"))
+                        }
+                    }
+                }
+            } else if case .failed(let problem) = settings.phase {
+                ResourceProblemLine(problem: problem)
+                Button(L("Try Again")) { Task { await settings.load() } }
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .task(id: ObjectIdentifier(settings)) { await settings.load() }
+    }
+
+    private func words(_ text: String?) -> String {
+        let text = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? L("None yet") : String(text.prefix(300))
     }
 }

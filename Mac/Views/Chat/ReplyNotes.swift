@@ -109,14 +109,14 @@ struct SilenceNotice: View {
     }
 }
 
-/// "Checking with the reviewer…", or the provider being tried again, counted down.
+/// "Checking with the approval model…", or the provider being tried again, counted down.
 struct LiveNoteLine: View {
     let note: LiveNote
 
     var body: some View {
         switch note {
         case .reviewing:
-            line(L("Checking with the reviewer…"), symbol: "checkmark.shield")
+            line(L("Checking with the approval model…"), symbol: "checkmark.shield")
         case .retrying(let attempt, let reason, let next):
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let why = reason.isEmpty ? L("The model's provider didn't answer") : PlainText.visible(reason)

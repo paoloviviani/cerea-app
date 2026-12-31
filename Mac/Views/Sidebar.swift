@@ -900,7 +900,6 @@ private struct ComputersSection: View {
 
 private struct AccountRow: View {
     @Bindable var store: MacStore
-    @Environment(\.openSettings) private var openSettings
     @Environment(\.openURL) private var openURL
     @State private var usage: UsageModel? = nil
 
@@ -919,7 +918,7 @@ private struct AccountRow: View {
                 }
                 Divider()
             }
-            Button(L("Settings…")) { openSettings() }
+            Button(L("Settings…")) { store.openSettings() }
             if let client = store.pages?.client {
                 Button(L("Open in Web Browser")) { openURL(client.webPage()) }
                     .help(L("Administration and the rest the app does not do are in the web interface."))

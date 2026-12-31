@@ -116,8 +116,14 @@ struct AnswerDraft: Equatable {
 @Observable
 final class MacStore {
     var phase: Phase = .signedIn {
-        didSet { if phase == .signedIn, oldValue != .signedIn { keyboard.screenAppeared() } }
+        didSet {
+            guard phase == .signedIn, oldValue != .signedIn else { return }
+            keyboard.screenAppeared()
+            outsideSettings = nil
+        }
     }
+    /// Settings while nobody is signed in: over the sign-in screens, which stay as they are.
+    var outsideSettings: AppPage?
     var connection: Connection = .online
     var account = AccountState(name: "", server: "")
     var sidebar = SidebarState()
@@ -425,7 +431,6 @@ final class MacStore {
     var hovered: String? = nil
     /// Only for pictures: files are being dragged over the chat.
     var dropTargeted = false
-    var settingsTab = SettingsTab.general
     /// The commands that pair a computer for agents are on screen.
     var pairingShown = false
 
@@ -634,7 +639,6 @@ extension BlockState {
     }
 }
 
-enum SettingsTab: Hashable { case general, computer, chats, appearance, notifications, usage, sharedLinks, about }
 
 /// Whether macOS starts Cerea at login.
 enum LoginItemState: Equatable {

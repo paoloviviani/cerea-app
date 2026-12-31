@@ -6,7 +6,7 @@ import Foundation
 enum SampleTools {
     static let features = ["schedules": true, "agents": true, "agentSchedules": true]
 
-    @MainActor static func context(unavailable: Bool = false, empty: Bool = false) -> PageContext? {
+    @MainActor static func context(unavailable: Bool = false, empty: Bool = false, noAccess: Bool = false) -> PageContext? {
         PageContext.sample(features: features) { method, path, query in
             guard method == "GET" else { return (204, "") }
             switch path {
@@ -18,7 +18,8 @@ enum SampleTools {
                 return (200, #"{"voices":[{"id":"anna","label":"Anna"},{"id":"marco","label":"Marco"}],"defaultVoice":"anna"}"#)
             case "schedules": return (200, empty ? #"{"items":[],"maxSchedules":20}"# : schedules)
             case "schedules/access":
-                return (200, #"{"required":true,"granted":true,"active":true,"chatSchedules":2}"#)
+                return (200, noAccess ? #"{"required":true,"granted":false,"active":false,"chatSchedules":2}"#
+                    : #"{"required":true,"granted":true,"active":true,"chatSchedules":2}"#)
             case "schedules/runs": return (200, scheduleRuns)
             default: return (404, #"{"code":"not_found","detail":""}"#)
             }

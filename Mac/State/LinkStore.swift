@@ -45,18 +45,11 @@ extension MacStore {
         else { hint = L("The link's text was left out: the message field already has text.") }
     }
 
-    /// The page of the tab; where the user does not have it, the models, as the web does.
+    /// The row of the tab; where the user does not have it, the models, as the web does.
     @MainActor private func openResources(_ section: AppLink.Section, item: String?, link: AppLink) {
-        let wanted: ResourcePage = switch section {
-        case .models: .models
-        case .memory: .memory
-        case .knowledge: .knowledge
-        case .skills: .skills
-        case .connectors: .connectors
-        case .agents: .agents
-        }
-        let found = can(.resources(wanted)) ? wanted : .models
-        guard let context = pages, can(.resources(found)) else { return }
+        guard let context = pages else { return }
+        let wanted = ResourcePage(section)
+        let found = ResourcePage.landing(section, context.menuServer)
         if page != .resources(found), !mayLeaveFile({ [weak self] in self?.open(link) }) { return }
         page = .resources(found)
         guard found == wanted else { return }
@@ -74,7 +67,7 @@ extension MacStore {
             resourceView.skillForm = nil
             let model = resourceView.model(context, "skills") { SkillsPageModel($0) }
             Task { await model.show(item) }
-        case .memory, .connectors, .agents: break
+        case .memory, .connectors, .localConnectors, .sessions, .approval, .coordination, .agentConnectors: break
         }
     }
 
@@ -83,7 +76,8 @@ extension MacStore {
         guard let context = pages, can(.resources(.models)) else { return }
         if page != .resources(.models), !mayLeaveFile({ [weak self] in self?.open(link) }) { return }
         page = .resources(.models)
-        resourceView.modelsTab = .assistants
+        resourceView.modelsTab = .models
+        resourceView.openModel = nil
         guard resourceView.assistantForm?.form.dirty != true else { return }
         let model = resourceView.model(context, "models") { ModelsPageModel($0) }
         Task {

@@ -6,7 +6,6 @@ import SwiftUI
 struct ComputersPage: View {
     let store: MacStore
     let context: PageContext
-    @Environment(\.openSettings) private var openSettings
     /// The folders that show all their sessions here, having no screen of their own to open.
     @State private var expanded: Set<String> = []
 
@@ -64,8 +63,7 @@ struct ComputersPage: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Button(L("Pair a Computer…")) { store.pairingShown = true }.buttonStyle(AppButtonStyle(kind: .primary))
                 Button(L("Connect This Mac…")) {
-                    store.settingsTab = .computer
-                    openSettings()
+                    store.openSettings(.connection)
                 }
                 .buttonStyle(AppButtonStyle())
                 CloudStartButton(store: store, context: context)
@@ -101,8 +99,8 @@ struct ComputersPage: View {
             ResourceTag(text: L("Waiting for your approval"), color: .warn)
             Spacer(minLength: 8)
             // One for connectors only is approved in the app.
-            if block.connectorsOnly && store.can(.resources(.connectors)) {
-                Button(L("Open Connectors")) { store.page = .resources(.connectors) }.controlSize(.small).fixedSize()
+            if block.connectorsOnly && store.can(.resources(.localConnectors)) {
+                Button(L("Open Connectors")) { store.page = .resources(.localConnectors) }.controlSize(.small).fixedSize()
             } else {
                 Button(L("Approve on the Web…")) { store.actions.openAgentsOnTheWeb() }.controlSize(.small).fixedSize()
             }
@@ -158,8 +156,8 @@ struct ComputersPage: View {
         .help(computer.name)
         if !block.connectorsOnly {
             title.contextMenu { ComputerMenu(store: store, computer: computer) }
-        } else if store.can(.resources(.connectors)) {
-            title.contextMenu { Button(L("Open Connectors")) { store.page = .resources(.connectors) } }
+        } else if store.can(.resources(.localConnectors)) {
+            title.contextMenu { Button(L("Open Connectors")) { store.page = .resources(.localConnectors) } }
         } else {
             title
         }

@@ -110,6 +110,6 @@ struct ScheduleMadeBy: View {
             Text(verbatim: words)
             Button(name.isEmpty ? L("a chat") : name, action: open).buttonStyle(.link).lineLimit(1)
         }
-        .textFont(11).foregroundStyle(Color.inkMuted)
+        .textFont(12).foregroundStyle(Color.inkMuted)
     }
 }

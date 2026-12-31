@@ -27,12 +27,12 @@ struct TranscriptionToolView: View {
     var body: some View {
         let model = model
         let mb = String(status.maxBytes / 1_048_576)
-        ScrollView {
+        PageScaffold(title: ToolPage.transcription.title,
+                     subtitle: L("Turn a recording into text. Choose an audio or video file, or record one, then copy or save the transcript.")) {
             VStack(alignment: .leading, spacing: 14) {
-                ToolIntro(text: L("Turn a recording into text. Choose an audio or video file, or record one, then copy or save the transcript."),
-                          limits: status.available
-                            ? L("Up to \(mb) MB per file: MP3, M4A, WAV, OGG/Opus, FLAC and WebM audio, and MP4, MOV, M4V, 3GP, WebM and MKV video.")
-                            : "")
+                if status.available {
+                    PageNote(L("Up to \(mb) MB per file: MP3, M4A, WAV, OGG/Opus, FLAC and WebM audio, and MP4, MOV, M4V, 3GP, WebM and MKV video."))
+                }
                 if status.available {
                     runner(model)
                 } else {
@@ -43,8 +43,8 @@ struct TranscriptionToolView: View {
                             : L("The transcription service could not be reached just now. Try again in a moment."))
                 }
             }
+            .padding(.top, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
         }
     }
 

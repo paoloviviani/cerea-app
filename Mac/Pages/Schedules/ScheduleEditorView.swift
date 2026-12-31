@@ -16,9 +16,12 @@ struct ScheduleEditorView: View {
     private var draft: ScheduleDraft { editor.draft }
 
     var body: some View {
-        ScrollView {
+        PageScaffold(title: editor.editing == nil ? L("New Schedule") : L("Edit Schedule"),
+                     subtitle: draft.kind == .chat ? L("Sends a prompt to one of your chats, on a timetable.")
+                         : L("Sends a prompt to a session on one of your computers, on a timetable."),
+                     detail: DetailBack(title: L("All Schedules"), asks: editor.unsaved, back: { model.showList() })) {
             VStack(alignment: .leading, spacing: 16) {
-                head
+                ScheduleMadeBy(store: store, creator: editor.editing?.createdBy)
                 ResourceFormField(title: L("Name")) {
                     TextField(L("Nightly test run"), text: $editor.draft.name).textFieldStyle(.roundedBorder)
                         .accessibilityLabel(L("Name"))
@@ -39,8 +42,8 @@ struct ScheduleEditorView: View {
                 timetable
                 buttons
             }
+            .padding(.top, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
         }
         .task { await editor.load() }
         .onChange(of: draft.kind) { _, kind in
@@ -51,20 +54,8 @@ struct ScheduleEditorView: View {
         .onDisappear { search?.cancel() }
     }
 
-    private var head: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ResourceBackButton(title: L("All Schedules"), asks: editor.unsaved) { model.showList() }
-            Text(verbatim: editor.editing == nil ? L("New Schedule") : L("Edit Schedule")).textFont(17, .semibold)
-                .accessibilityAddTraits(.isHeader)
-            Text(verbatim: draft.kind == .chat ? L("Sends a prompt to one of your chats, on a timetable.")
-                    : L("Sends a prompt to a session on one of your computers, on a timetable."))
-                .textFont(12).foregroundStyle(Color.inkMuted)
-            ScheduleMadeBy(store: store, creator: editor.editing?.createdBy)
-        }
-    }
-
     private func note(_ text: String) -> some View {
-        Text(verbatim: text).textFont(11).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
+        Text(verbatim: text).textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: A chat
@@ -291,7 +282,7 @@ struct ScheduleEditorView: View {
         switch draft.permission {
         case .deny: L("The agent can read but is refused anything that changes or runs.")
         case .ask: L("Nobody is watching a scheduled run. On Ask it stops at its first approval and waits. Choose Auto to wait less often: depending on your settings, some actions can still come to you.")
-        case .allow: L("Auto: each kind of action runs, goes to your reviewer or comes to you, as you set in Resources, Agents. Actions that are always refused stay refused.")
+        case .allow: L("Auto: the riskier actions go to your approval model or come to you, as set in Resources, Approval model. Actions that are always refused stay refused.")
         }
     }
 
@@ -299,7 +290,7 @@ struct ScheduleEditorView: View {
 
     private var timetable: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L("When")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
+            Text(L("When")).textFont(15, .semibold).accessibilityAddTraits(.isHeader)
             ResourceFormField(title: L("Repeats")) {
                 Picker(L("Repeats"), selection: $editor.draft.repeats) {
                     Text(L("Every N hours")).tag(RecurrenceKind.hours)

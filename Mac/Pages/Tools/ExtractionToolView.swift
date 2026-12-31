@@ -22,12 +22,14 @@ struct ExtractionToolView: View {
     var body: some View {
         let model = model
         let mb = String(status.maxBytes / 1_048_576)
-        ScrollView {
+        PageScaffold(title: ToolPage.extraction.title,
+                     subtitle: L("Turn a document into text. Choose a PDF, an Office file or an image, then copy or save the text.")) {
             VStack(alignment: .leading, spacing: 14) {
-                ToolIntro(text: L("Turn a document into text. Choose a PDF, an Office file or an image, then copy or save the text."),
-                          limits: !status.available ? "" : status.pdfOnly == true
-                            ? L("Up to \(mb) MB per file. The document reader set up here reads PDFs only.")
-                            : L("Up to \(mb) MB per file: PDF, Word, Excel, PowerPoint, OpenDocument and EPUB files, and PNG, JPEG or WebP images."))
+                if status.available {
+                    PageNote(status.pdfOnly == true
+                             ? L("Up to \(mb) MB per file. The document reader set up here reads PDFs only.")
+                             : L("Up to \(mb) MB per file: PDF, Word, Excel, PowerPoint, OpenDocument and EPUB files, and PNG, JPEG or WebP images."))
+                }
                 if status.available {
                     runner(model)
                 } else {
@@ -38,8 +40,8 @@ struct ExtractionToolView: View {
                             : L("The document reading service could not be reached just now. Try again in a moment."))
                 }
             }
+            .padding(.top, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
         }
     }
 

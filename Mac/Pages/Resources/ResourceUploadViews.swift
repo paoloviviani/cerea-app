@@ -16,7 +16,7 @@ struct ResourceUploadZone: View {
             Text(verbatim: title).textFont(13).foregroundStyle(Color.inkMuted)
             Button(L("Choose Files…")) { choose() }
             if !hint.isEmpty {
-                Text(verbatim: hint).textFont(11).foregroundStyle(Color.inkFaint).multilineTextAlignment(.center)
+                Text(verbatim: hint).textFont(12).foregroundStyle(Color.inkMuted).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -55,7 +55,7 @@ struct ResourceUploadList: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: item.name).textFont(12).lineLimit(1).truncationMode(.middle)
-                Text(verbatim: words(item)).textFont(11).foregroundStyle(item.failed ? Color.danger : Color.inkFaint)
+                Text(verbatim: words(item)).textFont(12).foregroundStyle(item.failed ? Color.danger : Color.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

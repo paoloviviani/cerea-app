@@ -7,10 +7,12 @@ enum SamplePages {
     static let features = ["browser": true, "webSearch": true, "toolApprovalAuto": true, "knowledge": true, "memory": true,
                            "usage": true, "agents": true, "localConnectors": true, "artifactSharing": true]
 
-    @MainActor static func context(empty: Bool = false) -> PageContext? {
+    /// `revision`: the server's. From `AutoApproval.fixedAutoPolicyRevision` on, Auto is decided by
+    /// fixed rules.
+    @MainActor static func context(empty: Bool = false, revision: Int = 3) -> PageContext? {
         let web = Me.WebPages(administration: URL(string: "https://chat.example.org/admin"),
                               console: URL(string: "https://gateway.example.org/console"))
-        return PageContext.sample(features: features, revision: 3, webPages: web) { method, path, query in
+        return PageContext.sample(features: features, revision: revision, webPages: web) { method, path, query in
             guard method == "GET" else { return (204, "") }
             return answer(path, query: query, empty: empty)
         }
@@ -164,7 +166,7 @@ enum SamplePages {
         "settings": #"""
         {"defaultModelId":"example/swift-large","toolOverrides":{"example/careful":true},"instructions":"Answer in British English.","adminInstructions":"Do not include personal data in examples.","language":"en","languages":["en","it","fr"],"webSearchEnabled":true,"toolApprovalPolicy":"manual","memoryEnabled":true,"showRedactionValues":false,"locationMode":"place","locationPlace":"Torino, Italy","notifications":{"permission":true,"agentTurn":true,"scheduleRun":true,"backgroundTask":true,"chatTurn":false}}
         """#,
-        "document-readers": #"{"items":[{"id":"example/ocr","isDefault":true},{"id":"example/layout-reader"}]}"#,
+        "document-readers": #"{"items":[{"id":"example/ocr","isDefault":true},{"id":"example/layout-reader"},{"id":"my/notes-ocr"}]}"#,
     ]
 }
 #endif

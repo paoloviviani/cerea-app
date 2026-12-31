@@ -27,33 +27,32 @@ struct SkillsPageView: View {
     }
 
     private func list(_ page: SkillsPageModel) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(L("Type @name in a chat to use a skill. Otherwise the assistant picks one when it fits."))
-                    .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Button(L("Import a Zip…")) { choose(page) }.disabled(page.busy)
-                Button(L("New Skill")) {
-                    store.resourceView.skillForm = SkillForm(id: nil,
-                        form: ResourceForm(page.context, SkillsPageModel.template))
-                }
+        PageScaffold(title: ResourcePage.skills.title,
+                     subtitle: L("Type @name in a chat to use a skill. Otherwise the assistant picks one when it fits."),
+                     actions: {
+            Button(L("Import a Zip…")) { choose(page) }.disabled(page.busy)
+            Button(L("New Skill")) {
+                store.resourceView.skillForm = SkillForm(id: nil,
+                    form: ResourceForm(page.context, SkillsPageModel.template))
             }
+            .buttonStyle(AppButtonStyle(kind: .primary))
+        }) {
             ResourceProblemLine(problem: page.problem)
             ListStates(phase: page.phase, empty: page.skills.isEmpty,
                        nothing: L("No skills yet. Write one as a SKILL.md file: a short header, then the steps."),
                        retry: { Task { await page.load() } }) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(page.own) { row(page, $0) }
-                        if !page.provided.isEmpty {
-                            Text(L("Built in (read only)")).textFont(12, .semibold).foregroundStyle(Color.inkMuted)
-                                .padding(.top, 12).padding(.leading, 10).accessibilityAddTraits(.isHeader)
-                            ForEach(page.provided) { row(page, $0) }
+                VStack(alignment: .leading, spacing: 0) {
+                    if !page.own.isEmpty {
+                        PagePart { Box { ForEach(page.own) { row(page, $0) } } }
+                    }
+                    if !page.provided.isEmpty {
+                        PagePart(title: L("Built in (read only)")) {
+                            Box { ForEach(page.provided) { row(page, $0) } }
                         }
                     }
-                    .padding(.bottom, 16)
                 }
             }
+            .padding(.top, 4)
         }
     }
 
@@ -61,12 +60,12 @@ struct SkillsPageView: View {
         var tags: [ResourceTag] = []
         if !skill.enabled { tags.append(ResourceTag(text: L("Off"))) }
         if !skill.files.isEmpty { tags.append(ResourceTag(text: skill.files.count == 1 ? L("1 file") : L("\(skill.files.count) files"))) }
-        return ResourceRow(title: skill.name, detail: skill.description ?? "", tags: tags,
-                           open: { Task { await page.show(skill.id) } }) {
+        return BoxRow(title: skill.name, detail: skill.description, tags: tags,
+                      open: { Task { await page.show(skill.id) } }) {
             if skill.own {
-                Toggle(L("Use \(skill.name)"), isOn: Binding(get: { skill.enabled },
-                                                              set: { on in Task { await page.setEnabled(skill.id, on) } }))
-                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                RowSwitch(name: L("Use \(skill.name)"),
+                          isOn: Binding(get: { skill.enabled },
+                                        set: { on in Task { await page.setEnabled(skill.id, on) } }))
             }
         }
     }
@@ -87,16 +86,13 @@ private struct SkillDetailView: View {
     @State private var removing: String?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: L("All Skills")) { Task { await page.show(nil) } }
+        PageScaffold(title: skill.name, subtitle: skill.description,
+                     detail: DetailBack(title: L("All Skills"), back: { Task { await page.show(nil) } })) {
+            VStack(alignment: .leading, spacing: 0) {
                 head
-                ResourceProblemLine(problem: page.problem)
-                instructions
+                PagePart(title: L("Instructions")) { instructions }
                 files
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
         }
         .confirmationDialog(L("Delete “\(skill.name)”?"), isPresented: $deleting) {
             Button(L("Delete"), role: .destructive) { Task { await page.delete(skill.id) } }
@@ -110,28 +106,28 @@ private struct SkillDetailView: View {
     }
 
     private var head: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: skill.name).textFont(17, .semibold).textSelection(.enabled)
-            if let text = skill.description {
-                Text(verbatim: text).textFont(13).foregroundStyle(Color.inkMuted).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            ResourceProblemLine(problem: page.problem)
             if skill.own {
-                Toggle(L("Use this skill"), isOn: Binding(get: { skill.enabled },
-                                                          set: { on in Task { await page.setEnabled(skill.id, on) } }))
-                    .toggleStyle(.switch)
-                HStack(spacing: 8) {
-                    Button(L("Edit")) {
-                        if let content = page.detail?.content {
-                            store.resourceView.skillForm = SkillForm(id: skill.id,
-                                form: ResourceForm(page.context, content))
-                        }
+                PagePart {
+                    Box {
+                        SwitchBoxRow(title: L("Use this skill"),
+                                     isOn: Binding(get: { skill.enabled },
+                                                   set: { on in Task { await page.setEnabled(skill.id, on) } }))
                     }
-                    .disabled(page.detail?.content == nil)
-                    Button(L("Delete…"), role: .destructive) { deleting = true }.disabled(page.busy)
+                    HStack(spacing: 8) {
+                        Button(L("Edit")) {
+                            if let content = page.detail?.content {
+                                store.resourceView.skillForm = SkillForm(id: skill.id,
+                                    form: ResourceForm(page.context, content))
+                            }
+                        }
+                        .disabled(page.detail?.content == nil)
+                        Button(L("Delete…"), role: .destructive) { deleting = true }.disabled(page.busy)
+                    }
                 }
             } else {
-                Text(L("Built in. It can't be changed here.")).textFont(12).foregroundStyle(Color.inkMuted)
+                PageNote(L("Built in. It can't be changed here.")).padding(.top, 8)
             }
         }
     }
@@ -153,23 +149,24 @@ private struct SkillDetailView: View {
     @ViewBuilder private var files: some View {
         let paths = page.detail?.files ?? skill.files
         if !paths.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(L("Bundled files (\(paths.count))")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
-                ForEach(paths, id: \.self) { path in
-                    HStack(spacing: 8) {
-                        Text(verbatim: path).textFont(12, design: .monospaced).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 8)
-                        Button(page.file?.path == path ? L("Hide") : L("View")) {
-                            Task { await page.showFile(page.file?.path == path ? nil : path) }
+            PagePart(title: L("Bundled files (\(paths.count))")) {
+                Box {
+                    ForEach(paths, id: \.self) { path in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                Text(verbatim: path).textFont(12, design: .monospaced).lineLimit(1).truncationMode(.middle)
+                                Spacer(minLength: 8)
+                                Button(page.file?.path == path ? L("Hide") : L("View")) {
+                                    Task { await page.showFile(page.file?.path == path ? nil : path) }
+                                }
+                                if skill.own {
+                                    Button(L("Remove…"), role: .destructive) { removing = path }.disabled(page.busy)
+                                }
+                            }
+                            if let file = page.file, file.path == path {
+                                fileText(file)
+                            }
                         }
-                        .controlSize(.small)
-                        if skill.own {
-                            Button(L("Remove…"), role: .destructive) { removing = path }
-                                .controlSize(.small).disabled(page.busy)
-                        }
-                    }
-                    if let file = page.file, file.path == path {
-                        fileText(file)
                     }
                 }
             }
@@ -179,7 +176,7 @@ private struct SkillDetailView: View {
     @ViewBuilder private func fileText(_ file: SkillFile) -> some View {
         if file.isText {
             ScrollView([.horizontal, .vertical]) {
-                Text(verbatim: String(file.content.prefix(50_000))).textFont(11, design: .monospaced)
+                Text(verbatim: String(file.content.prefix(50_000))).textFont(12, design: .monospaced)
                     .textSelection(.enabled).padding(8)
             }
             .frame(maxWidth: .infinity, maxHeight: 260, alignment: .leading)
@@ -197,10 +194,9 @@ private struct SkillFormView: View {
 
     var body: some View {
         @Bindable var form = open.form
-        ScrollView {
+        return PageScaffold(title: open.id == nil ? L("New Skill") : L("Edit Skill"),
+                            detail: DetailBack(title: L("All Skills"), asks: form.dirty, back: { close() })) {
             VStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: L("All Skills"), asks: form.dirty) { close() }
-                Text(verbatim: open.id == nil ? L("New Skill") : L("Edit Skill")).textFont(17, .semibold)
                 ResourceFormField(title: "SKILL.md",
                                   help: L("Start with a header holding the name and the description, then write the steps."),
                                   problem: form.refused("content") ? L("Check the header and the name.") : nil) {
@@ -213,8 +209,8 @@ private struct SkillFormView: View {
                                 onSave: { save() }, discard: form.dirty ? L("Discard") : L("Close"),
                                 onDiscard: { close() })
             }
+            .padding(.top, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
         }
     }
 

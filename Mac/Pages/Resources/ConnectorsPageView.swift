@@ -2,21 +2,26 @@ import CereaCore
 import AppKit
 import SwiftUI
 
-/// Resources, Connectors.
+/// Resources, "Remote connectors" and "Local connectors": one list of the server's, split by where each
+/// one runs.
 struct ConnectorsPageView: View {
     let store: MacStore
     let context: PageContext
+    let local: Bool
 
     var body: some View {
         let page = store.resourceView.model(context, "connectors") { ConnectorsPageModel($0) }
         let view = store.resourceView
         Group {
-            if let form = view.connectorForm {
+            if !local, let form = view.connectorForm {
                 ConnectorFormView(store: store, page: page, open: form)
-            } else if let id = view.openConnector, let connector = page.connector(id) {
+            } else if let id = view.openConnector, let connector = page.connector(id),
+                      (connector.kind == "computer") == local {
                 ConnectorDetailView(store: store, page: page, connector: connector)
+            } else if local {
+                LocalConnectorsView(store: store, page: page)
             } else {
-                ConnectorListView(store: store, page: page)
+                RemoteConnectorsView(store: store, page: page)
             }
         }
         .task { await page.load() }
@@ -47,71 +52,111 @@ extension ConnectorInfo {
         }
     }
 
+    /// What the row says instead of the connector's description, when something needs the user.
+    var needs: String? {
+        switch status {
+        case "ready": nil
+        case "needs_sign_in":
+            detail?.auth?.type == "own_key" ? L("Add your own key to use it") : L("Sign in to use it")
+        default: stateWords
+        }
+    }
+
     var canSignIn: Bool {
         if let can = detail?.canSignIn { return can }
         return kind == "computer" && status == "needs_sign_in"
     }
 }
 
-private struct ConnectorListView: View {
+private struct RemoteConnectorsView: View {
     let store: MacStore
     let page: ConnectorsPageModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(L("Other apps and services the assistant can use in your chats.")).textFont(12).foregroundStyle(Color.inkMuted)
-                Spacer(minLength: 8)
-                Button(L("Add Connector")) {
-                    let draft = ConnectorDraft()
-                    store.resourceView.connectorForm = ConnectorForm(id: nil, before: draft, form: ResourceForm(page.context, draft))
-                }
+        PageScaffold(title: ResourcePage.connectors.title,
+                     subtitle: L("Apps and services on the internet that the assistant can use in your chats."),
+                     actions: {
+            Button(L("Add Connector…")) {
+                let draft = ConnectorDraft()
+                store.resourceView.connectorForm = ConnectorForm(id: nil, before: draft, form: ResourceForm(page.context, draft))
             }
-            ListStates(phase: page.phase, empty: page.connectors.isEmpty && page.computers.isEmpty,
+            .buttonStyle(AppButtonStyle(kind: .primary))
+        }) {
+            ListStates(phase: page.phase, empty: page.own.isEmpty && page.provided.isEmpty,
                        nothing: L("No connectors yet. Add one and sign in to it."),
                        retry: { Task { await page.load() } }) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        section(L("Your Connectors"), page.own)
-                        section(L("Provided"), page.provided)
-                        if page.computersOffered { ComputersSectionView(store: store, page: page) }
-                    }
-                    .padding(.bottom, 16)
+                VStack(alignment: .leading, spacing: 0) {
+                    section(L("Your connectors"), page.own)
+                    section(L("Provided by your administrator"), page.provided)
                 }
             }
+            .padding(.top, 4)
         }
     }
 
     @ViewBuilder private func section(_ title: String, _ connectors: [ConnectorInfo]) -> some View {
         if !connectors.isEmpty {
-            Text(verbatim: title).textFont(12, .semibold).foregroundStyle(Color.inkMuted)
-                .padding(.top, 10).accessibilityAddTraits(.isHeader)
-            ForEach(connectors) { ConnectorRow(store: store, page: page, connector: $0, title: $0.name) }
+            PagePart(title: title) {
+                Box { ForEach(connectors) { ConnectorRow(store: store, page: page, connector: $0, title: $0.name) } }
+            }
         }
     }
 }
 
-/// A connector in a list: its state, its switch and what it needs.
+private struct LocalConnectorsView: View {
+    let store: MacStore
+    let page: ConnectorsPageModel
+    @State private var adding = false
+
+    var body: some View {
+        PageScaffold(title: ResourcePage.localConnectors.title,
+                     subtitle: L("Connectors that run on your computers. Your chats can use them while the computer is connected."),
+                     actions: {
+            if page.canAddComputer {
+                Button(L("Add a Computer…")) { adding.toggle() }
+                    .buttonStyle(AppButtonStyle(kind: .primary))
+                    .popover(isPresented: $adding, arrowEdge: .bottom) {
+                        AddComputerView(store: store, server: page.context.serverAddress)
+                    }
+            }
+        }) {
+            // Also shown while there is no computer: how to add one is above.
+            ListStates(phase: page.phase, empty: false, nothing: "", retry: { Task { await page.load() } }) {
+                ComputersSectionView(store: store, page: page)
+            }
+            .padding(.top, 4)
+        }
+    }
+}
+
+/// A connector in a list: what it needs, its switch and the way to its detail.
 struct ConnectorRow: View {
     let store: MacStore
     let page: ConnectorsPageModel
     let connector: ConnectorInfo
     let title: String
 
+    private var ownKey: Bool { connector.status == "needs_sign_in" && connector.detail?.auth?.type == "own_key" }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ResourceRow(title: title,
-                        detail: connector.detail?.description ?? connector.computer?.description ?? connector.detail?.url ?? "",
-                        tags: [ResourceTag(text: connector.stateWords, color: connector.stateColor)],
-                        open: { store.resourceView.openConnector = connector.id }) {
+        let needs = connector.needs
+        VStack(alignment: .leading, spacing: 4) {
+            BoxRow(title: title,
+                   detail: needs ?? connector.detail?.description ?? connector.computer?.description
+                       ?? connector.detail?.url,
+                   detailColor: needs == nil ? .inkMuted : connector.stateColor,
+                   open: { store.resourceView.openConnector = connector.id }) {
                 ConnectorSignInButton(store: store, page: page, connector: connector)
+                if ownKey, !connector.canSignIn {
+                    Button(L("Add Key…")) { store.resourceView.openConnector = connector.id }
+                        .accessibilityLabel(L("Add your key for \(connector.name)"))
+                }
                 if connector.locked == true {
-                    ResourceTag(text: L("Always on"))
+                    Text(L("Always on")).textFont(12).foregroundStyle(Color.inkMuted)
                         .help(L("Your administrator keeps this on for everyone."))
                 } else {
-                    Toggle(L("Use \(title) in your chats"),
-                           isOn: Binding(get: { connector.enabled }, set: { page.setEnabled(connector.id, $0) }))
-                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    RowSwitch(name: L("Use \(title) in your chats"),
+                              isOn: Binding(get: { connector.enabled }, set: { page.setEnabled(connector.id, $0) }))
                 }
             }
             ResourceProblemLine(problem: page.problems[connector.id])
@@ -128,11 +173,11 @@ struct ConnectorSignInButton: View {
         if page.signingIn.contains(connector.id) {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
-                Text(L("Waiting for your browser…")).textFont(11).foregroundStyle(Color.inkMuted)
-                Button(L("Cancel")) { page.cancelSignIn(connector.id) }.controlSize(.small)
+                Text(L("Waiting for your browser…")).textFont(12).foregroundStyle(Color.inkMuted)
+                Button(L("Cancel")) { page.cancelSignIn(connector.id) }
             }
         } else if connector.status == "needs_sign_in" && connector.canSignIn {
-            Button(L("Sign In")) { page.signIn(connector.id) { store.actions.openLink($0) } }.controlSize(.small)
+            Button(L("Sign In")) { page.signIn(connector.id) { store.actions.openLink($0) } }
                 .accessibilityLabel(L("Sign in to \(connector.name)"))
         }
     }

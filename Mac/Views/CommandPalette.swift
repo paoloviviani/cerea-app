@@ -4,7 +4,6 @@ import SwiftUI
 /// ⌘K: type part of a name and jump to a page, a chat, a project or a session, or run a command.
 struct CommandPalette: View {
     let store: MacStore
-    let openSettings: () -> Void
     /// Chats the server found for the words, beyond those listed here.
     @State private var found: [ChatRowState] = []
     @State private var search: Task<Void, Never>? = nil
@@ -47,6 +46,8 @@ struct CommandPalette: View {
     private struct Destination {
         let id: String, title: String, symbol: String
         let page: AppPage
+        /// The menu it is a row of.
+        var area: String? = nil
     }
 
     private var commands: [Command] {
@@ -62,7 +63,9 @@ struct CommandPalette: View {
                 store.page = .chats
             })
         }
-        out.append(Command(id: "command:settings", title: L("Settings…"), symbol: "gearshape", run: openSettings))
+        out.append(Command(id: "command:settings", title: L("Settings…"), symbol: "gearshape") {
+            store.openSettings()
+        })
         out.append(Command(id: "command:reload", title: L("Reload"), symbol: "arrow.clockwise") {
             store.actions.reload()
             store.agentsActions?.reload()
@@ -70,19 +73,40 @@ struct CommandPalette: View {
         return out
     }
 
+    /// The pages, one for each row of the three menus.
     private var pages: [Destination] {
         var all: [Destination] = [Destination(id: "page:chats", title: L("All Chats"), symbol: "tray.full", page: .chats),
                                   Destination(id: "page:agentsStart", title: L("Computers"),
                                               symbol: "desktopcomputer", page: .agentsStart)]
         for tool in ToolPage.allCases {
-            all.append(Destination(id: "page:" + tool.rawValue, title: tool.title,
-                                   symbol: "wrench.and.screwdriver", page: .tools(tool)))
+            all.append(Destination(id: "page:tools/" + tool.rawValue, title: tool.title, symbol: tool.symbol,
+                                   page: .tools(tool), area: L("Tools")))
         }
-        for kind in ResourcePage.allCases {
-            all.append(Destination(id: "page:" + kind.rawValue, title: kind.paletteTitle,
-                                   symbol: "books.vertical", page: .resources(kind)))
+        for row in ResourcePage.allCases {
+            all.append(Destination(id: "page:resources/" + row.rawValue, title: row.title, symbol: row.symbol,
+                                   page: .resources(row), area: L("Resources")))
         }
-        return all.filter { store.can($0.page) }
+        all = all.filter { store.can($0.page) }
+        for row in Menus.settings(store.settingsState).flatMap(\.rows) {
+            all.append(Destination(id: "page:settings/" + row.rawValue, title: row.title, symbol: row.symbol,
+                                   page: .settings(row), area: L("Settings")))
+        }
+        return all
+    }
+
+    /// Administration, the console and connected apps are in the web interface.
+    private func open(_ page: AppPage) {
+        guard case .settings(let row) = page, row.opensBrowser else {
+            store.page = page
+            return
+        }
+        let address: URL? = switch row {
+        case .connectedApps: store.pages?.serverAddress.appendingPathComponent("settings/application")
+        case .administration: store.pages?.webPages.administration
+        case .console: store.pages?.webPages.console
+        default: nil
+        }
+        if let address { store.actions.openLink(address) }
     }
 
     private var chats: [ChatRowState] {
@@ -98,7 +122,7 @@ struct CommandPalette: View {
         var items: [QuickSearch.Item] = []
         var symbols: [String: String] = [:]
         for page in pages {
-            items.append(QuickSearch.Item(id: page.id, kind: .page, title: page.title))
+            items.append(QuickSearch.Item(id: page.id, kind: .page, title: page.title, detail: page.area))
             symbols[page.id] = page.symbol
         }
         for command in commands {
@@ -142,7 +166,7 @@ struct CommandPalette: View {
 
     private func go(_ id: String) {
         if let command = commands.first(where: { $0.id == id }) { command.run() }
-        else if let page = pages.first(where: { $0.id == id }) { store.page = page.page }
+        else if let page = pages.first(where: { $0.id == id }) { open(page.page) }
         else if id.hasPrefix("chat:") { store.select(String(id.dropFirst(5))) }
         else if id.hasPrefix("project:") { store.showProject(String(id.dropFirst(8))) }
         else if id.hasPrefix("schedule:") { store.openSchedules { $0.open(String(id.dropFirst(9))) } }
@@ -155,24 +179,10 @@ struct CommandPalette: View {
 /// ⌘K over the window.
 struct PaletteSheet: ViewModifier {
     @Bindable var store: MacStore
-    @Environment(\.openSettings) private var openSettings
 
     func body(content: Content) -> some View {
         content.sheet(isPresented: $store.paletteShown) {
-            CommandPalette(store: store, openSettings: { openSettings() }).environment(store)
-        }
-    }
-}
-
-private extension ResourcePage {
-    var paletteTitle: String {
-        switch self {
-        case .knowledge: L("Knowledge")
-        case .memory: L("Memory")
-        case .skills: L("Skills")
-        case .models: L("Models")
-        case .connectors: L("Connectors")
-        case .agents: L("Agents")
+            CommandPalette(store: store).environment(store)
         }
     }
 }

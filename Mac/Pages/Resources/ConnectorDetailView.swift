@@ -17,50 +17,55 @@ struct ConnectorDetailView: View {
     private var busy: Bool { page.busy.contains(connector.id) }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                ResourceBackButton(title: L("All Connectors")) { store.resourceView.openConnector = nil }
+        PageScaffold(title: connector.name,
+                     subtitle: connector.computer.map { L("On \($0.name ?? page.computer($0.id)?.name ?? "")") },
+                     detail: DetailBack(title: connector.kind == "computer" ? ResourcePage.localConnectors.title
+                                            : ResourcePage.connectors.title,
+                                        back: { store.resourceView.openConnector = nil })) {
+            VStack(alignment: .leading, spacing: 0) {
                 header
-                ResourceProblemLine(problem: page.problems[connector.id])
-                if let error = settings?.lastError, !error.isEmpty {
-                    Label(error, systemImage: "exclamationmark.triangle").textFont(12).foregroundStyle(Color.danger)
-                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                }
-                facts
                 if settings?.auth?.type == "own_key" { ownKey }
-                actions
                 tools
+                actions
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 16)
         }
         .task(id: connector.id) { await page.readDetail(connector.id) }
         .onDisappear { key = "" }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: connector.name).textFont(17, .semibold).textSelection(.enabled)
-            if let place = connector.computer {
-                Text(L("On \(place.name ?? page.computer(place.id)?.name ?? "")")).textFont(12).foregroundStyle(Color.inkMuted)
-            }
-            HStack(spacing: 8) {
-                ResourceTag(text: connector.stateWords, color: connector.stateColor)
-                ConnectorSignInButton(store: store, page: page, connector: connector)
-            }
-            if connector.locked == true {
-                Text(L("Your administrator keeps this on for everyone.")).textFont(12).foregroundStyle(Color.inkMuted)
-            } else {
-                Toggle(L("Use this connector in your chats"),
-                       isOn: Binding(get: { connector.enabled }, set: { page.setEnabled(connector.id, $0) }))
-                    .toggleStyle(.switch)
-            }
+        VStack(alignment: .leading, spacing: 8) {
             if let text = settings?.description ?? connector.computer?.description, !text.isEmpty {
                 Text(verbatim: text).textFont(13).foregroundStyle(Color.inkMuted).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            ResourceProblemLine(problem: page.problems[connector.id])
+            if let error = settings?.lastError, !error.isEmpty {
+                Label(error, systemImage: "exclamationmark.triangle").textFont(12).foregroundStyle(Color.danger)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            PagePart {
+                Box {
+                    if connector.needs != nil || page.signingIn.contains(connector.id) {
+                        BoxRow(title: L("State"), detail: connector.needs, detailColor: connector.stateColor) {
+                            ConnectorSignInButton(store: store, page: page, connector: connector)
+                        }
+                    }
+                    BoxRow(title: L("Use this connector in your chats"),
+                           detail: connector.locked == true ? L("Your administrator keeps this on for everyone.") : nil) {
+                        if connector.locked != true {
+                            RowSwitch(name: L("Use this connector in your chats"),
+                                      isOn: Binding(get: { connector.enabled },
+                                                    set: { page.setEnabled(connector.id, $0) }))
+                        }
+                    }
+                    if hasFacts { facts }
+                }
+            }
         }
     }
+
+    private var hasFacts: Bool { settings?.url?.isEmpty == false || connector.computer != nil }
 
     private var facts: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
@@ -75,40 +80,43 @@ struct ConnectorDetailView: View {
 
     private func fact(_ name: String, _ value: String) -> some View {
         GridRow {
-            Text(verbatim: name).textFont(12).foregroundStyle(Color.inkFaint)
+            Text(verbatim: name).textFont(12).foregroundStyle(Color.inkMuted)
             Text(verbatim: value).textFont(12).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var ownKey: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L("Your key")).textFont(13, .semibold)
-            if settings?.keyRefused == true {
-                Label(L("The service did not accept your key. Replace it to use this connector."), systemImage: "key.slash")
-                    .textFont(12).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
-            }
-            if let help = settings?.keyHelpText {
-                Text(verbatim: help).textFont(12).foregroundStyle(Color.inkMuted).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let address = settings?.keyHelpUrl, let url = URL(string: address), url.scheme == "https" {
-                Button(L("Where to Create a Key")) { store.actions.openLink(url) }.buttonStyle(.link).textFont(12)
-            }
-            HStack(spacing: 8) {
-                SecureField(settings?.credentialStored == true ? L("New key") : L("Your key"), text: $key)
-                    .textFieldStyle(.roundedBorder).frame(maxWidth: 280)
-                    .onSubmit(send)
-                Button(settings?.credentialStored == true ? L("Replace Key") : L("Add Key"), action: send)
-                    .disabled(key.isEmpty || busy)
-            }
-            if settings?.credentialStored == true {
-                HStack(spacing: 8) {
-                    Button(L("Check Key")) { Task { _ = await page.putKey(connector.id, key: nil) } }.disabled(busy)
-                    Button(L("Remove Key…"), role: .destructive) { confirmingSignOut = true }.disabled(busy)
+        PagePart(title: L("Your key")) {
+            Box {
+                VStack(alignment: .leading, spacing: 8) {
+                    if settings?.keyRefused == true {
+                        Label(L("The service did not accept your key. Replace it to use this connector."), systemImage: "key.slash")
+                            .textFont(12).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let help = settings?.keyHelpText {
+                        Text(verbatim: help).textFont(12).foregroundStyle(Color.inkMuted).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let address = settings?.keyHelpUrl, let url = URL(string: address), url.scheme == "https" {
+                        Button(L("Where to Create a Key")) { store.actions.openLink(url) }.buttonStyle(.link).textFont(12)
+                    }
+                    HStack(spacing: 8) {
+                        SecureField(settings?.credentialStored == true ? L("New key") : L("Your key"), text: $key)
+                            .textFieldStyle(.roundedBorder).frame(maxWidth: 280)
+                            .onSubmit(send)
+                        Button(settings?.credentialStored == true ? L("Replace Key") : L("Add Key"), action: send)
+                            .disabled(key.isEmpty || busy)
+                    }
+                    if settings?.credentialStored == true {
+                        HStack(spacing: 8) {
+                            Button(L("Check Key")) { Task { _ = await page.putKey(connector.id, key: nil) } }.disabled(busy)
+                            Button(L("Remove Key…"), role: .destructive) { confirmingSignOut = true }.disabled(busy)
+                        }
+                    }
+                    Text(L("Stored encrypted and used only for your own chats. It is never shown again.")).textFont(12)
+                        .foregroundStyle(Color.inkMuted)
                 }
             }
-            Text(L("Stored encrypted and used only for your own chats. It is never shown again.")).textFont(11)
-                .foregroundStyle(Color.inkFaint)
         }
         .confirmationDialog(L("Remove your key for \(connector.name)?"), isPresented: $confirmingSignOut) {
             Button(L("Remove Key"), role: .destructive) { Task { await page.signOut(connector.id) } }
@@ -141,6 +149,7 @@ struct ConnectorDetailView: View {
             }
             if busy { ProgressView().controlSize(.small) }
         }
+        .padding(.top, 18)
         .confirmationDialog(L("Remove “\(connector.name)”?"), isPresented: $confirmingDelete) {
             Button(L("Remove"), role: .destructive) {
                 Task { if await page.delete(connector.id) { store.resourceView.openConnector = nil } }
@@ -152,22 +161,22 @@ struct ConnectorDetailView: View {
     }
 
     private var tools: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L("Tools")).textFont(13, .semibold)
+        PagePart(title: L("Tools")) {
             if full.tools.isEmpty {
-                Text(connector.kind == "computer" ? L("Tools are listed while the connector is on.") : L("No tools are known yet."))
-                    .textFont(12).foregroundStyle(Color.inkMuted)
+                PageNote(connector.kind == "computer" ? L("Tools are listed while the connector is on.")
+                                                      : L("No tools are known yet."))
             } else {
-                ForEach(full.tools, id: \.name) { tool in
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: tool.name).textFont(12, design: .monospaced).textSelection(.enabled)
-                        if let about = tool.description {
-                            Text(verbatim: about).textFont(11).foregroundStyle(Color.inkFaint).lineLimit(3)
+                Box {
+                    ForEach(full.tools, id: \.name) { tool in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: tool.name).textFont(12, design: .monospaced).textSelection(.enabled)
+                            if let about = tool.description {
+                                Text(verbatim: about).textFont(12).foregroundStyle(Color.inkMuted).lineLimit(3)
+                            }
                         }
                     }
                 }
-                Text(L("Whether a tool asks you first is set for all of them in Settings, under Chats."))
-                    .textFont(11).foregroundStyle(Color.inkFaint)
+                PageNote(L("Whether a tool asks you first is set for all of them in Settings, under Chats."))
             }
         }
     }

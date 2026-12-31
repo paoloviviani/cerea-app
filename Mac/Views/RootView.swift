@@ -10,8 +10,8 @@ struct MacRootView: View {
     var body: some View {
         Group {
             switch store.phase {
-            case .setup(let setup): SetupView(store: store, setup: setup)
-            case .signingIn(let server): SigningInView(store: store, server: server)
+            case .setup(let setup): UnderSettings(store: store) { SetupView(store: store, setup: setup) }
+            case .signingIn(let server): UnderSettings(store: store) { SigningInView(store: store, server: server) }
             case .signedIn: MainWindow(store: store)
             }
         }
@@ -27,6 +27,36 @@ struct MacRootView: View {
     }
 }
 
+/// A screen of signing in, with Settings over it when asked for. The screen stays as it was.
+private struct UnderSettings<Screen: View>: View {
+    let store: MacStore
+    @ViewBuilder var screen: () -> Screen
+
+    var body: some View {
+        let settings = store.outsideSettings
+        ZStack {
+            screen()
+                .disabled(settings != nil)
+                .opacity(settings == nil ? 1 : 0)
+                .accessibilityHidden(settings != nil)
+            if let settings {
+                VStack(spacing: 0) {
+                    HStack {
+                        Button { store.outsideSettings = nil } label: { Label(L("Back"), systemImage: "chevron.left") }
+                            .buttonStyle(AppButtonStyle())
+                            .keyboardShortcut(.cancelAction)
+                        Spacer()
+                    }
+                    .padding(10)
+                    Divider()
+                    PageHost(store: store, page: settings, context: nil)
+                }
+                .background(Color.page)
+            }
+        }
+    }
+}
+
 private struct MainWindow: View {
     @Bindable var store: MacStore
 
@@ -37,7 +67,9 @@ private struct MainWindow: View {
         } detail: {
             // A page the assistant made, the Changes of the session, or the session followed beside the chat.
             Group {
-            if let page = store.page, let pages = store.pages { PageHost(store: store, page: page, context: pages) }
+            if let page = store.page, page.area == .settings || store.pages != nil {
+                PageHost(store: store, page: page, context: store.pages)
+            }
             else {
             SidePanel(shown: panelShown, fills: store.panel != nil && store.artifactFills,
                       wide: store.panel != nil || store.openHead != nil) {

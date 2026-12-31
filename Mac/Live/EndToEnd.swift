@@ -1450,10 +1450,6 @@ extension Walk {
 // MARK: This computer
 
 extension Walk {
-    private var settings: NSWindow? {
-        NSApp.windows.first { $0.identifier?.rawValue.contains("Settings") == true && $0.isVisible }
-    }
-
     private var computerNow: String {
         "this computer: \(store.computer.phase), busy \(store.computer.busy), "
             + "problem \(String(describing: store.computer.problem)), folders \(store.computer.folders), "
@@ -1470,13 +1466,13 @@ extension Walk {
         }
     }
 
-    /// The Settings window on This Computer, pictured. It stays open.
-    private func pictureSettings(_ name: String) async throws {
-        store.settingsTab = .computer
-        settings?.makeKeyAndOrderFront(nil)
+    /// A page of Settings about this Mac, pictured. It stays open.
+    private func pictureSettings(_ name: String, _ row: SettingsPage = .connection) async throws {
+        store.showSettings(row)
+        window?.makeKeyAndOrderFront(nil)
         await pause(0.8)
-        guard let settings else { throw Failure(description: "no Settings window") }
-        try PictureRunner.capture(settings, to: folder, name: name)
+        guard store.page == .settings(row) else { throw Failure(description: "Settings is not open") }
+        try picture(name)
     }
 
     /// The items of the server's list of computers or connectors, as the web has them.
@@ -1543,7 +1539,7 @@ extension Walk {
         throw Failure(description: "waited 45 s for: the reply to \(tool) says \(expecting); \(computerNow)")
     }
 
-    /// The real goose and Vibe, downloaded and installed from This Computer's own buttons.
+    /// The real goose and Vibe, downloaded and installed from Coding agents' own buttons.
     private func engines(_ computer: ComputerActions) async throws {
         for id in ["vibe", "goose"] {
             func engine() -> ComputerCoding.Engine? { store.computer.coding.engines.first { $0.id == id } }
@@ -1555,7 +1551,7 @@ extension Walk {
             print("e2e: \(id): \(engine()?.note ?? "no note"), \(store.computer.problem.map { "\($0)" } ?? "no problem")")
             try check("\(id) is installed", engine()?.installed == true)
         }
-        try await pictureSettings("67-computer-engines")
+        try await pictureSettings("67-computer-engines", .codingAgents)
     }
 
     /// Connect, share a folder, read it in a chat, a refused write, stop and start, disconnect, and
@@ -1579,10 +1575,9 @@ extension Walk {
             store.phase == .signedIn && store.sidebar.phase == .loaded && !store.composer.models.isEmpty
         }
         guard let computer = store.computerActions else { throw Failure(description: "no computer actions") }
-        PictureRunner.openSettings?()
-        try await wait("Settings is open", 10) { settings != nil }
-        store.settingsTab = .computer
-        try await computerWait("This Computer says it is not connected", 60) {
+        store.openSettings(.connection)
+        try await wait("Settings is open", 10) { store.page == .settings(.connection) }
+        try await computerWait("Connection says it is not connected", 60) {
             store.computer.phase == .notConnected(existing: nil) && !store.computer.busy
         }
         try await pictureSettings("62-computer-not-connected")
@@ -1621,7 +1616,7 @@ extension Walk {
             return place?["id"] as? String == id && place?["server"] as? String == "cerea-files"
         }
         try check("on the server the folders switch is on", files.count == 1 && files[0]["enabled"] as? Bool == true)
-        try await pictureSettings("64-computer-folder")
+        try await pictureSettings("64-computer-folder", .sharedFolders)
 
         window?.makeKeyAndOrderFront(nil)
         try await ask("echo", ["on": true])

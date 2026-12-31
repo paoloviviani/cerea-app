@@ -3,21 +3,8 @@ import CereaCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// What the tools' pages share: the words above, a field, the empty state of a tool that is not set
+/// What the tools' pages share: a field, the empty state of a tool that is not set
 /// up, and copying.
-
-struct ToolIntro: View {
-    let text: String
-    var limits: String = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: text).textFont(13).foregroundStyle(Color.inkMuted)
-            if !limits.isEmpty { Text(verbatim: limits).textFont(11).foregroundStyle(Color.inkFaint) }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-}
 
 struct ToolUnavailable: View {
     let title: String

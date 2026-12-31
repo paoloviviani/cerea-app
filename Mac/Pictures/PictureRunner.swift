@@ -11,7 +11,6 @@ import SwiftUI
 enum PictureRunner {
     static var store: MacStore?
     static var driver: SampleDriver?
-    static var openSettings: (() -> Void)?
 
     nonisolated static var folder: URL? {
         let arguments = CommandLine.arguments
@@ -375,6 +374,22 @@ enum PictureRunner {
         }
     }
 
+    /// The approval model's page on a server that decides Auto by fixed rules.
+    private static func fixedPolicy(_ store: MacStore) {
+        guard let context = SamplePages.context(revision: AutoApproval.fixedAutoPolicyRevision) else { return }
+        store.pages = context
+        store.page = .resources(.approval)
+    }
+
+    /// Settings, with a server's account.
+    private static func settings(_ row: SettingsPage?) -> (MacStore) -> Void {
+        { store in
+            guard let context = SamplePages.context() else { return }
+            store.pages = context
+            store.page = row.map(AppPage.settings) ?? .menu(.settings)
+        }
+    }
+
     /// The page of computers, with sample ones or none.
     private static func computers(paired: Bool, _ then: @escaping (MacStore) -> Void = { _ in }) -> (MacStore) -> Void {
         { store in
@@ -412,12 +427,9 @@ enum PictureRunner {
         Shot(name: "161-model-settings", prepare: resources(.models) { store, _ in
             store.resourceView.openModel = "example/careful"
         }),
-        Shot(name: "162-assistants", prepare: resources(.models) { store, _ in store.resourceView.modelsTab = .assistants }),
-        Shot(name: "162-assistants-empty", both: false, prepare: resources(.models, empty: true) { store, _ in
-            store.resourceView.modelsTab = .assistants
-        }),
+        Shot(name: "162-assistants", prepare: resources(.models), after: { scroll($0, to: 1) }),
+        Shot(name: "162-assistants-empty", both: false, prepare: resources(.models, empty: true)),
         Shot(name: "163-assistant-form", prepare: resources(.models) { store, context in
-            store.resourceView.modelsTab = .assistants
             store.resourceView.assistantForm = AssistantForm(id: nil, form: ResourceForm(context,
                 CustomModelDraft(name: "Menu helper", baseModelID: "example/swift-mini",
                                  instructions: "You are a menu planner.")))
@@ -438,7 +450,8 @@ enum PictureRunner {
             store.resourceView.connectorForm = ConnectorForm(id: nil, before: ConnectorDraft(),
                                                              form: ResourceForm(context, draft))
         }),
-        Shot(name: "169-computers", both: false, prepare: resources(.connectors), after: { scroll($0, to: 1) }),
+        Shot(name: "169-computers", prepare: resources(.localConnectors)),
+        Shot(name: "169-computers-extension", both: false, prepare: resources(.localConnectors), after: { scroll($0, to: 1) }),
         Shot(name: "170-knowledge", prepare: resources(.knowledge)),
         Shot(name: "171-knowledge-empty", both: false, prepare: resources(.knowledge, empty: true)),
         Shot(name: "172-knowledge-base", settle: 1.2, prepare: resources(.knowledge) { store, context in
@@ -461,10 +474,27 @@ enum PictureRunner {
         Shot(name: "179-skill-new", both: false, prepare: resources(.skills) { store, context in
             store.resourceView.skillForm = SkillForm(id: nil, form: ResourceForm(context, SkillsPageModel.template))
         }),
-        Shot(name: "180-agents", prepare: resources(.agents)),
-        Shot(name: "181-agents-reviewer", both: false, prepare: resources(.agents), after: { scroll($0, to: 0.5) }),
-        Shot(name: "182-agents-connectors", both: false, prepare: resources(.agents), after: { scroll($0, to: 1) }),
-        Shot(name: "183-review-log", prepare: resources(.agents) { store, _ in store.resourceView.showsReviewLog = true }),
+        Shot(name: "180-agents", prepare: resources(.approval)),
+        Shot(name: "180-agents-fixed", prepare: fixedPolicy),
+        Shot(name: "181-agents-reviewer", both: false, prepare: resources(.approval), after: { scroll($0, to: 0.5) }),
+        Shot(name: "182-agents-connectors", prepare: resources(.agentConnectors)),
+        Shot(name: "183-review-log", prepare: settings(.approvalLog)),
+        Shot(name: "184-new-sessions", prepare: resources(.sessions)),
+        Shot(name: "186-coordination", prepare: resources(.coordination)),
+        // At the minimum size the pane has no room for both: the list, and pages with a way back.
+        Shot(name: "187-menu-resources") { store in
+            resources(.models)(store)
+            store.page = .menu(.resources)
+        },
+        Shot(name: "188-menu-settings", prepare: settings(nil)),
+        Shot(name: "189-settings-general", prepare: settings(.general)),
+        Shot(name: "189-settings-appearance", prepare: settings(.appearance)),
+        Shot(name: "189-settings-shared-folders", prepare: settings(.sharedFolders)),
+        Shot(name: "189-settings-connectors", prepare: settings(.macConnectors)),
+        Shot(name: "189-settings-coding-agents", prepare: settings(.codingAgents)),
+        Shot(name: "189-settings-chats", prepare: settings(.chats)),
+        Shot(name: "189-settings-language", prepare: settings(.language)),
+        Shot(name: "189-settings-account", prepare: settings(.account)),
     ]
 
     private static let partShots: [Shot] = [
@@ -699,7 +729,9 @@ enum PictureRunner {
             NSApp.appearance = NSAppearance(named: appearance)
             defaults.set(textSize.rawValue, forKey: "textSize")
             for shot in shots where ["02-markdown", "09-approval", "12-question", "13-agents-tasks", "17-composer-full",
-                                       "70-computers", "71-session-working", "71-session-approval", "75-changes", "76-beside-chat"].contains(shot.name) {
+                                       "70-computers", "71-session-working", "71-session-approval", "75-changes", "76-beside-chat",
+                                       "160-models", "180-agents", "187-menu-resources", "189-settings-coding-agents",
+                                       "197-schedules"].contains(shot.name) {
                 driver.reset()
                 store.sampleRidge = 1.1
                 store.folds = Folds()
@@ -717,23 +749,25 @@ enum PictureRunner {
         Palette.forceHighContrast = false
         defaults.removeObject(forKey: "textSize")
 
-        // The real Settings window.
+        // Settings, in the window.
         print("opening settings")
-        openSettings?()
-        await pause(1.5)
-        if let settings = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("Settings") == true }) {
-            let tabs: [(String, SettingsTab, Bool)] = [("general", .general, false), ("appearance", .appearance, false),
+        driver.reset()
+        resize(window, to: large)
+        do {
+            let settings = window
+            func show(_ row: SettingsPage) { store.showSettings(row) }
+            let tabs: [(String, SettingsPage, Bool)] = [("general", .general, false), ("appearance", .appearance, false),
                                                        ("notifications", .notifications, false), ("notifications-blocked", .notifications, true),
                                                        ("about", .about, false)]
             for (look, appearance) in looks {
                 NSApp.appearance = NSAppearance(named: appearance)
                 for (name, tab, blocked) in tabs {
-                    store.settingsTab = tab
+                    show(tab)
                     store.notifications.blocked = blocked
                     await pause(1.0)
                     try capture(settings, to: folder, name: "40-settings-\(name)-\(look)")
                 }
-                store.settingsTab = .general
+                show(.general)
                 for (name, item, refused) in [("approval", LoginItemState.needsApproval, false),
                                               ("refused", .off, true), ("refused-on", .on, true)] {
                     store.loginItem = item
@@ -744,24 +778,32 @@ enum PictureRunner {
                 store.loginItem = .off
                 store.loginItemRefused = false
                 store.pages = SamplePages.context()
-                for (name, tab) in [("chats", SettingsTab.chats), ("general", .general), ("notifications", .notifications),
-                                    ("usage", .usage), ("shared-links", .sharedLinks)] {
-                    store.settingsTab = tab
+                for (name, tab) in [("chats", SettingsPage.chats), ("language", .language), ("account", .account),
+                                    ("notifications", .notifications), ("usage", .usage), ("shared-links", .sharedLinks)] {
+                    show(tab)
                     await pause(1.0)
                     try capture(settings, to: folder, name: "185-settings-\(name)-\(look)")
                 }
                 store.pages = nil
-                store.settingsTab = .computer
+                store.computer = Samples.computer
+                for (name, tab) in [("folders", SettingsPage.sharedFolders), ("connectors", .macConnectors)] {
+                    show(tab)
+                    await pause(0.8)
+                    try capture(settings, to: folder, name: "41-computer-\(name)-\(look)")
+                }
+                show(.connection)
                 for (name, state) in Samples.computerStates {
                     store.computer = state
                     await pause(0.8)
                     try capture(settings, to: folder, name: "41-computer-\(name)-\(look)")
                 }
-                // Coding agents, under the folders and connectors.
+                // Coding agents have a page of their own.
+                store.computer = Samples.codingStates[0].1
+                show(.codingAgents)
                 for (index, (name, state)) in Samples.codingStates.enumerated() {
                     store.computer = state
                     await pause(0.8)
-                    scroll(settings, to: 1)
+                    scroll(settings, to: 0)
                     await pause(0.5)
                     try capture(settings, to: folder, name: "\(240 + index)-agents-\(name)-\(look)")
                 }
@@ -810,6 +852,7 @@ enum PictureRunner {
                     await pause(0.5)
                     try capture(settings, to: folder, name: "252-tools-\(name)-\(look)")
                 }
+                show(.connection)
                 for (name, state) in Samples.leftoverStates {
                     store.computer = state
                     await pause(0.8)
@@ -830,9 +873,7 @@ enum PictureRunner {
                 try capture(settings, to: folder, name: "41-computer-large-text-\(look)")
                 defaults.removeObject(forKey: "textSize")
             }
-            settings.close()
-        } else {
-            print("no settings window among \(NSApp.windows.map { $0.identifier?.rawValue ?? $0.title })")
+            driver.reset()
         }
         // The menu can't be pictured: its words and buttons, laid out in a window.
         let menu = NSWindow(contentViewController: NSHostingController(rootView: MenuPicture(store: store)))
@@ -964,14 +1005,6 @@ private struct MenuPicture: View {
             .buttonStyle(.plain)
             .padding(16)
             .frame(width: 280, alignment: .leading)
-    }
-}
-
-/// Picks up what only a view can reach.
-struct PictureHooks: View {
-    @Environment(\.openSettings) private var openSettings
-    var body: some View {
-        Color.clear.onAppear { PictureRunner.openSettings = { openSettings() } }
     }
 }
 #endif
