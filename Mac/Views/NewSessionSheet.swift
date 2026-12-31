@@ -32,7 +32,7 @@ struct NewSessionSheet: View {
     private func form(_ start: AgentStart) -> some View {
         let folders = store.agents.computer(start.computer ?? "")?.folders ?? []
         return VStack(alignment: .leading, spacing: 14) {
-            Text(L("New Session")).textFont(16, .semibold).accessibilityAddTraits(.isHeader)
+            Text(L("New Coding Session")).textFont(16, .semibold).accessibilityAddTraits(.isHeader)
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
                 row(L("Computer")) {
                     Picker(L("Computer"), selection: Binding(get: { start.computer ?? "" }, set: { id in

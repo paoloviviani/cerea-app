@@ -101,6 +101,11 @@ struct MacActions {
 struct SessionRename: Equatable {
     var ref: AgentRef
     var inComputers: Bool
+    /// The row of the Computers page that is edited; nil: a row of the sidebar. One at a time.
+    var onPage: ComputersRow? = nil
+
+    /// A session can stand on the page twice: among those that wait, and under its folder.
+    enum ComputersRow: Equatable { case waiting, folder }
 }
 
 /// What is chosen and typed in a question, by field id.
@@ -168,6 +173,8 @@ final class MacStore {
     /// Pictures hold the working ridge at one time, or as with Reduce Motion.
     var sampleRidge: Double?
     var sampleStill = false
+    /// Pictures: the buttons that show under the pointer are there.
+    var sampleMenus = false
     var starters: [StarterState] = []
     var notifications = NotificationSettings() {
         didSet { if notifications != oldValue { actions.notificationsChanged() } }

@@ -112,13 +112,19 @@ struct PlaceholderView: View {
     let title: String
     var detail: String? = nil
     var button: String? = nil
+    var buttonSymbol: String? = nil
     var action: () -> Void = {}
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: symbol).textFont(30, .light).foregroundStyle(Color.inkFaint).padding(.bottom, 4)
             Text(title).textFont(15, .semibold)
             if let detail { Text(detail).textFont(13).foregroundStyle(Color.inkMuted).multilineTextAlignment(.center) }
-            if let button { Button(button, action: action).padding(.top, 8) }
+            if let button {
+                Button(action: action) {
+                    if let buttonSymbol { Label(button, systemImage: buttonSymbol) } else { Text(verbatim: button) }
+                }
+                .padding(.top, 8)
+            }
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

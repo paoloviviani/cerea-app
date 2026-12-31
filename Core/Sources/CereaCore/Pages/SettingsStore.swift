@@ -170,9 +170,6 @@ extension SettingsStore.Change {
     public static func relayedCoordination(_ on: Bool) -> Self {
         one("relayedCoordination", { $0.setRelayedCoordination(on) }, { $0.relayedCoordinationEnabled = on })
     }
-    public static func showRedactionValues(_ on: Bool) -> Self {
-        one("showRedactionValues", { $0.setShowRedactionValues(on) }, { $0.showRedactionValues = on })
-    }
     /// The place is kept when the mode is not "place", so it is there when the user comes back to it.
     public static func location(mode: String, place: String?) -> Self {
         one("location", { $0.setLocation(mode: mode, place: place) },

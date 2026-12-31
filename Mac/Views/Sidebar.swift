@@ -109,7 +109,7 @@ struct SidebarView: View {
             // A row asked to be renamed may be out of sight.
             .onChange(of: store.renaming) { _, id in if let id { proxy.scrollTo(id) } }
             .onChange(of: store.renamingSession) { _, rename in
-                if let rename { proxy.scrollTo(SessionRowID(ref: rename.ref, inComputers: rename.inComputers)) }
+                if let rename, rename.onPage == nil { proxy.scrollTo(SessionRowID(ref: rename.ref, inComputers: rename.inComputers)) }
             }
             .onAppear { if let id = store.renaming { proxy.scrollTo(id) } }
             // As key presses: a focused scroll view keeps the arrows from `onMoveCommand`.
@@ -666,20 +666,8 @@ private struct SessionListRow: View {
         .accessibilityHint(L("Agent session"))
     }
 
-    @ViewBuilder private var menu: some View {
-        Button(L("Rename")) { store.startRename(session: row.id, inComputers: inComputers) }
-        if store.canScheduleSessions {
-            Button(L("Schedule this…")) { store.scheduleSession(row) }
-        }
-        if store.pages != nil {
-            Button(L("Copy Link")) { store.copyLink(.session(computer: row.id.computer, agent: row.id.agent)) }
-            Button(L("Permissions…")) { store.openPermissions(row.id) }
-        }
-        if row.canKeep {
-            Button(L("Keep as Its Own Session")) { store.agentsDo { $0.keepAsOwn(row.id) } }
-        }
-        Divider()
-        Button(L("Delete…"), role: .destructive) { store.confirmingSessionDelete = row.id }
+    private var menu: some View {
+        SessionMenu(store: store, row: row) { store.startRename(session: row.id, inComputers: inComputers) }
     }
 }
 
@@ -860,7 +848,7 @@ private struct ComputersSection: View {
                     .accessibilityLabel(L("Sessions: \(String(nodes.count))"))
             }
             if computer.status == .online {
-                IconButton(symbol: "plus", label: L("New session in \(folder.name)"), size: 10) {
+                IconButton(symbol: "apple.terminal", label: L("New Coding Session in \(folder.name)"), size: 10) {
                     store.startSession(computer: computer.id, folder: folder.id)
                 }
             }

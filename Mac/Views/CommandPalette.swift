@@ -53,7 +53,7 @@ struct CommandPalette: View {
     private var commands: [Command] {
         var out: [Command] = [Command(id: "command:new", title: L("New Chat"), symbol: "square.and.pencil") { store.newChat() }]
         if store.agents.ready {
-            out.append(Command(id: "command:session", title: L("New Session…"), symbol: "plus.square.on.square") {
+            out.append(Command(id: "command:session", title: L("New Coding Session…"), symbol: "apple.terminal") {
                 store.startSession()
             })
         }

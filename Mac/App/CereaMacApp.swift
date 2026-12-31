@@ -256,7 +256,7 @@ struct MacCommands: Commands {
         }
         CommandGroup(replacing: .newItem) {
             Button(L("New Chat")) { show { store.newChat() } }.keyboardShortcut("n").disabled(!signedIn)
-            Button(L("New Session…")) { show { store.startSession() } }
+            Button { show { store.startSession() } } label: { Label(L("New Coding Session…"), systemImage: "apple.terminal") }
                 .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!signedIn || !store.agents.ready)
             Button(L("Attach Files…")) { show { pickFiles(store) } }.keyboardShortcut("o")
                 .disabled(!signedIn || store.openHead?.readOnly == true)

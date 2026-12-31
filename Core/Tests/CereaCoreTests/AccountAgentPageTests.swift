@@ -102,10 +102,38 @@ final class AccountAgentPageTests: APITestCase {
         // The fake answers "off" again, so None is what is shown and choosing it sends nothing.
         await page.chooseModel("")
         XCTAssertEqual(try patches().count, 1)
-        _ = try await client.setApprovalModel(nil)
+        _ = try await client.setApprovalModel(nil, revision: 3)
         sent = try XCTUnwrap(patches().last)
         XCTAssertEqual(sent.keys.sorted(), ["enabled"])
         XCTAssertEqual(sent["enabled"] as? Bool, false)
+    }
+
+    func testTheFixedRulesSaveTheModelAlone() async throws {
+        let revision = AutoApproval.fixedAutoPolicyRevision
+        XCTAssertEqual(revision, 9)
+        _ = try await client.setApprovalModel("judge", revision: revision)
+        var sent = try XCTUnwrap(patches().last)
+        XCTAssertEqual(sent.keys.sorted(), ["decisionModelId"])
+        XCTAssertEqual(sent["decisionModelId"] as? String, "judge")
+        _ = try await client.setApprovalModel(nil, revision: revision)
+        sent = try XCTUnwrap(patches().last)
+        XCTAssertEqual(sent.keys.sorted(), ["decisionModelId"])
+        XCTAssertTrue(sent["decisionModelId"] is NSNull)
+    }
+
+    func testAnAnswerMayLeaveOutItsSettings() throws {
+        func draft(_ settings: String) throws -> AutoApprovalDraft {
+            let json = #"{"settings":\#(settings),"frame":{"defaultInstructions":"Routine work only."}}"#
+            return AutoApprovalDraft(try JSONDecoder().decode(AutoApproval.self, from: Data(json.utf8)))
+        }
+        let bare = try draft("{}")
+        XCTAssertEqual(bare.approvalModel, "")
+        XCTAssertEqual(bare.threshold, 0.85)
+        XCTAssertEqual(bare.instructions, "Routine work only.")
+        XCTAssertEqual(bare.perClass, AgentPermissionKinds.defaults)
+        XCTAssertEqual(try draft(#"{"decisionModelId":"judge"}"#).approvalModel, "judge")
+        XCTAssertEqual(try draft(#"{"enabled":false,"decisionModelId":"judge"}"#).approvalModel, "")
+        XCTAssertEqual(try draft(#"{"enabled":true,"decisionModelId":null}"#).approvalModel, "")
     }
 
     func testEachFormSendsOnlyItsOwnFields() async throws {

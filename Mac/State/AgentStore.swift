@@ -146,6 +146,13 @@ extension MacStore {
         renamingSession = SessionRename(ref: ref, inComputers: inComputers && search.isEmpty)
     }
 
+    /// Edits a session's title in the row of the Computers page it was asked from.
+    func startRename(session ref: AgentRef, onPage row: SessionRename.ComputersRow) {
+        guard agents.row(ref) != nil else { return }
+        keyboard.wentElsewhere()
+        renamingSession = SessionRename(ref: ref, inComputers: false, onPage: row)
+    }
+
     func renameSession(_ ref: AgentRef, to title: String?) {
         guard renamingSession?.ref == ref else { return }
         renamingSession = nil

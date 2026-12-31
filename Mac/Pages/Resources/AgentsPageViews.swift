@@ -142,9 +142,11 @@ struct ApprovalModelView: View {
                 PageNote(L("The approval model keeps failing: requests come to you for now."), color: .warn)
             }
             Box {
-                BoxRow(title: L("Approval model"), detail: fixedPolicy
-                       ? L("Its use is billed to you. With None, commands and secrets come to you.")
-                       : L("Its use is billed to you. With None, what it would decide comes to you.")) {
+                BoxRow(title: L("Approval model"), detail: !fixedPolicy
+                       ? L("Its use is billed to you. With None, what it would decide comes to you.")
+                       : page.approvalModel.isEmpty
+                       ? L("With None, commands and secrets come to you. Access outside the project goes ahead unless a secret would leave the computer.")
+                       : L("Its use is billed to you.")) {
                     if page.choosing != nil { ProgressView().controlSize(.small) }
                     Picker(L("Approval model"), selection: Binding(
                         get: { page.approvalModel }, set: { id in Task { await page.chooseModel(id) } })) {
@@ -167,14 +169,19 @@ struct ApprovalModelView: View {
     }
 
     private var outcomes: some View {
-        PagePart(title: L("What happens on Auto")) {
+        let none = page.approvalModel.isEmpty
+        return PagePart(title: L("What happens on Auto")) {
             Box {
-                BoxRow(title: L("Goes ahead"),
-                       detail: L("Edits, web, tools, and agents that reach your other computers"))
-                BoxRow(title: L("The approval model decides"),
-                       detail: L("Commands, access outside the project, and secrets"))
-                BoxRow(title: L("Always comes to you"),
-                       detail: L("Changes to .git or to the agent's own settings, and repeated actions"))
+                BoxRow(title: L("Goes ahead"), detail: none
+                       ? L("Edits, web, tools, agents that reach your other computers, and access outside the project unless a secret would leave the computer")
+                       : L("Edits, web, tools, and agents that reach your other computers"))
+                if !none {
+                    BoxRow(title: L("The approval model decides"),
+                           detail: L("Commands, access outside the project, and secrets"))
+                }
+                BoxRow(title: L("Always comes to you"), detail: none
+                       ? L("Commands, secrets, changes to .git or to the agent's own settings, and repeated actions")
+                       : L("Changes to .git or to the agent's own settings, and repeated actions"))
             }
         }
     }

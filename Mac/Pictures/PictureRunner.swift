@@ -381,6 +381,14 @@ enum PictureRunner {
         store.page = .resources(.approval)
     }
 
+    /// The same with None chosen.
+    private static func fixedPolicyNone(_ store: MacStore) {
+        guard let context = SamplePages.context(revision: AutoApproval.fixedAutoPolicyRevision,
+                                                noApprovalModel: true) else { return }
+        store.pages = context
+        store.page = .resources(.approval)
+    }
+
     /// Settings, with a server's account.
     private static func settings(_ row: SettingsPage?) -> (MacStore) -> Void {
         { store in
@@ -403,6 +411,11 @@ enum PictureRunner {
 
     private static let resourceShots: [Shot] = [
         Shot(name: "343-computers", prepare: computers(paired: true)),
+        // Each session's menu button, as under the pointer, and a title edited in its row.
+        Shot(name: "343-computers-menu", prepare: computers(paired: true) { $0.sampleMenus = true }),
+        Shot(name: "343-computers-renaming", both: false, prepare: computers(paired: true) { store in
+            store.startRename(session: SampleAgents.approval, onPage: .waiting)
+        }),
         // A cloud environment without folders, and a folder with more sessions than it shows.
         Shot(name: "343-computers-more", prepare: computers(paired: true) { store in
             store.agents.computers.removeAll { $0.id == SampleAgents.server }
@@ -476,6 +489,7 @@ enum PictureRunner {
         }),
         Shot(name: "180-agents", prepare: resources(.approval)),
         Shot(name: "180-agents-fixed", prepare: fixedPolicy),
+        Shot(name: "180-agents-fixed-none", prepare: fixedPolicyNone),
         Shot(name: "181-agents-reviewer", both: false, prepare: resources(.approval), after: { scroll($0, to: 0.5) }),
         Shot(name: "182-agents-connectors", prepare: resources(.agentConnectors)),
         Shot(name: "183-review-log", prepare: settings(.approvalLog)),

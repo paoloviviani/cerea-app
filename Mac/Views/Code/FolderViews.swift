@@ -34,7 +34,10 @@ struct FolderMenu: View {
 
     var body: some View {
         let online = computer.status == .online
-        Button(L("New Session…")) { store.startSession(computer: computer.id, folder: folder.id) }.disabled(!online)
+        Button { store.startSession(computer: computer.id, folder: folder.id) } label: {
+            Label(L("New Coding Session…"), systemImage: "apple.terminal")
+        }
+        .disabled(!online)
         if store.can(.folder(computer: computer.id, folder: folder.id)) {
             Button(L("Open Folder")) { store.page = .folder(computer: computer.id, folder: folder.id) }
             Button(L("New Worktree…")) { store.code.sheet = .worktree(computer: computer.id, folder: folder.id) }
@@ -56,7 +59,10 @@ struct ComputerMenu: View {
     let computer: AgentComputer
 
     var body: some View {
-        Button(L("New Session…")) { store.startSession(computer: computer.id) }.disabled(computer.status != .online)
+        Button { store.startSession(computer: computer.id) } label: {
+            Label(L("New Coding Session…"), systemImage: "apple.terminal")
+        }
+        .disabled(computer.status != .online)
         if let context = store.pages, context.revision >= 2 {
             Button(L("Add Folder…")) { store.code.sheet = .addFolder(computer: computer.id) }
                 .disabled(computer.status != .online)
@@ -337,6 +343,32 @@ struct RemoveComputerSheet: View {
             guard await act(model) else { return }
             store.code.sheet = nil
             store.agentsActions?.reload()
+        }
+    }
+}
+
+/// What can be done with a session, wherever it is listed.
+struct SessionMenu: View {
+    let store: MacStore
+    let row: AgentRow
+    /// The list that shows the menu edits the title in its own row.
+    let rename: () -> Void
+
+    var body: some View {
+        let actions = SessionAction.offered(canSchedule: store.canScheduleSessions, hasServer: store.pages != nil,
+                                            canKeep: row.canKeep)
+        ForEach(actions, id: \.self) { action in
+            switch action {
+            case .rename: Button(L("Rename"), action: rename)
+            case .schedule: Button(L("Schedule this…")) { store.scheduleSession(row) }
+            case .copyLink:
+                Button(L("Copy Link")) { store.copyLink(.session(computer: row.id.computer, agent: row.id.agent)) }
+            case .permissions: Button(L("Permissions…")) { store.openPermissions(row.id) }
+            case .keep: Button(L("Keep as Its Own Session")) { store.agentsDo { $0.keepAsOwn(row.id) } }
+            case .delete:
+                Divider()
+                Button(L("Delete…"), role: .destructive) { store.confirmingSessionDelete = row.id }
+            }
         }
     }
 }

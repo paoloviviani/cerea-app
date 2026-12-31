@@ -127,9 +127,9 @@ private struct KnowledgeCreateView: View {
                         .labelsHidden().fixedSize()
                     }
                 }
-                if !page.readers.isEmpty {
+                if let ids = DocumentReader.ownChoices(page.readers, chosen: form.value.documentReaderID) {
                     ResourceFormField(title: L("Read documents with")) {
-                        KnowledgeReaderPicker(readers: page.readers, selection: $form.value.documentReaderID)
+                        KnowledgeReaderPicker(ids: ids, readers: page.readers, selection: $form.value.documentReaderID)
                     }
                 }
                 ResourceFormField(title: L("Documents (optional)"),
@@ -183,13 +183,16 @@ private struct KnowledgeCreateView: View {
 
 /// How documents are read. The empty choice is the server's own.
 struct KnowledgeReaderPicker: View {
+    /// What can be chosen besides the default: `DocumentReader.ownChoices`.
+    let ids: [String]
+    /// As the server lists them: one may say which is the default.
     let readers: [DocumentReader]
     @Binding var selection: String
 
     var body: some View {
         Picker(L("Read documents with"), selection: $selection) {
             Text(readers.first { $0.isDefault == true }.map { L("Default (\($0.id))") } ?? L("Default")).tag("")
-            ForEach(readers) { Text(verbatim: $0.id).tag($0.id) }
+            ForEach(ids, id: \.self) { Text(verbatim: $0).tag($0) }
         }
         .labelsHidden().fixedSize()
     }

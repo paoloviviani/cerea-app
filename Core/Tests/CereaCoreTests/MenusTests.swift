@@ -81,10 +81,18 @@ final class MenusTests: XCTestCase {
         XCTAssertEqual(MenuLayout.menuWidth(textScale: 1.5), 340)
     }
 
+    func testASessionsMenu() {
+        XCTAssertEqual(SessionAction.offered(canSchedule: false, hasServer: false, canKeep: false), [.rename, .delete])
+        XCTAssertEqual(SessionAction.offered(canSchedule: true, hasServer: true, canKeep: true),
+                       [.rename, .schedule, .copyLink, .permissions, .keep, .delete])
+    }
+
     func testOnlyOwnReadersAreOffered() {
         let readers = [DocumentReader(id: "a/ocr", isDefault: true), DocumentReader(id: "my/scan", isDefault: nil)]
         XCTAssertEqual(DocumentReader.ownChoices(readers, chosen: nil), ["my/scan"])
         XCTAssertEqual(DocumentReader.ownChoices(readers, chosen: "a/other"), ["my/scan", "a/other"])
         XCTAssertNil(DocumentReader.ownChoices([readers[0]], chosen: "a/ocr"))
+        // A newer server lists the user's own only, and none means nothing to choose.
+        XCTAssertNil(DocumentReader.ownChoices([], chosen: nil))
     }
 }

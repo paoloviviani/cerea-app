@@ -8,13 +8,19 @@ enum SamplePages {
                            "usage": true, "agents": true, "localConnectors": true, "artifactSharing": true]
 
     /// `revision`: the server's. From `AutoApproval.fixedAutoPolicyRevision` on, Auto is decided by
-    /// fixed rules.
-    @MainActor static func context(empty: Bool = false, revision: Int = 3) -> PageContext? {
+    /// fixed rules. `noApprovalModel`: None is chosen.
+    @MainActor static func context(empty: Bool = false, revision: Int = 3,
+                                   noApprovalModel: Bool = false) -> PageContext? {
         let web = Me.WebPages(administration: URL(string: "https://chat.example.org/admin"),
                               console: URL(string: "https://gateway.example.org/console"))
         return PageContext.sample(features: features, revision: revision, webPages: web) { method, path, query in
             guard method == "GET" else { return (204, "") }
-            return answer(path, query: query, empty: empty)
+            var found = answer(path, query: query, empty: empty)
+            if noApprovalModel, path == "agents/auto-approval" {
+                found.body = found.body.replacingOccurrences(of: #""enabled":true,"decisionModelId":"example/judge""#,
+                                                             with: #""enabled":false,"decisionModelId":null"#)
+            }
+            return found
         }
     }
 

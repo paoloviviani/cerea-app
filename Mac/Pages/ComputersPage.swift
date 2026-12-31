@@ -28,7 +28,8 @@ struct ComputersPage: View {
             HStack(spacing: 8) {
                 CloudStartButton(store: store, context: context)
                 Button(L("Pair a Computer…")) { store.pairingShown = true }.buttonStyle(AppButtonStyle())
-                Button(L("New Session…")) { store.startSession() }.buttonStyle(AppButtonStyle(kind: .primary))
+                Button { store.startSession() } label: { Label(L("New Coding Session…"), systemImage: "apple.terminal") }
+                    .buttonStyle(AppButtonStyle(kind: .primary))
                     .disabled(!store.agents.computers.contains { $0.status == .online })
             }
         }
@@ -115,7 +116,8 @@ struct ComputersPage: View {
                 .accessibilityAddTraits(.isHeader)
             ForEach(rows) { row in
                 let name = store.agents.computer(row.id.computer)?.name ?? row.computer
-                session(row, online: true, place: [name, row.folder].filter { !$0.isEmpty }.joined(separator: " · "))
+                ComputersSessionRow(store: store, row: row, online: true, slot: .waiting,
+                                    place: [name, row.folder].filter { !$0.isEmpty }.joined(separator: " · "))
             }
         }
     }
@@ -225,7 +227,8 @@ struct ComputersPage: View {
                 note(L("No sessions yet.")).padding(.leading, 20)
             }
             ForEach(all ? found.sessions : found.latest) { row in
-                session(row, online: block.online).padding(.leading, 12)
+                ComputersSessionRow(store: store, row: row, online: block.online, slot: .folder)
+                    .padding(.leading, 12)
             }
             if found.more > 0 {
                 let screen = AppPage.folder(computer: computer.id, folder: found.id)
@@ -266,9 +269,11 @@ struct ComputersPage: View {
             .disabled(!store.can(screen))
             .accessibilityHint(L("Opens the folder"))
             if computer.status == .online {
-                Button(L("New Session")) { store.startSession(computer: computer.id, folder: folder.id) }
+                Button { store.startSession(computer: computer.id, folder: folder.id) } label: {
+                    Label(L("New Coding Session"), systemImage: "apple.terminal")
+                }
                     .controlSize(.small).fixedSize()
-                    .accessibilityLabel(L("New session in \(folder.name)"))
+                    .accessibilityLabel(L("New Coding Session in \(folder.name)"))
             }
         }
         // The row's fill stands out a little, so that its icon is under the computer's.
@@ -277,10 +282,37 @@ struct ComputersPage: View {
         .help(folder.path)
         .contextMenu { FolderMenu(store: store, computer: computer, folder: folder) }
     }
+}
 
-    /// One that needs the user or works says so, any other its age. `place` says where it is, for a
-    /// row that stands outside its folder.
-    private func session(_ row: AgentRow, online: Bool, place: String? = nil) -> some View {
+/// A session on the page. One that needs the user or works says so, any other its age. `place` says
+/// where it is, for a row that stands outside its folder.
+private struct ComputersSessionRow: View {
+    let store: MacStore
+    let row: AgentRow
+    let online: Bool
+    let slot: SessionRename.ComputersRow
+    var place: String? = nil
+    @State private var over = false
+    @FocusState private var rowFocused: Bool
+    @FocusState private var menuFocused: Bool
+    @Environment(\.textScale) private var scale
+
+    private var renaming: SessionRename { SessionRename(ref: row.id, inComputers: false, onPage: slot) }
+
+    var body: some View {
+        if store.renamingSession == renaming {
+            RenameField(title: row.title, label: L("Title"), size: (13 * scale).rounded()) {
+                store.renameSession(row.id, to: $0)
+            }
+            .padding(.horizontal, 10).frame(minHeight: 28)
+            // A row that goes takes its field with it.
+            .onDisappear { if store.renamingSession == renaming { store.renamingSession = nil } }
+        } else {
+            button
+        }
+    }
+
+    private var button: some View {
         Button { store.openSession(row.id) } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -294,12 +326,33 @@ struct ComputersPage: View {
                     Text(updated, format: .relative(presentation: .named)).textFont(11).foregroundStyle(Color.inkFaint)
                         .lineLimit(1).fixedSize()
                 }
+                // Room for the menu button drawn above the row.
+                Color.clear.frame(width: 22, height: 1)
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(RowButtonStyle(selected: false))
+        .focused($rowFocused)
         .opacity(online ? 1 : 0.7)
+        .overlay(alignment: .trailing) {
+            Menu { menu } label: {
+                Image(systemName: "ellipsis").textFont(12, .medium).foregroundStyle(Color.inkMuted)
+                    .frame(width: 22, height: 20).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .focused($menuFocused)
+            .padding(.trailing, 6)
+            // Not quite nothing while hidden: VoiceOver skips what is fully transparent.
+            .opacity(over || rowFocused || menuFocused || store.sampleMenus ? 1 : 0.02)
+            .accessibilityLabel(L("Session actions"))
+        }
+        .onHover { over = $0 }
+        .contextMenu { menu }
+    }
+
+    private var menu: some View {
+        SessionMenu(store: store, row: row) { store.startRename(session: row.id, onPage: slot) }
     }
 }
 

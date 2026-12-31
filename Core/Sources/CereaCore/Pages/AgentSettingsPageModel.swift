@@ -89,7 +89,8 @@ public final class AgentSettingsPageModel {
         modelProblem = nil
         test = nil
         let outcome = await context.attemptSignedIn {
-            let now = try await self.guarded { try await self.context.client.setApprovalModel(id.isEmpty ? nil : id) }
+            let now = try await self.guarded { try await self.context.client.setApprovalModel(id.isEmpty ? nil : id,
+                                                                          revision: self.context.revision) }
             self.approvalSaves += 1
             self.needsSignIn = false
             self.take(now)

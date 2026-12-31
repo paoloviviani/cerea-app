@@ -101,7 +101,6 @@ public struct Settings: Decodable, Equatable, Sendable {
     public var toolApprovalPolicy: Open<ToolApproval>?
     public var memoryEnabled: Bool?
     public var relayedCoordinationEnabled: Bool?
-    public var showRedactionValues: Bool?
     public var locationMode: String?
     public var locationPlace: String?
     public var notifications: Notifications?
@@ -123,7 +122,6 @@ public struct SettingsPatch: Equatable, Sendable {
     public mutating func setToolApproval(_ policy: ToolApproval) { fields["toolApprovalPolicy"] = .string(policy.rawValue) }
     public mutating func setMemory(_ on: Bool) { fields["memoryEnabled"] = .bool(on) }
     public mutating func setRelayedCoordination(_ on: Bool) { fields["relayedCoordinationEnabled"] = .bool(on) }
-    public mutating func setShowRedactionValues(_ on: Bool) { fields["showRedactionValues"] = .bool(on) }
     public mutating func setLocation(mode: String, place: String? = nil) {
         fields["locationMode"] = .string(mode)
         fields["locationPlace"] = Self.optional(place)
@@ -173,7 +171,8 @@ public struct DocumentReader: Decodable, Hashable, Sendable, Identifiable {
     public var isDefault: Bool?
 
     /// What the user can choose from besides the administrator's default: only shown when they have
-    /// readers of their own (`my/…`). The one chosen stays listed. Nil: there is nothing to choose.
+    /// readers of their own (`my/…`, all that a server from revision 9 lists). The one chosen stays
+    /// listed, so that it is not lost unless the user changes it. Nil: there is nothing to choose.
     public static func ownChoices(_ readers: [DocumentReader], chosen: String?) -> [String]? {
         var ids = readers.map(\.id).filter { $0.hasPrefix("my/") }
         guard !ids.isEmpty else { return nil }

@@ -126,8 +126,8 @@ private struct MainWindow: View {
             }
             if store.agents.ready {
                 ToolbarItem(placement: .navigation) {
-                    Button { store.startSession() } label: { Label(L("New Session"), systemImage: "plus.square.on.square") }
-                        .help(L("New Session (⇧⌘N)"))
+                    Button { store.startSession() } label: { Label(L("New Coding Session"), systemImage: "apple.terminal") }
+                        .help(L("New Coding Session (⇧⌘N)"))
                 }
             }
         }

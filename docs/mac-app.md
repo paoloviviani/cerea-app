@@ -229,12 +229,16 @@ computers waiting for approval, the sessions that wait for the user on any onlin
 computer: whether it is online or when it was last seen, its folders with their git branch, and under each the
 5 latest sessions ("Show All" opens the folder). Online computers come first and offline ones last
 (`Core/Sources/CereaCore/Agents/ComputersOverview.swift`). Computers for connectors only, and browsers, are
-listed as "Connectors only": they come in the same `GET /computers` answer. A folder has "New Session", and a
+listed as "Connectors only": they come in the same `GET /computers` answer. A folder has "New Coding Session", and a
 computer without folders "Add Folder…". With no computer yet it says what agents are and offers to pair one or
 connect this Mac. "Pair a Computer" writes the install command of the web interface,
 with its options (`Code/Enrollment.swift`); the new computer is approved on the web. The Docker way is only on the
 web. From revision 3, a computer with the browser connector also gets the browser extension's download and the
 steps to install it.
+
+"New Coding Session" (⇧⌘N; the terminal symbol) starts a session, "New Chat" (⌘N) a chat. Every session row of
+Computers has the sidebar's session menu (`SessionMenu`): a ⋯ button under the pointer or the keyboard, also
+read by VoiceOver, and the context menu. "Rename" edits the title in that row of the page.
 
 A computer whose galopin is older than the server asks for says so under its name (`Code/GalopinUpgrade.swift`,
 `Views/Code/GalopinUpgradeViews.swift`). Where the server can do it, the sheet upgrades it and follows the upgrade
@@ -364,9 +368,13 @@ UI text: short, user-side, says "users" not "people", no marketing.
   with the rows that need no account, and Back returns.
 - The pages of the three menus are built from the pieces in `Mac/Theme/Pieces.swift` (page, part, box, row).
 - Settings, "Approval model" (in Resources, "For your agents") chooses the model that answers in an agent's
-  Auto mode, or none. A server from `AutoApproval.fixedAutoPolicyRevision` on decides what Auto does; on older
-  ones the page also has the per-action choices, the threshold, the policy text and the test. That revision is
-  not known yet, so every server counts as older.
+  Auto mode, or none. A server of API revision 9 or newer (`AutoApproval.fixedAutoPolicyRevision`) decides what
+  Auto does, and a save sends the model alone, null for None; with None, commands and secrets ask, and access
+  outside the project goes ahead unless a secret would leave the computer. On older servers the page also has the
+  per-action choices, the threshold, the policy text and the test.
+- A document reader is offered (Chats, a knowledge base) only to a user with readers of their own (`my/…`): the
+  default and those. A stored choice stays listed beside them and is sent only when the user changes it. The
+  Extraction tool offers every reader.
 - Tools (`Mac/Pages/Tools`): document extraction, transcription and speech, each shown as the server has it set
   up. Extraction takes files only, not addresses, and a transcript is plain text: the API has no more.
 - Schedules (`Mac/Pages/Schedules`): for chats and agent sessions, also reached from a chat's and a session's

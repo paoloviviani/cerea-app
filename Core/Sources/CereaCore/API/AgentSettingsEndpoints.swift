@@ -18,14 +18,15 @@ public enum AgentPermissionKinds {
 
 public struct AutoApproval: Decodable, Hashable, Sendable {
     /// From this API revision the server decides by fixed rules what happens to each kind of request on
-    /// Auto, and the user only chooses the approval model. The number is not known yet: no released
-    /// server does it.
-    public static let fixedAutoPolicyRevision = Int.max
+    /// Auto, and the user only chooses the approval model. A save counts only `decisionModelId`, where
+    /// null is None.
+    public static let fixedAutoPolicyRevision = 9
 
     public struct Stored: Decodable, Hashable, Sendable {
-        public var enabled: Bool
+        /// Any of the next four may be missing.
+        public var enabled: Bool?
         public var decisionModelId: String?
-        public var threshold: Double
+        public var threshold: Double?
         public var instructions: String?
         public var perClass: [String: String]?
         public var sessionStartStep: String?
@@ -76,9 +77,9 @@ public struct AutoApprovalDraft: Equatable, Sendable {
 
     public init(_ from: AutoApproval) {
         let s = from.settings
-        enabled = s.enabled
+        enabled = s.enabled ?? (s.decisionModelId != nil)
         modelID = s.decisionModelId ?? ""
-        threshold = s.threshold
+        threshold = s.threshold ?? threshold
         defaultInstructions = from.frame.defaultInstructions
         let own = s.instructions ?? ""
         instructions = own.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? defaultInstructions : own
@@ -203,10 +204,16 @@ extension CereaClient {
                               body: try Self.json(draft.body(since: saved)), timeout: 60))
     }
 
-    /// None switches the approval model off and keeps the stored one; a model switches it on with it.
-    public func setApprovalModel(_ id: String?) async throws -> AutoApproval {
-        var body: [String: JSONValue] = ["enabled": .bool(id != nil)]
-        if let id { body["decisionModelId"] = .string(id) }
+    /// Nil is None. A server of the fixed rules takes the model alone, null for None. An older one is
+    /// switched off and keeps the stored model, or is switched on with the one chosen.
+    public func setApprovalModel(_ id: String?, revision: Int) async throws -> AutoApproval {
+        var body: [String: JSONValue] = [:]
+        if revision >= AutoApproval.fixedAutoPolicyRevision {
+            body["decisionModelId"] = id.map(JSONValue.string) ?? .null
+        } else {
+            body["enabled"] = .bool(id != nil)
+            if let id { body["decisionModelId"] = .string(id) }
+        }
         return try await decode(Call(method: "PATCH", path: ["agents", "auto-approval"],
                                      body: try Self.json(body), timeout: 60))
     }

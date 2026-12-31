@@ -38,7 +38,9 @@ struct FolderPage: View {
                 }
                 Spacer(minLength: 12)
                 if let machine, let folder {
-                    Button(L("New Session")) { store.startSession(computer: machine.id, folder: folder.id) }
+                    Button { store.startSession(computer: machine.id, folder: folder.id) } label: {
+                        Label(L("New Coding Session"), systemImage: "apple.terminal")
+                    }
                         .buttonStyle(AppButtonStyle(kind: .primary)).disabled(machine.status != .online)
                     Menu { FolderMenu(store: store, computer: machine, folder: folder) } label: {
                         Image(systemName: "ellipsis")
@@ -90,7 +92,8 @@ struct FolderPage: View {
         if rows.isEmpty {
             PlaceholderView(symbol: "terminal", title: L("No sessions here yet"),
                             detail: L("Start one and tell the agent what to do."),
-                            button: machine.status == .online ? L("New Session") : nil) {
+                            button: machine.status == .online ? L("New Coding Session") : nil,
+                            buttonSymbol: "apple.terminal") {
                 store.startSession(computer: machine.id, folder: folder.id)
             }
         } else {

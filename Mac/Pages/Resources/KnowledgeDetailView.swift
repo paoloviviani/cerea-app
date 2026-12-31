@@ -244,10 +244,10 @@ struct KnowledgeDetailView: View {
 
     private var settings: some View {
         PagePart(title: L("Settings")) {
-            if !page.readers.isEmpty {
+            if let ids = DocumentReader.ownChoices(page.readers, chosen: base?.documentReaderId) {
                 ResourceFormField(title: L("Read documents with"),
                                   help: L("Applies to files you add from now on.")) {
-                    KnowledgeReaderPicker(readers: page.readers, selection: Binding(
+                    KnowledgeReaderPicker(ids: ids, readers: page.readers, selection: Binding(
                         get: { base?.documentReaderId ?? "" },
                         set: { id in Task { await page.setReader(id.isEmpty ? nil : id) } }))
                 }

@@ -38,6 +38,7 @@ final class SampleDriver {
         store.sampleRail = nil
         store.sampleRidge = nil
         store.sampleStill = false
+        store.sampleMenus = false
         store.notifications = NotificationSettings()
         store.selection = nil
         store.fileEdit = nil

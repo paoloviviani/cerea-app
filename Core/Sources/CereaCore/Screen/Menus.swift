@@ -200,3 +200,18 @@ public enum MenuLayout {
         pane >= menuWidth(textScale: textScale) + narrowestPage
     }
 }
+
+/// What the menu of a session's row offers, in the sidebar and on Computers.
+public enum SessionAction: Hashable, Sendable {
+    case rename, schedule, copyLink, permissions, keep, delete
+
+    /// `canSchedule`: the server runs agent schedules. `hasServer`: the account's pages can be read.
+    /// `canKeep`: a chat started the session and it may stand on its own.
+    public static func offered(canSchedule: Bool, hasServer: Bool, canKeep: Bool) -> [SessionAction] {
+        var actions: [SessionAction] = [.rename]
+        if canSchedule { actions.append(.schedule) }
+        if hasServer { actions += [.copyLink, .permissions] }
+        if canKeep { actions.append(.keep) }
+        return actions + [.delete]
+    }
+}
