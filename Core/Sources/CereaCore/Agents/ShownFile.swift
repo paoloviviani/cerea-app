@@ -144,7 +144,13 @@ public final class ShownFileModel {
         case nil: return
         }
         var live = false
-        if copy?.versions.contains(where: { ($0.callIds ?? []).contains(file.callID) || $0.callId == file.callID }) != true {
+        // Of a file known only by its copy there is no call to keep another for.
+        if file.isKeptOnly {
+            if copy?.versions.isEmpty != false {
+                phase = .failed(failed ?? .notFound)
+                return
+            }
+        } else if copy?.versions.contains(where: { ($0.callIds ?? []).contains(file.callID) || $0.callId == file.callID }) != true {
             switch await keep() {
             case .success(let answer):
                 if let found = answer.artifact { copy = found }

@@ -30,6 +30,16 @@ public struct CodeAgentArtifact: Decodable, Equatable, Sendable, Identifiable {
     public var name: String { String(path.split(separator: "/").last ?? Substring(path)) }
     /// The newest copy; the server's times sort as text.
     public var latest: Version? { versions.max { ($0.createdAt ?? "") < ($1.createdAt ?? "") } }
+
+    /// The file as its card in the session has it, so that both open the same: the last time it was
+    /// shown. When that part of the session is not here, it is made from the copy.
+    public func presented(among shown: [PresentedFile]) -> PresentedFile {
+        if let card = shown.last(where: { $0.path == path }) { return card }
+        let size = latest?.size ?? 0
+        return PresentedFile(callID: PresentedFile.keptPrefix + id, path: path,
+                             kind: size <= PresentedFile.textLimit ? PresentedFile.kind(ofPath: path) : "file",
+                             size: size, revision: latest?.revision ?? "")
+    }
 }
 
 struct CodeAgentArtifacts: Decodable, Sendable {
@@ -48,12 +58,6 @@ public final class SessionArtifactsModel {
     public private(set) var problem: CodeProblem?
     @ObservationIgnored private let context: PageContext
     @ObservationIgnored public let ref: AgentRef
-
-    /// The largest file read into the app to be looked at.
-    public static let previewLimit = 8 << 20
-    public static func canPreview(_ artifact: CodeAgentArtifact) -> Bool {
-        (artifact.latest?.size ?? 0) <= previewLimit
-    }
 
     public init(_ context: PageContext, ref: AgentRef) { self.context = context; self.ref = ref }
 

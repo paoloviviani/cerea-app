@@ -48,6 +48,9 @@ public struct PresentedFile: Hashable, Sendable, Identifiable {
                                            "php", "sh", "bash", "zsh", "ps1", "sql", "json", "yaml", "yml", "toml", "ini",
                                            "xml", "css", "scss", "txt", "log"]
     static let textLimit = 2 << 20
+    /// Before the id of a copy, where the call that showed the file is not known.
+    static let keptPrefix = "kept:"
+    var isKeptOnly: Bool { callID.hasPrefix(Self.keptPrefix) }
     /// A computer names these in `view`; the server reads that and passes them on as the `kind`.
     private static let views: Set<String> = ["mermaid", "react", "code", "slides"]
     private static let kinds: Set<String> = views.union(["html", "svg", "markdown", "csv", "image", "pdf", "file"])

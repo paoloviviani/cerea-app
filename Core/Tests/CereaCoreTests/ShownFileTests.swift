@@ -205,6 +205,33 @@ final class ShownFileTests: APITestCase {
         XCTAssertTrue(model.unshowable)
     }
 
+    func testAFileOpenedFromTheListIsTheOneOfItsCard() throws {
+        let copy = try JSONDecoder().decode(CodeAgentArtifact.self, from: Data(
+            #"{"id":"f1","path":"out/memo.docx","versions":[{"id":"v0","size":7,"revision":"r"}]}"#.utf8))
+        func card(_ call: String, _ path: String) -> PresentedFile {
+            PresentedFile(callID: call, path: path, kind: "file", title: "Memo", size: 7, revision: "r")
+        }
+        XCTAssertEqual(copy.presented(among: [card("c1", "out/memo.docx"), card("c2", "out/memo.docx"), card("c3", "b.md")]),
+                       card("c2", "out/memo.docx"))
+        let alone = copy.presented(among: [card("c3", "b.md")])
+        XCTAssertEqual(alone.fileName, "memo.docx")
+        XCTAssertEqual(alone.kind, "file")
+        XCTAssertTrue(alone.isKeptOnly)
+    }
+
+    /// Its card is in a part of the session that is not here: the copy is read, and none is asked for.
+    func testAFileKnownOnlyByItsCopyIsRead() async {
+        state.versions = 1
+        let made = model()
+        let model = ShownFileModel(PageContext(client: client, engine: nil), ref: made.ref, workspace: "w1",
+                                   file: PresentedFile(callID: "kept:f1", path: made.file.path, kind: made.file.kind,
+                                                       size: 5, revision: ""))
+        await model.load()
+        XCTAssertEqual(model.text, "hello")
+        XCTAssertNil(model.note)
+        XCTAssertEqual(model.versions.count, 1)
+    }
+
     func testAFileTheServerDoesNotKeepIsReadFromTheComputer() async {
         state.uncopyable = true
         let model = model()

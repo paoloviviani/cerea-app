@@ -98,7 +98,7 @@ struct SessionWorkbench: View {
                 }
             }
         case .artifacts:
-            if let context = store.pages { ArtifactsPanel(store: store, context: context, ref: session.ref) }
+            if let context = store.pages { ArtifactsPanel(store: store, context: context, session: session) }
         case .terminal:
             if let context = store.pages, let computer {
                 if computer.status == .online {
@@ -161,9 +161,8 @@ private struct TasksPanel: View {
 private struct ArtifactsPanel: View {
     let store: MacStore
     let context: PageContext
-    let ref: AgentRef
-    @State private var shown: ArtifactPreview?
-    @State private var reading: String?
+    let session: SessionState
+    private var ref: AgentRef { session.ref }
 
     private var model: SessionArtifactsModel {
         let ref = ref
@@ -184,7 +183,6 @@ private struct ArtifactsPanel: View {
             }
         }
         .task(id: ref.draftKey) { await model.load() }
-        .sheet(item: $shown) { preview in ArtifactSheet(preview: preview, close: { shown = nil }) }
     }
 
     private func list(_ model: SessionArtifactsModel) -> some View {
@@ -200,12 +198,10 @@ private struct ArtifactsPanel: View {
                                 .textFont(10).foregroundStyle(Color.inkFaint).lineLimit(1).truncationMode(.head)
                         }
                         Spacer(minLength: 4)
-                        if model.saving.contains(item.id) || reading == item.id {
+                        if model.saving.contains(item.id) {
                             ProgressView().controlSize(.small)
                         } else {
-                            if SessionArtifactsModel.canPreview(item) {
-                                IconButton(symbol: "eye", label: L("Preview"), size: 12) { preview(model, item) }
-                            }
+                            IconButton(symbol: "eye", label: L("Preview"), size: 12) { open(item) }
                             IconButton(symbol: "square.and.arrow.down", label: L("Save…"), size: 12) { save(model, item) }
                         }
                     }
@@ -230,53 +226,11 @@ private struct ArtifactsPanel: View {
         }
     }
 
-    /// A picture or text is read into the app. Nothing is handed to another program to open.
-    private func preview(_ model: SessionArtifactsModel, _ item: CodeAgentArtifact) {
-        reading = item.id
-        Task {
-            defer { reading = nil }
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("artifact-" + UUID().uuidString)
-            defer { try? FileManager.default.removeItem(at: url) }
-            if let problem = await model.save(item, to: url) {
-                store.notice = NoticeState(id: -1, text: LiveMapping.words(problem))
-                return
-            }
-            guard let data = try? Data(contentsOf: url) else { return }
-            let text = data.count <= 1_048_576 ? String(data: data, encoding: .utf8) : nil
-            shown = ArtifactPreview(id: item.id, name: item.name, data: data, text: text)
+    /// Beside the session, as its card in the conversation opens it.
+    private func open(_ item: CodeAgentArtifact) {
+        let cards = session.transcript.messages.flatMap(\.blocks).compactMap { block -> PresentedFile? in
+            if case .shown(let file) = block { file } else { nil }
         }
-    }
-}
-
-private struct ArtifactPreview: Identifiable {
-    var id: String
-    var name: String
-    var data: Data
-    var text: String?
-}
-
-private struct ArtifactSheet: View {
-    let preview: ArtifactPreview
-    let close: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(verbatim: PlainText.visible(preview.name)).textFont(13, .semibold).lineLimit(1)
-                Spacer()
-                Button(L("Done"), action: close).keyboardShortcut(.cancelAction)
-            }
-            .padding(12)
-            Divider()
-            if let text = preview.text {
-                CodeTextView(text: text, language: (preview.name as NSString).pathExtension.lowercased())
-            } else if let image = NSImage(data: preview.data) {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).padding(12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel(preview.name)
-            } else {
-                PlaceholderView(symbol: "doc", title: L("No preview"), detail: L("Save it to open it on this Mac."))
-            }
-        }
-        .frame(width: 640, height: 480)
+        store.present(.shown(item.presented(among: cards), session.ref, workspace: session.workspaceID))
     }
 }
