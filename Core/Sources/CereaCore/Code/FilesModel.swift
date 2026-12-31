@@ -672,17 +672,22 @@ public final class CodeFilesModel {
     @ObservationIgnored public var sample: ((String) -> URL?)?
     #endif
 
-    func fetch(_ path: String, to url: URL) async -> CodeProblem? {
+    /// False: it is larger than `limit`. Nil when the view or the sign-in is gone.
+    func fetch(_ path: String, to url: URL, limit: Int) async -> Result<Bool, CodeProblem>? {
         #if DEBUG
-        if let sample { return sample(path).flatMap { try? FileManager.default.copyItem(at: $0, to: url) } == nil ? .notFound : nil }
+        if let sample {
+            guard let file = sample(path), (try? FileManager.default.copyItem(at: file, to: url)) != nil
+            else { return .failure(.notFound) }
+            return .success(true)
+        }
         #endif
         let client = context.client, computer = computer, folder = folder
-        switch await context.code({
-            try await client.downloadWorkspaceFile(computer: computer, workspace: folder, path: path, zip: false, to: url)
-        }) {
-        case .success: return nil
-        case .failure(let problem): return problem
-        case nil: return .other
+        return await context.code {
+            do {
+                try await client.downloadWorkspaceFile(computer: computer, workspace: folder, path: path, zip: false,
+                                                       to: url, limit: limit)
+                return true
+            } catch let error as APIError where error.code == .file_too_large { return false }
         }
     }
 }

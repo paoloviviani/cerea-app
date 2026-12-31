@@ -21,10 +21,10 @@ extension CereaClient {
     /// A file, or a folder as a zip, written to `destination` as it arrives. The server breaks the
     /// connection off when the file changes on the way: what arrived is removed.
     public func downloadWorkspaceFile(computer: String, workspace: String, path: String, zip: Bool,
-                                      to destination: URL, mark: DownloadMark? = nil,
+                                      to destination: URL, mark: DownloadMark? = nil, limit: Int? = nil,
                                       progress: (@Sendable (_ received: Int) -> Void)? = nil) async throws {
         try await download(downloadCall(computer: computer, workspace: workspace, path: path, zip: zip),
-                           to: destination, mark: mark, progress: progress)
+                           to: destination, mark: mark, limit: limit, progress: progress)
     }
 
     /// One version of a file a session showed.
@@ -34,7 +34,8 @@ extension CereaClient {
                            to: destination, mark: mark, progress: nil)
     }
 
-    private func download(_ call: Call, to destination: URL, mark: DownloadMark?,
+    /// More than `limit` bytes ends it, whatever size was named before.
+    private func download(_ call: Call, to destination: URL, mark: DownloadMark?, limit: Int? = nil,
                           progress: (@Sendable (_ received: Int) -> Void)?) async throws {
         let transport = StreamTransport(trust: session.trust)
         defer { transport.invalidate() }
@@ -70,8 +71,9 @@ extension CereaClient {
             defer { try? handle.close() }
             var received = 0
             for try await chunk in body {
-                try handle.write(contentsOf: chunk)
                 received += chunk.count
+                if let limit, received > limit { throw APIError(status: 413, code: Open(.file_too_large)) }
+                try handle.write(contentsOf: chunk)
                 progress?(received)
             }
             // A connection broken off short of the length it named.

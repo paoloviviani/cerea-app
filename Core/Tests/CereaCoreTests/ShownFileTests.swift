@@ -218,8 +218,28 @@ final class ShownFileTests: APITestCase {
         XCTAssertEqual(alone.kind, "file")
         XCTAssertTrue(alone.isKeptOnly)
         let called = try JSONDecoder().decode(CodeAgentArtifact.self, from: Data(
-            #"{"id":"f1","path":"a.md","versions":[{"id":"v0","callIds":["c1","c2"]},{"id":"v1","author":"user","callIds":[]}]}"#.utf8))
+            #"{"id":"f1","path":"a.md","versions":[{"id":"v0","size":1,"callIds":["c1","c2"]},{"id":"v1","size":1,"author":"user","callIds":[]}]}"#.utf8))
         XCTAssertEqual(called.presented(among: []).callID, "c2")
+    }
+
+    func testTheCardSaysMoreThanTheCopy() async {
+        state.versions = 1
+        var made = PresentedFile(callID: "c1", path: "notes.md", kind: "markdown", size: 5, revision: "")
+        made.fromCopy = true
+        let seen = model()
+        let model = ShownFileModel(PageContext(client: client, engine: nil), ref: seen.ref, workspace: "w1", file: made)
+        await model.load()
+        model.edit(writable: true)
+        model.take(seen.file)
+        XCTAssertTrue(model.file.fromCopy, "never under an edit")
+        model.discard()
+        model.take(seen.file)
+        XCTAssertEqual(model.file, seen.file)
+        XCTAssertNil(model.data)
+        await model.load()
+        XCTAssertEqual(model.text, "hello")
+        model.take(made)
+        XCTAssertFalse(model.file.fromCopy)
     }
 
     /// Its card is in a part of the session that is not here: the copy is read, and none is asked for.

@@ -38,9 +38,11 @@ public struct CodeAgentArtifact: Decodable, Equatable, Sendable, Identifiable {
         let size = latest?.size ?? 0
         // The call its card has, where the copy knows it: both then have the same unsaved edits.
         let call = versions.flatMap { $0.callIds ?? $0.callId.map { [$0] } ?? [] }.last
-        return PresentedFile(callID: call ?? PresentedFile.keptPrefix + id, path: path,
+        var file = PresentedFile(callID: call ?? PresentedFile.keptPrefix + id, path: path,
                              kind: size <= PresentedFile.textLimit ? PresentedFile.kind(ofPath: path) : "file",
                              size: size, revision: latest?.revision ?? "")
+        file.fromCopy = true
+        return file
     }
 }
 

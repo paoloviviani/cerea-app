@@ -565,11 +565,12 @@ private struct FetchedFile: View {
     let file: CodeOpenFile
     @State private var drawn: URL?
     @State private var problem: CodeProblem?
+    @State private var tooLarge = false
     @State private var tries = 0
 
     var body: some View {
         Group {
-            if file.size > CodeFilesModel.previewLimit {
+            if tooLarge {
                 PlaceholderView(symbol: "doc", title: L("This file is too large to show here."),
                                 detail: L("Download it to open it on this Mac."))
             } else if let drawn {
@@ -590,14 +591,16 @@ private struct FetchedFile: View {
     private func show() async {
         drawn = nil
         problem = nil
-        guard file.size <= CodeFilesModel.previewLimit else { return }
+        tooLarge = file.size > CodeFilesModel.previewLimit
+        guard !tooLarge else { return }
         switch await model.fetchPreview(file.path) {
-        case .success(let url):
+        case .ready(let url):
             drawn = url
             // Until the view goes, or the file is another one.
             while !Task.isCancelled { try? await Task.sleep(nanoseconds: 3_600_000_000_000) }
             try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
-        case .failure(let failed): problem = failed
+        case .tooLarge: tooLarge = true
+        case .failed(let failed): problem = failed
         case nil: break
         }
     }

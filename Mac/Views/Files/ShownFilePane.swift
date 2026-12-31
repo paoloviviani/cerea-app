@@ -13,7 +13,7 @@ struct ShownFilePane: View {
     var body: some View {
         if let context = store.pages {
             let key = "shown/" + ref.draftKey + "/" + file.callID
-            ShownFileContent(store: store, model: store.code.model(context, key) {
+            ShownFileContent(store: store, shown: file, model: store.code.model(context, key) {
                 ShownFileModel($0, ref: ref, workspace: workspace, file: file)
             })
         } else {
@@ -24,6 +24,7 @@ struct ShownFilePane: View {
 
 private struct ShownFileContent: View {
     let store: MacStore
+    let shown: PresentedFile
     @Bindable var model: ShownFileModel
     @State private var source = false
     @State private var saveFailed: String? = nil
@@ -45,7 +46,10 @@ private struct ShownFileContent: View {
             notes
             content
         }
-        .task { if model.draft == nil { await model.load() } }
+        .task(id: shown) {
+            model.take(shown)
+            if model.draft == nil { await model.load() }
+        }
         .onChange(of: model.data, initial: true) { _, data in write(data) }
         .onDisappear { forget() }
     }

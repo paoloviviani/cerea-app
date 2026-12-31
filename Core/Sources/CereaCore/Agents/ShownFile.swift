@@ -74,7 +74,7 @@ public final class ShownFileModel {
     @ObservationIgnored private var context: PageContext
     @ObservationIgnored public let ref: AgentRef
     @ObservationIgnored public let workspace: String
-    @ObservationIgnored public let file: PresentedFile
+    public private(set) var file: PresentedFile
     @ObservationIgnored private var editSession = UUID().uuidString
     @ObservationIgnored private var editBase: String?
     @ObservationIgnored private var reading = 0
@@ -87,6 +87,14 @@ public final class ShownFileModel {
         self.ref = ref
         self.workspace = workspace
         self.file = file
+    }
+
+    /// Opened from its card after it was opened by its copy: the card knows more.
+    public func take(_ card: PresentedFile) {
+        guard file.fromCopy, !card.fromCopy, draft == nil else { return }
+        file = card
+        data = nil
+        page = nil
     }
 
     /// The same account signed in again: the draft stays, and is saved with the new sign-in.

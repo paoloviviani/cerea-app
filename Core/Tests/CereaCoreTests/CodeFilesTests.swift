@@ -302,7 +302,7 @@ final class CodeFilesTests: CodeModelCase {
         await files.open("a/plan.docx")
         XCTAssertEqual(files.currentFile?.kind, .other)
         XCTAssertEqual(server.calls("GET /workspaces/files/download").count, 0)
-        guard case .success(let url)? = await files.fetchPreview("a/plan.docx") else { return XCTFail("not fetched") }
+        guard case .ready(let url)? = await files.fetchPreview("a/plan.docx") else { return XCTFail("not fetched") }
         XCTAssertEqual(url.lastPathComponent, "plan.docx")
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "word")
         try FileManager.default.removeItem(at: url.deletingLastPathComponent())
@@ -314,10 +314,19 @@ final class CodeFilesTests: CodeModelCase {
                   .init(headers: ["Content-Type: application/octet-stream"], body: Data(count: CodeFilesModel.previewLimit + 1)))
         let files = model()
         let offline = await files.fetchPreview("plan.docx")
-        XCTAssertEqual(offline, .failure(.computerOffline))
+        XCTAssertEqual(offline, .failed(.computerOffline))
         let large = await files.fetchPreview("plan.docx")
-        XCTAssertEqual(large, .failure(.other))
+        XCTAssertEqual(large, .tooLarge)
         XCTAssertEqual(previewFolders().subtracting(before), [])
+    }
+
+    func testCopiesLeftByAQuitAreRemoved() throws {
+        let folder = URL(fileURLWithPath: dir + "/tmp"), files = FileManager.default
+        for name in ["cerea-shown-1", "other"] {
+            try files.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        MacPreview.sweep(folder)
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: folder.path), ["other"])
     }
 
     func testWhatTheMacDraws() {
@@ -325,7 +334,7 @@ final class CodeFilesTests: CodeModelCase {
             XCTAssertTrue(MacPreview.draws(name), name)
         }
         // A saved web page could load from the network.
-        for name in ["a.bin", "a.webarchive", "a.zip", "Makefile", "a.sqlite"] { XCTAssertFalse(MacPreview.draws(name), name) }
+        for name in ["a.bin", "a.webarchive", "a.zip", "Makefile", "a.sqlite", "a.vsdx", "a.ods"] { XCTAssertFalse(MacPreview.draws(name), name) }
     }
 }
 #endif

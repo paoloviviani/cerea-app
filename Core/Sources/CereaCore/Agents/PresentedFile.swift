@@ -13,6 +13,8 @@ public struct PresentedFile: Hashable, Sendable, Identifiable {
     public var note: String?
     public var size: Int
     public var revision: String
+    /// Made from the server's copy: what the agent said of the file, and the kind it gave, are not known.
+    public var fromCopy = false
     public var id: String { callID }
     public init(callID: String, path: String, kind: String, title: String? = nil, note: String? = nil,
                 size: Int, revision: String) {

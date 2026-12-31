@@ -17,7 +17,7 @@ struct FileView: View {
     private var kind: Kind {
         switch (name as NSString).pathExtension.lowercased() {
         case "pdf": .pdf
-        case "png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "tiff", "tif", "avif": .picture
+        case "png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif", "tiff", "tif", "avif": .picture
         case "csv", "tsv": .table
         case "md", "markdown": .markdown
         case "txt", "log", "json", "yaml", "yml", "xml", "html", "htm", "svg", "css", "js", "jsx", "ts", "tsx", "py", "swift",

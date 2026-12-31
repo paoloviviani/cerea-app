@@ -85,6 +85,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
         if PictureRunner.folder != nil { PictureRunner.start() }
         #endif
         Self.keepShortcutsCurrent()
+        MacPreview.sweep()
         guard LoginItem.openedTheApp else { return }
         Self.startingHidden = true
         Self.closeMainWindow()
