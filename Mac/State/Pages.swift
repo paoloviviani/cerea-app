@@ -49,8 +49,8 @@ extension AppPage {
         case .agentsStart: context.has("agents") && context.revision >= 2
         case .resources(let kind): kind.available(context)
         case .tools(let tool): tool.available(context)
-        case .menu(.resources): !ResourcePage.available(context.menuServer).isEmpty
-        case .menu(.tools): !ToolPage.available(context.menuServer).isEmpty
+        case .menu(.resources): ResourcePage.allCases.contains { $0.available(context.menuServer) }
+        case .menu(.tools): ToolPage.allCases.contains { $0.available(context.menuServer) }
         // Settings has rows for this app with or without a server.
         case .menu(.settings), .settings: true
         }
@@ -91,12 +91,12 @@ extension MacStore {
 
 extension ResourcePage {
     @MainActor func available(_ context: PageContext) -> Bool {
-        ResourcePage.available(context.menuServer).contains(self)
+        available(context.menuServer)
     }
 }
 
 extension ToolPage {
     @MainActor func available(_ context: PageContext) -> Bool {
-        ToolPage.available(context.menuServer).contains(self)
+        available(context.menuServer)
     }
 }
