@@ -36,15 +36,4 @@ final class PageRulesTests: XCTestCase {
         XCTAssertNotEqual(SessionRename(ref: ref, inComputers: true), SessionRename(ref: ref, inComputers: false))
     }
 
-    func testAModelThatIsKeptOutDecidesNothing() throws {
-        func approval(_ extra: String) throws -> AutoApproval {
-            let json = #"{"settings":{},"frame":{"defaultInstructions":""}\#(extra)}"#
-            return try JSONDecoder().decode(AutoApproval.self, from: Data(json.utf8))
-        }
-        XCTAssertTrue(try approval("").modelDecides(chosen: "judge", failing: false))
-        XCTAssertFalse(try approval("").modelDecides(chosen: "", failing: false))
-        XCTAssertFalse(try approval("").modelDecides(chosen: "judge", failing: true))
-        XCTAssertFalse(try approval(#","killSwitchOn":true"#).modelDecides(chosen: "judge", failing: false))
-        XCTAssertFalse(try approval(#","deploymentEnabled":false"#).modelDecides(chosen: "judge", failing: false))
-    }
 }

@@ -155,12 +155,17 @@ struct KnowledgeDetailView: View {
                 if document.status == "failed" {
                     Button(L("Retry")) { Task { await page.retry(document: document.id) } }
                 }
-                if document.hasFile == true, !document.preparing, !page.readers.isEmpty {
-                    Menu(L("Read Again With")) {
-                        Button(L("Default")) { Task { await page.reread(document: document.id, reader: nil) } }
-                        ForEach(page.readers) { reader in
-                            Button(reader.id) { Task { await page.reread(document: document.id, reader: reader.id) } }
+                if document.hasFile == true, !document.preparing {
+                    // A choice only for a user with readers of their own.
+                    if let ids = DocumentReader.ownChoices(page.readers, chosen: nil) {
+                        Menu(L("Read Again With")) {
+                            Button(L("Default")) { Task { await page.reread(document: document.id, reader: nil) } }
+                            ForEach(ids, id: \.self) { id in
+                                Button(id) { Task { await page.reread(document: document.id, reader: id) } }
+                            }
                         }
+                    } else if document.status != "failed" {
+                        Button(L("Read Again")) { Task { await page.reread(document: document.id, reader: nil) } }
                     }
                 }
                 Button(L("Remove…"), role: .destructive) { removing = document }

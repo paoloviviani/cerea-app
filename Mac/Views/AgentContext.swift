@@ -66,11 +66,13 @@ func permissionName(_ permissions: AgentPermissions) -> String {
 }
 
 /// One line each, as the web's page on permissions has it.
-func permissionHelp(_ permissions: AgentPermissions) -> String {
+func permissionHelp(_ permissions: AgentPermissions, fixedAuto: Bool) -> String {
     switch permissions {
     case .plan: L("Reads and plans. Anything that would change something is refused.")
     case .ask: L("Actions ask you first. Reading inside the folder doesn't.")
-    case .auto: L("Each action runs, is checked by your approval model or comes to you, as your server and your settings say.")
+    case .auto: fixedAuto
+        ? L("Auto: edits and most actions run. Commands, outside access and secrets go to your approval model if you chose one.")
+        : L("Each action runs, is checked by your approval model or comes to you, as your server and your settings say.")
     case .allow: L("Never asks. Everything runs, apart from a few limits that always hold.")
     }
 }

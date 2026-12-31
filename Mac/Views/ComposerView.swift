@@ -272,7 +272,7 @@ struct ComposerView: View {
                                 .opacity(choice == current ? 1 : 0)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(permissionName(choice)).textFont(13, .medium).foregroundStyle(Color.ink)
-                                Text(permissionHelp(choice)).textFont(11).foregroundStyle(Color.inkMuted)
+                                Text(permissionHelp(choice, fixedAuto: store.fixedAutoPolicy)).textFont(11).foregroundStyle(Color.inkMuted)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }

@@ -21,6 +21,8 @@ public final class AgentSettingsPageModel {
     public private(set) var test: AutoApprovalTest?
     public private(set) var testing = false
     public private(set) var testProblem: LiveProblem?
+    /// The server says it has no such test.
+    public private(set) var testUnavailable = false
 
     public private(set) var connectors: AgentConnectorChoices?
     public private(set) var connectorProblem: LiveProblem?
@@ -71,10 +73,13 @@ public final class AgentSettingsPageModel {
 
     /// What the server has now. What is being edited in the form stays.
     private func take(_ found: AutoApproval) {
+        let before = approval.map { AutoApprovalDraft($0).approvalModel }
         approval = found
         let now = AutoApprovalDraft(found)
         if let form { form.reload(now) { $0.follow($1, from: $2) } }
         else { form = ResourceForm(context, now) }
+        // A report belongs to the model it was run on.
+        if let before, before != now.approvalModel { forgetTest() }
     }
 
     /// The approval model shown: what is being chosen, or what the server has. Empty is None.
@@ -88,7 +93,7 @@ public final class AgentSettingsPageModel {
         choosing = id
         defer { choosing = nil }
         modelProblem = nil
-        test = nil
+        forgetTest()
         let outcome = await context.attemptSignedIn {
             let now = try await self.guarded { try await self.context.client.setApprovalModel(id.isEmpty ? nil : id,
                                                                           revision: self.context.revision) }
@@ -189,16 +194,37 @@ public final class AgentSettingsPageModel {
         if done, let approval { take(approval) }
     }
 
-    public func runTest() async {
-        guard let draft = form?.value, !testing else { return }
-        testing = true
-        defer { testing = false }
+    private func forgetTest() {
         test = nil
         testProblem = nil
-        let client = context.client
-        switch await context.attempt({ try await self.guarded { try await client.testAutoApproval(draft) } }) {
+        testUnavailable = false
+    }
+
+    /// Tries the chosen model: with what the form of an older server holds, or alone.
+    public func runTest() async {
+        let fixed = context.revision >= AutoApproval.fixedAutoPolicyRevision
+        guard !testing, choosing == nil,
+              var draft = fixed ? approval.map(AutoApprovalDraft.init) : form?.value else { return }
+        let chosen = approvalModel
+        guard !chosen.isEmpty else { return }
+        draft.modelID = chosen
+        testing = true
+        defer { testing = false }
+        forgetTest()
+        let sent = draft, client = context.client, revision = context.revision
+        var unavailable = false
+        let answer = await context.attempt { () -> AutoApprovalTest in
+            do { return try await self.guarded { try await client.testAutoApproval(sent, revision: revision) } }
+            catch let error as APIError where error.code.known == .unavailable {
+                unavailable = true
+                throw error
+            }
+        }
+        // Another model was chosen meanwhile.
+        guard chosen == approvalModel else { return }
+        switch answer {
         case .success(let found): test = found
-        case .failure(let problem): testProblem = problem
+        case .failure(let problem): testProblem = problem; testUnavailable = unavailable
         case nil: break
         }
     }

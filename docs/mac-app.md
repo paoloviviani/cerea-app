@@ -374,12 +374,17 @@ UI text: short, user-side, says "users" not "people", no marketing.
   texts are never cut; a description from a server or a user (`BoxRow.theirs`) is, after four lines.
 - Settings, "Approval model" (in Resources, "For your agents") chooses the model that answers in an agent's
   Auto mode, or none. A server of API revision 9 or newer (`AutoApproval.fixedAutoPolicyRevision`) decides what
-  Auto does, and a save sends the model alone, null for None; with None, commands and secrets ask, and access
-  outside the project goes ahead unless a secret would leave the computer. On older servers the page also has the
-  per-action choices, the threshold, the policy text and the test.
+  Auto does, and a save sends the model alone, null for None. The page then says what Auto does, offers the test
+  of the chosen model (which sends the model alone too) and shows what the model is given, in the web
+  interface's words. On older servers it has the per-action choices, the threshold, the policy text and the test.
+  What Auto does depends on the server, so the other texts about it change with the revision too
+  (`MacStore.fixedAutoPolicy`).
+- "Local connectors" is in the menu only where the server says they are available to the user
+  (`features.localConnectors`).
 - A document reader is offered (Chats, a knowledge base) only to a user with readers of their own (`my/…`): the
-  default and those. A stored choice stays listed beside them and is sent only when the user changes it. The
-  Extraction tool offers every reader.
+  default and those. A stored choice stays listed beside them and is sent only when the user changes it; without
+  readers of their own, a document is only read again with the default. The Extraction tool offers every reader of
+  `GET /tools`.
 - Tools (`Mac/Pages/Tools`): document extraction, transcription and speech, each shown as the server has it set
   up. Extraction takes files only, not addresses, and a transcript is plain text: the API has no more.
 - Schedules (`Mac/Pages/Schedules`): for chats and agent sessions, also reached from a chat's and a session's

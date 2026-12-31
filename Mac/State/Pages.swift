@@ -95,6 +95,12 @@ extension MacStore {
     }
 }
 
+extension MacStore {
+    /// The server decides what Auto does by fixed rules (API revision 9). Older ones leave it to the
+    /// user's settings, so the app's words say less there.
+    var fixedAutoPolicy: Bool { (pages?.revision ?? 0) >= AutoApproval.fixedAutoPolicyRevision }
+}
+
 extension ResourcePage {
     @MainActor func available(_ context: PageContext) -> Bool {
         available(context.menuServer)

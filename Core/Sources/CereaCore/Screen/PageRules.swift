@@ -46,11 +46,3 @@ public enum RestartingChange: Equatable, Sendable {
     /// The switch "Disable Vibe's web search": the engine is told whether search is on.
     public static func webSearchSwitch(disabled: Bool) -> RestartingChange { .search(!disabled) }
 }
-
-extension AutoApproval {
-    /// Whether a model is there to decide anything: one is chosen, and neither the server's switches
-    /// nor its failures keep it out.
-    public func modelDecides(chosen: String, failing: Bool) -> Bool {
-        !chosen.isEmpty && killSwitchOn != true && deploymentEnabled != false && !failing
-    }
-}

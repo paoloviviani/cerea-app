@@ -33,7 +33,10 @@ struct ApprovalLogView: View {
                     }
                     .labelsHidden().fixedSize()
                 }
-                if page.needsSignIn { AgentSignInNotice(page: page) }
+                if page.needsSignIn {
+                    AgentSignInNotice(page: page,
+                                      words: L("Your sign-in for agents has expired. Sign in again to see the approval model log."))
+                }
                 entries(page)
             }
         }
@@ -41,7 +44,7 @@ struct ApprovalLogView: View {
     }
 
     private func entries(_ page: AgentSettingsPageModel) -> some View {
-        ListStates(phase: page.logPhase, empty: page.log.isEmpty, nothing: L("Nothing decided yet."),
+        ListStates(phase: page.logPhase, empty: page.log.isEmpty, nothing: L("No decisions yet."),
                    retry: { Task { await page.readLog() } }) {
             VStack(alignment: .leading, spacing: 8) {
                 Box(lazy: true) { ForEach(page.log) { row($0) } }

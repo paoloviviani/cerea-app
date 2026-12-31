@@ -282,7 +282,9 @@ struct ScheduleEditorView: View {
         switch draft.permission {
         case .deny: L("The agent can read but is refused anything that changes or runs.")
         case .ask: L("Nobody is watching a scheduled run. On Ask it stops at its first approval and waits. Choose Auto to wait less often: depending on your settings, some actions can still come to you.")
-        case .allow: L("Auto: the riskier actions go to your approval model or come to you, as set in Resources, Approval model. Actions that are always refused stay refused.")
+        case .allow: store.fixedAutoPolicy
+            ? L("Auto: most actions run. Commands, outside access and secrets go to your approval model if you chose one; without one, commands and secrets wait for you. Actions that are always refused stay refused.")
+            : L("Auto: the riskier actions go to your approval model or come to you, as set in Resources, Approval model. Actions that are always refused stay refused.")
         }
     }
 
