@@ -249,13 +249,14 @@ clear answer it counts as saved only when the computer has what was sent. Where 
 too old or it was enrolled without agent tools, the sheet says so.
 
 ## This computer
-Settings, "This Computer" connects the Mac so that chats can use its shared folders and connectors, and can
-switch coding agents on for it (docs/this-computer.md). The screen
-draws `ComputerState` (Core/Sources/CereaCore/Computer) and calls `ComputerActions`; the app adds `ComputerHost`
+Settings, "This Mac" connects the Mac so that chats can use its shared folders and connectors, and can
+switch coding agents on for it (docs/this-computer.md): Connection, Shared folders, Connectors and Coding agents,
+the last three once the Mac is connected. The pages
+draw `ComputerState` (Core/Sources/CereaCore/Computer) and calls `ComputerActions`; the app adds `ComputerHost`
 (`Mac/Live/ComputerHost.swift`: shutdown, sleep, wake, network). The engine is made in `LiveDriver.startComputer`.
 - Closing the window keeps the app and the connection running. Quitting waits up to 10 seconds for them to stop.
-- The menu bar item shows the state, starts and stops, and opens the screen.
-- "Start Cerea when you log in" (General, off by default) uses `SMAppService`. Started that way the app opens no
+- The menu bar item shows the state, starts and stops, and opens the page.
+- "Start Cerea when you log in" (Settings, General, off by default) uses `SMAppService`. Started that way the app opens no
   window: a main window that appears is closed until the user asks for it (Dock, menus, a notification) or 10
   seconds have passed. Only a real Mac can show that this works: the launch is told apart by its Apple event.
 - The words on screen never name galopin; the log shows what it wrote.
@@ -275,7 +276,7 @@ an Excel and a PowerPoint file made by a tool (the server's PDF, from the stand-
 that `CEREA_GOTENBERG` starts; the simplified preview when it fails), a deck whose older versions are deleted,
 and a long chat with another answer in it. SwiftUI's words are read from the pictures with Vision.
 Last, `--this-computer` signs in afresh and connects the Mac with the galopin inside the app (Settings,
-This Computer): a folder shared read only, read from a chat through its approval card, a write to it refused,
+Connection): a folder shared read only, read from a chat through its approval card, a write to it refused,
 stop and start, disconnect, and a quit while connected, after which no galopin may be left. The stand-in model
 answers with what the tool returned (`run.mjs`, `echo`).
 A second run of the server, with `run.mjs --agent` (below), walks through the agent screens (`--agents`,
@@ -339,7 +340,7 @@ Run on Linux only; macOS is not yet tried.
 Cerea's own design language on native controls: tokens in Cerea's src/styles/tokens.css and docs/dev/design-tokens.md
 (light and dark). The backgrounds of a chat include a drifting starfield (`Screen/Starfield.swift`, still with
 Reduce Motion; resizing the window shows more or less of the same sky), and the sidebar can be translucent, contrast or flat. Blue is for actions, never for "selected". Native where macOS has an answer: NavigationSplitView with
-a real sidebar material, toolbar, Settings scene, menus, context menus, sheets, popovers, focus rings, SF Symbols.
+a real sidebar material, toolbar, menus, context menus, sheets, popovers, focus rings, SF Symbols.
 UI text: short, user-side, says "users" not "people", no marketing.
 
 ## The screens (Mac/)
@@ -354,12 +355,25 @@ UI text: short, user-side, says "users" not "people", no marketing.
   `Core/Sources/CereaCore/Pages`. ⌘K is `Mac/Views/CommandPalette.swift`. Shared pieces: `SearchChooser` (a
   searchable choice), `AddFiles` with `FileAdder` (files with progress), `ShareWith` (users and groups),
   `SaveBar` (Save and Discard).
+- Resources, Tools and Settings are one frame (`Mac/Pages/MenuFrame.swift`): a menu of rows, each with its
+  current value, beside the page. A pane under 714 pt (`MenuLayout`) shows the list first and then the page with a
+  way back; Back and Forward go through both. Which rows there are and what they say is decided in Core
+  (`Screen/Menus.swift`): a row is there only when the server and the account have what it needs.
+- Settings is a page of the main window (`Mac/Pages/Settings`), not a window of its own: the app menu and ⌘,, the
+  account menu, ⌘K and Computers open it. Signed out, and on the certificate and error screens, it opens over them
+  with the rows that need no account, and Back returns.
+- The pages of the three menus are built from the pieces in `Mac/Theme/Pieces.swift` (page, part, box, row).
+- Settings, "Approval model" (in Resources, "For your agents") chooses the model that answers in an agent's
+  Auto mode, or none. A server from `AutoApproval.fixedAutoPolicyRevision` on decides what Auto does; on older
+  ones the page also has the per-action choices, the threshold, the policy text and the test. That revision is
+  not known yet, so every server counts as older.
 - Tools (`Mac/Pages/Tools`): document extraction, transcription and speech, each shown as the server has it set
   up. Extraction takes files only, not addresses, and a transcript is plain text: the API has no more.
 - Schedules (`Mac/Pages/Schedules`): for chats and agent sessions, also reached from a chat's and a session's
-  menu, ⌘K and a chat's background work. Scheduled chats need access that is given and stopped on the web.
+  menu, ⌘K and a chat's background work. Scheduled chats need access that is given on the web; a schedule
+  that lacks it says so.
 - The Mac's notifications of scheduled runs and background tasks come from the event stream, so they arrive
-  only while the app runs. Which to show is chosen in Settings and is off at first.
+  only while the app runs. Which to show is chosen in Settings, Notifications, and is off at first.
 
 ## Links into the app
 `cerea://<server's host and path>/…` is the web address with that scheme (`AppLink` in Core): `/conversation/<id>`
@@ -367,8 +381,8 @@ UI text: short, user-side, says "users" not "people", no marketing.
 the text in the box; unlike the web, `q` is not sent), `?model=` (that model for the new chat; an open chat is never
 changed), `/models/<id>` (a new chat with that model, with `?prompt=` or `?q=` as above), `/projects/<id>`,
 `/resources?tab=models|memory|kb|skills|mcp|agents` with `&id=` for one model, knowledge base or skill and
-`&custom=` for one of the user's own models, and `/code?device=&agent=`. A tab the user doesn't have shows the
-models, as in the web interface. A link for another server is refused. It only opens, fills in or picks the model:
+`&custom=` for one of the user's own models, and `/code?device=&agent=`. `mcp` opens Remote connectors and
+`agents` the Approval model. A tab the user doesn't have shows the models, as in the web interface. A link for another server is refused. It only opens, fills in or picks the model:
 it never sends or starts anything. A link's model is for the chat it starts and, unlike on the web, is not saved as
 the user's choice; one the user does not have is said. A `leafId` link to the chat shown asks about a changed file
 first, and a message that is not found is said. "Copy Link" in the menus gives the `https` address.
@@ -378,6 +392,7 @@ contrast, larger text) and quits. They are what the window server shows of the a
 needed), at the screen's scale: the Mac job adds a 2x virtual display (`scripts/retina-display.m`) and uploads them
 as the `mac-pictures` artifact. The app's own drawing (`cacheDisplay`) is not used: on macOS 26 it loses the glass
 sidebar. Menus and context menus are not pictured; "more contrast" shows the app's colours, not the system controls'.
+The pages of Settings are pictured in the main window.
 The CI Mac's icon service sometimes stops answering, which hangs any alert: Settings is pictured before the delete
 question, and a run that sticks there still passes, without `29-delete`.
 Setting the app's icon first does not prevent it. A walk whose main thread stops for 20 s says
