@@ -1,6 +1,6 @@
 # What the Mac app carries
 
-`Cerea.app` has galopin and Node inside, for the This Computer screen. A build straight from Xcode has
+`Cerea.app` has galopin and Node inside, for Settings, This Mac. A build straight from Xcode has
 neither, and the app then says it is unavailable.
 
 | In the app | What | Added size, zipped |

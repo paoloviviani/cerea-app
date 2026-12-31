@@ -210,7 +210,7 @@ older `scripts/cerea-pin` unless `CEREA_PIN_OLD=1`.
 ## An earlier setup
 
 `ComputerEngine+Leftovers.swift`: a galopin background service, or the retired connector app (its
-LaunchAgent and app), is asked about once, in the window and in This Computer. "Remove" runs
+LaunchAgent and app), is asked about once, in the window and in Settings, Connection. "Remove" runs
 `galopin service uninstall`, stops and deletes the connector's LaunchAgent and moves its app to the
 Trash. What could not be removed is asked about again.
 
