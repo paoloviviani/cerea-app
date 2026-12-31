@@ -39,7 +39,7 @@ final class APIContractTests: XCTestCase {
         "web", "plan", "systemPrompt", "rootMessageId", "projectDefaults", "deletedSubAgents", "archivedSubAgents",
         "reply.serverNow", "ReplyState.serverNow", "parts[].separate", "Part.separate", "PartStart.separate",
         "stats.contextTokens", "files[].extractionReason", "files[].readerModel", "files[].readerFallback",
-        "files[].language", "items[].detail", "items[].computer",
+        "files[].language", "items[].detail", "items[].computer", "showRedactionValues",
     ]
 
     private var shapes: [String: (Data) throws -> Any] {
