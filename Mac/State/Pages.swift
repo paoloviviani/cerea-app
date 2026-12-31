@@ -34,8 +34,8 @@ enum MenuArea: Hashable { case resources, tools, settings }
 extension PageContext {
     /// What the menus need to know of the server.
     var menuServer: MenuServer {
-        MenuServer(revision: revision, features: features, administration: webPages.administration != nil,
-                   console: webPages.console != nil)
+        MenuServer(revision: revision, features: features, administration: webPages.administration,
+                   console: webPages.console)
     }
 }
 
