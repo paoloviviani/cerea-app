@@ -135,8 +135,10 @@ twice". It is looked for once after connecting or launching, with the list just 
   (`--no-terminal`, `--no-command-shell`, `--no-vibe-search`) and ignores the ones that turned them on
   (`--allow-terminal`, `--allow-command-shell`, `--allow-project-config`). The screen says so.
 - "Automatic" is `--engine auto`: galopin takes the agents it finds, the user's own goose or Vibe
-  among them. It is the start of a Mac never paired with coding agents; one already paired starts on
-  its recorded engine. With no agent found the screen says opencode is needed.
+  among them. The app looks as galopin does (`AgentPrograms.swift`: the programs `opencode`,
+  `vibe-acp` and `goose`, each asked what it is). It is the start of a Mac never paired with coding
+  agents; one already paired starts on its recorded engine. With no agent found the screen says
+  opencode is needed.
 - Switching on here is the confirmation. After the enrolment the app asks the server for a one-time code
   (`POST /computers/pairing-code`, only for this user, 15 minutes) and starts galopin with it in
   `GALOPIN_PAIR_CODE`. Only that first process gets it; it is in no argument, file or log.
@@ -164,8 +166,8 @@ twice". It is looked for once after connecting or launching, with the list just 
 
 These follow the galopin of Cerea 0.102.0 (Cerea PR 930), and from PR 999 on, pairing no longer takes
 a choice about Vibe's web search. An older one lists a Vibe's Mistral models only with
-`--allow-free-models` too, so `scripts/bundle-deps.sh` stops on an older `scripts/cerea-pin` unless
-`CEREA_PIN_OLD=1`.
+`--allow-free-models` too. `scripts/bundle-deps.sh` stops on an older `scripts/cerea-pin`, and on one
+whose galopin has no `enroll --engine auto`, unless `CEREA_PIN_OLD=1`.
 
 - The folders agents may open can always be seen and edited from Cerea: the form has no switch for it, and
   turning coding agents on allows both in galopin's policy.
@@ -207,8 +209,9 @@ a choice about Vibe's web search. An older one lists a Vibe's Mistral models onl
 
 - `ComputerEngine+Engines.swift`: goose and Vibe are installed with `galopin engine install`, with
   progress and Stop. opencode is found, not installed. galopin also looks in the usual tool folders.
-  A goose or Vibe the user installed is named beside Install, but not used: a paired computer runs only
-  Cerea's own copy. `app.yml` with `only: engines` installs the real ones on a Mac.
+  A goose or Vibe the user installed runs where there is no copy of Cerea's: none is then installed
+  at a start, and Vibe's sign-in uses the user's own `vibe`. Choosing goose or Vibe when switching
+  coding agents on installs Cerea's copy, as the web's install line does. `app.yml` with `only: engines` installs the real ones on a Mac.
 - `ComputerEngine+Tools.swift`: "Open" writes a `.command` file that takes itself away and runs
   `galopin launch` with this pairing. The user's own commands
   are never replaced. Builds up to 0.7.0 could do that ("Always use Cerea"): what they wrote in
