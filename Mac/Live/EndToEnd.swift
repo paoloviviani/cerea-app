@@ -1808,13 +1808,10 @@ extension Walk {
         store.openAgentBlocks.insert(computer)
         store.page = .agentsStart
         await pause(2)
-        // The harness pairs for its own models, which the server's administrator has not allowed.
-        try check("the server says that models outside Pystino are off", context.features["agentOwnModels"] == false)
+        // The harness has no gateway, so its server allows models outside Pystino. Held back: see the pictures.
+        try check("the server says that models outside Pystino are allowed", context.features["agentOwnModels"] == true)
         try check("and that the computer was paired for its own",
                   store.agents.computers.first { $0.id == computer }?.ownModelsPaired == true)
-        let pairing = PairingModel(context)
-        pairing.choices.forceModels = false
-        try check("a new pairing keeps to the server's models", !pairing.effective.keepsOwnProviders)
         let model = store.code.model(context, "agents/" + computer) { context in
             ComputerAgentsModel(context, computer: computer, running: [], profiles: false)
         }

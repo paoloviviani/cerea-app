@@ -170,7 +170,7 @@ export async function startAgentComputer({ origin, get, post, patch, output, onS
 
 	// Enrol as the app does: galopin prints the sign-in address, the stand-in browser follows it.
 	const enrol = start(["enroll", "--cerea", origin, "--creds", credentials, "--loopback", "--yes",
-		// Held back by the server, as its administrator has not allowed them: the app says so.
+		// So that the app can be seen to read how the computer was paired.
 		"--allow-opencode-provider"], {
 		env: { ...env, GALOPIN_NO_BROWSER: "1" },
 	});
