@@ -107,9 +107,87 @@ final class UpdateStagingTests: XCTestCase {
         try makeApp(app, "old")
         let staging = try UpdateStaging.make(beside: app)
         // The new app isn't there: the second rename fails.
-        XCTAssertEqual(UpdateStaging.swap(app: app, new: staging + "/Cerea.app", staging: staging), .unchanged)
+        XCTAssertEqual(UpdateStaging.swap(app: app, new: staging + "/Cerea.app", staging: staging,
+                                          exchange: { _, _ in .unsupported }), .unchanged)
         XCTAssertEqual(mark(app), "old")
         XCTAssertFalse(files.fileExists(atPath: staging + "/old.app"))
+    }
+
+    func testTwoRenamesWhereNamesCannotBeSwapped() throws {
+        try makeApp(app, "old")
+        let staging = try UpdateStaging.make(beside: app)
+        try makeApp(staging + "/Cerea.app", "new")
+        XCTAssertEqual(UpdateStaging.swap(app: app, new: staging + "/Cerea.app", staging: staging,
+                                          exchange: { _, _ in .unsupported }), .swapped)
+        XCTAssertEqual(mark(app), "new")
+        XCTAssertEqual(mark(staging + "/old.app"), "old")
+    }
+
+    /// As `renamex_np` does it, which only macOS has.
+    private func exchanged(_ a: String, _ b: String) -> UpdateStaging.Exchange {
+        let between = root + "/between"
+        XCTAssertTrue(UpdateStaging.rename(a, between) && UpdateStaging.rename(b, a) && UpdateStaging.rename(between, b))
+        return .done
+    }
+
+    func testASwapInOneStep() throws {
+        try makeApp(app, "old")
+        let staging = try UpdateStaging.make(beside: app)
+        try makeApp(staging + "/Cerea.app", "new")
+        XCTAssertEqual(UpdateStaging.swap(app: app, new: staging + "/Cerea.app", staging: staging,
+                                          exchange: exchanged), .swapped)
+        XCTAssertEqual(mark(app), "new")
+        XCTAssertEqual(mark(staging + "/old.app"), "old")
+    }
+
+    func testAnOldAppThatKeepsTheNewNameIsStillSwept() throws {
+        try makeApp(app, "old")
+        let staging = try UpdateStaging.make(beside: app)
+        try makeApp(staging + "/Cerea.app", "new")
+        XCTAssertEqual(UpdateStaging.swap(app: app, new: staging + "/Cerea.app", staging: staging,
+                                          exchange: exchanged, move: { _, _ in false }), .swapped)
+        XCTAssertEqual(mark(app), "new")
+        XCTAssertEqual(mark(staging + "/Cerea.app"), "old")
+        UpdateStaging.sweep(running: app)
+        XCTAssertFalse(files.fileExists(atPath: staging))
+    }
+
+    func testASwapThatFailsMovesNothing() throws {
+        try makeApp(app, "old")
+        let staging = try UpdateStaging.make(beside: app)
+        try makeApp(staging + "/Cerea.app", "new")
+        var moves = 0
+        XCTAssertEqual(UpdateStaging.swap(app: app, new: staging + "/Cerea.app", staging: staging,
+                                          exchange: { _, _ in .failed }, move: { _, _ in moves += 1; return true }), .unchanged)
+        XCTAssertEqual(moves, 0)
+        XCTAssertEqual(mark(app), "old")
+    }
+
+    func testTheSystemsOwnSwap() throws {
+        try makeApp(app, "old")
+        let staging = try UpdateStaging.make(beside: app)
+        try makeApp(staging + "/Cerea.app", "new")
+        XCTAssertEqual(UpdateStaging.swap(app: app, new: staging + "/Cerea.app", staging: staging), .swapped)
+        XCTAssertEqual(mark(app), "new")
+        XCTAssertEqual(mark(staging + "/old.app"), "old")
+    }
+
+    func testWhatIsInTheAppsPlace() throws {
+        let running = try XCTUnwrap(ReleaseVersion("0.10.0"))
+        func holds() -> Bool { UpdateStaging.holds(app: app, bundleID: "org.cerea.app.native", version: running) }
+        XCTAssertFalse(holds())
+        try files.createDirectory(atPath: app + "/Contents", withIntermediateDirectories: true)
+        func write(_ id: String, _ version: String) throws {
+            let info = ["CFBundleIdentifier": id, "CFBundleShortVersionString": version]
+            let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            try data.write(to: URL(fileURLWithPath: app + "/Contents/Info.plist"))
+        }
+        try write("org.cerea.app.native", "0.10.0")
+        XCTAssertTrue(holds())
+        try write("org.cerea.app.native", "0.11.0")
+        XCTAssertFalse(holds())
+        try write("org.cerea.desktop", "0.10.0")
+        XCTAssertFalse(holds())
     }
 
     func testNothingMovesWithoutAnApp() throws {
@@ -123,10 +201,11 @@ final class UpdateStagingTests: XCTestCase {
         try makeApp(app, "old")
         let staging = try UpdateStaging.make(beside: app)
         var moves = 0
-        let result = UpdateStaging.swap(app: app, new: staging + "/Cerea.app", staging: staging) { from, to in
+        let result = UpdateStaging.swap(app: app, new: staging + "/Cerea.app", staging: staging,
+                                        exchange: { _, _ in .unsupported }, move: { from, to in
             moves += 1
             return moves == 1 && UpdateStaging.rename(from, to)
-        }
+        })
         XCTAssertEqual(result, .stranded(staging + "/old.app"))
         // The place is empty, or the running app is another: the only copy stays.
         UpdateStaging.sweep(running: root + "/Other.app")
@@ -146,11 +225,14 @@ final class UpdateStagingTests: XCTestCase {
         let busy = try UpdateStaging.make(beside: app)
         // A process that runs: the first one of the system.
         try "1".write(toFile: busy + "/pid", atomically: true, encoding: .utf8)
+        // The install command's lock, also before its process is written in it.
+        try files.createDirectory(atPath: root + "/.cerea-update.lock", withIntermediateDirectories: true)
         try makeApp(root + "/elsewhere", "kept")
         try files.createSymbolicLink(atPath: root + "/.cerea-update.link", withDestinationPath: root + "/elsewhere")
         UpdateStaging.sweep(running: app)
         XCTAssertFalse(files.fileExists(atPath: left))
         XCTAssertTrue(files.fileExists(atPath: busy))
+        XCTAssertTrue(files.fileExists(atPath: root + "/.cerea-update.lock"))
         XCTAssertEqual(mark(root + "/elsewhere"), "kept")
     }
 }

@@ -354,7 +354,7 @@ private struct UpdatePart: View {
 
     private var detail: String? {
         switch update.phase {
-        case .ready: L("Restart Cerea to use it. Coding sessions running on this Mac stop during the restart.")
+        case .ready: L("Press Restart Now to install it. Coding sessions running on this Mac stop during the restart. If you quit another way, the download starts over.")
         case .failed(.check): L("GitHub didn't answer as expected. Check your connection and try again.")
         case .failed: L("Nothing was changed.")
         default: nil

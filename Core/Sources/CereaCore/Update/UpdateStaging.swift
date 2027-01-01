@@ -15,6 +15,8 @@ public enum UpdateStaging {
     static let place = "place"
     /// The process that is working in the folder.
     static let owner = "pid"
+    /// The install command's lock, which is its alone to take over.
+    static let lock = prefix + "lock"
 
     public enum Failure: Error, Equatable { case notMade }
 
@@ -41,14 +43,53 @@ public enum UpdateStaging {
         case stranded(String)
     }
 
-    /// Renames the app into the folder as `old.app` and the new one into its place; when that fails,
-    /// the old one back.
+    public enum Exchange: Equatable, Sendable {
+        case done
+        case failed
+        /// The volume, or the system, can't swap two names in one step.
+        case unsupported
+    }
+
+    /// Puts the new app in the app's place and the old one in the folder as `old.app`. In one step
+    /// where that can be done, so that the place is never empty; else by two renames, and when the
+    /// second fails the old one back.
     public static func swap(app: String, new: String, staging: String,
+                            exchange: (String, String) -> Exchange = UpdateStaging.exchange,
                             move: (String, String) -> Bool = UpdateStaging.rename) -> Swap {
         let kept = staging + "/" + old
-        guard !FileManager.default.fileExists(atPath: kept), move(app, kept) else { return .unchanged }
-        if move(new, app) { return .swapped }
-        return move(kept, app) ? .unchanged : .stranded(kept)
+        guard !FileManager.default.fileExists(atPath: kept) else { return .unchanged }
+        switch exchange(new, app) {
+        case .done:
+            // The old app is now where the new one was. Left under that name, the folder still goes
+            // at the next start.
+            _ = move(new, kept)
+            return .swapped
+        case .failed:
+            return .unchanged
+        case .unsupported:
+            guard move(app, kept) else { return .unchanged }
+            if move(new, app) { return .swapped }
+            return move(kept, app) ? .unchanged : .stranded(kept)
+        }
+    }
+
+    /// Swaps what two paths name, atomically (macOS).
+    public static func exchange(_ a: String, _ b: String) -> Exchange {
+        #if canImport(Darwin)
+        if renamex_np(a, b, UInt32(RENAME_SWAP)) == 0 { return .done }
+        return errno == ENOTSUP || errno == EINVAL ? .unsupported : .failed
+        #else
+        return .unsupported
+        #endif
+    }
+
+    /// Whether the app on disk there is this one, in this version.
+    public static func holds(app: String, bundleID: String, version: ReleaseVersion) -> Bool {
+        guard let data = FileManager.default.contents(atPath: app + "/Contents/Info.plist"),
+              let info = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any]
+        else { return false }
+        return info["CFBundleIdentifier"] as? String == bundleID
+            && (info["CFBundleShortVersionString"] as? String).flatMap { ReleaseVersion($0) } == version
     }
 
     /// A rename on the volume: never a copy.
@@ -66,7 +107,7 @@ public enum UpdateStaging {
         let files = FileManager.default
         let app = URL(fileURLWithPath: running).resolvingSymlinksInPath()
         let parent = app.deletingLastPathComponent().path
-        for name in (try? files.contentsOfDirectory(atPath: parent)) ?? [] where name.hasPrefix(prefix) {
+        for name in (try? files.contentsOfDirectory(atPath: parent)) ?? [] where name.hasPrefix(prefix) && name != lock {
             let folder = parent + "/" + name
             // Not a link to somewhere else.
             guard (try? files.attributesOfItem(atPath: folder))?[.type] as? FileAttributeType == .typeDirectory else { continue }

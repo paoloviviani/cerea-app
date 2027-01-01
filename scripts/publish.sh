@@ -71,7 +71,7 @@ files+=(SHA256SUMS.txt)
     echo
     echo "It downloads the latest release for your Mac, checks its signature, puts it in Applications and opens it."
     echo
-    echo "From this version on, Cerea can also update itself: Settings, About, **Update Cerea**."
+    echo "From 0.10.0 on, Cerea can also update itself: Settings, About, **Update Cerea**."
     echo
     echo "By hand:"
     echo
@@ -91,8 +91,11 @@ files+=(SHA256SUMS.txt)
 cat "$work/notes.md" SHA256SUMS.txt
 [ -z "$check" ] || { echo "publish: $tag can be published"; exit 0; }
 
+# The install command and the app take the latest release: a build they would refuse is not it.
+latest=true
+[ -z "$adhoc" ] || latest=false
 # A draft first: the release shows only when all its files are there.
 gh release create "$tag" "${files[@]}" --repo "$repo" --target "$sha" --title "Cerea for Mac $version" \
   --notes-file "$work/notes.md" --draft
-gh release edit "$tag" --repo "$repo" --draft=false --latest
+gh release edit "$tag" --repo "$repo" --draft=false --latest="$latest"
 echo "publish: released $tag"

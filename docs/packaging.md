@@ -66,8 +66,10 @@ curl -fsSL https://github.com/paoloviviani/cerea-app/releases/latest/download/in
 ```
 
 `scripts/install.sh` is a file of each release. It refuses a download that is not signed with our
-certificate, whose hash it holds (a new key needs it changed), and another app in the place of
-`/Applications/Cerea.app`.
+certificate, whose hash it holds (a new key needs it changed), another version than the latest, one
+older than what is installed or one this macOS is too old for, and another app in the place of
+`/Applications/Cerea.app`. One run at a time: `/Applications/.cerea-update.lock`. It won't run from
+inside Cerea, which it has to quit.
 
 ## The updater
 
@@ -78,13 +80,17 @@ Updates…** is chosen.
 - The zip for the Mac's processor is downloaded and unpacked in `.cerea-update.XXXXXX` beside the app.
 - The app in it must satisfy the **running app's designated requirement**, which names the
   certificate, have the same bundle id, be the version offered and newer, and run on this macOS.
-- **Restart Now** quits as usual. When the quit goes ahead, the signature is checked again, the
-  running app is renamed to `old.app` in that folder and the new one into its place, and a small
-  shell opens it once the process has ended.
+- **Restart Now** quits as usual. When the quit goes ahead, and the app on disk is still the
+  running version, the signature is checked again, the two apps swap names in one step
+  (`renamex_np`), the old one is renamed to `old.app` in that folder, and a small shell opens the
+  new one once the process has ended.
 - The next start removes the folder, but keeps one with `old.app` unless the running app is the one
   in the place it came from.
 - A copy that runs translocated, in a folder the user can't write, or signed ad hoc can't update
   itself. With a new signing key, installed copies refuse the next release: users run the command.
+- What remains: on a volume that can't swap names the updater renames twice, as `install.sh` always
+  does. An interruption between the two renames leaves the old app in the hidden folder
+  `.cerea-update.XXXXXX` and nothing in its place; running the command again puts it back.
 
 ## Releases
 

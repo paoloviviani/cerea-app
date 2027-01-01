@@ -75,6 +75,8 @@ final class AppUpdater {
     /// The app is about to end for a restart: the swap, and something that opens the app again.
     private func install() {
         guard let staged = engine.staged, let running, let requirement else { return }
+        // Something else was put there meanwhile, as by the install command: it stays.
+        guard UpdateStaging.holds(app: app, bundleID: bundleID, version: running) else { return Self.openAfterExit(app) }
         var result = UpdateStaging.Swap.unchanged
         // Once more: the folder has been lying there since it was checked.
         if Self.refusal(staged.app, offered: staged.version, running: running, requirement: requirement,
