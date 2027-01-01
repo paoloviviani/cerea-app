@@ -160,7 +160,8 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // Another request while one is under way, as by logging out, doesn't open the app again.
+        // Another request while one is under way doesn't open the app again. A logout's own may not come
+        // here while the app is already ending.
         Self.restarting = Self.restartAsked
         Self.restartAsked = false
         guard !quitting else { return .terminateLater }

@@ -92,6 +92,15 @@ From revision 10 of the API (`CereaClient.severalAgentsRevision`), on a computer
   agent isn't running is not offered. A session started without an agent sends no `engineId`.
 - A session handed to another computer runs on its own agent where that computer has it, else on that
   computer's default.
+- An agent runs on Cerea's settings or on the user's own (`setup`), which its menu changes; it restarts.
+  Cerea's tools (`tools`) are in the agent's own settings, for when it is started in a terminal. An older
+  galopin sends neither, and nothing is offered. Plan is left out where an engine's `plan` is false.
+- A message, a command or "Compact" refused with `open_elsewhere` waits (`AgentElsewhere`), and so does
+  what is sent after it. "Continue Here" sends all of it with `force`, in order; Cancel makes it the draft
+  again, with its files. A session whose stream is refused so is locked: nothing of it is shown until
+  "Try Again" reads it.
+- The sidebar and the Computers page list a folder's five most recent sessions, those at work or waiting,
+  and the one on screen (`AgentNesting.recent`, `ComputersOverview`). "All N sessions" opens the folder.
 - A schedule that makes a new session each run stores the agent chosen (`engineId`). A stored agent is
   kept while it isn't running.
 - A delegate profile names its agent (`engine`). It is kept and sent back as read, so that saving

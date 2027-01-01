@@ -1802,6 +1802,27 @@ extension Walk {
         try check("nothing is said to have failed", store.agents.notice == nil)
     }
 
+    /// The agent's row on the Computers page: whose settings it uses, and Cerea's tools added and removed.
+    private func agentsBlock(_ computer: String) async throws {
+        guard let context = store.pages else { throw Failure(description: "no pages") }
+        store.openAgentBlocks.insert(computer)
+        store.page = .agentsStart
+        await pause(2)
+        let model = store.code.model(context, "agents/" + computer) { context in
+            ComputerAgentsModel(context, computer: computer, running: [], profiles: false)
+        }
+        var opencode: InstalledAgent? { model.agents.first { $0.engine == "opencode" } }
+        try await agentsWait("the computer says whose settings its agent uses") { opencode?.setup != nil }
+        print("AGENT setup \(opencode?.setup?.raw ?? "-"), may change \(opencode?.canChangeSetup == true), tools \(opencode?.tools?.raw ?? "-")")
+        try check("its tools can be added", opencode?.tools?.known == .missing)
+        await model.tools(true, for: "opencode")
+        try check("Cerea's tools are added", opencode?.tools?.known == .installed && model.problem == nil)
+        await pause(1)
+        try picture("88-computers-agents")
+        await model.tools(false, for: "opencode")
+        try check("and removed", opencode?.tools?.known == .missing && model.problem == nil)
+    }
+
     /// Computers in the sidebar, a new session, an approval, its changes, a queued message and Stop,
     /// a chat and back, rename and delete.
     func agentSessions(server: String) async throws {
@@ -1958,6 +1979,10 @@ extension Walk {
         try await agentsWait("renamed") {
             store.agents.row(ref)?.title == "Walked session" && session?.title == "Walked session"
         }
+
+        try await agentsBlock(computer)
+        store.openSession(ref)
+        try await agentsWait("the session again") { store.page == nil && session?.transcript.phase == .ready }
 
         store.confirmingSessionDelete = ref
         try await agentsWait("asked before deleting") { window?.attachedSheet != nil }
