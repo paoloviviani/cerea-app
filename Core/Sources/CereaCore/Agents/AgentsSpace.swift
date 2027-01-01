@@ -974,7 +974,7 @@ final class AgentsSpace {
             } ?? []
             computer.reading = computer.status == .online && tree?.loaded != true && tree?.failed != true
             computer.abilities = Self.abilities(machine)
-            computer.running = machine.agents?.detail?.engines?.map { RunningAgent(id: $0.id, engine: $0.engine) } ?? []
+            computer.running = machine.agents?.detail?.engines?.map { RunningAgent(id: $0.id, engine: $0.engine, plan: $0.capabilities?["plan"]?.bool != false) } ?? []
             let detail = machine.agents?.detail
             // An older galopin says `terminal` where the desktop app runs it.
             computer.runMode = detail?.runMode == "terminal" && machine.galopin?.upgrade?.how == "desktop_app"

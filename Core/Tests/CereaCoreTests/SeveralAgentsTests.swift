@@ -140,6 +140,32 @@ final class SeveralAgentsTests: CodeModelCase {
         XCTAssertEqual(refreshed, 1)
     }
 
+    func testTheSettingsAndToolsOfAnAgentAreReadAndChanged() async {
+        var own = Self.agent("vibe")
+        own["setup"] = "own"; own["canChangeSetup"] = true; own["tools"] = "missing"
+        server.on("GET /agents/installed", installed([Self.agent("opencode", default: true), own]))
+        scriptProfiles([])
+        let model = block(TestPacing(holds: { $0 >= 4 }).pacing)
+        await model.load()
+        // An older galopin names neither.
+        XCTAssertNil(model.agents[0].setup)
+        XCTAssertFalse(model.agents[0].canChangeSetup)
+        XCTAssertNil(model.agents[0].tools)
+        XCTAssertEqual(model.agents[1].setup?.known, .own)
+        XCTAssertEqual(model.agents[1].tools?.known, .missing)
+        own["tools"] = "installed"
+        server.on("PUT /agents/installed/tools", installed([own]))
+        await model.tools(true, for: "vibe")
+        XCTAssertEqual(server.calls("PUT /agents/installed/tools").first?.body["install"] as? Bool, true)
+        XCTAssertEqual(model.agents.map { $0.tools?.known }, [.installed])
+        own["setup"] = "cerea"; own["state"] = "starting"
+        server.on("PUT /agents/installed/setup", installed([own]))
+        await model.use(.cerea, for: "vibe")
+        XCTAssertEqual(server.calls("PUT /agents/installed/setup").first?.body["setup"] as? String, "cerea")
+        XCTAssertEqual(server.calls("PUT /agents/installed/setup").first?.body["computerId"] as? String, "c1")
+        XCTAssertTrue(model.starting)
+    }
+
     // MARK: The profiles sheet
 
     func testAProfilesAgentIsKeptAndSentBack() async {

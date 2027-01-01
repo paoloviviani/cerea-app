@@ -214,6 +214,42 @@ extension AgentsSpace {
         return pending.text
     }
 
+    // MARK: Open in a terminal
+
+    static func elsewhere(_ error: any Error) -> AgentElsewhere? {
+        guard let error = error as? APIError, error.code.known == .open_elsewhere else { return nil }
+        let agent = error.details["agent"]?.string ?? ""
+        return AgentElsewhere(agent: agent.isEmpty ? "" : ComputerAgents.label(agent),
+                              canContinue: error.details["force"]?.bool == true)
+    }
+
+    /// Everything that waits goes, in the order it was written.
+    func continueHere(_ ref: AgentRef) {
+        guard !lapsed, let view = views[ref], view.elsewhere?.canContinue == true else { return }
+        for i in view.pending.indices where view.pending[i].elsewhere != nil {
+            view.pending[i].elsewhere = nil
+            view.pending[i].force = true
+            deliver(view.pending[i].id, in: view)
+        }
+        if view.compactElsewhere != nil {
+            view.compactElsewhere = nil
+            compact(ref, force: true)
+        }
+        changed()
+    }
+
+    func dropElsewhere(_ ref: AgentRef) -> String? {
+        guard let view = views[ref], view.elsewhere != nil else { return nil }
+        let unsent = view.pending.filter { $0.elsewhere != nil }
+        view.pending.removeAll { $0.elsewhere != nil }
+        view.compactElsewhere = nil
+        for file in unsent.filter(\.again).flatMap(\.attached) { file.returned = true }
+        view.attachments = unsent.flatMap(\.attached) + view.attachments
+        changed()
+        let words = unsent.map(\.text).filter { !$0.isEmpty }
+        return words.isEmpty ? nil : words.joined(separator: "\n\n")
+    }
+
     /// The message, once what it needs is set, by the last choice made. Nil when it is not to go.
     private func cleared(_ id: String, _ view: SessionView) async -> AgentPendingSend? {
         while true {
@@ -242,7 +278,13 @@ extension AgentsSpace {
     }
 
     func post(_ id: String, _ view: SessionView) async {
-        guard view.pending.contains(where: { $0.id == id && $0.confirm == nil }), !view.has(id) else { return }
+        guard let at = view.pending.firstIndex(where: { $0.id == id && $0.confirm == nil && $0.elsewhere == nil }),
+              !view.has(id) else { return }
+        // One before it waits for the user's word: this one waits with it.
+        if let asked = view.pending[..<at].lazy.compactMap(\.elsewhere).first {
+            view.pending[at].elsewhere = asked
+            return changed()
+        }
         let client = client, ref = view.ref
         var command: (name: String, arguments: String, templateHash: String?)?
         repeat {
@@ -285,7 +327,7 @@ extension AgentsSpace {
         view.undone = false
         let sent = await attempt {
             try await client.sendToAgent(ref, text: run == nil ? pending.text : nil, command: run, messageID: id,
-                                         uploads: pending.uploads)
+                                         uploads: pending.uploads, force: pending.force)
         }
         // It may have changed since it was read, and running one can change others.
         if run != nil { view.commands = nil }
@@ -293,6 +335,14 @@ extension AgentsSpace {
         case .success:
             if let i = view.pending.firstIndex(where: { $0.id == id }) { view.pending[i].accepted = true }
         case .failure(let error):
+            if let elsewhere = Self.elsewhere(error) {
+                // Withdrawn meanwhile: nothing is left to ask about.
+                guard let i = view.pending.firstIndex(where: { $0.id == id }) else { return }
+                view.pending[i].posted = false
+                view.pending[i].unsure = false
+                view.pending[i].elsewhere = elsewhere
+                return changed()
+            }
             guard Self.unsure(error) else {
                 if let i = view.pending.firstIndex(where: { $0.id == id }) { view.pending[i].posted = false }
                 set(id, view, problem: Self.sendProblem(error), unsure: false)
@@ -327,6 +377,8 @@ extension AgentsSpace {
         guard !lapsed, let view = views[ref], let i = view.pending.firstIndex(where: { $0.id == id }),
               view.pending[i].problem != nil else { return }
         view.pending[i].problem = nil
+        // Said for the time it was asked.
+        view.pending[i].force = false
         // A choice made from here on is what it goes under.
         view.pending[i].posted = false
         // The user was told that there is no setting, and sends it all the same.
@@ -622,7 +674,7 @@ extension AgentsSpace {
 
     private func notTaken(_ wanted: AgentPermissions, _ view: SessionView, _ error: any Error, only: String?) {
         func waiting(_ pending: AgentPendingSend) -> Bool {
-            pending.problem == nil && !pending.posted && pending.confirm == nil
+            pending.problem == nil && !pending.posted && pending.confirm == nil && pending.elsewhere == nil
         }
         let record = record(view.ref) ?? view.record
         // No setting to hold the agent to: said once, and then the user decides.
@@ -907,6 +959,9 @@ extension AgentsSpace {
             let engine = named?.engine ?? engines.first { $0.id == wanted }?.id
                 ?? engines.first { $0.default == true }?.id ?? engines.first?.id
             draft?.engine = engine
+            let plan = abilities(computer, engine: engine).plan
+            draft?.offersPlan = plan
+            if !plan, draft?.permissions == .plan { draft?.permissions = .ask }
             guard let engine else {
                 draft?.loading = false
                 return changed()

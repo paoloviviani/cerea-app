@@ -5,7 +5,7 @@ import Foundation
 /// online first and those offline last, and above them what waits for the user. A computer that is
 /// offline says old news, so none of its sessions waits.
 public struct ComputersOverview: Equatable, Sendable {
-    /// The sessions a folder shows before "Show All".
+    /// The sessions a folder shows before "All sessions", besides those at work or waiting.
     public static let sessionsMost = 5
 
     public struct Folder: Identifiable, Equatable, Sendable {
@@ -14,8 +14,14 @@ public struct ComputersOverview: Equatable, Sendable {
         public let folder: AgentFolder?
         /// Newest first.
         public let sessions: [AgentRow]
-        public var latest: [AgentRow] { Array(sessions.prefix(ComputersOverview.sessionsMost)) }
+        public let latest: [AgentRow]
         public var more: Int { sessions.count - latest.count }
+
+        init(id: String, folder: AgentFolder?, sessions: [AgentRow], live: Set<AgentRef>) {
+            self.id = id; self.folder = folder; self.sessions = sessions
+            latest = sessions.enumerated().filter { $0.offset < ComputersOverview.sessionsMost || live.contains($0.element.id) }
+                .map(\.element)
+        }
     }
 
     public struct Block: Identifiable, Equatable, Sendable {
@@ -63,12 +69,13 @@ public struct ComputersOverview: Equatable, Sendable {
     }
 
     private static func folders(_ folders: [AgentFolder], _ sessions: [AgentRow]) -> [Folder] {
+        let live = AgentNesting.live(sessions)
         var out = folders.map { folder in
-            Folder(id: folder.id, folder: folder, sessions: sessions.filter { $0.folderID == folder.id })
+            Folder(id: folder.id, folder: folder, sessions: sessions.filter { $0.folderID == folder.id }, live: live)
         }
         let known = Set(folders.map(\.id))
         let rest = sessions.filter { !known.contains($0.folderID) }
-        if !rest.isEmpty { out.append(Folder(id: "", folder: nil, sessions: rest)) }
+        if !rest.isEmpty { out.append(Folder(id: "", folder: nil, sessions: rest, live: live)) }
         return out
     }
 }

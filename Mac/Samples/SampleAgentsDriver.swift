@@ -75,6 +75,13 @@ extension SampleDriver: AgentsActions {
         changeSession(ref) { $0.commandToConfirm = nil }
     }
 
+    func continueHere(_ ref: AgentRef) { changeSession(ref) { $0.elsewhere = nil } }
+
+    func dropElsewhere(_ ref: AgentRef) -> String? {
+        changeSession(ref) { $0.elsewhere = nil }
+        return nil
+    }
+
     func cancelCommand(_ message: String, of ref: AgentRef) -> String? {
         let command = store.session(in: .window)?.commandToConfirm
         changeSession(ref) { $0.commandToConfirm = nil }

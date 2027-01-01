@@ -750,7 +750,8 @@ private struct ComputersSection: View {
                     if let context = store.pages, context.revision >= 2 {
                         CloudEntry(store: store, context: context)
                     }
-                    ForEach(agents.computers) { computer($0) }
+                    let live = AgentNesting.live(store.knownSessions)
+                    ForEach(agents.computers) { computer($0, live) }
                 }
             }
         }
@@ -780,7 +781,7 @@ private struct ComputersSection: View {
         .padding(.horizontal, 8).padding(.vertical, 4)
     }
 
-    @ViewBuilder private func computer(_ computer: AgentComputer) -> some View {
+    @ViewBuilder private func computer(_ computer: AgentComputer, _ live: Set<AgentRef>) -> some View {
         let open = !store.closedComputers.contains(computer.id)
         Button {
             if open { store.closedComputers.insert(computer.id) } else { store.closedComputers.remove(computer.id) }
@@ -822,11 +823,11 @@ private struct ComputersSection: View {
                 Text(L("Couldn't be read. Showing what was last heard.")).textFont(11).foregroundStyle(Color.inkFaint)
                     .fixedSize(horizontal: false, vertical: true).padding(.leading, 30)
             }
-            ForEach(computer.folders) { folder($0, of: computer) }
+            ForEach(computer.folders) { folder($0, of: computer, live) }
         }
     }
 
-    @ViewBuilder private func folder(_ folder: AgentFolder, of computer: AgentComputer) -> some View {
+    @ViewBuilder private func folder(_ folder: AgentFolder, of computer: AgentComputer, _ live: Set<AgentRef>) -> some View {
         let key = computer.id + "/" + folder.id
         let open = !store.closedComputers.contains(key)
         let nodes = AgentNesting.folder(folder.id, computer: computer.id, rows: store.knownSessions,
@@ -857,7 +858,19 @@ private struct ComputersSection: View {
         .help(folder.path)
         .modifier(HoverRow(selected: store.page == .folder(computer: computer.id, folder: folder.id), add: nil))
         .contextMenu { FolderMenu(store: store, computer: computer, folder: folder) }
-        if open { ForEach(nodes) { nested($0) } }
+        if open {
+            let recent = store.shortensSessions
+                ? AgentNesting.recent(nodes, live: live, current: store.openHead?.ref) : nodes
+            ForEach(recent) { nested($0) }
+            if recent.count < nodes.count {
+                let count = String(AgentSidebar.sessions(store.knownSessions, computer: computer.id, folder: folder.id).count)
+                Button(L("All \(count) sessions")) {
+                    store.page = .folder(computer: computer.id, folder: folder.id)
+                }
+                .buttonStyle(.link).textFont(11).padding(.leading, 44).frame(minHeight: 20)
+                .accessibilityLabel(L("All \(count) sessions of \(folder.name)"))
+            }
+        }
     }
 
     /// A session and what stands under it.

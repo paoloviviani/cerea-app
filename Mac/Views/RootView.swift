@@ -144,7 +144,7 @@ private struct MainWindow: View {
                             presenting: store.confirmingSessionDelete) { ref in
             Button(L("Delete"), role: .destructive) { store.deleteSession(ref) }
         } message: { ref in
-            Text(L("“\(store.sessionTitle(ref))” and its transcript will be deleted. Files on the computer stay."))
+            Text(L("“\(store.sessionTitle(ref))” is deleted for good on the computer too, also for the agent in a terminal, with its transcript and any files attached to it. Other files on the computer stay."))
         }
     }
 

@@ -108,10 +108,12 @@ public struct SessionAbilities: Equatable, Sendable {
     public var redo = false
     /// A fork can copy the session itself.
     public var fork = false
+    /// It can be held to Plan.
+    public var plan = true
     public init(compact: Bool = false, undo: Bool = false, restoresFiles: Bool = false, redo: Bool = false,
-                fork: Bool = false) {
+                fork: Bool = false, plan: Bool = true) {
         self.compact = compact; self.undo = undo; self.restoresFiles = restoresFiles; self.redo = redo
-        self.fork = fork
+        self.fork = fork; self.plan = plan
     }
 }
 
@@ -166,6 +168,11 @@ public struct AgentRow: Identifiable, Equatable, Sendable {
 public enum AgentPermissions: String, CaseIterable, Sendable {
     case plan, ask, auto, allow
 
+    /// Those to choose from. One that is set stays listed.
+    public static func offered(plan: Bool, current: AgentPermissions?) -> [AgentPermissions] {
+        allCases.filter { $0 != .plan || plan || current == .plan }
+    }
+
     func isLooser(than other: AgentPermissions) -> Bool {
         Self.allCases.firstIndex(of: self)! > Self.allCases.firstIndex(of: other)!
     }
@@ -215,6 +222,16 @@ public struct AgentCommandConfirm: Identifiable, Equatable, Sendable {
     /// galopin cuts a shell line to 200 bytes and lists at most ten: at either limit, what is shown
     /// may not be all that runs.
     public var mayBeShortened: Bool { shell.count >= 10 || shell.contains { $0.utf8.count >= 200 } }
+}
+
+/// A message, a command or "Compact" that the computer refused because the session may be open in a
+/// terminal there.
+public struct AgentElsewhere: Equatable, Sendable {
+    /// The agent's name, empty when it was not said.
+    public var agent: String
+    /// The user may go on here all the same. False for an agent that locks its sessions.
+    public var canContinue: Bool
+    public init(agent: String, canContinue: Bool) { self.agent = agent; self.canContinue = canContinue }
 }
 
 /// The engine's own count of what the session holds, by kind.
@@ -290,6 +307,10 @@ public struct AgentSession: Equatable, Sendable {
     public var attachments: [LiveAttachment] = []
     /// Set while a command waits for `confirmCommand` or `cancelCommand`.
     public var commandToConfirm: AgentCommandConfirm? = nil
+    /// Set while something waits for `continueHere` or `dropElsewhere`.
+    public var elsewhere: AgentElsewhere? = nil
+    /// It is open in a terminal and can't be read until it is closed there.
+    public var locked = false
     /// Set on a sub-agent on screen: it is read, not written to.
     public var parent: AgentRef? = nil
     /// The chat that started it.
@@ -369,6 +390,8 @@ public struct AgentStart: Equatable, Sendable {
     public var folder: String?
     public var engines: [AgentChoice] = []
     public var engine: String?
+    /// A session of the chosen agent can be held to Plan.
+    public var offersPlan = true
     /// The server knows several agents on a computer.
     public var severalAgents = false
     public var profiles: [AgentStartProfile] = []
@@ -500,6 +523,10 @@ public protocol AgentsActions: AnyObject {
     func confirmCommand(_ message: String, of ref: AgentRef)
     /// Forgets the command that waits; what was typed is given back for the draft.
     func cancelCommand(_ message: String, of ref: AgentRef) -> String?
+    /// Goes on although the session may be open in a terminal (`elsewhere`).
+    func continueHere(_ ref: AgentRef)
+    /// Sends nothing; what was typed is given back for the draft.
+    func dropElsewhere(_ ref: AgentRef) -> String?
     func stop(_ ref: AgentRef)
     func loadEarlier(_ ref: AgentRef)
     /// `ask` and `action` are the ids the block shows, `values` those of its fields.

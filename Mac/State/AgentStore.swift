@@ -25,11 +25,15 @@ extension MacStore {
 
     var foundSessions: [AgentRow] { AgentSidebar.matching(knownSessions, search) }
 
+    /// The sidebar lists a folder's recent sessions: the folder's page, which has them all, can be opened.
+    var shortensSessions: Bool { can(.folder(computer: "", folder: "")) }
+
     var sidebarOrder: [SidebarKey] {
         AgentSidebar.order(
             projects: sidebar.projects.map(\.id), open: openProjects, chats: sidebar.chats, sessions: knownSessions,
             tree: computersOpen ? AgentSidebar.tree(agents.computers, knownSessions, closed: closedComputers,
-                                                    opened: openSessionChildren) : [],
+                                                    opened: openSessionChildren, short: shortensSessions,
+                                                    current: openHead?.ref) : [],
             found: search.isEmpty ? nil : (found, foundSessions))
     }
 
@@ -117,6 +121,16 @@ extension MacStore {
     func cancelCommand(_ command: AgentCommandConfirm, of ref: AgentRef) {
         var text: String?
         agentsDo { text = $0.cancelCommand(command.id, of: ref) }
+        if let text { drafts.giveBack(text, to: ref.draftKey) }
+    }
+
+    /// The session may be open in a terminal, and the user goes on here.
+    func continueHere(_ ref: AgentRef) { agentsDo { $0.continueHere(ref) } }
+
+    /// Nothing is sent: what was typed is the draft again.
+    func dropElsewhere(_ ref: AgentRef) {
+        var text: String?
+        agentsDo { text = $0.dropElsewhere(ref) }
         if let text { drafts.giveBack(text, to: ref.draftKey) }
     }
 

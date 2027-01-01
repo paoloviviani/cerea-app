@@ -20,6 +20,10 @@ struct AgentPendingSend {
     var posted = false
     /// The command it runs, while it waits for the user's word.
     var confirm: AgentCommandRecord?
+    /// Refused, as the session may be open in a terminal: it waits for the user's word.
+    var elsewhere: AgentElsewhere?
+    /// The user said to go on.
+    var force = false
     /// What was attached, to give back when the command is not run.
     var attached: [PendingFile] = []
     /// Of "Try Again": the turn it was in is gone.
@@ -62,6 +66,10 @@ final class SessionView {
     var commands: [AgentCommandRecord]?
     /// Held while the list is read for the message box.
     var readingCommands = false
+    /// "Compact" waits for the user's word.
+    var compactElsewhere: AgentElsewhere?
+    /// The stream was refused: the session is open in a terminal.
+    var locked = false
     var modes: [AgentEngineMode] = []
     var undone = false
     var startedByTitle: String?
@@ -80,6 +88,8 @@ final class SessionView {
     let cache = TranscriptCache()
 
     init(ref: AgentRef) { self.ref = ref }
+
+    var elsewhere: AgentElsewhere? { pending.lazy.compactMap(\.elsewhere).first ?? compactElsewhere }
 
     func stopFollowing() {
         task?.cancel()
@@ -150,7 +160,7 @@ extension AgentsSpace {
 
     /// What is read for a session on screen, and its stream.
     func load(_ view: SessionView) {
-        if view.dead { view.stopFollowing(); view.dead = false; view.gone = false }
+        if view.dead { view.stopFollowing(); view.dead = false; view.gone = false; view.locked = false }
         follow(view)
         readDetail(view)
         readSubagents(view)
@@ -186,7 +196,12 @@ extension AgentsSpace {
             view.dead = true
             view.gone = true
             refreshTree(view.ref.computer)
-        case .failed: view.dead = true
+        case .failed(let failure):
+            view.dead = true
+            view.locked = failure.api?.code.known == .open_elsewhere
+            // What was read before is not the session as it is now.
+            if view.locked { view.fold = TimelineFold() }
+        case .live: view.locked = false
         case .lapsed(let renewal):
             view.stopFollowing()
             lapse(renewal)
@@ -329,7 +344,8 @@ extension AgentsSpace {
         out.folder = record.flatMap { tree?.folder($0.workspaceId)?.name }
             ?? view.cwd.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
         // One deleted elsewhere is not there to show.
-        out.phase = view.gone ? .failed : view.fold.loaded ? .ready : view.dead ? .failed : .loading
+        out.locked = view.locked
+        out.phase = view.gone || view.locked ? .failed : view.fold.loaded ? .ready : view.dead ? .failed : .loading
         out.link = switch view.link {
         case .live: isOnline(ref.computer) || machines.isEmpty ? .live : .offline
         case .connecting: isOnline(ref.computer) || machines.isEmpty ? .connecting : .offline
@@ -391,6 +407,7 @@ extension AgentsSpace {
                                        fromProject: command.origin == "project", runsShell: command.shell == true,
                                        shell: command.shellSnippets ?? [], files: command.fileRefs ?? [])
         }
+        out.elsewhere = view.elsewhere
         out.parent = view.parent ?? record?.parentId.map { AgentRef(computer: ref.computer, agent: $0) }
         out.chatID = chat(of: ref)
         out.canKeep = ownership && out.chatID != nil && out.parent == nil

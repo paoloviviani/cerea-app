@@ -71,6 +71,8 @@ extension LiveMapping {
         out.effort = session.effort
         out.attachments = session.attachments.map { attachment($0) }
         out.commandToConfirm = session.commandToConfirm
+        out.elsewhere = session.elsewhere
+        out.locked = session.locked
         out.parent = session.parent
         out.chatID = session.chatID
         out.canKeep = session.canKeep

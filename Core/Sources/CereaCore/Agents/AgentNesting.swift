@@ -30,10 +30,13 @@ public struct AgentNode: Identifiable, Equatable, Sendable {
     /// Of a sub-agent listed on its own (its session is in another folder): that session's title,
     /// empty when it is not listed at all.
     public var from: String? = nil
+    /// Nil for a sub-agent.
+    public var updated: Date? = nil
     public var children: [AgentNode] = []
     public init(id: AgentRef, title: String, mark: AgentRow.Mark, kind: Kind, from: String? = nil,
-                children: [AgentNode] = []) {
+                updated: Date? = nil, children: [AgentNode] = []) {
         self.id = id; self.title = title; self.mark = mark; self.kind = kind; self.from = from
+        self.updated = updated
         self.children = children
     }
 }
@@ -63,7 +66,8 @@ public enum AgentNesting {
         var under: [AgentRef: [AgentNode]] = [:]
         var tops: [AgentNode] = []
         let nodes: [AgentNode] = here.map { AgentNode(id: $0.id, title: $0.title, mark: $0.mark,
-                                                      kind: above[$0.id] == nil ? .session : .started) }
+                                                      kind: above[$0.id] == nil ? .session : .started,
+                                                      updated: $0.updated) }
             + subs.map { sub in
                 var node = AgentNode(id: sub.id, title: sub.title, mark: sub.mark, kind: .subagent)
                 if above[sub.id] == nil { node.from = rows.first { $0.id == sub.parent }?.title ?? "" }
@@ -80,10 +84,40 @@ public enum AgentNesting {
         }
     }
 
-    /// The children on screen: the first ones, and the one the window shows.
+    /// The sessions a short list may not leave out: at work or waiting for the user, and those such a
+    /// one came from.
+    public static func live(_ rows: [AgentRow]) -> Set<AgentRef> {
+        let from = Dictionary(rows.map { ($0.id, $0.startedBy) }) { first, _ in first }
+        var out: Set<AgentRef> = []
+        for row in rows where row.mark == .working || row.mark == .needsYou {
+            var at: AgentRef? = row.id
+            while let ref = at, from[ref] != nil, out.insert(ref).inserted { at = from[ref] ?? nil }
+        }
+        return out
+    }
+
+    /// The most recent sessions of a folder, by the newest under each. One that is live or on screen,
+    /// or has such a one under it, stays listed.
+    public static func recent(_ nodes: [AgentNode], live: Set<AgentRef>, current: AgentRef?) -> [AgentNode] {
+        func newest(_ node: AgentNode) -> Date {
+            ([node.updated] + node.children.map(\.updated)).compactMap { $0 }.max() ?? .distantPast
+        }
+        let sorted = nodes.enumerated().map { ($0.offset, $0.element, newest($0.element)) }
+            .sorted { $0.2 != $1.2 ? $0.2 > $1.2 : $0.0 < $1.0 }.map(\.1)
+        return sorted.enumerated().filter { index, node in
+            index < ComputersOverview.sessionsMost || ([node] + node.children).contains {
+                live.contains($0.id) || $0.id == current || $0.mark == .working || $0.mark == .needsYou
+            }
+        }.map(\.element)
+    }
+
+    /// The children on screen: the first ones, those at work or waiting, and the one the window shows.
     public static func visible(_ node: AgentNode, all: Bool, current: AgentRef?) -> [AgentNode] {
         all ? node.children : node.children.enumerated()
-            .filter { $0.offset < shown || $0.element.id == current }.map(\.element)
+            .filter {
+                $0.offset < shown || $0.element.id == current || $0.element.mark == .working
+                    || $0.element.mark == .needsYou
+            }.map(\.element)
     }
 }
 #endif

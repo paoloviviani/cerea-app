@@ -78,9 +78,10 @@ extension CereaClient {
     }
 
     /// Give `text` or `command`; `text` may be left out with uploads (from `severalAgentsRevision`
-    /// on). `pasted` is left out: this app does not watch its input.
+    /// on). `pasted` is left out: this app does not watch its input. `force`: the user chose to go on
+    /// after `open_elsewhere`.
     public func sendToAgent(_ ref: AgentRef, text: String?, command: (name: String, arguments: String, templateHash: String?)? = nil,
-                            messageID: String, uploads: [String] = []) async throws {
+                            messageID: String, uploads: [String] = [], force: Bool = false) async throws {
         var body: [String: JSONValue] = ["computerId": .string(ref.computer), "agentId": .string(ref.agent),
                                          "messageId": .string(messageID)]
         if let command {
@@ -91,6 +92,7 @@ extension CereaClient {
             body["text"] = .string(text)
         }
         if !uploads.isEmpty { body["uploads"] = .array(uploads.map(JSONValue.string)) }
+        if force { body["force"] = .bool(true) }
         try await perform(Call(method: "POST", path: ["agents", "messages"], body: try Self.json(body),
                                timeout: Self.computerWait))
     }

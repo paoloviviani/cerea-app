@@ -233,7 +233,7 @@ struct ComposerView: View {
             let modes = AgentModes.offered(session.modes, current: session.modeID, engine: session.engineID,
                                            permissions: session.permissions, subagent: session.readOnly)
             if !modes.isEmpty { ModeMenu(store: store, session: session, modes: modes, compact: compact) }
-            if let permissions = session.permissions { permissionsButton(permissions, ref: ref, compact: compact) }
+            if let permissions = session.permissions { permissionsButton(permissions, plan: session.abilities.plan, ref: ref, compact: compact) }
             Spacer(minLength: 8)
             if let used = session.contextUsed { ContextButton(store: store, session: session, used: used) }
             micButton
@@ -247,7 +247,7 @@ struct ComposerView: View {
         }
     }
 
-    private func permissionsButton(_ current: AgentPermissions, ref: AgentRef, compact: Bool) -> some View {
+    private func permissionsButton(_ current: AgentPermissions, plan: Bool, ref: AgentRef, compact: Bool) -> some View {
         Button { choosingPermissions = true } label: {
             HStack(spacing: 4) {
                 Image(systemName: "shield").textFont(12)
@@ -261,7 +261,7 @@ struct ComposerView: View {
         .accessibilityLabel(L("Permissions: \(permissionName(current))"))
         .popover(isPresented: $choosingPermissions, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(AgentPermissions.allCases, id: \.self) { choice in
+                ForEach(AgentPermissions.offered(plan: plan, current: current), id: \.self) { choice in
                     Button {
                         choosingPermissions = false
                         // Also the one it has: that puts right a session whose mode does not go with it.

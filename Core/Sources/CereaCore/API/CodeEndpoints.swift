@@ -293,8 +293,10 @@ extension CereaClient {
 
     // MARK: One session
 
-    public func compactAgent(_ ref: AgentRef) async throws {
-        try await send("POST", ["agents", "compact"], Self.session(ref))
+    /// `force`: as for `sendToAgent`.
+    public func compactAgent(_ ref: AgentRef, force: Bool = false) async throws {
+        try await send("POST", ["agents", "compact"],
+                       Self.session(ref).merging(force ? ["force": .bool(true)] : [:]) { $1 })
     }
 
     /// Back to just before `message`; nil takes that back.

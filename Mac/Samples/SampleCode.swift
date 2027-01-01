@@ -32,10 +32,10 @@ enum SampleCode {
     private static let agentAnswers: [String: String] = [
         "agents/installed": json(["items": [
             ["engine": "opencode", "name": "opencode", "engineId": "opencode", "version": "2.6.0", "default": true,
-             "state": "ready", "skill": true],
+             "state": "ready", "setup": "cerea", "canChangeSetup": true, "tools": "installed"],
             ["engine": "vibe", "name": "Mistral Vibe", "engineId": "acp:vibe", "version": "2.3.0", "default": false,
-             "state": "ready", "skill": true],
-            ["engine": "goose", "name": "goose", "default": false, "state": "failed", "skill": false,
+             "state": "ready", "setup": "own", "canChangeSetup": true, "tools": "missing"],
+            ["engine": "goose", "name": "goose", "default": false, "state": "failed",
              "detail": "goose did not start: no provider is set up. Run 'goose configure' on this computer."],
         ]]),
         "agents/profiles": json(["defaultProfile": "careful", "profiles": [

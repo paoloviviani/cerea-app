@@ -30,7 +30,8 @@ extension AgentsSpace {
         guard let can = (engines.first { $0.id == engine } ?? engines.first)?.capabilities else { return SessionAbilities() }
         func has(_ name: String) -> Bool { can[name]?.bool == true }
         return SessionAbilities(compact: has("compact"), undo: has("revert"), restoresFiles: has("revertFiles"),
-                                redo: has("revert") && can["unrevert"]?.bool != false, fork: has("fork"))
+                                redo: has("revert") && can["unrevert"]?.bool != false, fork: has("fork"),
+                                plan: can["plan"]?.bool != false)
     }
 
     func readModes(_ view: SessionView, _ record: AgentRecord) {
@@ -110,11 +111,19 @@ extension AgentsSpace {
         changed()
     }
 
-    func compact(_ ref: AgentRef) {
+    func compact(_ ref: AgentRef) { compact(ref, force: false) }
+
+    func compact(_ ref: AgentRef, force: Bool) {
         guard !lapsed else { return }
         let client = client
         Task { [weak self] in
-            guard let self, case .failure(let error)? = await attempt({ try await client.compactAgent(ref) }) else { return }
+            guard let self, case .failure(let error)? = await attempt({
+                try await client.compactAgent(ref, force: force)
+            }) else { return }
+            if let elsewhere = Self.elsewhere(error), let view = views[ref] {
+                view.compactElsewhere = elsewhere
+                return changed()
+            }
             show(.compact, error: error)
         }
     }

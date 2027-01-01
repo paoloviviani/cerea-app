@@ -38,6 +38,14 @@ final class ComputersOverviewTests: XCTestCase {
         XCTAssertEqual(folders[2].sessions, [])
     }
 
+    func testAnOldSessionAtWorkStaysListed() {
+        let sessions = (0..<8).map { row("s\($0)", "on", $0 == 1 ? .working : .none, Double($0)) }
+        let folder = ComputersOverview(computers: [computer("on", .online, folders: ["w"])], others: [],
+                                       sessions: sessions).blocks[0].folders[0]
+        XCTAssertEqual(folder.latest.map(\.id.agent), ["s7", "s6", "s5", "s4", "s3", "s1"])
+        XCTAssertEqual(folder.more, 2)
+    }
+
     func testSessionsOfAFolderThatIsNotListedAreKept() {
         let overview = ComputersOverview(computers: [computer("on", .online, folders: ["w"])], others: [],
                                          sessions: [row("lost", "on", .none, 1, folder: "gone")])

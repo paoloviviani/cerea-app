@@ -188,6 +188,26 @@ final class AgentNestingTests: XCTestCase {
         XCTAssertEqual(tree(rows, [sub("s", of: "a")], show: false).map(\.id.agent), ["a", "b"])
     }
 
+    func testAFolderListsItsRecentSessionsAndThoseAtWorkOrOnScreen() {
+        func at(_ n: Int, _ mark: AgentRow.Mark = .none, by: String? = nil) -> AgentRow {
+            var row = row("s\(n)", by: by)
+            row.updated = Date(timeIntervalSince1970: Double(n))
+            row.mark = mark
+            return row
+        }
+        // s1 works, s2 started s1b elsewhere, which waits; s3 has a newer one under it.
+        var away = at(4, .needsYou, by: "s2")
+        away.id = ref("away"); away.folderID = "g"
+        let rows = (4...9).reversed().map { at($0) } + [at(3), at(2), at(1, .working), at(0), away, at(20, by: "s3")]
+        let nodes = tree(rows, [])
+        let live = AgentNesting.live(rows)
+        XCTAssertEqual(live, [ref("s1"), ref("away"), ref("s2")])
+        XCTAssertEqual(AgentNesting.recent(nodes, live: live, current: ref("s4")).map(\.id.agent),
+                       ["s3", "s9", "s8", "s7", "s6", "s4", "s2", "s1"])
+        XCTAssertEqual(AgentNesting.recent(nodes, live: [], current: nil).map(\.id.agent),
+                       ["s3", "s9", "s8", "s7", "s6", "s1"])
+    }
+
     func testOnlyTheFirstOnesAndTheOneOnScreenAreShown() {
         let node = tree([row("a")], (1...5).map { sub("s\($0)", of: "a") })[0]
         XCTAssertEqual(AgentNesting.visible(node, all: false, current: ref("s4")).map(\.id.agent), ["s1", "s2", "s4"])

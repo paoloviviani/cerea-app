@@ -80,6 +80,87 @@ final class AgentActionsTests: AgentsEngineCase {
         await until("no more") { $0.open?.undone == false }
     }
 
+    // MARK: Open in a terminal
+
+    private func refused(force: Bool = true) -> FakeAgents.Answer {
+        .init(status: 409, code: "open_elsewhere", details: ["force": force, "agent": "goose"])
+    }
+
+    func testASessionOpenInATerminalIsAskedAboutAndGoesOnWithEverythingInOrder() async {
+        await ready()
+        agents.edit { $0.fail["POST /agents/messages"] = self.refused() }
+        XCTAssertTrue(engine.send("one", to: ref))
+        await until("the question") { $0.open?.elsewhere == AgentElsewhere(agent: "goose", canContinue: true) }
+        XCTAssertNil(engine.state.notice)
+        // What is sent meanwhile waits too, and is not asked of the computer.
+        XCTAssertTrue(engine.send("two", to: ref))
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(sends.count, 1)
+        XCTAssertNil(sends[0].body["force"])
+        engine.continueHere(ref)
+        await wait("both") { self.sends.count == 3 }
+        XCTAssertEqual(sends.dropFirst().map { $0.body["text"] as? String }, ["one", "two"])
+        XCTAssertEqual(sends.dropFirst().map { $0.body["force"] as? Bool }, [true, true])
+        XCTAssertNil(engine.state.open?.elsewhere)
+    }
+
+    func testWhatIsNotSentElsewhereIsTheDraftAgainWithItsFiles() async throws {
+        await ready()
+        try await attachNotes()
+        agents.edit { $0.fail["POST /agents/messages"] = self.refused(force: false) }
+        XCTAssertTrue(engine.send("one", to: ref))
+        await until("the question") { $0.open?.elsewhere?.canContinue == false }
+        // A locked one can't be forced.
+        engine.continueHere(ref)
+        XCTAssertEqual(sends.count, 1)
+        XCTAssertEqual(engine.dropElsewhere(ref), "one")
+        await until("nothing waits") { $0.open?.elsewhere == nil }
+        XCTAssertEqual(engine.state.open?.messages, [])
+        XCTAssertEqual(engine.state.open?.attachments.count, 1)
+        XCTAssertNil(engine.dropElsewhere(ref))
+        XCTAssertEqual(sends.count, 1)
+    }
+
+    func testCompactingAsksTheSame() async {
+        await ready()
+        agents.edit { $0.fail["POST /agents/compact"] = self.refused() }
+        engine.compact(ref)
+        await until("the question") { $0.open?.elsewhere != nil }
+        engine.continueHere(ref)
+        await wait("the second") { self.agents.calls("POST /agents/compact").count == 2 }
+        XCTAssertEqual(agents.calls("POST /agents/compact").map { $0.body["force"] as? Bool }, [nil, true])
+        await until("no question") { $0.open?.elsewhere == nil }
+        XCTAssertNil(engine.state.notice)
+    }
+
+    func testALockedSessionSaysSoAndIsReadAgain() async {
+        await ready()
+        var served: ((FakeCerea.Request) -> FakeCerea.Reply?)?
+        fake.set { state in
+            let others = state.routes
+            served = others
+            state.routes = { r in
+                r.route == "/agents/events"
+                    ? .json(#"{"code":"open_elsewhere","details":{"force":false,"agent":"vibe"}}"#, status: 409) : others?(r)
+            }
+        }
+        engine.open(nil, in: .window)
+        engine.open(ref, in: .window)
+        await until("locked") { $0.open?.locked == true }
+        XCTAssertEqual(engine.state.open?.phase, .failed)
+        XCTAssertEqual(engine.state.open?.messages, [])
+        fake.set { $0.routes = served }
+        engine.open(ref, in: .window)
+        await until("read") { $0.open?.phase == .ready && $0.open?.locked == false }
+    }
+
+    func testPlanIsOfferedUnlessTheComputerSaysItCannotBeKept() async {
+        await ready()
+        XCTAssertEqual(engine.state.open?.abilities.plan, true)
+        XCTAssertEqual(AgentPermissions.offered(plan: false, current: .ask), [.ask, .auto, .allow])
+        XCTAssertEqual(AgentPermissions.offered(plan: false, current: .plan), AgentPermissions.allCases)
+    }
+
     func testCompactionThatFailsIsSaid() async {
         await ready()
         agents.edit { $0.fail["POST /agents/compact"] = .init(status: 409, code: "not_supported_by_computer") }

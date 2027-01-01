@@ -78,7 +78,7 @@ struct DeleteSheet<Detail: View>: View {
                        isOn: $question.keep)
                     .textFont(13)
                 if !question.keep {
-                    Text(L("Deleted sessions are gone for good, with their transcripts and any attached files. Files on the computer stay."))
+                    Text(L("Deleted sessions are gone for good on the computer too, also for the agent in a terminal, with their transcripts and any files attached to them. Other files on the computer stay."))
                         .textFont(11).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
                 }
             }

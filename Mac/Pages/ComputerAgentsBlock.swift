@@ -8,6 +8,10 @@ struct ComputerAgentsBlock: View {
     let context: PageContext
     let computer: AgentComputer
     @State private var removing: String?
+    /// The agent whose settings are about to change, and to which.
+    @State private var switching: Switch?
+
+    private struct Switch { let agent: InstalledAgent; let to: InstalledAgent.Setup }
 
     private var model: ComputerAgentsModel {
         store.code.model(context, "agents/" + computer.id) { context in
@@ -41,6 +45,15 @@ struct ComputerAgentsBlock: View {
             Button(L("Remove"), role: .destructive) { Task { await model.remove(profile: name) } }
         } message: { name in
             Text(verbatim: name + "\n" + L("Sessions already started with it are not changed."))
+        }
+        .confirmationDialog(switching?.to == .own ? L("Use your own settings?") : L("Use Cerea's settings?"),
+                            isPresented: Binding(get: { switching != nil }, set: { if !$0 { switching = nil } }),
+                            presenting: switching) { change in
+            Button(change.to == .own ? L("Use My Own Settings") : L("Use Cerea's Settings")) {
+                Task { await model.use(change.to, for: change.agent.engine) }
+            }
+        } message: { change in
+            Text(verbatim: consequence(change))
         }
     }
 
@@ -80,6 +93,11 @@ struct ComputerAgentsBlock: View {
         CodeProblemLine(problem: model.problem)
         heading(L("Agents"))
         Box { ForEach(model.agents) { agentRow($0, model) } }
+        if model.agents.contains(where: { $0.tools?.known == .missing || $0.tools?.known == .installed }) {
+            Text(L("Cerea's tools give an agent your connectors when you start it in a terminal on this computer."))
+                .textFont(11).foregroundStyle(Color.inkFaint).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 2)
+        }
         if profilesShown {
             HStack(spacing: 8) {
                 heading(L("Profiles"))
@@ -114,30 +132,74 @@ struct ComputerAgentsBlock: View {
                 }
                 if let line = line(agent) { small(line, .inkMuted) }
                 if let detail = agent.detail, !detail.isEmpty { small(detail, .warn) }
-                if agent.skill {
-                    Label(L("Delegation skill"), systemImage: "checkmark").textFont(11).foregroundStyle(Color.inkMuted)
+                if agent.tools?.known == .conflict {
+                    small(L("This agent already has another entry named like Cerea's tools, so they are not added."), .warn)
                 }
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
+            if agent.tools?.known == .installed {
+                Label(L("Cerea's tools added"), systemImage: "checkmark").textFont(11)
+                    .foregroundStyle(Color.inkMuted).fixedSize()
+            } else if agent.tools?.known == .missing {
+                Button(L("Add Cerea's Tools")) { Task { await model.tools(true, for: agent.engine) } }
+                    .controlSize(.small).fixedSize().disabled(model.changing)
+                    .accessibilityLabel(L("Add Cerea's tools to \(agent.name)"))
+            }
         }
-        if !agent.isDefault && agent.state == .ready {
-            let menu = Button(L("Make Default")) { Task { await model.makeDefault(agent: agent.engine) } }
-                .disabled(model.changing)
+        if hasMenu(agent) {
             HStack(spacing: 4) {
                 row
-                more(L("Actions for \(agent.name)")) { menu }
+                more(L("Actions for \(agent.name)")) { agentMenu(agent, model) }
             }
             .contentShape(Rectangle())
-            .contextMenu { menu }
+            .contextMenu { agentMenu(agent, model) }
         } else {
             row
         }
     }
 
+    private func mayBeDefault(_ agent: InstalledAgent) -> Bool { !agent.isDefault && agent.state == .ready }
+
+    private func hasMenu(_ agent: InstalledAgent) -> Bool {
+        mayBeDefault(agent) || agent.canChangeSetup || agent.tools?.known == .installed
+    }
+
+    @ViewBuilder private func agentMenu(_ agent: InstalledAgent, _ model: ComputerAgentsModel) -> some View {
+        Group {
+            if mayBeDefault(agent) {
+                Button(L("Make Default")) { Task { await model.makeDefault(agent: agent.engine) } }
+            }
+            if agent.canChangeSetup {
+                if agent.setup?.known == .own {
+                    Button(L("Use Cerea's Settings…")) { switching = Switch(agent: agent, to: .cerea) }
+                } else {
+                    Button(L("Use My Own Settings…")) { switching = Switch(agent: agent, to: .own) }
+                }
+            }
+            if agent.tools?.known == .installed {
+                Button(L("Remove Cerea's Tools")) { Task { await model.tools(false, for: agent.engine) } }
+            }
+        }
+        .disabled(model.changing)
+    }
+
+    private func consequence(_ change: Switch) -> String {
+        let name = change.agent.name
+        guard change.to == .own else {
+            return L("\(name) will use the settings Cerea gives it, and ask as you choose in each session. Your own settings are not changed.")
+        }
+        let own = L("\(name) will use its own models, account and rules. It may edit files and run commands without asking you.")
+        // goose and Vibe can't be held to Plan on the user's own settings.
+        return own + " " + (change.agent.engine == "opencode" ? L("Plan still prevents changes.")
+                            : L("Plan is not offered for it then."))
+    }
+
     private func line(_ agent: InstalledAgent) -> String? {
         let parts = [agent.version,
-                     agent.state == .ready ? L("Set up by Cerea, asks as you choose in each session") : nil]
+                     !(agent.state == .ready) ? nil
+                         : agent.setup?.known == .own ? L("Uses your own settings, and asks only when they say so")
+                         : L("Uses Cerea's settings, asks as you choose in each session")]
             .compactMap { $0 }.filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

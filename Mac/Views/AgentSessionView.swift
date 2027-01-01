@@ -25,6 +25,31 @@ struct AgentSessionView: View {
                         .environment(store)
                 }
             }
+            .alert(elsewhereTitle(session), isPresented: Binding(get: { session.elsewhere != nil }, set: { _ in }),
+                   presenting: session.elsewhere) { asked in
+                if asked.canContinue {
+                    Button(L("Continue Here")) { store.continueHere(session.ref) }
+                    Button(L("Cancel"), role: .cancel) { store.dropElsewhere(session.ref) }
+                } else {
+                    Button(L("OK"), role: .cancel) { store.dropElsewhere(session.ref) }
+                }
+            } message: { asked in
+                if asked.canContinue { Text(elsewhereReason(asked.agent)) } else { Text(L("Close it there, then try again.")) }
+            }
+        }
+    }
+
+    private func elsewhereTitle(_ session: SessionState) -> String {
+        session.elsewhere?.canContinue == false ? L("This session is open in a terminal")
+            : L("This session may be open in a terminal")
+    }
+
+    private func elsewhereReason(_ agent: String) -> String {
+        switch agent {
+        case "opencode": L("opencode is still working on it somewhere else. If you continue, two turns run at once.")
+        case "goose": L("goose changed it in the last two minutes, outside Cerea. If both work on it at once, one answer can be lost.")
+        case "": L("Another program may be working on it there.")
+        default: L("\(agent) may be working on it there.")
         }
     }
 
@@ -168,6 +193,11 @@ struct AgentSessionView: View {
         case .loading:
             ProgressView(L("Loading the session…")).controlSize(.small).textFont(12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .failed where session.locked:
+            PlaceholderView(symbol: "terminal", title: L("This session is open in a terminal"),
+                            detail: L("Close it there, then try again."), button: L("Try Again")) {
+                store.agentsActions?.open(session.ref, in: place)
+            }
         case .failed:
             PlaceholderView(symbol: "exclamationmark.triangle", title: L("This session couldn't be loaded"),
                             detail: L("Check that its computer is online and try again."), button: L("Try Again")) {

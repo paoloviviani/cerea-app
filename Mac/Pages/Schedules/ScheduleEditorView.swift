@@ -282,7 +282,7 @@ struct ScheduleEditorView: View {
             }
             ResourceFormField(title: L("Permission mode"), help: permissionHelp) {
                 Picker(L("Permission mode"), selection: $editor.draft.permission) {
-                    Text(L("Plan")).tag(SchedulePermission.deny)
+                    if editor.offersPlan { Text(L("Plan")).tag(SchedulePermission.deny) }
                     Text(L("Ask")).tag(SchedulePermission.ask)
                     Text(L("Auto")).tag(SchedulePermission.allow)
                 }

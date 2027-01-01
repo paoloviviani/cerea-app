@@ -166,6 +166,8 @@ public final class AgentsEngine: AgentsActions {
     public func retry(_ message: String, of ref: AgentRef) { space?.retry(message, of: ref) }
     public func withdraw(_ queued: String, of ref: AgentRef) { space?.withdraw(queued, of: ref) }
     public func confirmCommand(_ message: String, of ref: AgentRef) { space?.confirmCommand(message, of: ref) }
+    public func continueHere(_ ref: AgentRef) { space?.continueHere(ref) }
+    public func dropElsewhere(_ ref: AgentRef) -> String? { space?.dropElsewhere(ref) }
     public func cancelCommand(_ message: String, of ref: AgentRef) -> String? { space?.cancelCommand(message, of: ref) }
     public func stop(_ ref: AgentRef) { space?.stop(ref) }
     public func loadEarlier(_ ref: AgentRef) { space?.loadEarlier(ref) }

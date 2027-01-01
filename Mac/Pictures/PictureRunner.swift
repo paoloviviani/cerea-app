@@ -89,6 +89,13 @@ enum PictureRunner {
         Shot(name: "71-session-command", settle: 1.4, sheet: true, prepare: session(SampleAgents.working) { store in
             store.agentSession?.commandToConfirm = SampleAgents.command
         }),
+        Shot(name: "71-session-elsewhere", settle: 1.4, sheet: true, prepare: session(SampleAgents.working) { store in
+            store.agentSession?.elsewhere = AgentElsewhere(agent: "goose", canContinue: true)
+        }),
+        Shot(name: "71-session-locked", both: false, prepare: session(SampleAgents.working) { store in
+            store.agentSession?.transcript = TranscriptState(phase: .failed)
+            store.agentSession?.locked = true
+        }),
         Shot(name: "72-session-retrying", both: false, prepare: session(SampleAgents.retrying)),
         Shot(name: "72-session-failed", prepare: session(SampleAgents.failed)),
         Shot(name: "73-computer-offline", prepare: session(SampleAgents.away)),

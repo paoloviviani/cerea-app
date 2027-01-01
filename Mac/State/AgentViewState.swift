@@ -97,6 +97,10 @@ struct SessionState: Equatable {
     var effort: String? = nil
     var attachments: [AttachmentState] = []
     var commandToConfirm: AgentCommandConfirm? = nil
+    /// What the user sent waits: the session may be open in a terminal.
+    var elsewhere: AgentElsewhere? = nil
+    /// Open in a terminal, and not to be read until it is closed there.
+    var locked = false
     var parent: AgentRef? = nil
     var chatID: String? = nil
     var canKeep = false
@@ -227,16 +231,17 @@ enum AgentSidebar {
 
     /// The sessions the open "Computers" section shows, top to bottom.
     static func tree(_ computers: [AgentComputer], _ all: [AgentRow], closed: Set<String>,
-                     opened: Set<AgentRef>) -> [AgentRef] {
-        computers.flatMap { computer -> [AgentRef] in
+                     opened: Set<AgentRef>, short: Bool = false, current: AgentRef? = nil) -> [AgentRef] {
+        let live = short ? AgentNesting.live(all) : []
+        return computers.flatMap { computer -> [AgentRef] in
             guard !closed.contains(computer.id) else { return [] }
             return computer.folders.flatMap { folder -> [AgentRef] in
                 guard !closed.contains(computer.id + "/" + folder.id) else { return [] }
                 // Sub-agents are not stepped over: the list's selection is their session.
-                return AgentNesting.folder(folder.id, computer: computer.id, rows: all, subagents: [], showSubagents: false)
-                    .flatMap { node in
-                        [node.id] + AgentNesting.visible(node, all: opened.contains(node.id), current: nil).map(\.id)
-                    }
+                let nodes = AgentNesting.folder(folder.id, computer: computer.id, rows: all, subagents: [], showSubagents: false)
+                return (short ? AgentNesting.recent(nodes, live: live, current: current) : nodes).flatMap { node in
+                    [node.id] + AgentNesting.visible(node, all: opened.contains(node.id), current: current).map(\.id)
+                }
             }
         }
     }

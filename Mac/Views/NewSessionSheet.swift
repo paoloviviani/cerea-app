@@ -102,7 +102,7 @@ struct NewSessionSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Picker(L("Permissions"), selection: Binding(get: { start.permissions },
                                                                     set: { value in choose { $0.permissions = value } })) {
-                            ForEach(AgentPermissions.allCases, id: \.self) { p in Text(permissionName(p)).tag(p) }
+                            ForEach(AgentPermissions.offered(plan: start.offersPlan, current: start.permissions), id: \.self) { p in Text(permissionName(p)).tag(p) }
                         }
                         .pickerStyle(.segmented)
                         Text(permissionHelp(start.permissions, fixedAuto: store.fixedAutoPolicy)).textFont(11).foregroundStyle(Color.inkMuted)

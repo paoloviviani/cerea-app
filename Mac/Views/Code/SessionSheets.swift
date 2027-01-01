@@ -218,7 +218,7 @@ private struct PermissionsSheet: View {
                let current = session.permissions {
                 Picker(L("Permissions"), selection: Binding(get: { current },
                                                             set: { value in store.agentsDo { $0.setPermissions(value, of: ref) } })) {
-                    ForEach(AgentPermissions.allCases, id: \.self) { Text(permissionName($0)).tag($0) }
+                    ForEach(AgentPermissions.offered(plan: session.abilities.plan, current: current), id: \.self) { Text(permissionName($0)).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden()
                 Text(permissionHelp(current, fixedAuto: store.fixedAutoPolicy)).textFont(11).foregroundStyle(Color.inkMuted)

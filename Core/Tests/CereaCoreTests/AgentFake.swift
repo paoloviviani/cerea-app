@@ -4,7 +4,7 @@ import XCTest
 
 /// The agents' part of a server, for the engine's tests.
 final class FakeAgents: @unchecked Sendable {
-    struct Answer { var status: Int; var code: String }
+    struct Answer { var status: Int; var code: String; var details: [String: Any]? = nil }
 
     private let lock = NSLock()
     var removed: [String] = []
@@ -99,7 +99,7 @@ final class FakeAgents: @unchecked Sendable {
         return locked {
             if let refuse { return problem(refuse.status, refuse.code) }
             let failing = fail.removeValue(forKey: route)
-            if let failing, lose.remove(route) == nil { return problem(failing.status, failing.code) }
+            if let failing, lose.remove(route) == nil { return problem(failing.status, failing.code, failing.details) }
             let answer = serve(route, r, body)
             return failing.map { problem($0.status, $0.code) } ?? answer
         }
@@ -111,8 +111,10 @@ final class FakeAgents: @unchecked Sendable {
         return .json(object(out))
     }
 
-    private func problem(_ status: Int, _ code: String) -> FakeCerea.Reply {
-        .json(object(["status": status, "code": code, "title": code]), status: status)
+    private func problem(_ status: Int, _ code: String, _ details: [String: Any]? = nil) -> FakeCerea.Reply {
+        var out: [String: Any] = ["status": status, "code": code, "title": code]
+        if let details { out["details"] = details }
+        return .json(object(out), status: status)
     }
 
     private func serve(_ route: String, _ r: FakeCerea.Request, _ body: [String: Any]) -> FakeCerea.Reply {

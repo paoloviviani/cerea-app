@@ -11,7 +11,11 @@ public protocol AgentBackend {
 public struct RunningAgent: AgentBackend, Hashable, Sendable, Identifiable {
     public var id: String
     public var engine: String?
-    public init(id: String, engine: String? = nil) { self.id = id; self.engine = engine }
+    /// A session of it can be held to Plan. The computer says when it can't.
+    public var plan: Bool
+    public init(id: String, engine: String? = nil, plan: Bool = true) {
+        self.id = id; self.engine = engine; self.plan = plan
+    }
 }
 
 /// Which of a computer's agents something is about, as on the web.

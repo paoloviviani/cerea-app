@@ -352,6 +352,12 @@ public final class ScheduleEditorModel {
         return computers.first { $0.id == draft.computer }?.engine
     }
 
+    /// Whether Plan is a choice: not for an agent that can't be held to it, unless the schedule is on it.
+    public var offersPlan: Bool {
+        draft.permission == .deny || ComputerAgents.agent(engine, in: computers.first { $0.id == draft.computer }?
+            .agents ?? [])?.plan != false
+    }
+
     /// The agent menu, on a computer with several. Empty: there is none.
     public var agentChoices: [AgentOption] {
         guard severalAgents, makesSessions, !there.isEmpty else { return [] }
@@ -468,7 +474,10 @@ public final class ScheduleEditorModel {
                 .map {
                     let engines = $0.agents?.detail?.engines ?? []
                     return Computer(id: $0.id, name: $0.name, online: $0.online, engine: engines.first?.id,
-                                    agents: engines.map { RunningAgent(id: $0.id, engine: $0.engine) })
+                                    agents: engines.map {
+                                        RunningAgent(id: $0.id, engine: $0.engine,
+                                                     plan: $0.capabilities?["plan"]?.bool != false)
+                                    })
                 }
         case .failure(let failure): computerProblem = failure
         case nil: return

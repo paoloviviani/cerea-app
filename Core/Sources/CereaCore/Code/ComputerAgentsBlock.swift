@@ -127,15 +127,31 @@ public final class ComputerAgentsModel {
     }
 
     public func makeDefault(agent engine: String) async {
+        let client = context.client, id = computer
+        await change(restarts: true) { try await client.setDefaultAgent(computer: id, engine: engine) }
+    }
+
+    /// The agent restarts: it is read until it is ready again.
+    public func use(_ setup: InstalledAgent.Setup, for engine: String) async {
+        let client = context.client, id = computer
+        await change(restarts: true) { try await client.setAgentSetup(computer: id, engine: engine, setup) }
+    }
+
+    public func tools(_ install: Bool, for engine: String) async {
+        let client = context.client, id = computer
+        await change(restarts: false) { try await client.setAgentTools(computer: id, engine: engine, install: install) }
+    }
+
+    private func change(restarts: Bool, _ ask: @escaping @Sendable () async throws -> [InstalledAgent]) async {
         guard !changing else { return }
         changing = true
         problem = nil
         defer { changing = false }
-        let client = context.client, id = computer
-        switch await context.code({ try await client.setDefaultAgent(computer: id, engine: engine) }) {
+        switch await context.code(ask) {
         case .success(let now):
             reading += 1
             agents = now
+            guard restarts else { return }
             // The computer connects again before it says its new default.
             Task { [pacing, refresh] in
                 try? await pacing.sleep(1.5)

@@ -11,6 +11,9 @@ public enum ErrorCode: String, Sendable {
     /// may have been.
     case computer_offline, computer_did_not_answer, computer_not_confirmed, not_supported_by_computer,
          refused_by_computer, approval_changed
+    /// Another program seems to have the session. `details`: `agent`, and `force`, true when the user may
+    /// go on all the same.
+    case open_elsewhere
     /// Of sending (ADR 0169, section 7).
     case reply_running, send_mismatch, id_in_use, message_not_found, model_gone
     /// The app's own: an answer it could not read.

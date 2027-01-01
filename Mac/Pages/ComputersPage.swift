@@ -236,13 +236,13 @@ struct ComputersPage: View {
             if found.more > 0 {
                 let screen = AppPage.folder(computer: computer.id, folder: found.id)
                 let opens = found.folder != nil && store.can(screen)
-                Button(all ? L("Show fewer") : L("Show All")) {
+                Button(all ? L("Show fewer") : L("All \(String(found.sessions.count)) sessions")) {
                     if opens { store.page = screen }
                     else if all { expanded.remove(key) }
                     else { expanded.insert(key) }
                 }
                 .buttonStyle(.link).textFont(12).padding(.leading, 22)
-                .accessibilityLabel(all ? L("Show fewer") : L("Show all sessions of \(found.folder?.name ?? "")"))
+                .accessibilityLabel(all ? L("Show fewer") : L("All \(String(found.sessions.count)) sessions of \(found.folder?.name ?? "")"))
             }
         }
     }
