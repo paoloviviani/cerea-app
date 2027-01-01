@@ -348,7 +348,7 @@ public final class ComputerEngine: ComputerActions {
                                                                                   nodeBinDirectory: binaries.node)),
                                  usesOwnAgent: { engine in
                                      Self.ownCopy(engine, support: support) == nil
-                                         && (programs.overridden(engine) || programs.own(engine) != nil)
+                                         && programs.own(engine) != nil
                                  },
                                  // The log tells the engine, which then reads the link: the link is first.
                                  onLine: { [link, said] line in said.pass { link.received(line); log.add(line) } })
@@ -1298,7 +1298,6 @@ public final class ComputerEngine: ComputerActions {
     func missingEngine(_ engine: String?) async -> String? {
         guard let engine, GalopinArguments.ownEngines.contains(engine), ownCopy(engine) == nil else { return nil }
         let programs = agentPrograms
-        if programs.overridden(engine) { return nil }
         return await offMain { programs.own(engine) } == nil ? engine : nil
     }
 

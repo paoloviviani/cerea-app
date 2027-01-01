@@ -2212,7 +2212,7 @@
     "The old link no longer works. Copy the new one.": {},
     "The old setup wasn't removed.": {},
     "The oldest notes no longer fit, so the assistant does not see them.": {},
-    "The one at %@ is used, and stays as it is.": {},
+    "The one at %@ is used if it is recent enough, and stays as it is.": {},
     "The other app stops connecting this Mac, and Cerea does it from here with that connection. Once that is up, your server forgets this app's computer, with its workspaces and sessions.": {},
     "The other app stops connecting this Mac, and Cerea does it from here.": {},
     "The other app stops connecting this Mac, and Cerea does it from here. Your coding agents keep working.": {},

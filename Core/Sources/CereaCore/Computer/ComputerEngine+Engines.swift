@@ -84,7 +84,7 @@ extension ComputerEngine {
             // With the app's copy there, the user's is not looked for.
             let users = own && program != nil ? (path: nil, known: true) : ownAgent(id)
             if !users.known { looking = true }
-            let found = own ? program != nil || agentPrograms.overridden(id) || users.path != nil : users.path != nil
+            let found = own ? program != nil || users.path != nil : users.path != nil
             return .init(id: id, name: ComputerCoding.name(id), installed: program != nil, installable: own,
                          working: before?.working, note: before?.note,
                          elsewhere: own ? users.path : nil, version: version,

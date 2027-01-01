@@ -233,7 +233,7 @@ listed as "Connectors only": they come in the same `GET /computers` answer. A fo
 computer without folders "Add Folder…". With no computer yet it says what agents are and offers to pair one or
 connect this Mac. "Pair a Computer" writes the install command of the web interface,
 with its options. Up to revision 9 (`Code/Enrollment.swift`) the new computer is approved on the web. The Docker way
-is only on the web. From revision 10 (`Code/Pairing.swift`) the choices are what to install ("Automatic" first), the
+is only on the web. From revision 10 (`Code/PairingCommand.swift`) the choices are what to install ("Automatic" first), the
 group billed, and under "Advanced" forcing Pystino models, workspace folders and hidden files; the command holds a
 one-time code, so the computer needs no approval, and is shown once the groups are read and a group that must be
 chosen is. The sheet closes when a new paired computer appears. From revision 3, a computer with the browser connector also gets the browser extension's download and the

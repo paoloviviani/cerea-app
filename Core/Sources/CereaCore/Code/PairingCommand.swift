@@ -137,8 +137,11 @@ public final class PairingModel {
             $0.pending != true && $0.agents?.used == true && $0.kind != "browser" && $0.kind != "cloud_environment"
                 && $0.agents?.detail?.cloudEnvironmentId == nil
         }.map(\.id))
-        guard let known else { return known = paired }
-        if !paired.isSubset(of: known) { arrived = true }
+        guard let before = known else {
+            known = paired
+            return
+        }
+        if !paired.isSubset(of: before) { arrived = true }
     }
 
     /// A list that can't be read is left empty: the default group is then billed.

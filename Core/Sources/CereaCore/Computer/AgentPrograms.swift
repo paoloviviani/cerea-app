@@ -14,12 +14,6 @@ struct AgentPrograms: Sendable {
 
     static func program(_ engine: String) -> String { engine == "vibe" ? "vibe-acp" : engine }
 
-    /// galopin is told to run another copy of goose or Vibe.
-    func overridden(_ engine: String) -> Bool {
-        let name = engine == "goose" ? "GALOPIN_GOOSE_BIN" : engine == "vibe" ? "GALOPIN_VIBE_BIN" : ""
-        return environment[name]?.isEmpty == false
-    }
-
     /// The first program of its name on PATH, then those in the installers' folders.
     func candidates(_ engine: String) -> [String] {
         let name = Self.program(engine)

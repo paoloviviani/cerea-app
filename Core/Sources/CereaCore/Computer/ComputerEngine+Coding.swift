@@ -41,8 +41,9 @@ extension ComputerEngine {
     /// What is on this computer, and what was chosen before.
     func readCoding() {
         // One that was not the agent is asked again.
+        let refused = agentProbes.filter { !$0.value }.keys
+        agentProbesAsked.subtract(refused)
         agentProbes = agentProbes.filter(\.value)
-        agentProbesAsked = Set(agentProbes.keys)
         readEngines()
         readTools()
         guard let record = connected else { return }
@@ -443,7 +444,15 @@ extension ComputerEngine {
     /// runs (as `galopin launch vibe` takes it).
     var vibeSignInProgram: String? {
         if FileManager.default.isExecutableFile(atPath: vibeProgram) { return vibeProgram }
-        return ownCopy("vibe") == nil ? findProgram("vibe") : nil
+        guard ownCopy("vibe") == nil else { return nil }
+        // The one beside the program galopin runs, then one on PATH.
+        for program in agentPrograms.candidates("vibe") {
+            for file in [program, URL(fileURLWithPath: program).resolvingSymlinksInPath().path] {
+                let beside = (file as NSString).deletingLastPathComponent + "/vibe"
+                if FileManager.default.isExecutableFile(atPath: beside) { return beside }
+            }
+        }
+        return findProgram("vibe")
     }
 
     var hasVibeSignIn: Bool { vibeSignInProgram != nil }

@@ -418,7 +418,8 @@ public final class ScheduleEditorModel {
     /// What is sent. Another engine's usual mode, which was filled in, must not stand over Plan.
     private var toSend: [String: JSONValue] {
         var draft = draft
-        if draft.permission == .deny, let engine, draft.mode == AgentModes.usual(engine) { draft.mode = "" }
+        let agents = engine.map { [$0] } ?? there.map(\.id)
+        if draft.permission == .deny, agents.contains(where: { AgentModes.usual($0) == draft.mode }) { draft.mode = "" }
         // Stored always, so that a later change of default does not move it. An older server knows no agent.
         draft.engine = severalAgents ? newAgent : ""
         return draft.body(namingMode: !keepsNoMode)
