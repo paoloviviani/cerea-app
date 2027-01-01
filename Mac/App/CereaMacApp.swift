@@ -152,9 +152,9 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
         // From the run loop: from inside a task, what the quit waits for could not run.
         RunLoop.main.perform {
             MainActor.assumeIsolated {
-                restartAsked = true
+                MacDelegate.restartAsked = true
                 NSApp.terminate(nil)
-                restartAsked = false
+                MacDelegate.restartAsked = false
             }
         }
     }
