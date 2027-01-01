@@ -83,8 +83,10 @@ public struct ComputerCoding: Equatable, Sendable {
         public var working: String?
         /// What the last install said when it worked.
         public var note: String?
-        /// Where the user has their own goose or Vibe, while Cerea's copy is missing: it is not used here.
+        /// Where the user has their own goose or Vibe, while Cerea's copy is missing: galopin runs it.
         public var elsewhere: String?
+        /// galopin would find it: Cerea's copy or one of the user's own.
+        public var galopinFinds: Bool
         /// The installed version; nil while not known.
         public var version: String?
         /// The version that "Update" would install, empty when not known; nil when there is nothing to update.
@@ -92,10 +94,11 @@ public struct ComputerCoding: Equatable, Sendable {
 
         public init(id: String, name: String, installed: Bool, installable: Bool, working: String? = nil,
                     note: String? = nil, elsewhere: String? = nil,
-                    version: String? = nil, update: String? = nil) {
+                    version: String? = nil, update: String? = nil, galopinFinds: Bool? = nil) {
             self.id = id; self.name = name; self.installed = installed; self.installable = installable
             self.working = working; self.note = note; self.elsewhere = elsewhere
             self.version = version; self.update = update
+            self.galopinFinds = galopinFinds ?? (installed || elsewhere != nil)
         }
     }
 
@@ -152,12 +155,13 @@ public struct ComputerCoding: Equatable, Sendable {
     /// What pairing can be asked for.
     public static let choosableEngines = ["auto"] + engineIDs
 
+    /// A program of the user's is still being asked what it is.
+    public var lookingForAgents = false
+
     /// The engine `auto` takes: the first found of opencode, Vibe and goose, the user's own among
     /// them. Nil when none is there.
     public var autoEngine: String? {
-        ["opencode", "vibe", "goose"].first { id in
-            engines.contains { $0.id == id && ($0.installed || $0.elsewhere != nil) }
-        }
+        ["opencode", "vibe", "goose"].first { id in engines.contains { $0.id == id && $0.galopinFinds } }
     }
     public static let toolIDs = ["opencode", "goose", "vibe", "claude"]
 }

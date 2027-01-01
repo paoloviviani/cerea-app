@@ -18,7 +18,7 @@ struct ComputerAgentsSheet: View {
     private var engineMissing: Bool {
         switch options.engine {
         case "opencode": coding.engines.first { $0.id == "opencode" }?.installed == false
-        case "auto": coding.autoEngine == nil
+        case "auto": coding.autoEngine == nil && !coding.lookingForAgents
         default: false
         }
     }
@@ -90,6 +90,9 @@ struct ComputerAgentsSheet: View {
             default:
                 Toggle(L("Keep opencode's own providers"), isOn: value(\.ownProviders))
                 note(L("opencode's built-in providers stay available beside your server's models, and their models, its free ones included, are listed too. Your server doesn't bill or track them."))
+            }
+            if options.engine == "auto" {
+                note(L("All the coding agents found on this Mac run, and this switch covers each of them."))
             }
         } header: {
             Text(L("Models"))

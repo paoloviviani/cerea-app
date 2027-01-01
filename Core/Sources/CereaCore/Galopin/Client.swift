@@ -11,6 +11,8 @@ public final class GalopinClient: @unchecked Sendable {
     public let executable: String
     public let home: GalopinHome
     public let environment: [String: String]
+    /// A goose or Vibe of the user's own runs, and there is no copy to keep up: nothing is installed.
+    private let usesOwnAgent: @Sendable (String) -> Bool
     private let onLine: @Sendable (String) -> Void
     private let lock = NSLock()
     /// Held while a supervisor is started or stopped. `onState` and `onLine` must not call back
@@ -36,8 +38,10 @@ public final class GalopinClient: @unchecked Sendable {
     public var intent: Intent { lock.lock(); defer { lock.unlock() }; return Intent(generation: generation) }
 
     public init(executable: String, home: GalopinHome, environment: [String: String],
+                usesOwnAgent: @escaping @Sendable (String) -> Bool = { _ in false },
                 onLine: @escaping @Sendable (String) -> Void = { _ in }) {
         self.executable = executable; self.home = home; self.environment = environment; self.onLine = onLine
+        self.usesOwnAgent = usesOwnAgent
     }
 
     /// Runs a command to the end, streaming its lines. Blocks: call it off the main thread.
@@ -219,7 +223,7 @@ public final class GalopinClient: @unchecked Sendable {
         }
         let asked = (since ?? intent).generation
         if isStale(asked) { return false }
-        if installEngine, run == nil, let engine = pairedEngine {
+        if installEngine, run == nil, let engine = pairedEngine, !usesOwnAgent(engine) {
             // A failure (offline, say) starts galopin all the same: an older copy still works.
             let r = execute(GalopinArguments.engineInstall(engine), since: asked, timeout: 1800)
             if isStale(asked) { return false }

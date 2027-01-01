@@ -40,6 +40,9 @@ extension ComputerEngine {
 
     /// What is on this computer, and what was chosen before.
     func readCoding() {
+        // One that was not the agent is asked again.
+        agentProbes = agentProbes.filter(\.value)
+        agentProbesAsked = Set(agentProbes.keys)
         readEngines()
         readTools()
         guard let record = connected else { return }
@@ -93,7 +96,9 @@ extension ComputerEngine {
         browserChecked = false
         problem = nil
         forgetConfirming()
-        coding.switching = options.map { .installing(engine: $0.engine, line: "") } ?? .finishing
+        // Automatic installs nothing and names no engine.
+        coding.switching = options.flatMap { $0.engine == "auto" ? nil : .installing(engine: $0.engine, line: "") }
+            ?? .finishing
         let asked = cancels
         enqueue { [weak self] in
             guard let self else { return }
@@ -129,6 +134,10 @@ extension ComputerEngine {
         let directory = record.directory
         let account = owner
         if let options {
+            if options.engine == "auto" {
+                await lookForAgents()
+                guard mine == epoch, asked == cancels else { return }
+            }
             if let why = refusal(options) {
                 problem = .agents(why)
                 return
@@ -430,10 +439,14 @@ extension ComputerEngine {
 
     var vibeProgram: String { env.supportDirectory + "/bin/galopin-vibe/venv/bin/vibe" }
 
-    /// The app's copy of Vibe can be started for its sign-in.
-    var hasVibeSignIn: Bool {
-        FileManager.default.isExecutableFile(atPath: vibeProgram)
+    /// What runs Vibe's sign-in: the app's copy, else the user's own `vibe`, which galopin then
+    /// runs (as `galopin launch vibe` takes it).
+    var vibeSignInProgram: String? {
+        if FileManager.default.isExecutableFile(atPath: vibeProgram) { return vibeProgram }
+        return ownCopy("vibe") == nil ? findProgram("vibe") : nil
     }
+
+    var hasVibeSignIn: Bool { vibeSignInProgram != nil }
 
     /// Only while the plan is on; only the keychain item's presence.
     func lookForSignIn() async {

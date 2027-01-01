@@ -63,6 +63,9 @@ public final class ComputerEngine: ComputerActions {
     /// What engines said their version is, by `EngineVersions.stamp`; nil for one that didn't say.
     var engineVersions: [String: String?] = [:]
     var engineVersionsAsked: Set<String> = []
+    /// Whether a program is the agent its name says, by engine and `EngineVersions.stamp`.
+    var agentProbes: [String: Bool] = [:]
+    var agentProbesAsked: Set<String> = []
     /// Counts the installs the user stopped from the list of engines.
     var engineStops = 0
     /// A take-over is asked for or under way, and the engine it installs first.
@@ -338,9 +341,15 @@ public final class ComputerEngine: ComputerActions {
         }
         log.hide(credentialsFile: home.credentialsFile)
         let log = log!
+        let programs = agentPrograms
+        let support = env.supportDirectory
         let made = GalopinClient(executable: binaries.galopin, home: home,
                                  environment: withToolDirectories(home.environment(base: env.processEnvironment,
                                                                                   nodeBinDirectory: binaries.node)),
+                                 usesOwnAgent: { engine in
+                                     Self.ownCopy(engine, support: support) == nil
+                                         && (programs.overridden(engine) || programs.own(engine) != nil)
+                                 },
                                  // The log tells the engine, which then reads the link: the link is first.
                                  onLine: { [link, said] line in said.pass { link.received(line); log.add(line) } })
         client = made
@@ -563,7 +572,8 @@ public final class ComputerEngine: ComputerActions {
             checked = true
             readPairing()
             readCoding()
-            checkTwin()
+            await checkTwin()
+            guard mine == epoch else { return }
             await readFolders()
             guard mine == epoch else { return }
             await startIfWanted()
@@ -630,10 +640,10 @@ public final class ComputerEngine: ComputerActions {
     }
 
     /// What the screens say of one.
-    func offer(_ other: OtherPairing) -> ComputerState.ExistingPairing {
+    func offer(_ other: OtherPairing) async -> ComputerState.ExistingPairing {
         let opencode = other.codingAgents && (other.engine ?? "opencode") == "opencode" && findProgram("opencode") == nil
-        return .init(codingAgents: other.codingAgents, inUse: other.inUse,
-                     engine: other.codingAgents ? missingEngine(other.engine) : nil, opencodeMissing: opencode)
+        let missing = other.codingAgents ? await missingEngine(other.engine) : nil
+        return .init(codingAgents: other.codingAgents, inUse: other.inUse, engine: missing, opencodeMissing: opencode)
     }
 
     func findExisting() async {
@@ -643,7 +653,13 @@ public final class ComputerEngine: ComputerActions {
         guard mine == epoch else { return }
         // The one in use is the one the user means.
         let one = found.first { $0.inUse } ?? found.first
-        existing = one.map { ($0.directory, offer($0)) }
+        guard let one else {
+            existing = nil
+            return
+        }
+        let offered = await offer(one)
+        guard mine == epoch else { return }
+        existing = (one.directory, offered)
     }
 
     func note(_ error: any Error) {
@@ -1200,7 +1216,10 @@ public final class ComputerEngine: ComputerActions {
         guard await stillTakeable(directory, server: server), asked.cancels == cancels else { return }
         // An engine the pairing needs is installed while the other app's connection still works.
         let credentials = Pairing.Credentials.read(file)
-        if credentials?.mode != "connectors", let engine = missingEngine(credentials?.engine) {
+        var missing: String?
+        if credentials?.mode != "connectors" { missing = await missingEngine(credentials?.engine) }
+        guard mine == epoch, asked.cancels == cancels else { return }
+        if let engine = missing {
             guard await installBeforeTakeOver(engine, asked: asked) else { return }
             // Minutes have passed.
             guard await stillTakeable(directory, server: server), asked.cancels == cancels, asked.stops == stops else {
@@ -1274,10 +1293,13 @@ public final class ComputerEngine: ComputerActions {
         return true
     }
 
-    /// The engine a coding-agent pairing names that the app has no copy of.
-    func missingEngine(_ engine: String?) -> String? {
+    /// The engine a coding-agent pairing names that galopin would not find: neither the app's copy
+    /// nor one of the user's own.
+    func missingEngine(_ engine: String?) async -> String? {
         guard let engine, GalopinArguments.ownEngines.contains(engine), ownCopy(engine) == nil else { return nil }
-        return engine
+        let programs = agentPrograms
+        if programs.overridden(engine) { return nil }
+        return await offMain { programs.own(engine) } == nil ? engine : nil
     }
 
     /// False when nothing may be taken over: the install failed, was cancelled, or never began.

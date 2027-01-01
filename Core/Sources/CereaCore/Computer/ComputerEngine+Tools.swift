@@ -67,13 +67,13 @@ extension ComputerEngine {
         return URL(fileURLWithPath: path)
     }
 
-    /// Vibe's own sign-in, with the app's copy: galopin has none.
+    /// Vibe's own sign-in: galopin has none.
     public func signInToMistral() {
-        guard connected != nil, coding.ownPlan == true, hasVibeSignIn else {
+        guard connected != nil, coding.ownPlan == true, let program = vibeSignInProgram else {
             return
         }
         problem = nil
-        let script = try? terminalScript("mistral-sign-in", "exec \(Self.quoted(vibeProgram)) --setup")
+        let script = try? terminalScript("mistral-sign-in", "exec \(Self.quoted(program)) --setup")
         if let script, env.openTerminal?(script) == true {
             // Said by the terminal that opened.
         } else {

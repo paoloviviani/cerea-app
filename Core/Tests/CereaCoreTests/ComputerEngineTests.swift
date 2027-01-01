@@ -318,6 +318,7 @@ final class ComputerEngineTests: APITestCase {
             })
         let (address, origin) = (fake.address.absoluteString, origin)
         env.findServer = { _ in Pairing.Server(address: address, origin: origin, identityProvider: "https://id.example") }
+        env.agentDirectories = [home + "/.local/bin"]
         let uptime = uptime
         env.pacing = Pacing(now: { Date() }, sleep: { try await Task.sleep(nanoseconds: UInt64(min($0, 0.02) * 1e9)) },
                             random: { 0 }, uptime: { uptime.now })

@@ -11,7 +11,7 @@ extension ComputerEngineTests {
     private func codingWorld(opencode: Bool = true) throws {
         fake.set { $0.meExtra = #"{"user":{"id":"u1","name":"Ada"},"features":{"localConnectors":true,"agents":true}}"# }
         try FileManager.default.createDirectory(atPath: home + "/code", withIntermediateDirectories: true)
-        if opencode { try write("#!/bin/sh\n", to: home + "/.opencode/bin/opencode", mode: 0o700) }
+        if opencode { try write("#!/bin/sh\necho opencode\n", to: home + "/.opencode/bin/opencode", mode: 0o700) }
     }
 
     /// The machine's usual programs are not looked at: only those of the test's home.
@@ -460,10 +460,11 @@ extension ComputerEngineTests {
 
     func testAVibeOfTheUsersOwnIsNamedButNotTakenForCereas() async throws {
         try codingWorld()
-        try write("#!/bin/sh\n", to: home + "/tools/vibe", mode: 0o755)
+        try write("#!/bin/sh\necho 'Mistral Vibe'\n", to: home + "/tools/vibe-acp", mode: 0o755)
         let e = await connected(codingEnvironment())
         XCTAssertEqual(engineState(e, "vibe")?.installed, false)
-        XCTAssertEqual(engineState(e, "vibe")?.elsewhere, home + "/tools/vibe")
+        await until("asked") { engineState(e, "vibe")?.elsewhere != nil }
+        XCTAssertEqual(engineState(e, "vibe")?.elsewhere, home + "/tools/vibe-acp")
         XCTAssertNil(engineState(e, "goose")?.elsewhere)
         e.installEngine("vibe")
         await until("installed") { engineState(e, "vibe")?.installed == true && engineState(e, "vibe")?.working == nil }
@@ -653,6 +654,57 @@ extension ComputerEngineTests {
         try? FileManager.default.createDirectory(atPath: own, withIntermediateDirectories: true)
         XCTAssertEqual(AgentPolicy.options(directory: own, fallbackEngine: "auto").engine, "auto",
                        "never paired with coding agents")
+    }
+
+    func testAnotherProgramOfTheSameNameIsNotTheUsersAgent() async throws {
+        try codingWorld(opencode: false)
+        // pressly/goose, a database tool; and a Vibe's terminal program, which galopin does not run.
+        try write("#!/bin/sh\necho 'goose: database migrations'\n", to: home + "/tools/goose", mode: 0o755)
+        try write("#!/bin/sh\necho 'Mistral Vibe'\n", to: home + "/tools/vibe", mode: 0o755)
+        let e = await connected(codingEnvironment())
+        await until("asked") { !e.state.coding.lookingForAgents }
+        XCTAssertNil(e.state.coding.autoEngine)
+        XCTAssertNil(engineState(e, "goose")?.elsewhere)
+        XCTAssertNil(engineState(e, "vibe")?.elsewhere)
+    }
+
+    func testAutomaticWithTheUsersOwnGooseInstallsNothing() async throws {
+        try codingWorld(opencode: false)
+        try write("#!/bin/sh\necho 'Run goose as an ACP agent'\n", to: home + "/tools/goose", mode: 0o755)
+        // The stand-in's pairing with agents is a goose one, as `auto` would record.
+        try write(read(dir + "/agentcreds.json").replacingOccurrences(of: #""engine":"opencode""#, with: #""engine":"goose""#),
+                  to: dir + "/agentcreds.json")
+        let e = await connected(codingEnvironment())
+        await until("found") { e.state.coding.autoEngine == "goose" }
+        row(pending: false, used: true)
+        e.enableAgents(options)
+        XCTAssertEqual(e.state.coding.switching, .finishing, "Automatic names no engine to install")
+        await until("on") { e.state.codingAgents && e.state.coding.switching == nil && !e.state.busy && e.state.phase == online }
+        XCTAssertTrue(read(credentialsFile).contains("goose"), "the test's pairing")
+        XCTAssertFalse(exists(dir + "/installs"), "no engine install")
+    }
+
+    func testAUsersOwnVibeSignsInWithItsOwnProgram() async throws {
+        try codingWorld(opencode: false)
+        try write("#!/bin/sh\necho 'Mistral Vibe'\n", to: home + "/tools/vibe-acp", mode: 0o755)
+        try write("#!/bin/sh\n", to: home + "/tools/vibe", mode: 0o755)
+        try write(read(dir + "/agentcreds.json").replacingOccurrences(of: #""engine":"opencode""#, with: #""engine":"vibe""#),
+                  to: dir + "/agentcreds.json")
+        var env = codingEnvironment()
+        var scripts: [URL] = []
+        env.openTerminal = { scripts.append($0); return true }
+        let e = await connected(env)
+        await until("found") { e.state.coding.autoEngine == "vibe" }
+        row(pending: false, used: true)
+        var chosen = options
+        chosen.ownProviders = true
+        e.enableAgents(chosen)
+        await until("on") { e.state.codingAgents && e.state.coding.switching == nil && !e.state.busy && e.state.phase == online }
+        XCTAssertTrue(e.state.coding.canSignIn)
+        e.signInToMistral()
+        let script = read(try XCTUnwrap(scripts.first).path)
+        XCTAssertTrue(script.contains("exec '\(home)/tools/vibe' --setup\n"), script)
+        XCTAssertFalse(exists(dir + "/installs"), "no engine install")
     }
 
     func testAScriptJustWrittenIsLeftForItsTerminal() async throws {

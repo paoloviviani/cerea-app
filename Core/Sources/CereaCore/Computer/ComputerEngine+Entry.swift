@@ -97,7 +97,10 @@ extension ComputerEngine {
         link.reset()
         await readFolders()
         guard mine == epoch, since == stops, self.client === client else { return false }
-        if codingAgents, let engine = missingEngine(Pairing.Credentials.read(file)?.engine) {
+        var missing: String?
+        if codingAgents { missing = await missingEngine(Pairing.Credentials.read(file)?.engine) }
+        guard mine == epoch, since == stops, self.client === client else { return false }
+        if let engine = missing {
             guard await installBeforeStart(engine, since: since) else { return false }
             guard self.client === client else { return false }
         }

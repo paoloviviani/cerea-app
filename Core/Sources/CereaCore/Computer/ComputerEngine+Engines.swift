@@ -10,24 +10,88 @@ extension ComputerEngine {
 
     /// galopin's own copy of goose or Vibe, beside the galopin the app runs: the only one a
     /// paired computer runs.
-    func ownCopy(_ engine: String) -> String? {
-        let bin = env.supportDirectory + "/bin"
+    func ownCopy(_ engine: String) -> String? { Self.ownCopy(engine, support: env.supportDirectory) }
+
+    nonisolated static func ownCopy(_ engine: String, support: String) -> String? {
+        let bin = support + "/bin"
         let path = engine == "goose" ? bin + "/galopin-goose/goose"
             : engine == "vibe" ? bin + "/galopin-vibe/venv/bin/python" : nil
         return path.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
     }
 
+    var agentPrograms: AgentPrograms {
+        var environment = withToolDirectories(env.processEnvironment)
+        // A script among them starts with a node.
+        if let node = binaries?.node { environment["PATH"] = node + ":" + (environment["PATH"] ?? "") }
+        return AgentPrograms(path: ProgramSearch.directories(path: env.processEnvironment["PATH"],
+                                                             more: env.toolDirectories, without: [shimsDirectory]),
+                             installers: env.agentDirectories, environment: environment)
+    }
+
+    /// The user's own copy, as far as it has been asked. Not `known` while a program is being asked.
+    private func ownAgent(_ engine: String) -> (path: String?, known: Bool) {
+        let programs = agentPrograms
+        for program in programs.candidates(engine) {
+            guard let stamp = EngineVersions.stamp(program) else { continue }
+            let key = engine + "\n" + stamp
+            if let yes = agentProbes[key] {
+                if yes { return (program, true) }
+                continue
+            }
+            if agentProbesAsked.insert(key).inserted {
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let yes = await offMain {
+                        AgentPrograms.isAgent(engine, program: program, environment: programs.environment)
+                    }
+                    agentProbes[key] = yes
+                    guard !closed else { return }
+                    readEngines()
+                    changed()
+                }
+            }
+            return (nil, false)
+        }
+        return (nil, true)
+    }
+
+    /// Waits until the user's own agents have been asked.
+    func lookForAgents() async {
+        let programs = agentPrograms
+        for engine in AgentPrograms.order {
+            for program in programs.candidates(engine) {
+                guard let stamp = EngineVersions.stamp(program) else { continue }
+                let key = engine + "\n" + stamp
+                if agentProbes[key] != true {
+                    agentProbesAsked.insert(key)
+                    agentProbes[key] = await offMain {
+                        AgentPrograms.isAgent(engine, program: program, environment: programs.environment)
+                    }
+                }
+                if agentProbes[key] == true { break }
+            }
+        }
+        readEngines()
+    }
+
     func readEngines() {
+        var looking = false
         coding.engines = ComputerCoding.engineIDs.map { id in
             let own = GalopinArguments.ownEngines.contains(id)
             let before = coding.engines.first { $0.id == id }
             let program = own ? ownCopy(id) : findProgram(id)
             let (version, known) = program.map { self.version(id, program: $0) } ?? (nil, true)
+            // With the app's copy there, the user's is not looked for.
+            let users = own && program != nil ? (path: nil, known: true) : ownAgent(id)
+            if !users.known { looking = true }
+            let found = own ? program != nil || agentPrograms.overridden(id) || users.path != nil : users.path != nil
             return .init(id: id, name: ComputerCoding.name(id), installed: program != nil, installable: own,
                          working: before?.working, note: before?.note,
-                         elsewhere: own && program == nil ? findProgram(id) : nil, version: version,
-                         update: own && known ? program.flatMap { update(id, program: $0, version: version) } : nil)
+                         elsewhere: own ? users.path : nil, version: version,
+                         update: own && known ? program.flatMap { update(id, program: $0, version: version) } : nil,
+                         galopinFinds: found)
         }
+        coding.lookingForAgents = looking
     }
 
     /// What is installed, and whether that is known yet: an engine that has to be asked answers later.

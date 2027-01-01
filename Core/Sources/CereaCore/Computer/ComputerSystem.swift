@@ -37,6 +37,8 @@ public struct ComputerEnvironment: Sendable {
     /// Where programs are installed that an app opened from the Finder does not have on its PATH.
     /// galopin looks in the same places (addToolDirsToPath).
     public var toolDirectories: [String] = []
+    /// Where galopin also looks for a user's own coding agent (`userBinDirs`).
+    public var agentDirectories: [String] = []
     /// Opens a script in the terminal app. Nil: this system can't.
     public var openTerminal: (@MainActor @Sendable (URL) -> Bool)?
     /// Moves a file to the Trash. Nil: this system can't.
@@ -52,6 +54,8 @@ public struct ComputerEnvironment: Sendable {
         self.openBrowser = openBrowser
         toolDirectories = [homeDirectory + "/.opencode/bin", homeDirectory + "/.local/bin",
                            "/opt/homebrew/bin", "/usr/local/bin", homeDirectory + "/.claude/local"]
+        agentDirectories = [homeDirectory + "/.local/bin", homeDirectory + "/.opencode/bin",
+                            "/opt/homebrew/bin", "/usr/local/bin"]
     }
 
     public static func ps() -> [ProcessScan.Row] {

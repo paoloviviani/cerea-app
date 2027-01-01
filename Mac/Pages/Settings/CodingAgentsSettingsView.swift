@@ -103,7 +103,7 @@ struct CodingAgentsSettingsView: View {
                 } else if let note = engine.note {
                     Text(verbatim: ComputerWords.plain(note)).textFont(12).foregroundStyle(Color.inkMuted).lineLimit(2)
                 } else if let path = engine.elsewhere {
-                    Text(L("Cerea needs its own copy. The one at \((path as NSString).abbreviatingWithTildeInPath) is not used here, and stays as it is."))
+                    Text(L("The one at \((path as NSString).abbreviatingWithTildeInPath) is used, and stays as it is."))
                         .textFont(12).foregroundStyle(Color.inkMuted).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(verbatim: installed(engine))

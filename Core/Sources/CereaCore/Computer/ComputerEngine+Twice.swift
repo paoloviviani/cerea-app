@@ -38,18 +38,26 @@ extension ComputerEngine {
         let mine = epoch
         let found = await otherPairings(listedAs: machines).filter { $0.machine != ours }
         guard mine == epoch, connected?.directory == record.directory else { return }
-        twin = (found.first { $0.inUse } ?? found.first).map { Twin(other: $0, offer: offer($0)) }
+        guard let one = found.first(where: { $0.inUse }) ?? found.first else {
+            twin = nil
+            return changed()
+        }
+        let offered = await offer(one)
+        guard mine == epoch, connected?.directory == record.directory else { return }
+        twin = Twin(other: one, offer: offered)
         changed()
     }
 
     /// The other one's files may be gone, or its galopin started or stopped, since it was found.
-    func checkTwin() {
+    func checkTwin() async {
         guard var found = twin, !found.removed, let server else { return }
         let file = found.other.directory + "/credentials.json"
         if Pairing.check(credentialsFile: file, server: server) == .ok, !Pairing.revoked(credentialsFile: file),
            Pairing.machineID(credentialsFile: file) == found.other.machine {
             found.other.inUse = InstanceLock.holder(credentialsFile: file) != nil
-            found.offer = offer(found.other)
+            let mine = epoch
+            found.offer = await offer(found.other)
+            guard mine == epoch, twin?.other.directory == found.other.directory else { return }
             twin = found
         } else {
             twin = nil
@@ -186,7 +194,10 @@ extension ComputerEngine {
         guard mine == epoch, asked.cancels == cancels else { return }
         guard there else { return refuseTwice("The other connection can't be checked with your server now, so nothing was changed.") }
         let credentials = Pairing.Credentials.read(file)
-        if credentials?.mode != "connectors", let engine = missingEngine(credentials?.engine) {
+        var missing: String?
+        if credentials?.mode != "connectors" { missing = await missingEngine(credentials?.engine) }
+        guard mine == epoch, asked.cancels == cancels else { return }
+        if let engine = missing {
             guard await installBeforeTakeOver(engine, asked: asked) else { return }
             // Minutes have passed.
             let still = await stillThere()
