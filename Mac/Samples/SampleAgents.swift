@@ -280,6 +280,8 @@ enum SampleAgents {
         guard let i = state.computers.firstIndex(where: { $0.id == laptop }) else { return }
         state.computers[i].abilities.agents = true
         state.computers[i].abilities.delegateProfiles = true
+        // Said only where the administrator does not allow them.
+        state.computers[i].ownModelsPaired = true
         state.computers[i].running = [RunningAgent(id: "opencode", engine: "opencode"),
                                       RunningAgent(id: "acp:vibe", engine: "vibe")]
         for j in state.sessions.indices where state.sessions[j].id.computer == laptop {

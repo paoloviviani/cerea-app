@@ -497,9 +497,6 @@ enum PictureRunner {
         }),
         // The administrator allows no models outside Pystino.
         Shot(name: "346-computers-held", settle: 1.6, prepare: severalAgents(ownModels: false) { store, _ in
-            if let i = store.agents.computers.firstIndex(where: { $0.id == SampleAgents.laptop }) {
-                store.agents.computers[i].ownModelsPaired = true
-            }
             store.page = .agentsStart
         }),
         Shot(name: "349-pair-computer-forced", both: false, settle: 1.6, sheet: true,
