@@ -133,6 +133,8 @@ final class AgentsSpace {
     var startNumber = 0
     /// The user's "Begin in" and model for new sessions, once read for the sheet.
     var startDefaults: (step: AgentPermissions?, model: String?)?
+    /// The profiles read for the open sheet, by computer.
+    var startProfileSets: [String: DelegateProfileSet] = [:]
     /// The sheet's permissions were chosen by hand: the default no longer applies.
     var startChosePermissions = false
     /// A session asked for that may be there: looked for before anything is made again.

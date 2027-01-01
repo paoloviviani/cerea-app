@@ -173,7 +173,9 @@ public final class ForkModel {
         let read = reads
         loading = true
         problem = nil
-        let client = context.client, computer = target.computer, source = engine, moved = computer != ref.computer
+        let client = context.client, computer = target.computer, source = engine
+        // An older server is asked for the session's own agent, as before.
+        let moved = computer != ref.computer && context.revision >= CereaClient.severalAgentsRevision
         let found = await context.code {
             // The session's agent where that computer runs it, else its default.
             var there: [AgentEngine] = []

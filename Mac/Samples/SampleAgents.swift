@@ -289,6 +289,7 @@ enum SampleAgents {
 
     static var startWithAgents: AgentStart {
         var out = start
+        out.severalAgents = true
         out.engines = [AgentChoice(id: "opencode", name: "opencode"), AgentChoice(id: "acp:vibe", name: "Mistral Vibe")]
         out.profiles = [AgentStartProfile(name: "careful", model: "large", engine: "opencode"),
                         AgentStartProfile(name: "fast", model: "large", engine: "acp:vibe")]

@@ -259,7 +259,6 @@ public final class ScheduleEditorModel {
     private var there: [RunningAgent] = []
     /// The agent of each session of the chosen folder.
     private var sessionAgents: [String: String] = [:]
-    private var sessionsRead = false
     public private(set) var loadingAgent = false
     public private(set) var agentModels: [Choice] = []
     public private(set) var loadingComputer = false
@@ -342,10 +341,16 @@ public final class ScheduleEditorModel {
         if makesSessions { return newAgent.isEmpty ? nil : newAgent }
         // With one agent there is no other it could be on.
         if !severalAgents && there.count <= 1 { return there.first?.id }
-        return sessionAgents[draft.session] ?? (sessionsRead ? there.first?.id : nil)
+        // Not listed (the read failed, or it is beyond the first page): not known.
+        return sessionAgents[draft.session]
     }
 
-    private var engine: String? { provider ?? computers.first { $0.id == draft.computer }?.engine }
+    private var engine: String? {
+        if let provider { return provider }
+        // One of several agents, and which is not known.
+        if !makesSessions && there.count > 1 { return nil }
+        return computers.first { $0.id == draft.computer }?.engine
+    }
 
     /// The agent menu, on a computer with several. Empty: there is none.
     public var agentChoices: [AgentOption] {
@@ -530,7 +535,6 @@ public final class ScheduleEditorModel {
         workspaces = []
         sessions = []
         sessionAgents = [:]
-        sessionsRead = false
         there = []
         readAgent = nil
         loadingAgent = false
@@ -569,7 +573,8 @@ public final class ScheduleEditorModel {
     func followAgent() async {
         guard computerOnline, computerProblem == nil else { return }
         // Nothing known of its agents: asked as opencode, which every older galopin runs.
-        guard let agent = provider ?? (there.isEmpty ? "opencode" : nil), agent != readAgent else { return }
+        guard let agent = provider ?? (there.isEmpty ? "opencode" : nil) else { return forgetAgent() }
+        guard agent != readAgent else { return }
         if !choiceAgent.isEmpty && choiceAgent != agent {
             apply { draft.mode = ""; draft.agentModel = "" }
             modeChosen = false
@@ -607,6 +612,23 @@ public final class ScheduleEditorModel {
         }
     }
 
+    /// A session whose agent is not known: nothing of another's is offered or kept, and what is
+    /// stored with it stays.
+    private func forgetAgent() {
+        if !choiceAgent.isEmpty {
+            apply { draft.mode = ""; draft.agentModel = "" }
+            modeChosen = false
+            agentModelTouched = false
+            choiceAgent = ""
+        }
+        agentRead += 1
+        readAgent = nil
+        loadingAgent = false
+        modes = []
+        agentModels = []
+        followTarget()
+    }
+
     public func choose(agent: String) async {
         guard agent != newAgent else { return }
         draft.engine = agent
@@ -635,13 +657,10 @@ public final class ScheduleEditorModel {
         let read = sessionRead, computer = draft.computer, workspace = draft.workspace
         sessions = []
         sessionAgents = [:]
-        sessionsRead = false
         guard computerOnline, !workspace.isEmpty, !draft.makesWorkspace else { return }
         let client = context.client
         let answer = await context.attempt { try await client.agents(computer: computer, workspace: workspace) }
-        guard read == sessionRead else { return }
-        sessionsRead = true
-        guard case .success(let page)? = answer else { return }
+        guard read == sessionRead, case .success(let page)? = answer else { return }
         sessionAgents = Dictionary(page.items.map { ($0.id, $0.engineId) }, uniquingKeysWith: { a, _ in a })
         if let stored = editing?.target.agent, stored.computerId == computer, let agent = stored.agentId {
             storedSessionAgent = sessionAgents[agent] ?? storedSessionAgent

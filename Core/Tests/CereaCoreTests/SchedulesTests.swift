@@ -314,6 +314,26 @@ final class SchedulesTests: APITestCase {
         XCTAssertEqual(sent, "acp:goose")
     }
 
+    func testASessionThatIsNotListedHasAnUnknownAgentAndNothingIsPrefilled() async throws {
+        context.revision = CereaClient.severalAgentsRevision
+        server.list("/agents/engines", [#"{"id":"acp:vibe","engine":"vibe","default":true}"#,
+                                        #"{"id":"opencode","engine":"opencode","default":false}"#])
+        server.list("/agents/engines/modes", ["ask", "plan", "docs"].map { #"{"id":"\#($0)","label":"\#($0)"}"# })
+        server.list("/agents/engines/models", [#"{"id":"m1","label":"One","efforts":[]}"#])
+        let model = SchedulesModel(context)
+        kept = model
+        // "gone" is not among the folder's sessions.
+        let json = FakeSchedules.schedule("b", kind: "agent").replacingOccurrences(
+            of: #""agentId":"s1""#, with: #""agentId":"gone","modelId":"stored""#)
+        model.edit(try JSONDecoder().decode(Schedule.self, from: Data(json.utf8)))
+        let editor = try XCTUnwrap(model.editor)
+        await editor.load()
+        XCTAssertEqual(editor.draft.mode, "")
+        XCTAssertEqual(editor.draft.agentModel, "stored")
+        XCTAssertTrue(editor.modeChoices.isEmpty)
+        XCTAssertTrue(editor.agentModels.isEmpty)
+    }
+
     func testANewScheduleSendsTheModeOfItsPermission() async throws {
         for (step, mode) in [(SchedulePermission.deny, "plan"), (.ask, "build"), (.allow, "build")] {
             let editor = try await agentForm(nil)

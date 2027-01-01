@@ -152,7 +152,8 @@ public final class DelegateProfilesModel {
         saved = false
         changedThere = false
         let client = context.client, id = computer
-        let many = several && context.revision >= CereaClient.severalAgentsRevision
+        let older = context.revision < CereaClient.severalAgentsRevision
+        let many = several && !older
         let found = await context.code { () async throws -> Read in
             let set = try await client.delegateProfiles(computer: id)
             let engines = try await client.agentEngines(computer: id)
@@ -164,6 +165,8 @@ public final class DelegateProfilesModel {
                 } catch let error as SignInError {
                     throw error
                 } catch {
+                    // Against an older server the sheet fails, with "Try Again".
+                    if older { throw error }
                     unread.append(engine)
                 }
             }

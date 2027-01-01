@@ -365,6 +365,8 @@ public struct AgentStart: Equatable, Sendable {
     public var folder: String?
     public var engines: [AgentChoice] = []
     public var engine: String?
+    /// The server knows several agents on a computer.
+    public var severalAgents = false
     public var profiles: [AgentStartProfile] = []
     /// The one chosen, which sets the agent and the model.
     public var profile: String?

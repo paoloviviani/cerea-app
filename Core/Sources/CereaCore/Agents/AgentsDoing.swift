@@ -751,6 +751,7 @@ extension AgentsSpace {
             ? folders.first { $0.id == last[1] }?.id : nil) ?? folders.first?.id
         draft = start
         startDefaults = nil
+        startProfileSets = [:]
         startChosePermissions = false
         loadStart()
     }
@@ -833,16 +834,18 @@ extension AgentsSpace {
         ComputerAgents.offeredModel(models, saved)
     }
 
-    /// The computer's profiles whose agent runs, from `severalAgentsRevision` on. The sheet works
-    /// without them.
-    private func startProfiles(_ computer: String, _ engines: [AgentEngine]) async -> [AgentStartProfile] {
+    /// The computer's profiles whose agent runs, read once while the sheet is open; nil when they
+    /// could not be read, which is tried again. The sheet works without them.
+    private func startProfiles(_ computer: String, _ engines: [AgentEngine]) async -> [AgentStartProfile]? {
         guard let machine = machines.first(where: { $0.id == computer }), Self.abilities(machine).delegateProfiles
         else { return [] }
-        let client = client
-        guard ((try? await client.session.discovery().revision) ?? 0) >= CereaClient.severalAgentsRevision,
-              case .success(let set)? = await attempt({ try await client.delegateProfiles(computer: computer) })
-        else { return [] }
-        return set.profiles.compactMap { profile in
+        if startProfileSets[computer] == nil {
+            let client = client
+            guard case .success(let set)? = await attempt({ try await client.delegateProfiles(computer: computer) })
+            else { return nil }
+            startProfileSets[computer] = set
+        }
+        return (startProfileSets[computer]?.profiles ?? []).compactMap { profile in
             ComputerAgents.agent(engine: profile.engine, in: engines).map {
                 AgentStartProfile(name: profile.name, model: profile.modelId, engine: $0.id)
             }
@@ -871,11 +874,15 @@ extension AgentsSpace {
                 draft?.loading = false
                 return changed()
             }
-            let profiles = await self.startProfiles(computer, engines)
+            let several = ((try? await client.session.discovery().revision) ?? 0) >= CereaClient.severalAgentsRevision
+            var read: [AgentStartProfile]? = []
+            if several { read = await self.startProfiles(computer, engines) }
             guard number == startNumber else { return }
+            let profiles = read ?? draft?.profiles ?? []
             let named = profiles.first { $0.name == chosen }
+            draft?.severalAgents = several
             draft?.engines = engines.map {
-                AgentChoice(id: $0.id, name: ComputerAgents.label($0.id), detail: $0.version ?? "")
+                AgentChoice(id: $0.id, name: several ? ComputerAgents.label($0.id) : $0.id, detail: $0.version ?? "")
             }
             draft?.profiles = profiles
             draft?.profile = named?.name

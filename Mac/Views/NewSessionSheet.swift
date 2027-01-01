@@ -65,7 +65,7 @@ struct NewSessionSheet: View {
                     }
                 }
                 if start.engines.count > 1 || !start.profiles.isEmpty {
-                    row(L("Agent")) { agentMenu(start) }
+                    row(agentTitle(start)) { agentMenu(start) }
                 }
                 let modes = AgentModes.toStart(start.modes, permissions: start.permissions, current: start.mode)
                 if !modes.isEmpty {
@@ -165,6 +165,9 @@ struct NewSessionSheet: View {
         }
     }
 
+    /// An older server's menu keeps its name.
+    private func agentTitle(_ start: AgentStart) -> String { start.severalAgents ? L("Agent") : L("Engine") }
+
     /// The agents, and the computer's profiles: a profile sets the agent and the model.
     private func agentMenu(_ start: AgentStart) -> some View {
         let chosen = Binding<String>(
@@ -177,7 +180,7 @@ struct NewSessionSheet: View {
                     choose { $0.engine = id; $0.profile = nil }
                 }
             })
-        return Picker(L("Agent"), selection: chosen) {
+        return Picker(agentTitle(start), selection: chosen) {
             ForEach(start.engines) { agent in Text(verbatim: agent.name).tag("agent:" + agent.id) }
             if !start.profiles.isEmpty {
                 Section(L("Profiles")) {
