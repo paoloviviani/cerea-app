@@ -105,14 +105,14 @@ extension AgentsSpace {
         return view
     }
 
-    /// `attaching` false: without the files of the message box, which stay there.
-    func send(_ text: String, to ref: AgentRef, attaching: Bool = true) -> Bool {
+    func send(_ text: String, to ref: AgentRef) -> Bool {
         guard let view = writable(ref),
-              !attaching || view.attachments.allSatisfy({ $0.ready && $0.failed == nil }) else { return false }
-        let attached = attaching ? view.attachments : []
-        guard takes(text, with: attached) else { return false }
-        if attaching { view.attachments = [] }
-        queue(text, attached, in: view)
+              view.attachments.allSatisfy({ $0.ready && $0.failed == nil }),
+              takes(text, with: view.attachments) else { return false }
+        let attached = view.attachments
+        view.attachments = []
+        deliver(queue(text, attached, in: view), in: view)
+        changed()
         return true
     }
 
@@ -121,8 +121,9 @@ extension AgentsSpace {
         !text.allSatisfy(\.isWhitespace) || filesAlone && !files.isEmpty
     }
 
-    /// `attached` are ready and out of the message box.
-    func queue(_ words: String, _ attached: [PendingFile], in view: SessionView) {
+    /// A message of `attached`, ready and out of the message box, shown as on its way. Returns its
+    /// id, to be delivered.
+    func queue(_ words: String, _ attached: [PendingFile], in view: SessionView) -> String {
         let ref = view.ref
         let text = words.allSatisfy(\.isWhitespace) ? "" : words
         let files = attached.map { LiveFile(id: $0.id, name: $0.name, mime: $0.type, size: $0.size) }
@@ -148,8 +149,7 @@ extension AgentsSpace {
             try? FileManager.default.removeItem(at: attachment.file)
         }
         view.pending.append(pending)
-        deliver(pending.id, in: view)
-        changed()
+        return pending.id
     }
 
     /// One after another, in the order they were written.
@@ -237,7 +237,7 @@ extension AgentsSpace {
         }
     }
 
-    private func post(_ id: String, _ view: SessionView) async {
+    func post(_ id: String, _ view: SessionView) async {
         guard view.pending.contains(where: { $0.id == id && $0.confirm == nil }), !view.has(id) else { return }
         let client = client, ref = view.ref
         var command: (name: String, arguments: String, templateHash: String?)?
@@ -286,7 +286,8 @@ extension AgentsSpace {
         // It may have changed since it was read, and running one can change others.
         if run != nil { view.commands = nil }
         switch sent {
-        case .success: break
+        case .success:
+            if let i = view.pending.firstIndex(where: { $0.id == id }) { view.pending[i].accepted = true }
         case .failure(let error):
             guard Self.unsure(error) else {
                 if let i = view.pending.firstIndex(where: { $0.id == id }) { view.pending[i].posted = false }
@@ -351,8 +352,8 @@ extension AgentsSpace {
         // One that was not sent is only forgotten.
         if let i = view.pending.firstIndex(where: { $0.id == id && $0.problem != nil && !$0.unsure }) {
             let unsent = view.pending.remove(at: i)
-            // Of one without words, the files are all there is: they go back to the message box.
-            if unsent.text.isEmpty { view.attachments = unsent.attached + view.attachments }
+            // Its files go back to the message box.
+            view.attachments = unsent.attached + view.attachments
             return changed()
         }
         view.withdrawn.insert(id)

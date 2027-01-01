@@ -404,6 +404,10 @@ public enum AgentsProblem: Equatable, Sendable {
     case alreadyAnswered
     /// Of "Try Again": why nothing was taken back.
     case filesUnreadable, uploadFailed, wentOn
+    /// Its files are being read and uploaded.
+    case preparing
+    /// What was asked waits for it to be done, and is not taken.
+    case trying
     case server(String)
     case other
 }

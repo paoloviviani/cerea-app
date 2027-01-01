@@ -59,6 +59,8 @@ public final class AgentsEngine: AgentsActions {
     public var reauthentication: Reauthentication? { space?.reauthentication }
     /// The server says the sign-in is over.
     var signInEnded: (@MainActor () -> Void)?
+    /// Files of a message that did not go could not be kept.
+    var filesNotKept: (@MainActor () -> Void)?
 
     private(set) var space: AgentsSpace?
     private(set) var appActive = true
@@ -90,6 +92,7 @@ public final class AgentsEngine: AgentsActions {
            space.key == new.key || space.key.isEmpty || new.key.isEmpty {
             space.client = new.client
             if !new.key.isEmpty { space.key = new.key }
+            space.tellLostFiles()
             // A new sign-in while one was asked for: see whether it will do. Refusals still to
             // come of what was asked before it say nothing about it.
             if space.lapsed {

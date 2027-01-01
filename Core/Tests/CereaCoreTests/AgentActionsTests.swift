@@ -137,12 +137,233 @@ final class AgentFilesTests: AgentsEngineCase {
             }
         }
         try serverRevision(revision)
+        let held = messages
+        agents.edit { $0.messages = held }
         serve(); make()
         await openSession(messages)
         if revision >= 10 { await until("the revision") { $0.open?.filesAlone == true } }
     }
 
     private var reverts: Int { agents.calls("POST /agents/revert").count }
+
+    private var againFolders: [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? [])
+            .filter { $0.hasPrefix("cerea-again-") }
+    }
+
+    private var cancelled: [String] { agents.calls("DELETE /uploads").compactMap { $0.body["id"] as? String } }
+
+    private func uploads(_ i: Int) -> [String] { sends[i].body["uploads"] as? [String] ?? [] }
+
+    /// Holds a route until the returned closure is called.
+    private func hold(_ route: String) -> () -> Void {
+        let gate = DispatchSemaphore(value: 0)
+        agents.edit { $0.gates[route] = gate }
+        return { gate.signal() }
+    }
+
+    private var notSent: String? {
+        engine.state.open?.messages.first { $0.blocks.contains { if case .notSent = $0 { true } else { false } } }?.id
+    }
+
+    private var turn: [[String: Any]] { [Self.sent("u1", "Look", files: [Self.file(Self.first)])] }
+
+    func testWhatIsSentWhileTryingAgainGoesAfterIt() async throws {
+        try await open(turn)
+        let release = hold("GET /agents/attachments/content")
+        engine.tryAgain("u1", text: "Look", of: ref)
+        XCTAssertEqual(engine.state.open?.attachments.count, 0)
+        await until("preparing") { $0.notice?.problem == .preparing }
+        XCTAssertTrue(engine.send("Next", to: ref))
+        release()
+        await wait("both sent") { sends.count == 2 }
+        XCTAssertEqual(sends.map { $0.body["text"] as? String }, ["Look", "Next"])
+        XCTAssertEqual(agents.order("POST /agents/revert", "POST /agents/messages"),
+                       ["POST /agents/revert", "POST /agents/messages", "POST /agents/messages"])
+    }
+
+    func testTheSameWithoutFiles() async throws {
+        try await open([Frames.user("u1", "Once")])
+        let release = hold("GET /agents/messages")
+        engine.tryAgain("u1", text: "Once", of: ref)
+        XCTAssertTrue(engine.send("Next", to: ref))
+        release()
+        await wait("both sent") { sends.count == 2 }
+        XCTAssertEqual(sends.map { $0.body["text"] as? String }, ["Once", "Next"])
+    }
+
+    func testARetryWaitsToo() async throws {
+        try await open([Frames.user("u1", "Once")])
+        agents.edit { $0.fail["POST /agents/messages"] = .init(status: 409, code: "computer_offline") }
+        XCTAssertTrue(engine.send("Failed", to: ref))
+        await until("not sent") { _ in notSent != nil }
+        let id = try XCTUnwrap(notSent)
+        let release = hold("GET /agents/messages")
+        engine.tryAgain("u1", text: "Once", of: ref)
+        engine.retry(id, of: ref)
+        release()
+        await wait("sent") { sends.count == 3 }
+        XCTAssertEqual(sends.map { $0.body["text"] as? String }, ["Failed", "Once", "Failed"])
+    }
+
+    func testStopAndSendUndoAndASecondClickAreRefusedWhileTryingAgain() async throws {
+        try await open(turn)
+        try await attachNotes()
+        let release = hold("GET /agents/attachments/content")
+        engine.tryAgain("u1", text: "Look", of: ref)
+        engine.tryAgain("u1", text: "Look", of: ref)
+        XCTAssertFalse(engine.stopAndSend("Next", to: ref))
+        engine.undo("u1", of: ref)
+        await until("said") { $0.notice?.problem == .trying }
+        XCTAssertEqual(engine.state.open?.attachments.count, 1)
+        release()
+        await wait("sent") { sends.count == 1 }
+        XCTAssertEqual(reverts, 1)
+        XCTAssertTrue(agents.calls("POST /agents/stop").isEmpty)
+        XCTAssertEqual(agents.calls("GET /agents/attachments/content").count, 1)
+    }
+
+    func testANewerMessageOnTheServerLeavesTheTurn() async throws {
+        try await open(turn)
+        agents.edit { $0.messages.append(Frames.user("u2", "From elsewhere")) }
+        engine.tryAgain("u1", text: "Look", of: ref)
+        await until { $0.notice?.problem == .wentOn }
+        await wait("cancelled") { cancelled == ["up1"] }
+        XCTAssertEqual(reverts, 0)
+        XCTAssertTrue(sends.isEmpty)
+    }
+
+    func testAReadThatFailsLeavesTheTurn() async throws {
+        try await open([Frames.user("u1", "Once")])
+        agents.edit { $0.fail["GET /agents/messages"] = .init(status: 409, code: "computer_offline") }
+        engine.tryAgain("u1", text: "Once", of: ref)
+        await until { $0.notice?.problem == .computerOffline }
+        XCTAssertEqual(reverts, 0)
+        XCTAssertTrue(sends.isEmpty)
+    }
+
+    func testAMessageThatIsNotThereIsNotTakenBack() async throws {
+        try await open([Frames.user("u1", "Once")])
+        engine.tryAgain("u9", text: "Once", of: ref)
+        await until { $0.notice?.problem == .wentOn }
+        XCTAssertEqual(reverts, 0)
+        XCTAssertTrue(sends.isEmpty)
+    }
+
+    func testAnUploadThatFailsAfterItWasMadeIsCancelled() async throws {
+        try await open(turn)
+        agents.edit { $0.uploadState = "failed" }
+        engine.tryAgain("u1", text: "Look", of: ref)
+        await until { $0.notice?.problem == .uploadFailed }
+        await wait("cancelled") { cancelled.contains("up1") }
+        XCTAssertEqual(reverts, 0)
+        XCTAssertEqual(againFolders, [])
+    }
+
+    func testAnOldServerTriesAgainWithFilesWhereThereIsText() async throws {
+        try await open(revision: 9, turn)
+        engine.tryAgain("u1", text: "Look", of: ref)
+        await wait("sent") { sends.count == 1 }
+        XCTAssertEqual(sends[0].body["text"] as? String, "Look")
+        XCTAssertEqual(uploads(0), ["up1"])
+    }
+
+    func testStopAndSendTakesTheFilesAtOnceAndOnce() async throws {
+        try await open()
+        try await attachNotes()
+        let release = hold("POST /agents/stop")
+        XCTAssertTrue(engine.stopAndSend("", to: ref))
+        await until("out of the box") { $0.open?.attachments.isEmpty == true }
+        XCTAssertFalse(engine.stopAndSend("again", to: ref))
+        // Added since, and not ready: it does not hold up the send.
+        engine.attach([URL(fileURLWithPath: dir + "/missing")], temporary: false, to: ref)
+        release()
+        await wait("sent") { sends.count == 1 }
+        XCTAssertEqual(uploads(0), ["up1"])
+        XCTAssertEqual(engine.state.open?.attachments.map(\.name), ["missing"])
+    }
+
+    func testARefusedStopPutsTheFilesBackBeforeWhatWasAdded() async throws {
+        try await open()
+        try await attachNotes()
+        agents.edit { $0.fail["POST /agents/stop"] = .init(status: 409, code: "computer_offline") }
+        let release = hold("POST /agents/stop")
+        XCTAssertTrue(engine.stopAndSend("Instead", to: ref))
+        engine.attach([URL(fileURLWithPath: dir + "/missing")], temporary: false, to: ref)
+        release()
+        await until("back") { $0.open?.attachments.map(\.name) == ["notes.txt", "missing"] }
+        XCTAssertEqual(returned, [UnsentText(chatID: ref.draftKey, text: "Instead")])
+        XCTAssertTrue(sends.isEmpty)
+    }
+
+    func testAStopAfterWhichNothingCanBeSentGivesAllBack() async throws {
+        try await open()
+        try await attachNotes()
+        let release = hold("POST /agents/stop")
+        XCTAssertTrue(engine.stopAndSend("Instead", to: ref))
+        engine.space?.views[ref]?.gone = true
+        release()
+        await until("said") { $0.notice?.what == .send }
+        XCTAssertEqual(engine.state.open?.attachments.map(\.name), ["notes.txt"])
+        XCTAssertEqual(returned, [UnsentText(chatID: ref.draftKey, text: "Instead")])
+        XCTAssertTrue(sends.isEmpty)
+    }
+
+    func testFilesAloneThatDidNotGoAreSaidToBeLostAtTheNextSignIn() async throws {
+        try await open()
+        try await attachNotes()
+        agents.edit { $0.fail["POST /agents/messages"] = .init(status: 409, code: "computer_offline") }
+        XCTAssertTrue(engine.send("", to: ref))
+        await until("not sent") { _ in notSent != nil }
+        engine.setAccount(nil)
+        await wait("cancelled") { cancelled == ["up1"] }
+        XCTAssertEqual(lost, 0)
+        make()
+        XCTAssertEqual(lost, 1)
+        engine.setAccount(nil)
+        make()
+        XCTAssertEqual(lost, 1)
+    }
+
+    func testFilesAloneThatWentAreNotSaidToBeLost() async throws {
+        try await open()
+        try await attachNotes()
+        XCTAssertTrue(engine.send("", to: ref))
+        await wait("sent") { sends.count == 1 }
+        await wait("noted") { preferences.string("agents.filesNotKept") == nil }
+        engine.setAccount(nil)
+        make()
+        XCTAssertEqual(lost, 0)
+    }
+
+    func testAnUnsureTakeBackPutsTheFilesInTheBoxAndSignOutSaysSo() async throws {
+        try await open(turn, revert: 500)
+        engine.tryAgain("u1", text: "Look", of: ref)
+        await until("in the box") { $0.open?.attachments.count == 1 }
+        XCTAssertEqual(returned, [UnsentText(chatID: ref.draftKey, text: "Look")])
+        engine.setAccount(nil)
+        await wait("cancelled") { cancelled == ["up1"] }
+        make()
+        XCTAssertEqual(lost, 1)
+    }
+
+    func testWithdrawingAnUnsentMessageGivesItsFilesBack() async throws {
+        try await open()
+        try await attachNotes()
+        agents.edit { $0.fail["POST /agents/messages"] = .init(status: 409, code: "computer_offline") }
+        XCTAssertTrue(engine.send("With words", to: ref))
+        await until("not sent") { _ in notSent != nil }
+        engine.withdraw(try XCTUnwrap(notSent), of: ref)
+        await until("back in the box") { $0.open?.attachments.count == 1 }
+        XCTAssertTrue(returned.isEmpty)
+    }
+
+    func testCopiesLeftByAQuitAreSweptAtStart() throws {
+        let left = URL(fileURLWithPath: dir).appendingPathComponent("cerea-again-left", isDirectory: true)
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: false)
+        MacPreview.sweep(URL(fileURLWithPath: dir))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+    }
 
     func testAnOldServerGetsNoMessageOfFilesAlone() async throws {
         try await open(revision: 9)
@@ -217,9 +438,11 @@ final class AgentFilesTests: AgentsEngineCase {
                        ["GET /agents/attachments/content", "POST /uploads", "POST /agents/revert",
                         "POST /agents/messages"])
         XCTAssertNil(sends[0].body["text"])
-        XCTAssertEqual(sends[0].body["uploads"] as? [String], ["up1"])
+        // Not the box's file, which is `up1`.
+        XCTAssertEqual(sends[0].body["uploads"] as? [String], ["up2"])
         XCTAssertEqual(engine.state.open?.attachments.count, 1)
         XCTAssertTrue(returned.isEmpty)
+        XCTAssertEqual(againFolders, [])
     }
 
     func testAFileThatCannotBeReadLeavesTheTurn() async throws {

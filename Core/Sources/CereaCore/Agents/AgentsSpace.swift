@@ -118,6 +118,10 @@ final class AgentsSpace {
     var retrying: [UUID: UnsentText] = [:]
     /// Sessions with a "Try Again" under way.
     var trying: Set<AgentRef> = []
+    /// For a "Try Again" or a "Stop and Send" under way.
+    var held: [AgentRef: HeldFiles] = [:]
+    /// The preferences say that files would be lost if the app ended now.
+    private var marked = false
     /// The server's revision of the contract; 0 while not known.
     private var revision = 0
     /// The server takes a message of files alone.
@@ -169,7 +173,32 @@ final class AgentsSpace {
         }
     }
 
+    private static let filesKey = "agents.filesNotKept"
+
+    /// Says what an earlier space of this account, or an earlier run, left behind.
+    func tellLostFiles() {
+        guard !key.isEmpty, env.preferences.string(Self.filesKey) == key else { return }
+        env.preferences.set(nil, forKey: Self.filesKey)
+        engine.filesNotKept?()
+    }
+
+    /// Written while it is so, as nothing can be said when the app or the sign-in ends.
+    func noteFiles() {
+        let lost = held.values.contains { $0.lost && !$0.files.isEmpty } || views.values.contains { view in
+            view.attachments.contains { $0.returned } || view.pending.contains { onlyHere($0) && !view.has($0.id) }
+        }
+        guard lost != marked else { return }
+        marked = lost
+        env.preferences.set(lost ? key : nil, forKey: Self.filesKey)
+    }
+
+    /// Whether its files are nowhere else: without words, or taken back with their turn.
+    private func onlyHere(_ pending: AgentPendingSend) -> Bool {
+        !pending.accepted && !pending.uploads.isEmpty && (pending.text.isEmpty || pending.again)
+    }
+
     func start() {
+        tellLostFiles()
         readRevision()
         refreshMachines()
         refreshLinks()
@@ -180,12 +209,19 @@ final class AgentsSpace {
         closed = true
         linkRetry?.cancel()
         stopStreams()
+        // Uploads that no message will use now.
+        discard(held.values.flatMap(\.files) + views.values.flatMap { view in
+            view.attachments.filter(\.returned)
+                + view.pending.filter { !$0.posted && !view.has($0.id) && onlyHere($0) }.flatMap(\.attached)
+        })
+        held = [:]
         for view in views.values { view.close() }
         views = [:]
     }
 
     func changed() {
         guard !closed else { return }
+        noteFiles()
         engine.changed()
     }
 

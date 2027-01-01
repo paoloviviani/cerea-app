@@ -102,6 +102,8 @@ extension LiveMapping {
         case .filesUnreadable: L("The attached files could not be read, so nothing was taken back.")
         case .uploadFailed: L("The attached files could not be sent again, so nothing was taken back.")
         case .wentOn: L("The session went on meanwhile, so nothing was taken back.")
+        case .preparing: L("Preparing the files to try again…")
+        case .trying: L("The turn is being tried again. Wait until it has gone.")
         case .server(let text): text
         case .other: L("Something went wrong.")
         }

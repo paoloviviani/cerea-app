@@ -22,6 +22,17 @@ struct AgentPendingSend {
     var confirm: AgentCommandRecord?
     /// What was attached, to give back when the command is not run.
     var attached: [PendingFile] = []
+    /// Of "Try Again": the turn it was in is gone.
+    var again = false
+    /// The server has said that it has it.
+    var accepted = false
+}
+
+/// Files out of the message box that are in no message yet.
+struct HeldFiles {
+    var files: [PendingFile]
+    /// The session may not have them any more: without these they are lost.
+    var lost: Bool
 }
 
 /// One session that is, or was lately, on screen.
@@ -125,7 +136,7 @@ extension AgentsSpace {
     private func prune() {
         let idle = views.values.filter { view in
             view.ref != openRef && view.ref != besideRef && view.attachments.isEmpty && view.pending.isEmpty
-                && !view.permissions.open && !trying.contains(view.ref)
+                && !view.permissions.open && !trying.contains(view.ref) && held[view.ref] == nil
         }.sorted { $0.used < $1.used }
         for view in idle.prefix(max(0, views.count - Self.kept)) {
             view.close()
