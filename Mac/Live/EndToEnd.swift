@@ -1689,7 +1689,10 @@ extension Walk {
 
 private extension SessionState {
     func sentFiles(_ message: String) -> [FileState] {
-        transcript.messages.first { $0.id == message }?.blocks.flatMap { if case .files(let files) = $0 { files } else { [] } } ?? []
+        let blocks = transcript.messages.first { $0.id == message }?.blocks ?? []
+        return blocks.flatMap { (block: BlockState) -> [FileState] in
+            if case .files(let files) = block { files } else { [] }
+        }
     }
 }
 

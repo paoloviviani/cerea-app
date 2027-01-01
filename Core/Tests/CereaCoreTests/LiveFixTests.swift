@@ -674,7 +674,7 @@ final class ChatFixTests: LiveFixCase {
         await signIn()
         fake.set { [chats] server in
             server.routes = { request in
-                guard request.path.hasSuffix("/agents/attachments/content") else { return chats.handle(request) }
+                guard request.route == "/agents/attachments/content" else { return chats.handle(request) }
                 return request.query["fileId"] == "f1" ? .init(body: Data("notes".utf8))
                     : .json(#"{"code":"not_found"}"#, status: 404)
             }
