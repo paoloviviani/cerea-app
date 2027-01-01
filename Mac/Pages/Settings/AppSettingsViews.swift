@@ -264,11 +264,12 @@ struct AboutSettingsView: View {
                 Text(verbatim: "Cerea").textFont(22, .semibold)
                 Text(L("Version \(store.about.version)")).textFont(13).foregroundStyle(Color.inkMuted)
                     .textSelection(.enabled)
-                Link(L("Source code and updates"), destination: store.about.project).textFont(13)
+                Link(L("Source code"), destination: store.about.project).textFont(13)
                 Text(L("Apache License 2.0")).textFont(12).foregroundStyle(Color.inkMuted)
             }
             .padding(.top, 18)
             .frame(maxWidth: .infinity)
+            UpdatePart(store: store)
             if let server = store.pages?.serverAddress {
                 PagePart {
                     Box {
@@ -280,6 +281,155 @@ struct AboutSettingsView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Whether there is a newer app, the way to it, and the Terminal command where the app can't.
+private struct UpdatePart: View {
+    let store: MacStore
+
+    private var update: UpdateStatus { store.update }
+
+    var body: some View {
+        PagePart {
+            Box {
+                BoxRow(title: title, detail: detail, icon: icon, iconColor: iconColor) { controls }
+                if case .downloading(_, let part) = update.phase {
+                    HStack(spacing: 10) {
+                        ProgressView(value: part).accessibilityLabel(title)
+                        Button(L("Cancel")) { store.actions.cancelUpdate() }
+                    }
+                }
+                if case .preparing = update.phase {
+                    ProgressView().progressViewStyle(.linear).accessibilityLabel(title)
+                }
+                if update.installFailed {
+                    BoxRow(title: L("The update could not be installed."), detail: L("This is still the version you had."),
+                           icon: "exclamationmark.circle", iconColor: .warn)
+                }
+                if let blocker = update.blocker {
+                    BoxRow(title: words(blocker), icon: "exclamationmark.circle", iconColor: .warn)
+                }
+                if needsCommand { command }
+            }
+        }
+        // The only times GitHub is asked: this page is opened, or "Check for Updates…" or "Check Again".
+        .task { store.actions.checkForUpdates() }
+        .onAppear { if update.installFailed { store.actions.updateFailureShown() } }
+    }
+
+    /// The version on offer, once one is.
+    private var offered: ReleaseVersion? {
+        switch update.phase {
+        case .available(let version), .downloading(let version, _), .preparing(let version), .ready(let version): version
+        default: nil
+        }
+    }
+
+    private var title: String {
+        switch update.phase {
+        case .idle: return L("Updates")
+        case .checking: return L("Checking for updates…")
+        case .upToDate: return L("Cerea is up to date.")
+        case .available(let version):
+            let name = version.description
+            return L("Cerea \(name) is available.")
+        case .downloading(let version, _):
+            let name = version.description
+            return L("Downloading Cerea \(name)…")
+        case .preparing: return L("Checking the download…")
+        case .ready(let version):
+            let name = version.description
+            return L("Cerea \(name) is ready.")
+        case .failed(let problem):
+            switch problem {
+            case .check: return L("Cerea couldn't check for updates.")
+            case .download: return L("The download didn't finish.")
+            case .unpack: return L("The download couldn't be unpacked.")
+            case .refused(let refusal): return words(refusal)
+            }
+        }
+    }
+
+    private var detail: String? {
+        switch update.phase {
+        case .ready: L("Restart Cerea to use it. Coding sessions running on this Mac stop during the restart.")
+        case .failed(.check): L("GitHub didn't answer as expected. Check your connection and try again.")
+        case .failed: L("Nothing was changed.")
+        default: nil
+        }
+    }
+
+    private var icon: String? {
+        if case .failed = update.phase { "exclamationmark.circle" } else { nil }
+    }
+
+    private var iconColor: Color {
+        if case .failed = update.phase { .warn } else { .inkMuted }
+    }
+
+    @ViewBuilder private var controls: some View {
+        if let offered { Link(L("What's New"), destination: UpdateSource.page(offered)).textFont(13) }
+        switch update.phase {
+        case .idle, .upToDate, .failed:
+            Button(L("Check Again")) { store.actions.checkForUpdates() }
+        case .available:
+            if update.blocker == nil {
+                Button(L("Update Cerea")) { store.actions.startUpdate() }.buttonStyle(.borderedProminent)
+            } else {
+                Button(L("Check Again")) { store.actions.checkForUpdates() }
+            }
+        case .ready:
+            Button(L("Restart Now")) { store.actions.restartToUpdate() }.buttonStyle(.borderedProminent)
+        case .checking, .preparing:
+            ProgressView().controlSize(.small)
+        case .downloading:
+            EmptyView()
+        }
+    }
+
+    private var needsCommand: Bool {
+        if update.blocker != nil || update.installFailed { return true }
+        switch update.phase {
+        // The command would install an app this macOS can't open.
+        case .failed(.refused(.system)): return false
+        case .failed: return true
+        default: return false
+        }
+    }
+
+    private var command: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L("You can install the latest version with this command in Terminal."))
+                .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 10) {
+                Text(verbatim: UpdateSource.installCommand).textFont(11).monospaced().textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                CopyButton(text: UpdateSource.installCommand, showsTitle: true)
+            }
+        }
+    }
+
+    private func words(_ blocker: UpdateBlocker) -> String {
+        switch blocker {
+        case .translocated:
+            L("macOS is running this copy from a temporary place, so it can't update itself.")
+        case .folderNotWritable:
+            L("You aren't allowed to change Cerea or the folder it is in, so it can't update itself.")
+        case .noCertificate:
+            L("This copy isn't signed with the project's certificate, so it can't update itself.")
+        }
+    }
+
+    private func words(_ refusal: UpdateRefusal) -> String {
+        switch refusal {
+        case .signature: return L("The downloaded app isn't signed as this one is.")
+        case .otherApp: return L("The download holds another app.")
+        case .wrongVersion: return L("The downloaded app isn't the version that was offered.")
+        case .notNewer: return L("The downloaded app isn't newer than this one.")
+        case .system(let needed): return L("This update needs macOS \(needed) or newer.")
         }
     }
 }

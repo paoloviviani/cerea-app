@@ -421,6 +421,17 @@ enum PictureRunner {
         }
     }
 
+    /// A release after any the app has had.
+    private static let newer = ReleaseVersion("99.0.0")!
+
+    /// About, with the update at this step.
+    private static func about(_ phase: UpdatePhase) -> (MacStore) -> Void {
+        { store in
+            settings(.about)(store)
+            store.update = UpdateStatus(phase: phase)
+        }
+    }
+
     /// The page of computers, with sample ones or none.
     private static func computers(paired: Bool, _ then: @escaping (MacStore) -> Void = { _ in }) -> (MacStore) -> Void {
         { store in
@@ -569,6 +580,10 @@ enum PictureRunner {
         Shot(name: "189-settings-chats", prepare: settings(.chats)),
         Shot(name: "189-settings-language", prepare: settings(.language)),
         Shot(name: "189-settings-account", prepare: settings(.account)),
+        Shot(name: "189-settings-about-available", prepare: about(.available(newer))),
+        Shot(name: "189-settings-about-downloading", prepare: about(.downloading(newer, 0.4))),
+        Shot(name: "189-settings-about-ready", prepare: about(.ready(newer))),
+        Shot(name: "189-settings-about-failed", prepare: about(.failed(.refused(.signature)))),
     ]
 
     private static let partShots: [Shot] = [
