@@ -29,7 +29,8 @@ struct CommandBox: View {
 }
 
 /// Adds a computer for coding agents: the commands to run there, with the options of the web
-/// interface, and how to keep it running. The computer is approved in the web interface.
+/// interface, and how to keep it running. The computer is approved in the web interface, unless the
+/// command carries a one-time code (from `severalAgentsRevision` on).
 struct PairComputerView: View {
     let store: MacStore
     let server: URL
@@ -38,6 +39,14 @@ struct PairComputerView: View {
     @State private var advancedShown = false
     @State private var downloadShown = false
     @State private var linux = false
+    @State private var pairing: PairingModel?
+    /// The computers that were paired when the sheet opened.
+    @State private var known: Set<String>?
+
+    private var several: Bool { (store.pages?.revision ?? 0) >= CereaClient.severalAgentsRevision }
+    private var paired: Set<String> {
+        Set(store.agents.computers.filter { $0.status != .unconfirmed && !$0.cloud }.map(\.id))
+    }
 
     private var address: String { server.absoluteString }
 
@@ -47,10 +56,19 @@ struct PairComputerView: View {
         CodeSheetFrame(title: L("Pair a Computer"), width: 560) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(L("Run these on the computer your coding agents run on, then confirm it."))
+                    Text(several ? L("Run these on the computer your coding agents run on.")
+                         : L("Run these on the computer your coding agents run on, then confirm it."))
                         .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
-                    install
-                    options
+                    if several {
+                        if let pairing {
+                            AgentPairingForm(pairing: pairing, server: address, startsOpen: store.samplePairingAdvanced) {
+                                downloads
+                            }
+                        }
+                    } else {
+                        install
+                        options
+                    }
                     arrived
                     keep
                     Text(L("This Mac is connected from Settings, under This Mac."))
@@ -59,7 +77,8 @@ struct PairComputerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, 8)
             }
-            .frame(height: 480)
+            // A picture with "Advanced" open takes the whole of it.
+            .frame(height: store.samplePairingAdvanced ? 920 : 480)
         } buttons: {
             Button(L("Close"), action: close).keyboardShortcut(.cancelAction)
         }
@@ -70,6 +89,17 @@ struct PairComputerView: View {
                 if !Task.isCancelled { store.agentsActions?.readComputers() }
             }
         }
+        .task {
+            guard several, let context = store.pages else { return }
+            let made = pairing ?? PairingModel(context)
+            pairing = made
+            await made.watch()
+        }
+        // One that the code paired needs nothing more here.
+        .onChange(of: paired, initial: true) { _, now in
+            guard several, store.agents.phase == .ready || store.agents.phase == .hidden else { return }
+            if let known { if !now.isSubset(of: known) { close() } } else { known = now }
+        }
     }
 
     private var install: some View {
@@ -78,14 +108,18 @@ struct PairComputerView: View {
                        what: L("Install, enroll and run"))
             Text(L("“enroll” signs the computer into your account. “run” starts the agent, which connects from there and appears below."))
                 .textFont(11).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
-            DisclosureGroup(L("Download manually"), isExpanded: $downloadShown) {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(AgentEnrollment.downloads, id: \.self) { download($0) }
-                }
-                .padding(.top, 4)
-            }
-            .textFont(11)
+            downloads
         }
+    }
+
+    private var downloads: some View {
+        DisclosureGroup(L("Download manually"), isExpanded: $downloadShown) {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(AgentEnrollment.downloads, id: \.self) { download($0) }
+            }
+            .padding(.top, 4)
+        }
+        .textFont(11)
     }
 
     private func download(_ name: String) -> some View {
@@ -183,29 +217,6 @@ struct PairComputerView: View {
                L("Stops hiding .env files and private keys in the explorer."), $choices.noDefaultFileDeny, risky: true)
     }
 
-    private func option(_ title: String, _ text: String, _ on: Binding<Bool>, risky: Bool = false) -> some View {
-        Toggle(isOn: on) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
-                    if risky { Image(systemName: "exclamationmark.triangle").textFont(10).accessibilityLabel(L("Warning")) }
-                    Text(verbatim: title).textFont(12, .medium)
-                }
-                .foregroundStyle(risky ? Color.warn : Color.ink)
-                Text(verbatim: text).textFont(11).foregroundStyle(Color.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .toggleStyle(.checkbox)
-    }
-
-    private func lines(_ title: String, _ help: String, _ text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: title).textFont(12, .medium)
-            Text(verbatim: help).textFont(11).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
-            ResourceTextArea(label: title, text: text, height: 52, monospaced: true)
-        }
-    }
-
     private var arrived: some View {
         VStack(alignment: .leading, spacing: 6) {
             if waiting.isEmpty {
@@ -243,5 +254,145 @@ struct PairComputerView: View {
                     .textSelection(.enabled)
             }
         }
+    }
+}
+
+@MainActor
+private func option(_ title: String, _ text: String, _ on: Binding<Bool>, risky: Bool = false) -> some View {
+    Toggle(isOn: on) {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                if risky { Image(systemName: "exclamationmark.triangle").textFont(10).accessibilityLabel(L("Warning")) }
+                Text(verbatim: title).textFont(12, .medium)
+            }
+            .foregroundStyle(risky ? Color.warn : Color.ink)
+            Text(verbatim: text).textFont(11).foregroundStyle(Color.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    .toggleStyle(.checkbox)
+}
+
+@MainActor
+private func lines(_ title: String, _ help: String, _ text: Binding<String>) -> some View {
+    VStack(alignment: .leading, spacing: 3) {
+        Text(verbatim: title).textFont(12, .medium)
+        Text(verbatim: help).textFont(11).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
+        ResourceTextArea(label: title, text: text, height: 52, monospaced: true)
+    }
+}
+
+/// The command and its options from `severalAgentsRevision` on, as in the web's pairing dialog.
+private struct AgentPairingForm<Downloads: View>: View {
+    @Bindable var pairing: PairingModel
+    let server: String
+    /// Pictures: "Advanced" is open.
+    let startsOpen: Bool
+    @State private var advancedShown = false
+    @ViewBuilder var downloads: () -> Downloads
+
+    private var defaultGroup: BillingGroup? { pairing.groups.first(where: \.isDefault) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            command
+            allows
+            options
+        }
+        .onAppear { advancedShown = startsOpen }
+    }
+
+    private var command: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !pairing.groupsRead {
+                note(L("Reading your billing groups…"))
+            } else if let command = pairing.command(server: server) {
+                CommandBox(title: L("Install, enroll and run"), text: command, what: L("Install, enroll and run"))
+                if pairing.code != nil {
+                    note(L("With this command the computer needs no confirmation. That works once, within 10 minutes of copying it, and only on your account, so do not share it."))
+                }
+            } else {
+                Text(L("Choose which group to bill, below, to get the command.")).textFont(11)
+                    .foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
+            }
+            note(L("“enroll” signs the computer into your account. “run” starts the agent, which connects from there. A computer that needs confirming appears below."))
+            downloads()
+        }
+    }
+
+    private var allows: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            note(L("Pairing lets this computer run terminals, slash commands that run shell, agent tools and background subagents. Turn one off on the computer with “galopin policy set”."))
+            if pairing.choices.loadsProjectSetup { note(L("Each project's own opencode setup is always loaded.")) }
+            note(L("Pairing this computer again turns all of these on again and uses the agent, billing group and models chosen here. It keeps the other settings, unless you set them here."))
+            note(L("To return its permissions and features to the defaults, run “galopin reset” first."))
+        }
+    }
+
+    private var options: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L("Options for this computer")).textFont(12, .semibold).accessibilityAddTraits(.isHeader)
+            Picker(L("Install and configure"), selection: $pairing.choices.install) {
+                Text(L("Automatic")).tag(AgentPairing.Install.auto)
+                Text(verbatim: "opencode").tag(AgentPairing.Install.opencode)
+                Text(verbatim: "Mistral Vibe").tag(AgentPairing.Install.vibe)
+                Text(verbatim: "goose").tag(AgentPairing.Install.goose)
+                Text(L("Nothing: opencode is already on this computer")).tag(AgentPairing.Install.present)
+            }
+            .fixedSize()
+            note(pairing.choices.install == .auto
+                 ? L("Uses the agents already on the computer, and installs opencode if there are none.")
+                 : L("The coding agent this computer runs. Mistral Vibe needs uv to install."))
+            if pairing.groups.count > 1 && defaultGroup == nil { group }
+            DisclosureGroup(isExpanded: $advancedShown) { advanced.padding(.top, 8) } label: {
+                Text(verbatim: advancedTitle).textFont(12)
+            }
+        }
+    }
+
+    private var advancedTitle: String {
+        let count = pairing.choices.advancedChanged(pairing.groups)
+        let changed = String(count)
+        return count == 0 ? L("Advanced") : L("Advanced (\(changed) changed)")
+    }
+
+    private var advanced: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if pairing.groups.count > 1 && defaultGroup != nil { group }
+            // goose has no providers of its own to keep.
+            if pairing.choices.engine != "goose" {
+                option(L("Force Pystino models"),
+                       pairing.choices.engine == "vibe"
+                           ? L("On: the agent uses only the models provided here. Turn off to also keep Vibe's built-in Mistral provider. Sign in to Mistral on this computer with “galopin launch vibe -- --setup”: its models are listed once you have. The sign-in is kept in the system keyring or, on a Linux computer without one, in files that commands the agent runs can read. Usage is billed to your own Mistral account and not tracked here. Vibe can then search the web with that account, under the “Fetch or search the web” rule. For your personal use under Mistral's terms: don't share the account.")
+                           : L("On: the agent uses only the models provided here. Turn off to also keep opencode's own providers, including opencode's free models; their usage is not tracked here."),
+                       $pairing.choices.forceModels)
+            }
+            lines(L("Workspace folders"),
+                  L("Only these folders, and anything below them, can be opened as a workspace; with none listed, anywhere can. One a line."),
+                  $pairing.choices.workspaceRoots)
+            lines(L("Hide files"),
+                  L("Hides files matching these names or paths (like *.secret or config/prod.yml) from the file browser and from agents' shared folders. One a line."),
+                  $pairing.choices.fileDeny)
+        }
+    }
+
+    private var group: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Picker(L("Bill to group"), selection: $pairing.choices.group) {
+                if let found = defaultGroup {
+                    let name = found.id
+                    Text(L("\(name) (your default group)")).tag("")
+                } else {
+                    Text(L("Choose a group")).tag("")
+                }
+                ForEach(pairing.groups.filter { !$0.isDefault }) { other in Text(verbatim: other.id).tag(other.id) }
+            }
+            .fixedSize()
+            note(L("With your default group, this computer follows the default you set, even after you change it. Any other group stays fixed until you pair again or run “galopin auth group”."))
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(verbatim: text).textFont(11).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
     }
 }

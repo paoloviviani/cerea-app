@@ -425,6 +425,16 @@ enum PictureRunner {
         }
     }
 
+    private static func severalAgents(_ then: @escaping (MacStore, PageContext) -> Void) -> (MacStore) -> Void {
+        { store in
+            guard let context = SampleCode.severalAgents() else { return }
+            store.pages = context
+            agents(store)
+            SampleAgents.withSeveralAgents(&store.agents)
+            then(store, context)
+        }
+    }
+
     private static let resourceShots: [Shot] = [
         Shot(name: "343-computers", prepare: computers(paired: true)),
         // Each session's menu button, as under the pointer, and a title edited in its row.
@@ -452,6 +462,32 @@ enum PictureRunner {
         Shot(name: "344-computers-first-run", prepare: computers(paired: false)),
         Shot(name: "345-pair-computer", both: false, settle: 1.4, sheet: true,
              prepare: computers(paired: true) { $0.pairingShown = true }),
+        // A computer with several agents, its block folded and open, and the pairing that goes with it.
+        Shot(name: "346-computers-agents", settle: 1.6, prepare: severalAgents { store, _ in
+            store.page = .agentsStart
+        }),
+        Shot(name: "346-computers-agents-open", settle: 1.6, prepare: severalAgents { store, _ in
+            store.openAgentBlocks = [SampleAgents.laptop]
+            store.page = .agentsStart
+        }),
+        Shot(name: "347-delegate-profiles-agents", settle: 1.6, sheet: true, prepare: severalAgents { store, _ in
+            store.page = .agentsStart
+            store.code.sheet = .profiles(computer: SampleAgents.laptop)
+        }),
+        Shot(name: "348-new-session-agents", both: false, settle: 1.4, sheet: true, prepare: severalAgents { store, _ in
+            store.select("markdown")
+            store.startSession()
+            store.agents.start = SampleAgents.startWithAgents
+        }),
+        Shot(name: "349-pair-computer-automatic", both: false, settle: 1.6, sheet: true, prepare: severalAgents { store, _ in
+            store.page = .agentsStart
+            store.pairingShown = true
+        }),
+        Shot(name: "349-pair-computer-advanced", both: false, settle: 1.6, sheet: true, prepare: severalAgents { store, _ in
+            store.page = .agentsStart
+            store.samplePairingAdvanced = true
+            store.pairingShown = true
+        }),
         Shot(name: "160-models", prepare: resources(.models)),
         Shot(name: "161-model-settings", prepare: resources(.models) { store, _ in
             store.resourceView.openModel = "example/careful"
@@ -727,6 +763,8 @@ enum PictureRunner {
                     store.code.sheet = nil
                     store.code.tab = nil
                     store.code.folderTabs = [:]
+                    store.openAgentBlocks = []
+                    store.samplePairingAdvanced = false
                     await pause(shot.sheet ? 0.6 : 0.15)
                     if let left = window.attachedSheet {
                         // It would dim every picture that follows.

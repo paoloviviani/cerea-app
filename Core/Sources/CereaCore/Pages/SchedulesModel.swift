@@ -217,9 +217,18 @@ public final class ScheduleEditorModel {
         public var online: Bool
         /// Its first engine, said also of one that is offline.
         public var engine: String?
-        public init(id: String, name: String, online: Bool, engine: String? = nil) {
+        /// The agents it says it runs, its default first.
+        public var agents: [RunningAgent]
+        public init(id: String, name: String, online: Bool, engine: String? = nil, agents: [RunningAgent] = []) {
             self.id = id; self.name = name; self.online = online; self.engine = engine
+            self.agents = agents.isEmpty ? engine.map { [RunningAgent(id: $0)] } ?? [] : agents
         }
+    }
+    /// An entry of the agent menu.
+    public struct AgentOption: Hashable, Sendable, Identifiable {
+        public var id: String
+        public var name: String
+        public var running: Bool
     }
 
     public var draft: ScheduleDraft {
@@ -246,7 +255,12 @@ public final class ScheduleEditorModel {
     public private(set) var sessions: [Choice] = []
     /// What the computer lists; the menu shows `modeChoices`.
     private var modes: [AgentChoice] = []
-    private var engine: String?
+    /// The agents that run on the chosen computer, its default first; none where it wasn't asked.
+    private var there: [RunningAgent] = []
+    /// The agent of each session of the chosen folder.
+    private var sessionAgents: [String: String] = [:]
+    private var sessionsRead = false
+    public private(set) var loadingAgent = false
     public private(set) var agentModels: [Choice] = []
     public private(set) var loadingComputer = false
     public private(set) var computerProblem: LiveProblem?
@@ -281,6 +295,12 @@ public final class ScheduleEditorModel {
     @ObservationIgnored private var agentModelTouched = false
     @ObservationIgnored private var modeChosen = false
     @ObservationIgnored private var computerTouched = false
+    /// The agent the chosen mode and model belong to, and the one whose lists were read.
+    @ObservationIgnored private var choiceAgent = ""
+    @ObservationIgnored private var readAgent: String?
+    @ObservationIgnored private var agentRead = 0
+    /// The agent of the stored schedule's own session, once its folder's sessions are read.
+    @ObservationIgnored private var storedSessionAgent: String?
 
     private func apply(_ change: () -> Void) {
         applying = true
@@ -293,6 +313,7 @@ public final class ScheduleEditorModel {
         self.draft = draft
         baseline = draft
         self.editing = editing
+        choiceAgent = draft.engine
         self.chooseKind = chooseKind && context.has("schedules") && context.has("agentSchedules")
     }
 
@@ -309,6 +330,32 @@ public final class ScheduleEditorModel {
 
     public var grantMissing: Bool { access.map { $0.required && !$0.granted } ?? false }
     public var computerOnline: Bool { computers.first { $0.id == draft.computer }?.online == true }
+
+    private var severalAgents: Bool { context.revision >= CereaClient.severalAgentsRevision }
+    private var makesSessions: Bool { draft.session.isEmpty || draft.makesWorkspace }
+
+    /// The agent of a new session each run.
+    public var newAgent: String { draft.engine.isEmpty ? there.first?.id ?? "" : draft.engine }
+
+    /// The agent this schedule would run, whose modes and models are offered.
+    private var provider: String? {
+        if makesSessions { return newAgent.isEmpty ? nil : newAgent }
+        // With one agent there is no other it could be on.
+        if !severalAgents && there.count <= 1 { return there.first?.id }
+        return sessionAgents[draft.session] ?? (sessionsRead ? there.first?.id : nil)
+    }
+
+    private var engine: String? { provider ?? computers.first { $0.id == draft.computer }?.engine }
+
+    /// The agent menu, on a computer with several. Empty: there is none.
+    public var agentChoices: [AgentOption] {
+        guard severalAgents, makesSessions, !there.isEmpty else { return [] }
+        let missing = !there.contains { $0.id == newAgent }
+        guard there.count > 1 || missing else { return [] }
+        var out = there.map { AgentOption(id: $0.id, name: ComputerAgents.label($0.id), running: true) }
+        if missing { out.append(AgentOption(id: newAgent, name: ComputerAgents.label(newAgent), running: false)) }
+        return out
+    }
 
     /// The modes to choose from beside the permissions, as on the web: opencode agents of the user's own, and
     /// on another engine only a way out of a mode that is not its usual one. Empty: there is no menu.
@@ -333,6 +380,13 @@ public final class ScheduleEditorModel {
     private func moved(from stored: ScheduleTarget.Agent) -> Bool {
         stored.computerId != draft.computer
             || (stored.sessionMode == "existing" ? stored.agentId ?? "" : "") != (draft.makesWorkspace ? "" : draft.session)
+            || makesSessions && !draft.engine.isEmpty
+                && draft.engine != (stored.engineId ?? storedAgents(stored).first?.id)
+    }
+
+    private func storedAgents(_ stored: ScheduleTarget.Agent) -> [RunningAgent] {
+        let listed = computers.first { $0.id == stored.computerId }?.agents ?? []
+        return listed.isEmpty && stored.computerId == draft.computer ? there : listed
     }
 
     /// Moving an old schedule must not loosen it. Without a stored mode, only a session left where it was has one
@@ -344,9 +398,12 @@ public final class ScheduleEditorModel {
         let away = moved(from: stored)
         let keeps = stored.modeId == nil ? !away && stored.sessionMode == "existing" : stored.computerId == draft.computer
         // One that left opencode may have run on Plan there. A computer that is gone counts as opencode.
-        let left = stored.computerId != draft.computer
-            && AgentModes.hasOwnAgents(computers.first { $0.id == stored.computerId }?.engine)
-        let plan = !keeps && (left || (engine != nil || away) && AgentModes.hasOwnAgents(engine))
+        let was = stored.sessionMode == "existing" ? storedSessionAgent : stored.engineId
+        let left = away && AgentModes.hasOwnAgents(ComputerAgents.agent(was, in: storedAgents(stored))?.id)
+        // A row from before agents were stored, with no mode: where there are several, it runs on Plan.
+        let unpinned = severalAgents && stored.sessionMode != "existing" && stored.engineId == nil
+            && stored.modeId == nil && storedAgents(stored).count > 1
+        let plan = !keeps && (left || (engine != nil || away) && AgentModes.hasOwnAgents(engine)) || unpinned && !away
         let step = plan ? .deny : stored.permissionMode.flatMap(SchedulePermission.init) ?? .ask
         guard draft.permission != step else { return }
         // Away from what is stored, the form as opened keeps its own step.
@@ -357,6 +414,8 @@ public final class ScheduleEditorModel {
     private var toSend: [String: JSONValue] {
         var draft = draft
         if draft.permission == .deny, let engine, draft.mode == AgentModes.usual(engine) { draft.mode = "" }
+        // Stored always, so that a later change of default does not move it. An older server knows no agent.
+        draft.engine = severalAgents ? newAgent : ""
         return draft.body(namingMode: !keepsNoMode)
     }
 
@@ -398,7 +457,11 @@ public final class ScheduleEditorModel {
         case .success(let found):
             needsSignIn = false
             computers = found.filter { $0.pending != true && $0.agents?.used == true }
-                .map { Computer(id: $0.id, name: $0.name, online: $0.online, engine: $0.agents?.detail?.engines?.first?.id) }
+                .map {
+                    let engines = $0.agents?.detail?.engines ?? []
+                    return Computer(id: $0.id, name: $0.name, online: $0.online, engine: engines.first?.id,
+                                    agents: engines.map { RunningAgent(id: $0.id, engine: $0.engine) })
+                }
         case .failure(let failure): computerProblem = failure
         case nil: return
         }
@@ -446,24 +509,32 @@ public final class ScheduleEditorModel {
             // Back on the stored computer, its agent is there again.
             draft.mode = editing.map(ScheduleDraft.init).flatMap { $0.computer == computer ? $0.mode : nil } ?? ""
             draft.agentModel = ""
+            // Back on the stored computer, its stored agent goes with it.
+            draft.engine = editing?.target.agent.flatMap { $0.computerId == computer ? $0.engineId : nil } ?? ""
             draft.newPath = ""
             draft.workspaceName = ""
         }
         // Another computer, other models.
         agentModelTouched = false
         modeChosen = false
+        choiceAgent = draft.engine
         await readComputer()
     }
 
-    /// The workspaces, modes and models of the computer chosen. One that is offline has nothing to
-    /// list; the schedule can still be saved.
+    /// The workspaces, agents, modes and models of the computer chosen. One that is offline has
+    /// nothing to list; the schedule can still be saved.
     private func readComputer() async {
         computerRead += 1
+        agentRead += 1
         let read = computerRead, id = draft.computer
         workspaces = []
         sessions = []
+        sessionAgents = [:]
+        sessionsRead = false
+        there = []
+        readAgent = nil
+        loadingAgent = false
         modes = []
-        engine = computers.first { $0.id == id }?.engine
         followTarget()
         agentModels = []
         computerProblem = nil
@@ -472,35 +543,75 @@ public final class ScheduleEditorModel {
             return
         }
         loadingComputer = true
-        let client = context.client, listed = engine
+        let client = context.client, listed = computers.first { $0.id == id }?.agents ?? []
         let answer = await context.attempt {
             let found = try await self.context.all { try await client.workspaces(computer: id, cursor: $0) }
-            let engine = (try? await client.agentEngines(computer: id))?.first?.id ?? listed
-            let modes = (try? await client.agentModes(computer: id, engine: engine ?? "opencode", workspace: nil)) ?? []
-            let models = (try? await client.agentModels(computer: id, engine: engine ?? "opencode", workspace: nil)) ?? []
-            return (found, engine, modes, models)
+            let engines = (try? await client.agentEngines(computer: id)) ?? []
+            let running = engines.map { RunningAgent(id: $0.id, engine: $0.engine) }
+            return (found, running.isEmpty ? listed : running)
         }
         guard read == computerRead else { return }
-        loadingComputer = false
         switch answer {
-        case .success(let (found, engine, modes, models)):
+        case .success(let (found, running)):
             workspaces = found.map { Choice(id: $0.id, name: $0.name) }
-            self.modes = modes.map { AgentChoice(id: $0.id, name: $0.label) }
-            self.engine = engine
-            agentModels = models.map { Choice(id: $0.id, name: $0.label) }
-            // Another engine's modes are its own permission setting: in the usual one the permissions decide.
-            if let usual = engine.flatMap(AgentModes.usual), draft.mode.isEmpty, modes.contains(where: { $0.id == usual }) {
-                prefill { $0.mode = usual }
-            }
-            followTarget()
-            if let wantedModel, !agentModelTouched, draft.agentModel.isEmpty, models.contains(where: { $0.id == wantedModel }) {
-                prefill { $0.agentModel = wantedModel }
-                self.wantedModel = nil
-            }
+            there = running
         case .failure(let failure): computerProblem = failure
         case nil: break
         }
         await readSessions()
+        guard read == computerRead else { return }
+        await followAgent()
+        if read == computerRead { loadingComputer = false }
+    }
+
+    /// Modes and models are one agent's own: another agent starts without them, and a list is never
+    /// another's.
+    func followAgent() async {
+        guard computerOnline, computerProblem == nil else { return }
+        // Nothing known of its agents: asked as opencode, which every older galopin runs.
+        guard let agent = provider ?? (there.isEmpty ? "opencode" : nil), agent != readAgent else { return }
+        if !choiceAgent.isEmpty && choiceAgent != agent {
+            apply { draft.mode = ""; draft.agentModel = "" }
+            modeChosen = false
+            agentModelTouched = false
+        }
+        choiceAgent = agent
+        readAgent = agent
+        agentRead += 1
+        let read = agentRead, id = draft.computer
+        modes = []
+        agentModels = []
+        loadingAgent = false
+        followTarget()
+        guard there.isEmpty || there.contains(where: { $0.id == agent }) else { return }
+        loadingAgent = true
+        let client = context.client
+        let answer = await context.attempt {
+            let modes = (try? await client.agentModes(computer: id, engine: agent, workspace: nil)) ?? []
+            let models = (try? await client.agentModels(computer: id, engine: agent, workspace: nil)) ?? []
+            return (modes, models)
+        }
+        guard read == agentRead else { return }
+        loadingAgent = false
+        guard case .success(let (found, models))? = answer else { return }
+        modes = found.map { AgentChoice(id: $0.id, name: $0.label) }
+        agentModels = models.map { Choice(id: $0.id, name: $0.label) }
+        // Another engine's modes are its own permission setting: in the usual one the permissions decide.
+        if let usual = AgentModes.usual(agent), draft.mode.isEmpty, found.contains(where: { $0.id == usual }) {
+            prefill { $0.mode = usual }
+        }
+        followTarget()
+        if let wantedModel, !agentModelTouched, draft.agentModel.isEmpty, models.contains(where: { $0.id == wantedModel }) {
+            prefill { $0.agentModel = wantedModel }
+            self.wantedModel = nil
+        }
+    }
+
+    public func choose(agent: String) async {
+        guard agent != newAgent else { return }
+        draft.engine = agent
+        followTarget()
+        await followAgent()
     }
 
     public func choose(workspace: String) async {
@@ -509,22 +620,32 @@ public final class ScheduleEditorModel {
         draft.workspaceName = workspaces.first { $0.id == workspace }?.name ?? ""
         followTarget()
         await readSessions()
+        await followAgent()
     }
 
     public func choose(session: String) {
         draft.session = session
         draft.sessionName = sessions.first { $0.id == session }?.name ?? ""
         followTarget()
+        Task { await followAgent() }
     }
 
     private func readSessions() async {
         sessionRead += 1
         let read = sessionRead, computer = draft.computer, workspace = draft.workspace
         sessions = []
+        sessionAgents = [:]
+        sessionsRead = false
         guard computerOnline, !workspace.isEmpty, !draft.makesWorkspace else { return }
         let client = context.client
         let answer = await context.attempt { try await client.agents(computer: computer, workspace: workspace) }
-        guard read == sessionRead, case .success(let page)? = answer else { return }
+        guard read == sessionRead else { return }
+        sessionsRead = true
+        guard case .success(let page)? = answer else { return }
+        sessionAgents = Dictionary(page.items.map { ($0.id, $0.engineId) }, uniquingKeysWith: { a, _ in a })
+        if let stored = editing?.target.agent, stored.computerId == computer, let agent = stored.agentId {
+            storedSessionAgent = sessionAgents[agent] ?? storedSessionAgent
+        }
         // A sub-agent answers to its session, not to a schedule.
         sessions = page.items.filter { $0.parentId == nil }.map { Choice(id: $0.id, name: $0.title) }
     }

@@ -83,7 +83,10 @@ struct ComputerMenu: View {
         if computer.cloud && store.pages != nil {
             Button(L("Cloud Environments…")) { store.code.sheet = .cloud }
         }
-        if let context = store.pages, context.revision >= 2, computer.status != .unconfirmed {
+        // Where the Computers page has the profiles in the computer's own block, they are not here too.
+        if let context = store.pages, context.revision >= 2, computer.status != .unconfirmed,
+           !(context.revision >= CereaClient.severalAgentsRevision && computer.status == .online
+             && computer.abilities.agents && computer.abilities.delegateProfiles) {
             Button(L("Delegate Profiles…")) { store.code.sheet = .profiles(computer: computer.id) }
         }
         if computer.galopin?.outdated == true || computer.galopin?.run != nil {

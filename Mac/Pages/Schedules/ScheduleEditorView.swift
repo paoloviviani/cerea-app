@@ -247,6 +247,19 @@ struct ScheduleEditorView: View {
 
     private var how: some View {
         VStack(alignment: .leading, spacing: 12) {
+            let agents = editor.agentChoices
+            if !agents.isEmpty {
+                ResourceFormField(title: L("Agent")) {
+                    Picker(L("Agent"), selection: Binding(get: { editor.newAgent },
+                                                          set: { id in Task { await editor.choose(agent: id) } })) {
+                        ForEach(agents) { agent in
+                            let name = agent.name
+                            Text(verbatim: agent.running ? name : L("\(name) (not running)")).tag(agent.id)
+                        }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+            }
             let modes = editor.modeChoices
             if !modes.isEmpty {
                 ResourceFormField(title: L("Agent mode")) {
@@ -405,7 +418,7 @@ struct ScheduleEditorView: View {
                     Task { await editor.save() }
                 }
                 .buttonStyle(AppButtonStyle(kind: .primary)).keyboardShortcut("s", modifiers: .command)
-                .disabled(editor.saving)
+                .disabled(editor.saving || editor.loadingAgent)
                 Button(L("Cancel")) { model.showList() }.buttonStyle(AppButtonStyle()).disabled(editor.saving)
                 if editor.saving { ProgressView().controlSize(.small) }
             }

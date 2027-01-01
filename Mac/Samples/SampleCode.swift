@@ -19,6 +19,37 @@ enum SampleCode {
         }
     }
 
+    /// A server with several agents on a computer: three found, two of them running, and two profiles.
+    @MainActor static func severalAgents() -> PageContext? {
+        PageContext.sample(features: SamplePages.features, revision: CereaClient.severalAgentsRevision) { method, path, _ in
+            if method == "POST" && path == "computers/pairing-code" { return (200, #"{"code":"sample-code"}"#) }
+            guard method == "GET" else { return (204, "") }
+            if let body = agentAnswers[path] { return (200, body) }
+            return (404, #"{"code":"not_found","detail":""}"#)
+        }
+    }
+
+    private static let agentAnswers: [String: String] = [
+        "agents/installed": json(["items": [
+            ["engine": "opencode", "name": "opencode", "engineId": "opencode", "version": "2.6.0", "default": true,
+             "state": "ready", "skill": true],
+            ["engine": "vibe", "name": "Mistral Vibe", "engineId": "acp:vibe", "version": "2.3.0", "default": false,
+             "state": "ready", "skill": true],
+            ["engine": "goose", "name": "goose", "default": false, "state": "failed", "skill": false,
+             "detail": "goose did not start: no provider is set up. Run 'goose configure' on this computer."],
+        ]]),
+        "agents/profiles": json(["defaultProfile": "careful", "profiles": [
+            ["name": "careful", "modelId": "example/careful", "engine": "opencode"],
+            ["name": "fast", "modelId": "example/swift-mini", "engine": "vibe"],
+        ]]),
+        "agents/engines": json(["items": [["id": "opencode", "engine": "opencode", "default": true],
+                                          ["id": "acp:vibe", "engine": "vibe", "default": false]]]),
+        "agents/engines/models": json(["items": [["id": "example/swift-mini", "label": "Swift Mini", "efforts": []],
+                                                 ["id": "example/careful", "label": "Careful", "efforts": []]]]),
+        "billing-accounts": json(["items": [["id": "research", "name": "Research", "isDefault": true],
+                                            ["id": "teaching", "name": "Teaching", "isDefault": false]]]),
+    ]
+
     private static func json(_ value: Any) -> String {
         String(decoding: (try? JSONSerialization.data(withJSONObject: value)) ?? Data(), as: UTF8.self)
     }

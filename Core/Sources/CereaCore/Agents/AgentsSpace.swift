@@ -836,6 +836,7 @@ final class AgentsSpace {
                                    updated: record.updatedAt?.date, mark: mark(record, ref), chatID: chat(of: ref))
                 row.chatArchived = row.chatID.map(archivedChats.contains) ?? false
                 row.canKeep = ownership && row.chatID != nil
+                if (machine.agents?.detail?.engines?.count ?? 0) > 1 { row.agent = ComputerAgents.label(record.engineId) }
                 if let starter = record.startedBy {
                     row.startedBy = AgentRef(computer: starter.computerId ?? machine.id, agent: starter.agentId)
                 }
@@ -910,6 +911,7 @@ final class AgentsSpace {
             } ?? []
             computer.reading = computer.status == .online && tree?.loaded != true && tree?.failed != true
             computer.abilities = Self.abilities(machine)
+            computer.running = machine.agents?.detail?.engines?.map { RunningAgent(id: $0.id, engine: $0.engine) } ?? []
             let detail = machine.agents?.detail
             // An older galopin says `terminal` where the desktop app runs it.
             computer.runMode = detail?.runMode == "terminal" && machine.galopin?.upgrade?.how == "desktop_app"

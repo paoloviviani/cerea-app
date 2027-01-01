@@ -38,10 +38,11 @@ extension CereaClient {
         try await decode(Call(path: ["agents", "detail"], query: Self.of(ref), timeout: Self.computerWait))
     }
 
-    public func startAgent(computer: String, workspace: String, engine: String, mode: String?, model: String?,
+    /// No `engine`: the computer's default.
+    public func startAgent(computer: String, workspace: String, engine: String?, mode: String?, model: String?,
                            title: String?) async throws -> AgentRecord {
-        var body: [String: JSONValue] = ["computerId": .string(computer), "workspaceId": .string(workspace),
-                                         "engineId": .string(engine)]
+        var body: [String: JSONValue] = ["computerId": .string(computer), "workspaceId": .string(workspace)]
+        if let engine { body["engineId"] = .string(engine) }
         if let mode { body["modeId"] = .string(mode) }
         if let model { body["modelId"] = .string(model) }
         if let title { body["title"] = .string(title) }

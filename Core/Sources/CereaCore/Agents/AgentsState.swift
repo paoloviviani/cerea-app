@@ -47,6 +47,8 @@ public struct AgentComputer: Identifiable, Equatable, Sendable {
     /// Its folders or sessions could not be read; what is shown is the last heard.
     public var failed = false
     public var abilities = ComputerAbilities()
+    /// The agents that run there, its default first.
+    public var running: [RunningAgent] = []
     public init(id: String, name: String, status: Status, cloud: Bool = false, folders: [AgentFolder] = []) {
         self.id = id; self.name = name; self.status = status; self.cloud = cloud; self.folders = folders
     }
@@ -86,6 +88,8 @@ public struct ComputerAbilities: Equatable, Sendable {
     public var terminal = true
     /// Its galopin keeps profiles for delegated work.
     public var delegateProfiles = false
+    /// Its galopin runs several coding agents.
+    public var agents = false
     /// False where it was enrolled without agent tools.
     public var agentTools = true
     /// The folders under which folders may be opened; empty while not told.
@@ -144,6 +148,8 @@ public struct AgentRow: Identifiable, Equatable, Sendable {
     public var chatArchived = false
     /// It can be kept as its own session, out of its chat.
     public var canKeep = false
+    /// Its agent's name, where its computer runs several.
+    public var agent: String? = nil
     /// Put away with its archived chat: left out of the lists until it works or needs the user.
     public var putAway: Bool { chatArchived && mark != .working && mark != .needsYou }
     /// Listed beside the chats: it is in none, or in an archived one and at work.
@@ -343,12 +349,27 @@ public struct AgentChanges: Equatable, Sendable {
     public init() {}
 }
 
+/// A delegate profile a new session can start with.
+public struct AgentStartProfile: Equatable, Sendable, Identifiable {
+    public var name: String
+    public var model: String
+    /// The id of the running agent it names.
+    public var engine: String
+    public var id: String { name }
+    public init(name: String, model: String, engine: String) { self.name = name; self.model = model; self.engine = engine }
+}
+
 /// What a new session needs, in the sheet that asks for it.
 public struct AgentStart: Equatable, Sendable {
     public var computer: String?
     public var folder: String?
     public var engines: [AgentChoice] = []
     public var engine: String?
+    public var profiles: [AgentStartProfile] = []
+    /// The one chosen, which sets the agent and the model.
+    public var profile: String?
+    /// The chosen profile's model is not offered here: the computer's own is taken.
+    public var profileModelMissing = false
     public var models: [AgentChoice] = []
     public var model: String?
     public var modes: [AgentChoice] = []

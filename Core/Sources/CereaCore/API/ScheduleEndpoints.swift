@@ -64,6 +64,8 @@ public struct ScheduleTarget: Decodable, Hashable, Sendable {
         public var workspaceId: String
         public var sessionMode: String
         public var agentId: String?
+        /// The agent a new session each run is on; absent: the computer's default.
+        public var engineId: String?
         public var modeId: String?
         public var modelId: String?
         public var permissionMode: String?

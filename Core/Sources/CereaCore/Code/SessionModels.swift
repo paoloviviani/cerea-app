@@ -173,8 +173,12 @@ public final class ForkModel {
         let read = reads
         loading = true
         problem = nil
-        let client = context.client, computer = target.computer, engine = engine
+        let client = context.client, computer = target.computer, source = engine, moved = computer != ref.computer
         let found = await context.code {
+            // The session's agent where that computer runs it, else its default.
+            var there: [AgentEngine] = []
+            if moved { there = (try? await client.agentEngines(computer: computer)) ?? [] }
+            let engine = ComputerAgents.agent(source, in: there)?.id ?? source
             async let folders = client.codeWorkspaces(computer: computer)
             async let modes = client.agentModes(computer: computer, engine: engine, workspace: nil)
             async let models = client.agentModels(computer: computer, engine: engine, workspace: nil)

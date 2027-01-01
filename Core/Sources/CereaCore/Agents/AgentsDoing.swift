@@ -779,11 +779,17 @@ extension AgentsSpace {
         if next.computer != before.computer {
             if next.folder == before.folder { next.folder = next.computer.flatMap { trees[$0]?.folders.first?.id } }
             next.engines = []; next.engine = nil
+            next.profiles = []; next.profile = nil
+        } else if next.profile != before.profile {
+            if let named = next.profiles.first(where: { $0.name == next.profile }) { next.engine = named.engine }
+        } else if next.engine != before.engine {
+            next.profile = nil
         }
         let reload = next.computer != before.computer || next.folder != before.folder || next.engine != before.engine
+            || next.profile != before.profile
         if reload {
             next.models = []; next.model = nil; next.modes = []; next.mode = nil
-            next.problem = nil; next.defaultModelMissing = false
+            next.problem = nil; next.defaultModelMissing = false; next.profileModelMissing = false
         }
         draft = next
         if reload { loadStart() } else { changed() }
@@ -824,7 +830,23 @@ extension AgentsSpace {
     /// The model the user's default names, as the web finds it. A computer lists the platform's own
     /// models under `pystino/`.
     static func offered(_ models: [AgentEngineModel], _ saved: String) -> AgentEngineModel? {
-        models.first { $0.id == saved } ?? models.first { $0.id == "pystino/" + saved }
+        ComputerAgents.offeredModel(models, saved)
+    }
+
+    /// The computer's profiles whose agent runs, from `severalAgentsRevision` on. The sheet works
+    /// without them.
+    private func startProfiles(_ computer: String, _ engines: [AgentEngine]) async -> [AgentStartProfile] {
+        guard let machine = machines.first(where: { $0.id == computer }), Self.abilities(machine).delegateProfiles
+        else { return [] }
+        let client = client
+        guard ((try? await client.session.discovery().revision) ?? 0) >= CereaClient.severalAgentsRevision,
+              case .success(let set)? = await attempt({ try await client.delegateProfiles(computer: computer) })
+        else { return [] }
+        return set.profiles.compactMap { profile in
+            ComputerAgents.agent(engine: profile.engine, in: engines).map {
+                AgentStartProfile(name: profile.name, model: profile.modelId, engine: $0.id)
+            }
+        }
     }
 
     /// The engines of the computer, and the models and modes of the one chosen, in the folder.
@@ -837,7 +859,7 @@ extension AgentsSpace {
         }
         draft?.loading = true
         changed()
-        let client = client, folder = draft?.folder, wanted = draft?.engine
+        let client = client, folder = draft?.folder, wanted = draft?.engine, chosen = draft?.profile
         let sheet = sheetNumber
         Task { [weak self] in
             await self?.readStartDefaults(sheet)
@@ -849,8 +871,16 @@ extension AgentsSpace {
                 draft?.loading = false
                 return changed()
             }
-            draft?.engines = engines.map { AgentChoice(id: $0.id, name: $0.id, detail: $0.version ?? "") }
-            let engine = engines.first { $0.id == wanted }?.id ?? engines.first?.id
+            let profiles = await self.startProfiles(computer, engines)
+            guard number == startNumber else { return }
+            let named = profiles.first { $0.name == chosen }
+            draft?.engines = engines.map {
+                AgentChoice(id: $0.id, name: ComputerAgents.label($0.id), detail: $0.version ?? "")
+            }
+            draft?.profiles = profiles
+            draft?.profile = named?.name
+            let engine = named?.engine ?? engines.first { $0.id == wanted }?.id
+                ?? engines.first { $0.default == true }?.id ?? engines.first?.id
             draft?.engine = engine
             guard let engine else {
                 draft?.loading = false
@@ -865,12 +895,20 @@ extension AgentsSpace {
             switch found {
             case .success(let (models, modes)):
                 draft?.models = models.map { AgentChoice(id: $0.id, name: $0.label, efforts: $0.efforts) }
-                let preferred = startDefaults?.model.flatMap { Self.offered(models, $0) }
+                let preferred = if let named {
+                    ComputerAgents.profileModel(models, named.model)
+                } else {
+                    startDefaults?.model.flatMap { Self.offered(models, $0) }
+                }
                 draft?.model = preferred?.id ?? models.first { $0.isDefault == true }?.id ?? models.first?.id
-                draft?.defaultModelMissing = preferred == nil && startDefaults?.model != nil && !models.isEmpty
+                draft?.defaultModelMissing = named == nil && preferred == nil && startDefaults?.model != nil && !models.isEmpty
+                draft?.profileModelMissing = named != nil && preferred == nil
                 draft?.modes = modes.map { AgentChoice(id: $0.id, name: $0.label, detail: $0.description ?? "") }
                 if let found = draft { draft?.mode = Self.mode(for: found.permissions, of: found.modes) }
-            case .failure(let error): draft?.problem = Self.sendProblem(error)
+            case .failure(let error):
+                draft?.problem = Self.sendProblem(error)
+                // A profile's model is sent even when the list can't be read.
+                draft?.model = named?.model
             }
             draft?.loading = false
             changed()

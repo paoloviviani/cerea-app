@@ -275,6 +275,26 @@ enum SampleAgents {
         return out
     }
 
+    /// The laptop with several agents, and its sessions under their names.
+    static func withSeveralAgents(_ state: inout AgentsViewState) {
+        guard let i = state.computers.firstIndex(where: { $0.id == laptop }) else { return }
+        state.computers[i].abilities.agents = true
+        state.computers[i].abilities.delegateProfiles = true
+        state.computers[i].running = [RunningAgent(id: "opencode", engine: "opencode"),
+                                      RunningAgent(id: "acp:vibe", engine: "vibe")]
+        for j in state.sessions.indices where state.sessions[j].id.computer == laptop {
+            state.sessions[j].agent = j % 2 == 0 ? "opencode" : "Mistral Vibe"
+        }
+    }
+
+    static var startWithAgents: AgentStart {
+        var out = start
+        out.engines = [AgentChoice(id: "opencode", name: "opencode"), AgentChoice(id: "acp:vibe", name: "Mistral Vibe")]
+        out.profiles = [AgentStartProfile(name: "careful", model: "large", engine: "opencode"),
+                        AgentStartProfile(name: "fast", model: "large", engine: "acp:vibe")]
+        return out
+    }
+
     // MARK: Stress
 
     /// 3,000 messages, tool calls with 200 KB of output.

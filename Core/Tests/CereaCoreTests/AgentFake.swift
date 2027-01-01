@@ -21,6 +21,7 @@ final class FakeAgents: @unchecked Sendable {
     var commands: [[String: Any]] = []
     var changes: [String: Any] = ["files": []]
     var modes: [[String: Any]] = [["id": "code", "label": "Code"]]
+    var engines: [[String: Any]] = [["id": "claude"]]
     /// Routes a test adds.
     var other: ((String, [String: String], [String: Any]) -> FakeCerea.Reply?)?
     /// A session is made without permissions, as on a computer that has no such setting.
@@ -148,7 +149,7 @@ final class FakeAgents: @unchecked Sendable {
         case "GET /agents/subagents": return list(subagents)
         case "GET /agents/commands": return list(commands)
         case "GET /agents/changes": return .json(object(changes))
-        case "GET /agents/engines": return list([["id": "claude"]])
+        case "GET /agents/engines": return list(engines)
         case "GET /agents/engines/models":
             return list([["id": "m1", "label": "One", "efforts": ["low"]],
                          ["id": "m2", "label": "Two", "isDefault": true, "efforts": []]])

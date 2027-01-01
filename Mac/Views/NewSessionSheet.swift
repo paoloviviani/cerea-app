@@ -64,10 +64,8 @@ struct NewSessionSheet: View {
                         }
                     }
                 }
-                if start.engines.count > 1 {
-                    row(L("Engine")) {
-                        choices(L("Engine"), start.engines, start.engine) { id in choose { $0.engine = id } }
-                    }
+                if start.engines.count > 1 || !start.profiles.isEmpty {
+                    row(L("Agent")) { agentMenu(start) }
                 }
                 let modes = AgentModes.toStart(start.modes, permissions: start.permissions, current: start.mode)
                 if !modes.isEmpty {
@@ -77,10 +75,16 @@ struct NewSessionSheet: View {
                                 start.mode) { id in choose { $0.mode = id } }
                     }
                 }
-                if !start.models.isEmpty {
+                if !start.models.isEmpty || start.profileModelMissing {
                     row(L("Model")) {
                         VStack(alignment: .leading, spacing: 4) {
-                            choices(L("Model"), start.models, start.model) { id in choose { $0.model = id } }
+                            if !start.models.isEmpty {
+                                choices(L("Model"), start.models, start.model) { id in choose { $0.model = id } }
+                            }
+                            if start.profileModelMissing, let name = start.profile {
+                                Text(L("The model of profile \(name) is not offered here; the session uses the default."))
+                                    .textFont(11).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
+                            }
                             if start.defaultModelMissing {
                                 Text(L("Your default model is not available on this computer; it uses its own default."))
                                     .textFont(11).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
@@ -158,6 +162,28 @@ struct NewSessionSheet: View {
         GridRow {
             Text(title).textFont(12).foregroundStyle(Color.inkMuted).gridColumnAlignment(.trailing)
             content().frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// The agents, and the computer's profiles: a profile sets the agent and the model.
+    private func agentMenu(_ start: AgentStart) -> some View {
+        let chosen = Binding<String>(
+            get: { start.profile.map { "profile:" + $0 } ?? "agent:" + (start.engine ?? "") },
+            set: { value in
+                if let profile = start.profiles.first(where: { "profile:" + $0.name == value }) {
+                    choose { $0.profile = profile.name }
+                } else {
+                    let id = String(value.dropFirst("agent:".count))
+                    choose { $0.engine = id; $0.profile = nil }
+                }
+            })
+        return Picker(L("Agent"), selection: chosen) {
+            ForEach(start.engines) { agent in Text(verbatim: agent.name).tag("agent:" + agent.id) }
+            if !start.profiles.isEmpty {
+                Section(L("Profiles")) {
+                    ForEach(start.profiles) { profile in Text(verbatim: profile.name).tag("profile:" + profile.name) }
+                }
+            }
         }
     }
 

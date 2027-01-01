@@ -14,6 +14,7 @@ public struct AgentMachine: Decodable, Sendable, Identifiable, Redacted {
             public var cloudEnvironmentId: String?
             public struct Engine: Decodable, Sendable {
                 public var id: String
+                public var engine: String?
                 public var capabilities: [String: JSONValue]?
             }
             public struct Web: Decodable, Sendable {
@@ -158,9 +159,12 @@ public struct AgentChatLink: Decodable, Hashable, Sendable, Identifiable {
     public var id: String { computerId + "\n" + agentId }
 }
 
-public struct AgentEngine: Decodable, Hashable, Sendable, Identifiable {
+public struct AgentEngine: Decodable, Hashable, Sendable, Identifiable, AgentBackend {
     public var id: String
     public var version: String?
+    /// galopin's name for it, and whether it is the computer's default (from `severalAgentsRevision` on).
+    public var engine: String?
+    public var `default`: Bool?
 }
 
 public struct AgentEngineModel: Decodable, Hashable, Sendable, Identifiable {

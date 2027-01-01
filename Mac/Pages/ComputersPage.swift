@@ -130,6 +130,9 @@ struct ComputersPage: View {
                 GalopinLine(store: store, computer: computer)
                 if computer.status == .expired { expired(computer) }
                 if computer.failed { note(L("Couldn't be read. Showing what was last heard.")) }
+                if block.online && computer.abilities.agents && context.revision >= CereaClient.severalAgentsRevision {
+                    ComputerAgentsBlock(store: store, context: context, computer: computer)
+                }
                 if !block.folders.isEmpty {
                     ForEach(block.folders) { folder($0, of: block) }
                 } else {
@@ -320,6 +323,9 @@ private struct ComputersSessionRow: View {
                     if let place { Text(verbatim: place).textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1) }
                 }
                 Spacer(minLength: 8)
+                if let agent = row.agent {
+                    Text(verbatim: agent).textFont(11).foregroundStyle(Color.inkFaint).lineLimit(1)
+                }
                 if row.mark != .none && online {
                     SessionMarkView(mark: row.mark, words: true)
                 } else if let updated = row.updated {

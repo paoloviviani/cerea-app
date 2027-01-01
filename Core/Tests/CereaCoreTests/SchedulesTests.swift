@@ -264,6 +264,56 @@ final class SchedulesTests: APITestCase {
         return ["modeId", "permissionMode"].map { if case .string(let text)? = agent[$0] { text } else { nil } }
     }
 
+    /// The agent a saved schedule names.
+    private func savedAgent(_ editor: ScheduleEditorModel) async throws -> String? {
+        let done = await editor.save()
+        XCTAssertTrue(done)
+        let line = try XCTUnwrap(server.sent.last { $0.contains(" /schedules") })
+        let body = try JSONDecoder().decode(JSONValue.self, from: Data(line[line.firstIndex(of: "{")!...].utf8))
+        guard case .object(let all) = body, case .object(let target)? = all["target"],
+              case .object(let agent)? = target["agent"], case .string(let engine)? = agent["engineId"] else { return nil }
+        return engine
+    }
+
+    private func severalAgentsForm(_ stored: String?) async throws -> ScheduleEditorModel {
+        context.revision = CereaClient.severalAgentsRevision
+        server.list("/agents/engines", [#"{"id":"opencode","engine":"opencode","default":true}"#,
+                                        #"{"id":"acp:vibe","engine":"vibe","default":false}"#])
+        server.list("/agents/engines/modes", ["build", "plan"].map { #"{"id":"\#($0)","label":"\#($0)"}"# })
+        let model = SchedulesModel(context)
+        kept = model
+        if let stored {
+            let json = FakeSchedules.schedule("b", kind: "agent").replacingOccurrences(
+                of: #""sessionMode":"existing","agentId":"s1","permissionMode":"ask""#, with: stored)
+            model.edit(try JSONDecoder().decode(Schedule.self, from: Data(json.utf8)))
+        } else {
+            model.new(ScheduleDraft(kind: .agent))
+        }
+        let editor = try XCTUnwrap(model.editor)
+        await editor.load()
+        editor.draft.name = "n"
+        editor.draft.prompt = "p"
+        if editor.draft.workspace.isEmpty { editor.draft.workspace = "w1" }
+        return editor
+    }
+
+    func testANewScheduleStoresTheAgentChosen() async throws {
+        let editor = try await severalAgentsForm(nil)
+        XCTAssertEqual(editor.agentChoices.map(\.id), ["opencode", "acp:vibe"])
+        XCTAssertEqual(editor.newAgent, "opencode")
+        await editor.choose(agent: "acp:vibe")
+        let sent = try await savedAgent(editor)
+        XCTAssertEqual(sent, "acp:vibe")
+    }
+
+    func testAStoredAgentThatIsNotRunningIsKept() async throws {
+        let editor = try await severalAgentsForm(#""sessionMode":"new","engineId":"acp:goose","permissionMode":"ask""#)
+        XCTAssertEqual(editor.agentChoices.last?.id, "acp:goose")
+        XCTAssertEqual(editor.agentChoices.last?.running, false)
+        let sent = try await savedAgent(editor)
+        XCTAssertEqual(sent, "acp:goose")
+    }
+
     func testANewScheduleSendsTheModeOfItsPermission() async throws {
         for (step, mode) in [(SchedulePermission.deny, "plan"), (.ask, "build"), (.allow, "build")] {
             let editor = try await agentForm(nil)

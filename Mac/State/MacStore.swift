@@ -165,6 +165,7 @@ final class MacStore {
     var sampleStill = false
     /// Pictures: the buttons that show under the pointer are there.
     var sampleMenus = false
+    var samplePairingAdvanced = false
     var starters: [StarterState] = []
     var notifications = NotificationSettings() {
         didSet { if notifications != oldValue { actions.notificationsChanged() } }
@@ -333,6 +334,10 @@ final class MacStore {
     var closedComputers: Set<String> = [] {
         didSet { if persists, closedComputers != oldValue { AppDefaults.current.set(closedComputers.sorted(), forKey: "closedComputers") } }
     }
+    /// The computers whose agents and profiles are open on their page, each folded at first.
+    var openAgentBlocks: Set<String> = [] {
+        didSet { if persists, openAgentBlocks != oldValue { AppDefaults.current.set(openAgentBlocks.sorted(), forKey: "openAgentBlocks") } }
+    }
     /// Sessions whose nested rows are all shown.
     var openSessionChildren: Set<AgentRef> = []
     /// Sub-agents are listed under their sessions unless the user hides them.
@@ -490,6 +495,7 @@ final class MacStore {
         let last = AppDefaults.current.string(forKey: "selectedChat")
         computersOpen = AppDefaults.current.bool(forKey: "computersOpen")
         closedComputers = Set(AppDefaults.current.stringArray(forKey: "closedComputers") ?? [])
+        openAgentBlocks = Set(AppDefaults.current.stringArray(forKey: "openAgentBlocks") ?? [])
         projectsOpen = AppDefaults.current.bool(forKey: "projectsOpen")
         openProjects = Set(AppDefaults.current.stringArray(forKey: "openProjects") ?? [])
         showSubagents = !AppDefaults.current.bool(forKey: "hideSubagents")

@@ -41,6 +41,8 @@ public struct ScheduleDraft: Equatable, Sendable {
     public var newTitle = ""
     /// Empty: a new session each run.
     public var session = ""
+    /// The agent of a new session each run. Empty: none chosen, the computer's default.
+    public var engine = ""
     /// A mode the permissions do not run by themselves, such as an opencode agent of the user's own.
     public var mode = ""
     public var agentModel = ""
@@ -86,6 +88,7 @@ public struct ScheduleDraft: Equatable, Sendable {
             computer = agent.computerId
             workspace = agent.workspaceId
             session = agent.sessionMode == "existing" ? agent.agentId ?? "" : ""
+            engine = agent.engineId ?? ""
             mode = agent.modeId.flatMap { ["build", "plan"].contains($0) ? nil : $0 } ?? ""
             agentModel = agent.modelId ?? ""
             // A stored plan is Plan, whatever was stored beside it.
@@ -157,6 +160,7 @@ public struct ScheduleDraft: Equatable, Sendable {
             "sessionMode": .string(existing ? "existing" : "new"), "permissionMode": .string(permission.rawValue),
         ]
         if existing { agent["agentId"] = .string(session) }
+        if !existing && !engine.isEmpty { agent["engineId"] = .string(engine) }
         if namingMode { agent["modeId"] = .string(mode.isEmpty ? (permission == .deny ? "plan" : "build") : mode) }
         if !agentModel.isEmpty { agent["modelId"] = .string(agentModel) }
         var names: [String: JSONValue] = [:]

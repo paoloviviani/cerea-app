@@ -1,25 +1,21 @@
 import CereaCore
 import SwiftUI
 
-/// A computer's delegate profiles: a name and a model each, one of them the default.
+/// A computer's delegate profiles: a name, a model and, with several agents, an agent each; one of
+/// them the default.
 struct DelegateProfilesSheet: View {
     let store: MacStore
     let computer: String
+    var edit: DelegateProfileEdit? = nil
     @State private var model: DelegateProfilesModel?
 
     private var found: AgentComputer? { store.agents.computer(computer) }
     private var unavailable: DelegateProfilesUnavailable? { found.flatMap(DelegateProfilesUnavailable.of) }
 
     var body: some View {
-        CodeSheetFrame(title: L("Delegate profiles"), width: 560) {
+        CodeSheetFrame(title: L("Delegate profiles"), width: model?.choosesAgent == true ? 680 : 560) {
             Text(verbatim: found?.name ?? "").textFont(12).foregroundStyle(Color.inkMuted)
-            Text(L("A profile is a name and a model. When the agent on this computer hands work to another session and names no profile, the default's model is used; with no profiles it uses its own. A model never changes what a delegate may do."))
-                .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
-            // The Cerea release that brought revision 8 is also the first where this is so.
-            if (store.pages?.revision ?? 0) >= 8 {
-                Text(L("A chat that starts a session here uses the default too, unless you ask it for another model."))
-                    .textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
-            }
+            intro
             if let unavailable {
                 Label(reason(unavailable), systemImage: "info.circle")
                     .textFont(12).fixedSize(horizontal: false, vertical: true)
@@ -36,10 +32,31 @@ struct DelegateProfilesSheet: View {
         }
         .task {
             guard unavailable == nil, let context = store.pages else { return }
-            let made = DelegateProfilesModel(context, computer: computer)
+            let made = DelegateProfilesModel(context, computer: computer,
+                                             several: found?.abilities.agents == true, edit: edit)
             model = made
             await made.load()
         }
+    }
+
+    @ViewBuilder private var intro: some View {
+        if model?.choosesAgent == true {
+            paragraph(L("A profile is a name, an agent and a model. When an agent on this computer hands work to another session and names no profile, the default profile applies; with no default, the session stays on the same agent and model. A chat that starts a session here uses the default too, unless you name another agent or model. A profile never changes what a delegate may do."))
+        } else {
+            paragraph(L("A profile is a name and a model. When the agent on this computer hands work to another session and names no profile, the default's model is used; with no profiles it uses its own. A model never changes what a delegate may do."))
+            // The Cerea release that brought revision 8 is also the first where this is so.
+            if (store.pages?.revision ?? 0) >= 8 {
+                paragraph(L("A chat that starts a session here uses the default too, unless you ask it for another model."))
+            }
+        }
+        ForEach(model?.unread ?? [], id: \.self) { name in
+            Label(L("Could not read \(name)'s models. Its profiles stay as they are."), systemImage: "exclamationmark.triangle")
+                .textFont(12).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func paragraph(_ text: String) -> some View {
+        Text(verbatim: text).textFont(12).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
     }
 
     private func reason(_ why: DelegateProfilesUnavailable) -> String {
@@ -92,6 +109,7 @@ struct DelegateProfilesSheet: View {
                 HStack(spacing: 8) {
                     Text(L("Default")).frame(width: 56)
                     Text(L("Name")).frame(width: 160, alignment: .leading)
+                    if model.choosesAgent { Text(L("Agent")).frame(width: 140, alignment: .leading) }
                     Text(L("Model"))
                 }
                 .textFont(11).foregroundStyle(Color.inkFaint)
@@ -117,6 +135,7 @@ private struct ProfileRow: View {
     let model: DelegateProfilesModel
     let row: DelegateProfilesModel.Row
     @State private var name = ""
+    @FocusState private var focused: Bool
 
     private var chosen: Binding<String> {
         Binding(get: { row.model }, set: { model.setModel(row.id, $0) })
@@ -128,12 +147,15 @@ private struct ProfileRow: View {
             defaultButton
             TextField(L("name"), text: $name)
                 .textFieldStyle(.roundedBorder).autocorrectionDisabled().frame(width: 160)
+                .focused($focused)
+                .onAppear { if model.focus == row.id { focused = true } }
                 .accessibilityLabel(L("Profile name"))
                 .onChange(of: name) { _, typed in
                     let next = DelegateProfilesModel.normalised(typed)
                     if next != typed { name = next }
                     model.rename(row.id, to: next)
                 }
+            if model.choosesAgent { agentPicker }
             picker
             IconButton(symbol: "trash", label: L("Remove profile \(label)"), size: 11) { model.remove(row.id) }
                 .disabled(!model.editable)
@@ -154,15 +176,23 @@ private struct ProfileRow: View {
         .accessibilityAddTraits(isDefault ? .isSelected : [])
     }
 
+    private var agentPicker: some View {
+        Picker(L("Agent of \(label)"), selection: Binding(get: { row.engine }, set: { model.setEngine(row.id, $0) })) {
+            ForEach(model.agentOptions(row)) { agent in
+                let name = agent.name
+                Text(verbatim: agent.running ? name : L("\(name) (not running)")).tag(agent.id)
+            }
+        }
+        .labelsHidden()
+        .frame(width: 140)
+    }
+
     private var picker: some View {
         Picker(L("Model"), selection: chosen) {
             // One the computer no longer offers stays chosen, so that saving never changes it unasked.
-            if !row.model.isEmpty && !model.models.contains(where: { $0.id == row.model }) {
-                let id = row.model
-                Text(L("\(id) (not offered)")).tag(row.model)
-            }
-            ForEach(model.models) { offered in
-                Text(verbatim: offered.label.isEmpty ? offered.id : offered.label).tag(offered.id)
+            ForEach(model.options(row)) { offered in
+                let id = offered.label
+                Text(verbatim: offered.notOffered ? L("\(id) (not offered)") : offered.label).tag(offered.id)
             }
         }
         .labelsHidden()
