@@ -16,7 +16,8 @@ struct ComputerAgentsSheet: View {
 
     private var modelsForced: Bool { store.pages?.ownModelsOff == true }
 
-    private var ownProviders: Binding<Bool> { modelsForced ? .constant(false) : value(\.ownProviders) }
+    /// A choice made before stays: the server holds it back while the administrator doesn't allow it.
+    private var providersLocked: Bool { modelsForced && !coding.options.ownProviders }
 
     /// opencode can't be installed from here, so it has to be there. Automatic needs one agent.
     private var engineMissing: Bool {
@@ -48,8 +49,7 @@ struct ComputerAgentsSheet: View {
                 Button(L("Cancel")) { store.computerAgentsForm = nil }.buttonStyle(AppButtonStyle())
                     .keyboardShortcut(.cancelAction)
                 Button(L("Turn On")) {
-                    var chosen = options
-                    if modelsForced { chosen.ownProviders = false }
+                    let chosen = options
                     store.computerAgentsForm = nil
                     store.computerActions?.enableAgents(chosen)
                 }
@@ -90,13 +90,13 @@ struct ComputerAgentsSheet: View {
         Section {
             switch expected {
             case "vibe":
-                Toggle(L("Use my own Mistral plan"), isOn: ownProviders).disabled(modelsForced)
+                Toggle(L("Use my own Mistral plan"), isOn: value(\.ownProviders)).disabled(providersLocked)
                 note(ComputerWords.ownPlan)
             default:
-                Toggle(L("Keep opencode's own providers"), isOn: ownProviders).disabled(modelsForced)
+                Toggle(L("Keep opencode's own providers"), isOn: value(\.ownProviders)).disabled(providersLocked)
                 note(L("opencode's built-in providers stay available beside your server's models, and their models, its free ones included, are listed too. Your server doesn't bill or track them."))
             }
-            if modelsForced { note(L("Your administrator allows only Pystino's models.")) }
+            if modelsForced { note(options.ownProviders ? ComputerWords.ownModelsHeld : L("Your administrator allows only Pystino's models.")) }
             if options.engine == "auto" {
                 note(L("All the coding agents found on this Mac run, and this switch covers each of them."))
             }

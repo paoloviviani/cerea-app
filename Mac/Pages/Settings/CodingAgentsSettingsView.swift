@@ -180,7 +180,7 @@ struct CodingAgentsSettingsView: View {
                 }
             }
             if modelsForced {
-                note(on ? L("Your Mistral plan is not used: models outside Pystino are off for everyone. Your choice is kept for when an administrator allows them.")
+                note(on ? ComputerWords.ownModelsHeld
                         : L("Your administrator allows only Pystino's models."))
             }
             if heldElsewhere {
