@@ -128,8 +128,15 @@ twice". It is looked for once after connecting or launching, with the list just 
 `ComputerEngine+Coding.swift`, `CodingFiles.swift`. Offered when `GET /me` has `features.agents`.
 
 - Switching on makes the pairing again with agents (`galopin enroll`); the computer keeps its machine
-  id. The options are those chosen on the screen: terminals and files on, saving files off, no folder
-  until one is picked, and any folder only when the user says so.
+  id. The options are those chosen on the screen: the agent, saving files off, no folder until one is
+  picked, and any folder only when the user says so. Terminals, shell commands in slash commands,
+  background subagents, Vibe's web search and a project's own opencode setup have no choice: pairing
+  allows them (Cerea PR 999), and this app's galopin refuses the options that turned them off
+  (`--no-terminal`, `--no-command-shell`, `--no-vibe-search`) and ignores the ones that turned them on
+  (`--allow-terminal`, `--allow-command-shell`, `--allow-project-config`). The screen says so.
+- "Automatic" is `--engine auto`: galopin takes the agents it finds, the user's own goose or Vibe
+  among them. It is the start of a Mac never paired with coding agents; one already paired starts on
+  its recorded engine. With no agent found the screen says opencode is needed.
 - Switching on here is the confirmation. After the enrolment the app asks the server for a one-time code
   (`POST /computers/pairing-code`, only for this user, 15 minutes) and starts galopin with it in
   `GALOPIN_PAIR_CODE`. Only that first process gets it; it is in no argument, file or log.
@@ -149,27 +156,27 @@ twice". It is looked for once after connecting or launching, with the list just 
   used: the right account would get a second computer, without its connector switches.
 - A pairing that can't be put back after an unfinished switch is not run, and no folder is added,
   until putting it back works (tried at the next look and by Start).
-- Terminals off also refuses slash commands that run shell (`--no-command-shell`).
 - Coding agents are not switched on while an engine is being installed.
 - Before a switch the pairing is copied to `before-switch/`. A failure, a cancel, a quit or a crash
   puts it back, so connectors and shared folders are not lost.
 
 ## The user's own providers
 
-These follow the galopin of Cerea 0.102.0 (Cerea PR 930). An older one lists a Vibe's Mistral models only
-with `--allow-free-models` too, and refuses `--no-vibe-search`, so `scripts/bundle-deps.sh` stops on an
-older `scripts/cerea-pin` unless `CEREA_PIN_OLD=1`.
+These follow the galopin of Cerea 0.102.0 (Cerea PR 930), and from PR 999 on, pairing no longer takes
+a choice about Vibe's web search. An older one lists a Vibe's Mistral models only with
+`--allow-free-models` too, so `scripts/bundle-deps.sh` stops on an older `scripts/cerea-pin` unless
+`CEREA_PIN_OLD=1`.
 
 - The folders agents may open can always be seen and edited from Cerea: the form has no switch for it, and
   turning coding agents on allows both in galopin's policy.
 - The form that turns coding agents on has "Use my own Mistral plan" for Vibe
-  (`--allow-opencode-provider`, which is enough to list and use Mistral's models), with "Disable Vibe's web
-  search" under it (`--no-vibe-search`); "Keep opencode's own providers" (the same flag, which covers
-  opencode's free models too) for opencode. goose has no providers of its own: no option and no flag.
-  galopin refuses opencode's own providers together with a project's own setup, so the form and the
-  arguments take only one.
-- galopin keeps the search off when the flag is left out, so the choices are also written into
-  `policy.json` before the enrolment (`noVibeSearch` is left out when false).
+  (`--allow-opencode-provider`, which is enough to list and use Mistral's models); "Keep opencode's own
+  providers" (the same flag, which covers opencode's free models too) for opencode. With "Automatic" the
+  one shown is that of the agent galopin is expected to take. goose has no providers of its own: no
+  option and no flag.
+- The choice is also written into `policy.json` before the enrolment. `projectConfig` and
+  `noVibeSearch` are no longer written: galopin no longer reads the first, and pairing allows Vibe's
+  search.
 - There is no option to allow free models any more (Cerea PR 936). The app writes `allowFreeModels`
   false whenever it turns coding agents on or enrols again. A `true` from an earlier pairing keeps
   working until then, or until the Mistral plan is switched off, which sets it to false too (app 0.6.1

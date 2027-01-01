@@ -232,9 +232,19 @@ computer: whether it is online or when it was last seen, its folders with their 
 listed as "Connectors only": they come in the same `GET /computers` answer. A folder has "New Coding Session", and a
 computer without folders "Add Folder…". With no computer yet it says what agents are and offers to pair one or
 connect this Mac. "Pair a Computer" writes the install command of the web interface,
-with its options (`Code/Enrollment.swift`); the new computer is approved on the web. The Docker way is only on the
-web. From revision 3, a computer with the browser connector also gets the browser extension's download and the
+with its options. Up to revision 9 (`Code/Enrollment.swift`) the new computer is approved on the web. The Docker way
+is only on the web. From revision 10 (`Code/Pairing.swift`) the choices are what to install ("Automatic" first), the
+group billed, and under "Advanced" forcing Pystino models, workspace folders and hidden files; the command holds a
+one-time code, so the computer needs no approval, and is shown once the groups are read and a group that must be
+chosen is. The sheet closes when a new paired computer appears. From revision 3, a computer with the browser connector also gets the browser extension's download and the
 steps to install it.
+
+From revision 10, an online computer that runs several agents has a block under its name
+(`Mac/Pages/ComputerAgentsBlock.swift` over `Code/ComputerAgentsBlock.swift`), folded at first and remembered per
+computer. Folded, it names the agents, marks a failed one and counts the profiles. Open, it lists the agents, where a
+ready one can be made the default, and the delegate profiles. While an agent starts it is read every 4 seconds.
+Session rows of a computer with several agents name theirs. "New Coding Session" has an "Agent" menu, with the
+computer's profiles.
 
 "New Coding Session" (⇧⌘N; the terminal symbol) starts a session, "New Chat" (⌘N) a chat. Every session row of
 Computers has the sidebar's session menu (`SessionMenu`): a ⋯ button under the pointer or the keyboard, also
@@ -246,7 +256,8 @@ A computer whose galopin is older than the server asks for says so under its nam
 whose answer was lost); else it shows what to do on that computer. The galopin
 inside this app is told apart by the computer's `machineId` and only says that it comes with the app.
 
-A computer's menu has "Delegate Profiles…" (API revision 2 or newer): a name and a model each and a default, read
+A computer's menu has "Delegate Profiles…" (API revision 2 or newer; left out where the block above offers them): a
+name and a model each, an agent each where several run, and a default, read
 from the computer and saved as a whole (`Code/DelegateProfiles.swift`). The set is read again before saving: where
 it changed on the computer since it was loaded, the sheet says so and saving again replaces it. After a save with no
 clear answer it counts as saved only when the computer has what was sent. Where the computer is offline, its galopin

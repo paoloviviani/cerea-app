@@ -18,6 +18,7 @@ chat.agents = agents   // the ChatEngine says who is signed in, and of the feed
 | File | What |
 | --- | --- |
 | `API/AgentEndpoints.swift`, `API/Models/AgentRecords.swift` | the calls and what they answer |
+| `API/ComputerAgentEndpoints.swift`, `API/ComputerAgents.swift` | the agents installed on a computer, and which of them something is about |
 | `Agents/TimelineFold.swift` | a session's stream events to its transcript; pure |
 | `Agents/AgentFollower.swift` | the connections behind one session |
 | `Agents/AgentsSpace.swift` | computers, lists, chat links, feed, asks, notifications |
@@ -74,6 +75,22 @@ Everything read with one sign-in is in one `AgentsSpace`, dropped whole with it.
 A watched session's `AgentChatSession` also says whether it is `finished`: idle, with no question open and no
 sub-agent running or waiting. "In This Chat" folds those away. An offline computer keeps the answer of what was
 read last; one never read says nothing, and neither does a state the app does not know.
+
+## Several agents on a computer
+
+From revision 10 of the API (`CereaClient.severalAgentsRevision`), on a computer whose
+`capabilities.agents` is true.
+
+- A computer's engines come default first, with galopin's name for each (`engine`). An agent is found
+  by that name or, from an older galopin, by the engine's id (`ComputerAgents`).
+- A new session starts on the default agent. A profile chooses the agent and the model; one whose
+  agent isn't running is not offered. A session started without an agent sends no `engineId`.
+- A session handed to another computer runs on its own agent where that computer has it, else on that
+  computer's default.
+- A schedule that makes a new session each run stores the agent chosen (`engineId`). A stored agent is
+  kept while it isn't running.
+- A delegate profile names its agent (`engine`). It is kept and sent back as read, so that saving
+  never loses it; to an older server none is sent unless one was read.
 
 ## Chats own the sessions they start
 
