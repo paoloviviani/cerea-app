@@ -185,6 +185,35 @@ final class SeveralAgentsTests: CodeModelCase {
         XCTAssertEqual(model.focus, model.rows[1].id)
     }
 
+    func testAgainstAnOlderServerModelsThatCannotBeReadFailTheSheet() async {
+        context.revision = 9
+        scriptProfiles([["name": "a", "modelId": "m1"]])
+        server.on("GET /agents/engines/models", Scripted.problem(504, "computer_did_not_answer"))
+        let model = DelegateProfilesModel(context, computer: "c1")
+        await model.load()
+        guard case .failed = model.phase else { return XCTFail("\(model.phase)") }
+    }
+
+    func testTheProfilesAreShownBeforeTheModelsAreNamed() async {
+        server.on("GET /agents/installed", installed([Self.agent("opencode", default: true)]))
+        scriptProfiles([["name": "a", "modelId": "m1"]])
+        let gate = DispatchSemaphore(value: 0)
+        routes { [server] request in
+            if request.route == "/agents/engines/models" {
+                gate.wait()
+                gate.signal()
+            }
+            return server.handle(request)
+        }
+        let model = block()
+        let loading = Task { await model.load() }
+        await wait("the profiles") { model.hasProfiles }
+        XCTAssertEqual(model.profiles.map(\.model), ["m1"])
+        gate.signal()
+        await loading.value
+        XCTAssertEqual(model.profiles.map(\.model), ["One"])
+    }
+
     func testAnOlderServerIsSentNoAgentUnlessOneWasRead() async {
         context.revision = 9
         scriptProfiles([["name": "a", "modelId": "m1"], ["name": "b", "modelId": "m2", "engine": "vibe"]])
@@ -207,6 +236,18 @@ final class SeveralAgentsTests: CodeModelCase {
                               mode: nil, model: nil, upto: nil, canCopy: false)
         await model.choose(computer: "c2")
         XCTAssertEqual(server.calls("GET /agents/engines/modes").last?.query.values.contains("opencode"), true)
+    }
+
+    func testAForkElsewhereAgainstAnOlderServerAsksForNoAgents() async {
+        context.revision = 9
+        server.on("GET /workspaces", json: ["items": [Any]()])
+        server.on("GET /agents/engines/modes", json: ["items": [Any]()])
+        server.on("GET /agents/engines/models", json: ["items": [Any]()])
+        let model = ForkModel(context, ref: AgentRef(computer: "c1", agent: "s1"), engine: "acp:goose", folder: "w1",
+                              mode: nil, model: nil, upto: nil, canCopy: false)
+        await model.choose(computer: "c2")
+        XCTAssertTrue(server.calls("GET /agents/engines").isEmpty)
+        XCTAssertEqual(server.calls("GET /agents/engines/modes").last?.query.values.contains("acp:goose"), true)
     }
 
     // MARK: Schedules
@@ -323,6 +364,25 @@ final class SeveralAgentsTests: CodeModelCase {
         XCTAssertEqual(text.components(separatedBy: "GALOPIN_PAIR_CODE").count, 2)
     }
 
+    private static func computer(_ id: String, pending: Bool = false) -> [String: Any] {
+        ["id": id, "name": id, "online": true, "pending": pending, "agents": ["used": true]]
+    }
+
+    func testAComputerPairedSinceTheSheetOpenedIsNoticed() async {
+        server.on("GET /computers", Scripted.problem(404, "not_found"),
+                  Scripted.json(["items": [Self.computer("old")]]),
+                  Scripted.json(["items": [Self.computer("old"), Self.computer("new", pending: true)]]),
+                  Scripted.json(["items": [Self.computer("old"), Self.computer("new")]]))
+        let model = PairingModel(context, pacing: TestPacing().pacing)
+        // The first answer there is gives what was there already.
+        for _ in 0..<3 {
+            await model.look()
+            XCTAssertFalse(model.arrived)
+        }
+        await model.look()
+        XCTAssertTrue(model.arrived)
+    }
+
     func testNoCommandUntilTheGroupsAreReadAndOneIsChosen() async {
         server.on("GET /billing-accounts", json: ["items": [["id": "a", "name": "A"], ["id": "b", "name": "B"]]])
         server.on("POST /computers/pairing-code", json: ["code": "once"])
@@ -382,6 +442,8 @@ final class SeveralAgentsStartTests: AgentsEngineCase {
         await until { $0.start?.loading == false }
         XCTAssertEqual(engine.state.start?.engine, "acp:vibe")
         XCTAssertEqual(engine.state.start?.model, "m1")
+        XCTAssertEqual(engine.state.start?.severalAgents, true)
+        XCTAssertEqual(agents.calls("GET /agents/profiles").count, 1, "read once for the computer")
         engine.start("Add tests")
         await until { $0.start == nil && $0.open != nil }
         let body = agents.calls("POST /agents")[0].body

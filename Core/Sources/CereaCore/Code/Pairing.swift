@@ -90,7 +90,11 @@ public final class PairingModel {
     /// Until they are read, or could not be, the billing flag would be a guess.
     public private(set) var groupsRead = false
     public private(set) var code: String?
+    /// A computer that was not paired when the sheet opened is now.
+    public private(set) var arrived = false
 
+    /// The computers paired when the sheet opened, from the first answer.
+    @ObservationIgnored private var known: Set<String>?
     @ObservationIgnored private let context: PageContext
     @ObservationIgnored private let pacing: Pacing
     @ObservationIgnored private var minted = Date.distantPast
@@ -114,11 +118,27 @@ public final class PairingModel {
 
     /// Runs while the sheet is open.
     public func watch() async {
+        await look()
         await readGroups()
         while !Task.isCancelled, !context.closed {
             await renew()
             do { try await pacing.sleep(Self.checkEvery) } catch { return }
+            await look()
         }
+    }
+
+    func look() async {
+        let client = context.client, context = context
+        let found = await context.code { () async throws -> [AgentMachine] in
+            try await context.all { try await client.agentMachines(cursor: $0) }
+        }
+        guard case .success(let machines)? = found else { return }
+        let paired = Set(machines.filter {
+            $0.pending != true && $0.agents?.used == true && $0.kind != "browser" && $0.kind != "cloud_environment"
+                && $0.agents?.detail?.cloudEnvironmentId == nil
+        }.map(\.id))
+        guard let known else { return known = paired }
+        if !paired.isSubset(of: known) { arrived = true }
     }
 
     /// A list that can't be read is left empty: the default group is then billed.

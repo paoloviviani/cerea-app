@@ -40,13 +40,8 @@ struct PairComputerView: View {
     @State private var downloadShown = false
     @State private var linux = false
     @State private var pairing: PairingModel?
-    /// The computers that were paired when the sheet opened.
-    @State private var known: Set<String>?
 
     private var several: Bool { (store.pages?.revision ?? 0) >= CereaClient.severalAgentsRevision }
-    private var paired: Set<String> {
-        Set(store.agents.computers.filter { $0.status != .unconfirmed && !$0.cloud }.map(\.id))
-    }
 
     private var address: String { server.absoluteString }
 
@@ -85,20 +80,21 @@ struct PairComputerView: View {
         // A computer that checks in is shown without asking for it.
         .task {
             while !Task.isCancelled {
+                store.agentsActions?.readComputers()
                 try? await Task.sleep(for: .seconds(5))
-                if !Task.isCancelled { store.agentsActions?.readComputers() }
             }
         }
-        .task {
+        // Again when the server's revision is read or changes.
+        .task(id: store.pages?.revision ?? 0) {
             guard several, let context = store.pages else { return }
-            let made = pairing ?? PairingModel(context)
+            let made = PairingModel(context)
+            if let pairing { made.choices = pairing.choices }
             pairing = made
             await made.watch()
         }
         // One that the code paired needs nothing more here.
-        .onChange(of: paired, initial: true) { _, now in
-            guard several, store.agents.phase == .ready || store.agents.phase == .hidden else { return }
-            if let known { if !now.isSubset(of: known) { close() } } else { known = now }
+        .onChange(of: pairing?.arrived == true) { _, arrived in
+            if arrived { close() }
         }
     }
 

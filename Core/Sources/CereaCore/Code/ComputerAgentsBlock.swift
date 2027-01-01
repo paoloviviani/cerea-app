@@ -67,7 +67,6 @@ public final class ComputerAgentsModel {
     private struct Read: Sendable {
         var agents: [InstalledAgent]
         var profiles: DelegateProfileSet?
-        var listed: [String: [AgentEngineModel]]
     }
 
     public func load(profiles: Bool? = nil) async {
@@ -78,24 +77,36 @@ public final class ComputerAgentsModel {
             let agents = try await client.installedAgents(computer: id)
             var profiles: DelegateProfileSet?
             if keeps { profiles = try await client.delegateProfiles(computer: id) }
-            var listed: [String: [AgentEngineModel]] = [:]
-            if profiles?.profiles.isEmpty == false {
-                for engine in agents.compactMap(\.engineId) {
-                    listed[engine] = (try? await client.agentModels(computer: id, engine: engine, workspace: nil)) ?? []
-                }
-            }
-            return Read(agents: agents, profiles: profiles, listed: listed)
+            return Read(agents: agents, profiles: profiles)
         }
         guard mine == reading else { return }
         switch found {
         case .success(let read):
             agents = read.agents
             kept = read.profiles
-            listed = read.listed
             problem = nil
+            // The lists are shown; the models' names follow.
+            if read.profiles?.profiles.isEmpty == false { await readModels(of: read.agents, mine: mine) }
         case .failure(let failed): problem = failed
         case nil: break
         }
+    }
+
+    private func readModels(of agents: [InstalledAgent], mine: Int) async {
+        let client = context.client, id = computer
+        let found = await withTaskGroup(of: (String, [AgentEngineModel]?).self,
+                                        returning: [String: [AgentEngineModel]].self) { group in
+            for engine in agents.compactMap(\.engineId) {
+                group.addTask {
+                    (engine, try? await client.agentModels(computer: id, engine: engine, workspace: nil))
+                }
+            }
+            var out: [String: [AgentEngineModel]] = [:]
+            for await (engine, models) in group { out[engine] = models }
+            return out
+        }
+        guard mine == reading else { return }
+        listed = found
     }
 
     /// While an agent starts, every 4 seconds. Cancelled with the view that runs it.
