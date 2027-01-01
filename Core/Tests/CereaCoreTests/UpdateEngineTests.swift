@@ -44,7 +44,7 @@ private final class FakeRelease: @unchecked Sendable {
 
 @MainActor
 final class UpdateEngineTests: XCTestCase {
-    private func engine(_ release: FakeRelease, running: String = "0.10.0",
+    private func make(_ release: FakeRelease, running: String = "0.10.0",
                         blocker: UpdateBlocker? = nil) -> UpdateEngine {
         UpdateEngine(running: ReleaseVersion(running), blocker: blocker, environment: release.environment)
     }
@@ -55,7 +55,7 @@ final class UpdateEngineTests: XCTestCase {
     }
 
     func testFromCheckToReady() async throws {
-        let release = FakeRelease(), engine = engine(release)
+        let release = FakeRelease(), engine = make(release)
         XCTAssertEqual(engine.status.phase, .idle)
         engine.check()
         XCTAssertEqual(engine.status.phase, .checking)
@@ -77,7 +77,7 @@ final class UpdateEngineTests: XCTestCase {
     }
 
     func testNothingNewer() async {
-        let release = FakeRelease(), engine = engine(release, running: "0.11.0")
+        let release = FakeRelease(), engine = make(release, running: "0.11.0")
         await checked(engine)
         XCTAssertEqual(engine.status.phase, .upToDate)
         release.latest = nil
@@ -86,7 +86,7 @@ final class UpdateEngineTests: XCTestCase {
     }
 
     func testACopyThatCannotUpdateItselfDoesNotDownload() async {
-        let release = FakeRelease(), engine = engine(release, blocker: .noCertificate)
+        let release = FakeRelease(), engine = make(release, blocker: .noCertificate)
         await checked(engine)
         engine.update()
         await engine.settled()
@@ -94,7 +94,7 @@ final class UpdateEngineTests: XCTestCase {
     }
 
     func testAFailedDownloadOrARefusedAppLeavesNothing() async {
-        let release = FakeRelease(), engine = engine(release)
+        let release = FakeRelease(), engine = make(release)
         release.downloadFails = true
         await checked(engine)
         engine.update()
@@ -112,7 +112,7 @@ final class UpdateEngineTests: XCTestCase {
     }
 
     func testCancellingADownload() async throws {
-        let release = FakeRelease(), engine = engine(release)
+        let release = FakeRelease(), engine = make(release)
         release.downloadWaits = true
         await checked(engine)
         engine.update()
