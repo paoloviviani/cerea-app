@@ -1814,9 +1814,7 @@ extension Walk {
                   store.agents.computers.first { $0.id == computer }?.ownModelsPaired == true)
         let pairing = PairingModel(context)
         pairing.choices.forceModels = false
-        await pairing.readGroups()
-        try check("a new pairing keeps to the server's models",
-                  pairing.command(server: "https://cerea.example")?.contains("--allow-opencode-provider") == false)
+        try check("a new pairing keeps to the server's models", !pairing.effective.keepsOwnProviders)
         let model = store.code.model(context, "agents/" + computer) { context in
             ComputerAgentsModel(context, computer: computer, running: [], profiles: false)
         }
