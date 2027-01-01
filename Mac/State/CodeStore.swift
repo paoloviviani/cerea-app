@@ -52,11 +52,19 @@ final class CodeUI {
 
     @MainActor private var fileModels: [CodeFilesModel] { models.values.compactMap { $0 as? CodeFilesModel } }
 
-    @MainActor var hasUnsavedFiles: Bool { fileModels.contains { $0.unsaved } || shownModels.contains { $0.dirty } }
+    /// Trial: an edit that is not saved, and whether saving it works.
+    @MainActor static var tryUnsaved = CommandLine.arguments.contains("--try-edit")
+    @MainActor static var trySaves = CommandLine.arguments.contains("--try-saves")
+    @MainActor var hasUnsavedFiles: Bool { Self.tryUnsaved || fileModels.contains { $0.unsaved } || shownModels.contains { $0.dirty } }
 
     /// False when a file could not be saved.
     @MainActor func saveFiles() async -> Bool {
         var all = true
+        if Self.tryUnsaved {
+            try? await Task.sleep(for: .seconds(1))
+            FileHandle.standardOutput.write(Data("try: saving, works \(Self.trySaves)\n".utf8))
+            if Self.trySaves { Self.tryUnsaved = false } else { all = false }
+        }
         for model in fileModels {
             if !(await model.saveAll()) { all = false }
         }
@@ -67,6 +75,7 @@ final class CodeUI {
     }
 
     @MainActor func discardFiles() {
+        Self.tryUnsaved = false
         for model in fileModels { model.discardAll() }
         for model in shownModels { model.discard() }
         // Nothing is left to keep a model of a sign-in that is over.
@@ -90,7 +99,7 @@ enum CodeSheet: Identifiable, Equatable {
     case fork(AgentRef, upto: String?)
     /// `text` is the message that will be taken back.
     case undo(AgentRef, message: String, text: String)
-    case tryAgain(AgentRef, message: String, text: String, files: Bool)
+    case tryAgain(AgentRef, message: String, text: String)
     case addFolder(computer: String)
     case worktree(computer: String, folder: String)
     case renameFolder(computer: String, folder: String)
@@ -106,7 +115,7 @@ enum CodeSheet: Identifiable, Equatable {
         case .connectors(let ref): "connectors/" + ref.draftKey
         case .fork(let ref, let upto): "fork/" + ref.draftKey + "/" + (upto ?? "")
         case .undo(let ref, let message, _): "undo/" + ref.draftKey + "/" + message
-        case .tryAgain(let ref, let message, _, _): "again/" + ref.draftKey + "/" + message
+        case .tryAgain(let ref, let message, _): "again/" + ref.draftKey + "/" + message
         case .addFolder(let computer): "add/" + computer
         case .worktree(let computer, let folder): "worktree/" + computer + "/" + folder
         case .renameFolder(let computer, let folder): "rename/" + computer + "/" + folder

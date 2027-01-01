@@ -84,8 +84,44 @@ final class AppUpdater {
                 line("\(self.engine.status.phase)")
                 guard self.engine.staged != nil, arguments.contains("--try-update") else { return }
                 if arguments.contains("--try-wait") { try? await Task.sleep(for: .seconds(8)) }
+                if arguments.contains("--try-slow"), let was = MacDelegate.shutdown {
+                    MacDelegate.shutdown = {
+                        line("shutting down")
+                        try? await Task.sleep(for: .seconds(6))
+                        await was()
+                        line("shut down")
+                    }
+                }
+                // Presses the alerts' buttons in turn, each 5 s after its alert came.
+                var presses = (EndToEndValue.of("--try-press") ?? "").split(separator: ",").map(String.init)
+                var seen: Date?
+                let timer = Timer(timeInterval: 0.25, repeats: true) { _ in
+                    MainActor.assumeIsolated {
+                        func buttons(_ view: NSView?) -> [NSButton] {
+                            guard let view else { return [] }
+                            return (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons)
+                        }
+                        let found = NSApp.windows.filter(\.isVisible).flatMap { buttons($0.contentView) }
+                            .filter { ["Cancel", "Quit Anyway"].contains($0.title) }
+                        guard !found.isEmpty else { seen = nil; return }
+                        if seen == nil { seen = Date(); line("alert with \(found.map(\.title))") }
+                        guard let since = seen, Date().timeIntervalSince(since) > 5, let next = presses.first,
+                              let button = found.first(where: { $0.title == next }) else { return }
+                        presses.removeFirst()
+                        seen = nil
+                        line("press \(next)")
+                        button.performClick(nil)
+                    }
+                }
+                RunLoop.main.add(timer, forMode: .common)
                 line("restart")
                 store.actions.restartToUpdate()
+                if arguments.contains("--try-twice") {
+                    try? await Task.sleep(for: .seconds(14))
+                    line("still here, \(self.engine.status.phase)")
+                    line("restart again")
+                    store.actions.restartToUpdate()
+                }
             }
         }
     }
@@ -280,5 +316,13 @@ private final class Download: NSObject, URLSessionDownloadDelegate, @unchecked S
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error { finish(.failure(error)) }
         else { finish(moved ? .success(()) : .failure(UpdateProblem.download)) }
+    }
+}
+
+private enum EndToEndValue {
+    static func of(_ name: String) -> String? {
+        let a = CommandLine.arguments
+        guard let i = a.firstIndex(of: name), i + 1 < a.count else { return nil }
+        return a[i + 1]
     }
 }

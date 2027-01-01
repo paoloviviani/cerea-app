@@ -295,6 +295,10 @@ public struct AgentSession: Equatable, Sendable {
     /// The chat that started it.
     public var chatID: String? = nil
     public var canKeep = false
+    /// The server takes a message of files alone.
+    public var filesAlone = false
+    /// The user's messages with a file that a privacy rule withheld.
+    public var withheld: Set<String> = []
     public init(ref: AgentRef) { self.ref = ref }
 }
 
@@ -398,12 +402,18 @@ public enum AgentsProblem: Equatable, Sendable {
     /// What it asks changed since it was shown: look again.
     case askChanged
     case alreadyAnswered
+    /// Of "Try Again": why nothing was taken back.
+    case filesUnreadable, uploadFailed, wentOn
+    /// Its files are being read and uploaded.
+    case preparing
+    /// What was asked waits for it to be done, and is not taken.
+    case trying
     case server(String)
     case other
 }
 
 public struct AgentsNotice: Equatable, Sendable {
-    public enum What: Equatable, Sendable { case send, stop, rename, delete, keepOwn, answer, setting, withdraw, attach, open, compact, undo }
+    public enum What: Equatable, Sendable { case send, stop, rename, delete, keepOwn, answer, setting, withdraw, attach, open, compact, undo, again }
     /// New with each notice.
     public var id: Int
     public var what: What

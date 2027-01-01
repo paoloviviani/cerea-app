@@ -36,7 +36,7 @@ jobs:
       - name: Remove the certificate
         if: always()
         run: scripts/signing-keychain.sh remove "$RUNNER_TEMP/signing"
-      - run: bash try/real.sh
+      - run: bash try/quit.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: try, path: /tmp/*.png }

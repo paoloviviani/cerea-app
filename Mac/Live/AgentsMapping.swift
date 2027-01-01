@@ -86,6 +86,8 @@ extension LiveMapping {
         out.usedTokens = session.usedTokens
         out.maxTokens = session.maxTokens
         out.commands = session.commands
+        out.filesAlone = session.filesAlone
+        out.withheld = session.withheld
         return out
     }
 
@@ -97,6 +99,11 @@ extension LiveMapping {
         case .notSupported: L("This computer can't do that.")
         case .askChanged: L("What is asked has changed. Look at it again.")
         case .alreadyAnswered: L("It was already answered.")
+        case .filesUnreadable: L("The attached files could not be read, so nothing was taken back.")
+        case .uploadFailed: L("The attached files could not be sent again, so nothing was taken back.")
+        case .wentOn: L("The session went on meanwhile, so nothing was taken back.")
+        case .preparing: L("Preparing the files to try again…")
+        case .trying: L("The turn is being tried again. Wait until it has gone.")
         case .server(let text): text
         case .other: L("Something went wrong.")
         }
@@ -108,12 +115,14 @@ extension LiveMapping {
             if case .server(let text) = notice.problem { return text }
             return L("Could not keep the session as its own. Try again.")
         }
+        // Said whole by its problem.
+        if notice.what == .again { return words(notice.problem) }
         let what = switch notice.what {
         case .send: L("Couldn't send your message.")
         case .stop: L("Couldn't stop the session.")
         case .rename: L("Couldn't rename the session.")
         case .delete: L("Couldn't delete the session.")
-        case .keepOwn: ""
+        case .keepOwn, .again: ""
         case .answer: L("Couldn't send your answer.")
         case .setting: L("Couldn't change the setting.")
         case .withdraw: L("Couldn't withdraw the message.")

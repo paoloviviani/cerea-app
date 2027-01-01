@@ -1552,10 +1552,17 @@ final class AgentsTurnTests: AgentsEngineCase {
         }
     }
 
+    /// A session with the turn `u1`, which the server has too.
+    private func openTurn() async {
+        let turn = [Frames.user("u1", "Once")]
+        agents.edit { $0.messages = turn }
+        await openSession(turn)
+    }
+
     func testTryingAgainTakesTheTurnBackAndThenSends() async throws {
         reverting(204)
         serve(); make()
-        await openSession()
+        await openTurn()
         engine.tryAgain("u1", text: "Once more", of: ref)
         await wait("sent after the revert") { sends.count == 1 }
         XCTAssertEqual(agents.calls("POST /agents/revert")[0].body["messageId"] as? String, "u1")
@@ -1565,7 +1572,7 @@ final class AgentsTurnTests: AgentsEngineCase {
     func testNothingIsSentWhenTheTurnCannotBeTakenBack() async throws {
         reverting(403)
         serve(); make()
-        await openSession()
+        await openTurn()
         engine.tryAgain("u1", text: "Once more", of: ref)
         await until { $0.notice != nil }
         try await Task.sleep(nanoseconds: 200_000_000)
@@ -1575,7 +1582,7 @@ final class AgentsTurnTests: AgentsEngineCase {
     func testTryingAgainLeavesTheFilesOfTheMessageBoxWhereTheyAre() async throws {
         reverting(204)
         serve(); make()
-        await openSession()
+        await openTurn()
         try await attachNotes()
         engine.tryAgain("u1", text: "Once more", of: ref)
         await wait("sent after the revert") { sends.count == 1 }
@@ -1587,7 +1594,7 @@ final class AgentsTurnTests: AgentsEngineCase {
     func testAWordlessTurnIsNotTakenBack() async throws {
         reverting(204)
         serve(); make()
-        await openSession()
+        await openTurn()
         engine.tryAgain("u1", text: "  ", of: ref)
         await until { $0.notice != nil }
         XCTAssertTrue(agents.calls("POST /agents/revert").isEmpty)
@@ -1603,7 +1610,7 @@ final class AgentsTurnTests: AgentsEngineCase {
             }
         }
         serve(); make()
-        await openSession()
+        await openTurn()
         engine.tryAgain("u1", text: "Once more", of: ref)
         await wait("asked") { !agents.calls("POST /agents/revert").isEmpty }
         XCTAssertEqual(engine.unsentTexts().map(\.text), ["Once more"])

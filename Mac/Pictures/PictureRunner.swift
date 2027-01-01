@@ -111,7 +111,7 @@ enum PictureRunner {
             agents(store); store.select("delegated"); store.follow(SampleAgents.delegated)
         }),
         Shot(name: "320-try-again", both: false, settle: 1.4, sheet: true, prepare: session(SampleAgents.working) { store in
-            store.code.sheet = .tryAgain(SampleAgents.working, message: "u1", text: "Show the total with tax.", files: true)
+            store.code.sheet = .tryAgain(SampleAgents.working, message: "u1", text: "Show the total with tax.")
         }),
         Shot(name: "321-background-glow", prepare: session(SampleAgents.failed) { _ in
             AppDefaults.current.set("glow", forKey: "chatBackground")

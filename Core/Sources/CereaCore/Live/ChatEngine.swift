@@ -106,6 +106,7 @@ public final class ChatEngine {
     public var agents: AgentsEngine? {
         didSet {
             agents?.signInEnded = { [weak self] in self?.signInEnded() }
+            agents?.filesNotKept = { [weak self] in self?.show(.waiting, .filesNotKept) }
             agents?.setActive(appActive)
             tellAgents()
         }

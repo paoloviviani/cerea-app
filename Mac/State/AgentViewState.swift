@@ -110,6 +110,10 @@ struct SessionState: Equatable {
     var stalePolicy = false
     var startedBy: AgentStarter? = nil
     var usedTokens: Int? = nil
+    /// The server takes a message of files alone.
+    var filesAlone = false
+    /// The user's messages with a withheld file.
+    var withheld: Set<String> = []
     var maxTokens: Int? = nil
     var commands: [AgentSlash]? = nil
 
@@ -147,8 +151,8 @@ struct SessionState: Equatable {
     func canSend(_ draft: String, _ status: AgentComputer.Status?) -> Bool {
         !readOnly && phase == .ready && wait(status) == nil
             && attachments.allSatisfy { $0.failed == nil && !$0.uploading }
-            // The server takes no message of files alone.
-            && !draft.allSatisfy(\.isWhitespace)
+            // Files alone only where the server takes them.
+            && (!draft.allSatisfy(\.isWhitespace) || filesAlone && !attachments.isEmpty)
     }
 
     var phase: TranscriptPhase { transcript.phase }

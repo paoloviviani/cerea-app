@@ -28,11 +28,13 @@ public enum MacPreview {
     /// Removes the copies a quit left behind. For the start of the app, when none is in use.
     public static func sweep(_ directory: URL = FileManager.default.temporaryDirectory) {
         for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        where name.hasPrefix(copies) {
+        where name.hasPrefix(copies) || name.hasPrefix(againCopies) {
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
         }
     }
     static let copies = "cerea-shown-"
+    /// Of the files "Try Again" uploads anew.
+    static let againCopies = "cerea-again-"
 
     /// Of a file that is not text: whether the app or Quick Look draws it.
     public static func draws(_ name: String) -> Bool { own.contains(PresentedFile.ending(name)) || quickLooks(name) }

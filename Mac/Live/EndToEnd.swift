@@ -1737,11 +1737,61 @@ extension Walk {
         try check("the session took the message", store.drafts[session.draftKey].isEmpty)
     }
 
+    /// The model's calls for the agent so far whose newest message holds `text`.
+    private func agentCalls(with text: String) async throws -> Int {
+        let items = try await ask("agentRequests")["items"] as? [[String: Any]] ?? []
+        return items.filter { ($0["lastContent"] as? String)?.contains(text) == true }.count
+    }
+
+    /// A message with a file and no words, then Try Again on it: the file goes both times.
+    private func filesAlone(_ ref: AgentRef) async throws {
+        let before = sessionTexts(.user).count
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("cerea-e2e-list.txt")
+        try Data("plums-4711\n".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await agentAnswer(["content": ["A list ", "with plums."]])
+        store.attach([file], to: ref)
+        try await agentsWait("the file is uploaded for the session") {
+            session?.attachments.count == 1 && session?.attachments[0].uploading == false
+                && session?.attachments[0].failed == nil
+        }
+        try check("it can go without words", session.map { store.canSend($0) } == true)
+        store.sendToSession(in: .window)
+        try await agentsWait("the file alone was answered", 90) {
+            session?.turn == .idle && sessionReply.contains("with plums.") && session?.attachments.isEmpty == true
+        }
+        guard let sent = session?.lastSent else { throw Failure(description: "no message was sent") }
+        try check("the message has the file and no words",
+                  sessionTexts(.user).count == before + 1 && sent.text.isEmpty && session?.fileCount(sent.id) == 1)
+        let read = try await agentCalls(with: "plums-4711")
+        try check("the model got what is in the file", read > 0)
+        await pause(1)
+        try picture("84-file-alone")
+
+        try await agentAnswer(["content": ["The same list, ", "read again."]])
+        store.code.sheet = .tryAgain(ref, message: sent.id, text: sent.text)
+        try await agentsWait("asked before trying again") { window?.attachedSheet != nil }
+        await pause(1.5)
+        try picture("84-try-again", sheet: true)
+        // As "Go Back and Send" does.
+        store.agentsDo { $0.tryAgain(sent.id, text: sent.text, of: ref) }
+        store.code.sheet = nil
+        try await agentsWait("tried again", 90) {
+            session?.turn == .idle && sessionReply.contains("read again.") && window?.attachedSheet == nil
+        }
+        try check("in place of the first, with its file",
+                  !sessionReply.contains("with plums.") && sessionTexts(.user).count == before + 1
+                      && session?.lastSent.map { $0.text.isEmpty && session?.fileCount($0.id) == 1 } == true)
+        let again = try await agentCalls(with: "plums-4711")
+        try check("the model got the file again", again > read)
+        try check("nothing is said to have failed", store.agents.notice == nil)
+    }
+
     /// Computers in the sidebar, a new session, an approval, its changes, a queued message and Stop,
     /// a chat and back, rename and delete.
     func agentSessions(server: String) async throws {
         // Every step has its own limit; this is for one that hangs where no limit reaches.
-        giveUp(after: 300, "agents")
+        giveUp(after: 420, "agents")
         watchForFreezes("agents")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSApp.setActivationPolicy(.regular)
@@ -1821,6 +1871,8 @@ extension Walk {
         try picture("84-changes")
         store.toggleChanges()
         try await agentsWait("the panel is closed") { !store.changesShown }
+
+        try await filesAlone(ref)
 
         // A second message while a turn runs, withdrawn; then Stop.
         let words = (0..<100).map { "word-\($0) " }
