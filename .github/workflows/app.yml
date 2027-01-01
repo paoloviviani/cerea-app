@@ -11,7 +11,7 @@ on:
         description: Mac runner label
         default: macos-26-intel
       only:
-        description: "compile: build the Mac app and list the errors, nothing else; opening: time the opening of chats; engines: install the real goose and Vibe; terminal: leave a session's terminal and come back; signing: only whether the key signs; pictures: only those named in shots"
+        description: "compile: build the Mac app and list the errors, nothing else; opening: time the opening of chats; engines: install the real goose and Vibe; terminal: leave a session's terminal and come back; agents: only the walk through the agent screens; signing: only whether the key signs; pictures: only those named in shots"
         default: ""
       shots:
         description: "With only=pictures: how the pictures' names begin, separated by commas, such as 346,347"
@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   core:
-    if: ${{ inputs.only != 'opening' && inputs.only != 'engines' && inputs.only != 'signing' && inputs.only != 'terminal' && inputs.only != 'pictures' }}
+    if: ${{ inputs.only != 'opening' && inputs.only != 'engines' && inputs.only != 'signing' && inputs.only != 'terminal' && inputs.only != 'pictures' && inputs.only != 'agents' }}
     runs-on: ubuntu-latest
     container: swift:6.2
     timeout-minutes: 15
@@ -71,7 +71,7 @@ jobs:
           fi
 
   mac:
-    if: ${{ inputs.only != 'compile' && inputs.only != 'opening' && inputs.only != 'engines' && inputs.only != 'signing' && inputs.only != 'terminal' && inputs.only != 'pictures' }}
+    if: ${{ inputs.only != 'compile' && inputs.only != 'opening' && inputs.only != 'engines' && inputs.only != 'signing' && inputs.only != 'terminal' && inputs.only != 'pictures' && inputs.only != 'agents' }}
     # GitHub often has no Apple silicon runner to give; the Intel ones build the same code.
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 120
@@ -247,6 +247,7 @@ jobs:
           scripts/embed-deps.sh build/mac/Build/Products/Debug/Cerea.app "$RUNNER_TEMP/deps"
       - uses: ./app/.github/actions/server
       - name: Walk through the app
+        if: ${{ inputs.only != 'agents' }}
         timeout-minutes: 23
         working-directory: server
         run: |
