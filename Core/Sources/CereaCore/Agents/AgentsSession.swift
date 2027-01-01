@@ -22,6 +22,17 @@ struct AgentPendingSend {
     var confirm: AgentCommandRecord?
     /// What was attached, to give back when the command is not run.
     var attached: [PendingFile] = []
+    /// Of "Try Again": the turn it was in is gone.
+    var again = false
+    /// The server has said that it has it.
+    var accepted = false
+}
+
+/// Files out of the message box that are in no message yet.
+struct HeldFiles {
+    var files: [PendingFile]
+    /// The session may not have them any more: without these they are lost.
+    var lost: Bool
 }
 
 /// One session that is, or was lately, on screen.
@@ -125,7 +136,7 @@ extension AgentsSpace {
     private func prune() {
         let idle = views.values.filter { view in
             view.ref != openRef && view.ref != besideRef && view.attachments.isEmpty && view.pending.isEmpty
-                && !view.permissions.open
+                && !view.permissions.open && !trying.contains(view.ref) && held[view.ref] == nil
         }.sorted { $0.used < $1.used }
         for view in idle.prefix(max(0, views.count - Self.kept)) {
             view.close()
@@ -383,6 +394,10 @@ extension AgentsSpace {
         out.parent = view.parent ?? record?.parentId.map { AgentRef(computer: ref.computer, agent: $0) }
         out.chatID = chat(of: ref)
         out.canKeep = ownership && out.chatID != nil && out.parent == nil
+        out.filesAlone = filesAlone
+        out.withheld = Set(view.fold.messages.filter { wire in
+            wire.message.role.known == .user && wire.message.files.contains { $0.withheld != nil }
+        }.map(\.id))
         return out
     }
 
@@ -490,6 +505,8 @@ extension AgentsSpace {
         builder.answered = view.answered
         builder.cache = view.cache
         var out = builder.messages(tree: MessageTree(), path: messages)
+        // One of the user's with neither words nor files has nothing to show.
+        out.removeAll { $0.role == .user && $0.blocks.isEmpty }
 
         let byID = Dictionary((asks[view.ref.computer] ?? []).map { (Self.askID($0), $0) }, uniquingKeysWith: { a, _ in a })
         var placed: Set<String> = []

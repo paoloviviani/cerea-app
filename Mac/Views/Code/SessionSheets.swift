@@ -17,8 +17,8 @@ private struct CodeSheets: ViewModifier {
                 case .connectors(let ref): SessionConnectorsSheet(store: store, ref: ref)
                 case .fork(let ref, let upto): ForkSheet(store: store, ref: ref, upto: upto)
                 case .undo(let ref, let message, let text): UndoSheet(store: store, ref: ref, message: message, text: text)
-                case .tryAgain(let ref, let message, let text, let files):
-                    TryAgainSheet(store: store, ref: ref, message: message, text: text, hadFiles: files)
+                case .tryAgain(let ref, let message, let text):
+                    TryAgainSheet(store: store, ref: ref, message: message, text: text)
                 case .addFolder(let computer): AddFolderSheet(store: store, computer: computer)
                 case .worktree(let computer, let folder): WorktreeSheet(store: store, computer: computer, folderID: folder)
                 case .renameFolder(let computer, let folder):
@@ -101,10 +101,10 @@ private struct UndoSheet: View {
     let text: String
 
     var body: some View {
-        let restores = store.agentSession?.ref == ref ? store.agentSession?.abilities.restoresFiles == true
-            : store.agentBeside?.abilities.restoresFiles == true
+        let session = store.agentSession?.ref == ref ? store.agentSession : store.agentBeside
+        let restores = session?.abilities.restoresFiles == true
         CodeSheetFrame(title: L("Undo from this message?")) {
-            Text(verbatim: text).textFont(12).foregroundStyle(Color.inkMuted).lineLimit(4)
+            Text(verbatim: session?.label(message, text) ?? text).textFont(12).foregroundStyle(Color.inkMuted).lineLimit(4)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(8).card(radius: Radius.sm, fill: .sunken)
             Text(restores ? L("This message and everything after it leave the conversation, and the files go back to how they were.")
                           : L("This message and everything after it leave the conversation. The files stay as they are now."))
@@ -125,7 +125,6 @@ private struct TryAgainSheet: View {
     let ref: AgentRef
     let message: String
     let text: String
-    let hadFiles: Bool
     @State private var files: [String]? = nil
     @State private var unsure = false
 
@@ -136,14 +135,14 @@ private struct TryAgainSheet: View {
 
     var body: some View {
         CodeSheetFrame(title: L("Try again from here?"), width: 480) {
-            Text(verbatim: text).textFont(12).foregroundStyle(Color.inkMuted).lineLimit(4)
+            Text(verbatim: session?.label(message, text) ?? text).textFont(12).foregroundStyle(Color.inkMuted).lineLimit(4)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(8).card(radius: Radius.sm, fill: .sunken)
             Text(restores
                  ? L("The session goes back to before this message, which is then sent again. The files go back too.")
                  : L("The session goes back to before this message, which is then sent again. The files stay as they are now."))
                 .textFont(12).fixedSize(horizontal: false, vertical: true)
-            if hadFiles {
-                Text(L("The files attached to the message are not sent again.")).textFont(12)
+            if session?.withheld.contains(message) == true {
+                Text(L("Files that a privacy rule withheld are not sent again.")).textFont(12)
                     .foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
             }
             if restores { changed }

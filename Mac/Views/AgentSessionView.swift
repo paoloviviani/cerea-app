@@ -347,7 +347,7 @@ private struct QueuedView: View {
                 let files = String(message.files)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: message.text).textFont(12).lineLimit(2)
+                        if !message.text.isEmpty { Text(verbatim: message.text).textFont(12).lineLimit(2) }
                         if message.files > 0 {
                             Label(L("Files: \(files)"), systemImage: "paperclip").textFont(11)
                                 .foregroundStyle(Color.inkFaint)

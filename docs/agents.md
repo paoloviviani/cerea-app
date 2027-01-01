@@ -34,7 +34,12 @@ Everything read with one sign-in is in one `AgentsSpace`, dropped whole with it.
   How old a row may be is the screen's to decide.
 - A message that was not sent ends in a `.notSent` block; `AgentsEngine.retry(_:of:)` sends it
   again with the same id, and `withdraw` forgets it. Nothing is sent twice by itself.
-- A message needs words: the server takes none of files alone.
+- A message needs words, or ready files where the server takes those alone (`AgentSession.filesAlone`,
+  API revision 10). Try Again reads a message's files, uploads them anew and only then takes the turn
+  back; if one cannot be read or uploaded, or the server has a newer message, nothing is taken back.
+  Withheld ones are left out. Meanwhile what is sent or retried waits, and Stop and Send and undo are
+  refused. Files that are in no message any more when the sign-in or the app ends are said to be not
+  kept (`.filesNotKept`) when the account is next there.
 - A slash command that comes from the folder's repository, runs shell lines or reads files is held
   until the user allows it: `AgentSession.commandToConfirm` has the lines and files as the computer
   lists them, then `confirmCommand` or `cancelCommand` (which gives the typed text back). galopin

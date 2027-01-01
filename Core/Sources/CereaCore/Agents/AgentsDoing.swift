@@ -105,13 +105,27 @@ extension AgentsSpace {
         return view
     }
 
-    /// `attaching` false: without the files of the message box, which stay there.
-    func send(_ text: String, to ref: AgentRef, attaching: Bool = true) -> Bool {
+    func send(_ text: String, to ref: AgentRef) -> Bool {
         guard let view = writable(ref),
-              !attaching || view.attachments.allSatisfy({ $0.ready && $0.failed == nil }),
-              // The server takes no message of files alone.
-              !text.allSatisfy(\.isWhitespace) else { return false }
-        let attached = attaching ? view.attachments : []
+              view.attachments.allSatisfy({ $0.ready && $0.failed == nil }),
+              takes(text, with: view.attachments) else { return false }
+        let attached = view.attachments
+        view.attachments = []
+        deliver(queue(text, attached, in: view), in: view)
+        changed()
+        return true
+    }
+
+    /// A message needs words, or files where the server takes those alone.
+    func takes(_ text: String, with files: [PendingFile]) -> Bool {
+        !text.allSatisfy(\.isWhitespace) || filesAlone && !files.isEmpty
+    }
+
+    /// A message of `attached`, ready and out of the message box, shown as on its way. Returns its
+    /// id, to be delivered.
+    func queue(_ words: String, _ attached: [PendingFile], in view: SessionView) -> String {
+        let ref = view.ref
+        let text = words.allSatisfy(\.isWhitespace) ? "" : words
         let files = attached.map { LiveFile(id: $0.id, name: $0.name, mime: $0.type, size: $0.size) }
         var pending = AgentPendingSend(id: UUID().uuidString.lowercased(), text: text, files: files,
                                        uploads: attached.compactMap(\.uploadID))
@@ -134,15 +148,12 @@ extension AgentsSpace {
         for attachment in attached where attachment.temporary {
             try? FileManager.default.removeItem(at: attachment.file)
         }
-        if attaching { view.attachments = [] }
         view.pending.append(pending)
-        deliver(pending.id, in: view)
-        changed()
-        return true
+        return pending.id
     }
 
     /// One after another, in the order they were written.
-    private func deliver(_ id: String, in view: SessionView) {
+    func deliver(_ id: String, in view: SessionView) {
         let previous = view.sending
         view.sending = Task { [weak self, weak view] in
             await previous?.value
@@ -226,7 +237,7 @@ extension AgentsSpace {
         }
     }
 
-    private func post(_ id: String, _ view: SessionView) async {
+    func post(_ id: String, _ view: SessionView) async {
         guard view.pending.contains(where: { $0.id == id && $0.confirm == nil }), !view.has(id) else { return }
         let client = client, ref = view.ref
         var command: (name: String, arguments: String, templateHash: String?)?
@@ -275,7 +286,8 @@ extension AgentsSpace {
         // It may have changed since it was read, and running one can change others.
         if run != nil { view.commands = nil }
         switch sent {
-        case .success: break
+        case .success:
+            if let i = view.pending.firstIndex(where: { $0.id == id }) { view.pending[i].accepted = true }
         case .failure(let error):
             guard Self.unsure(error) else {
                 if let i = view.pending.firstIndex(where: { $0.id == id }) { view.pending[i].posted = false }
@@ -339,7 +351,9 @@ extension AgentsSpace {
         guard let view = views[ref] else { return }
         // One that was not sent is only forgotten.
         if let i = view.pending.firstIndex(where: { $0.id == id && $0.problem != nil && !$0.unsure }) {
-            view.pending.remove(at: i)
+            let unsent = view.pending.remove(at: i)
+            // Its files go back to the message box.
+            view.attachments = unsent.attached + view.attachments
             return changed()
         }
         view.withdrawn.insert(id)

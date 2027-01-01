@@ -28,6 +28,9 @@ final class FakeAgents: @unchecked Sendable {
     var noPermissions = false
     /// Files are taken as uploads.
     var uploads = false
+    /// What an upload turns out to be.
+    var uploadState = "ready"
+    private var uploaded = 0
     /// Every call of the area is refused with this.
     var refuse: Answer?
     /// The next call of a route (`POST /agents/messages`) is answered with this; `lose` then does the
@@ -71,11 +74,18 @@ final class FakeAgents: @unchecked Sendable {
         let route = "\(r.method) \(r.route)"
         // A file of five bytes, taken in one piece.
         if locked({ uploads }), r.route.hasPrefix("/uploads") {
+            // Each upload has an id of its own: up1, up2, and so on.
+            let (id, state) = locked { () -> (String, String) in
+                if r.method == "POST" { uploaded += 1 }
+                let id = r.method == "POST" ? "up\(uploaded)" : String(r.route.split(separator: "/").last ?? "")
+                log.append(("\(r.method) /uploads", r.query, ["id": id]))
+                return (id, uploadState)
+            }
             let tus = ["Tus-Resumable: 1.0.0"]
-            if r.method == "POST" { return .init(status: 201, headers: tus + ["Location: /chat/api/v3/uploads/up1"]) }
+            if r.method == "POST" { return .init(status: 201, headers: tus + ["Location: /chat/api/v3/uploads/\(id)"]) }
             if r.method == "PATCH" { return .init(status: 204, headers: tus + ["Upload-Offset: 5"]) }
-            return .json(object(["id": "up1", "name": "notes.txt", "type": "text/plain", "size": 5, "offset": 5,
-                                 "state": "ready"]))
+            return .json(object(["id": id, "name": "notes.txt", "type": "text/plain", "size": 5, "offset": 5,
+                                 "state": state]))
         }
         let area = r.route.hasPrefix("/agents") || r.route == "/computers" || r.route == "/workspaces"
         guard area, r.route != "/agents/events" else { return nil }
@@ -165,6 +175,8 @@ class AgentsEngineCase: APITestCase {
     let agents = FakeAgents()
     var engine: AgentsEngine!
     var returned: [UnsentText] = []
+    /// How often it was said that files were not kept.
+    var lost = 0
     /// What the session stream sends after a connection opens.
     let stream = Box<String>()
     var notified: [LiveNotification] = []
@@ -202,6 +214,7 @@ class AgentsEngineCase: APITestCase {
         environment.preferences = preferences
         environment.returnUnsent = { [weak self] in self?.returned += $0 }
         engine = AgentsEngine(environment: environment)
+        engine.filesNotKept = { [weak self] in self?.lost += 1 }
         engine.setAccount(AgentsAccount(client: client, key: "server\nada"))
         engine.setActive(true)
     }
@@ -243,6 +256,16 @@ class AgentsEngineCase: APITestCase {
         await until("the list") { $0.phase == .ready && !$0.sessions.isEmpty }
         engine.open(ref, in: .window)
         await until("the session") { $0.open?.phase == .ready }
+    }
+
+    /// The server says it has this revision of the contract; before `make`.
+    func serverRevision(_ revision: Int) throws {
+        // Signed in again, so that the revision is read anew.
+        fake.set { $0.revision = revision }
+        let clock = clock
+        session = try SignInSession(server: fake.address, store: TokenStore(directory: dir + "/sign-in"),
+                                    now: { clock.now }, sleep: { clock.sleep($0) })
+        client = CereaClient(session: session)
     }
 
     func attachNotes() async throws {
