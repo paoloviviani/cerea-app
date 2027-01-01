@@ -96,7 +96,7 @@ extension AgentsSpace {
     }
 
     /// A message that did not go: its words go back to the drafts and its files to the message box.
-    private func giveBack(_ text: String, _ files: [PendingFile], to view: SessionView) {
+    func giveBack(_ text: String, _ files: [PendingFile], to view: SessionView) {
         if !text.allSatisfy(\.isWhitespace) {
             engine.env.returnUnsent([UnsentText(chatID: view.ref.draftKey, text: text)])
         }
@@ -121,6 +121,7 @@ extension AgentsSpace {
                 try await client.compactAgent(ref, force: force)
             }) else { return }
             if let elsewhere = Self.elsewhere(error), let view = views[ref] {
+                guard shown(view) else { return show(.compact, .openInTerminal) }
                 view.compactElsewhere = elsewhere
                 return changed()
             }

@@ -32,7 +32,9 @@ extension MacStore {
         AgentSidebar.order(
             projects: sidebar.projects.map(\.id), open: openProjects, chats: sidebar.chats, sessions: knownSessions,
             tree: computersOpen ? AgentSidebar.tree(agents.computers, knownSessions, closed: closedComputers,
-                                                    opened: openSessionChildren, short: shortensSessions,
+                                                    opened: openSessionChildren,
+                                                    subagents: agents.ready ? agents.subagents : [],
+                                                    showSubagents: showSubagents, short: shortensSessions,
                                                     current: openHead?.ref) : [],
             found: search.isEmpty ? nil : (found, foundSessions))
     }

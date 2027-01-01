@@ -246,8 +246,20 @@ extension AgentsSpace {
         for file in unsent.filter(\.again).flatMap(\.attached) { file.returned = true }
         view.attachments = unsent.flatMap(\.attached) + view.attachments
         changed()
-        let words = unsent.map(\.text).filter { !$0.isEmpty }
-        return words.isEmpty ? nil : words.joined(separator: "\n\n")
+        let words = Self.words(unsent)
+        return words.isEmpty ? nil : words
+    }
+
+    /// What waits for the user's word goes back to the drafts.
+    func returnElsewhere(_ view: SessionView) {
+        let unsent = view.pending.filter { $0.elsewhere != nil }
+        view.pending.removeAll { $0.elsewhere != nil }
+        view.compactElsewhere = nil
+        giveBack(Self.words(unsent), unsent.flatMap(\.attached), to: view)
+    }
+
+    private static func words(_ unsent: [AgentPendingSend]) -> String {
+        unsent.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     /// The message, once what it needs is set, by the last choice made. Nil when it is not to go.
@@ -341,7 +353,14 @@ extension AgentsSpace {
                 view.pending[i].posted = false
                 view.pending[i].unsure = false
                 view.pending[i].elsewhere = elsewhere
-                return changed()
+                guard !shown(view) else { return changed() }
+                // The user is elsewhere and can't be asked. What was to go after it comes back too.
+                for at in view.pending.indices.dropFirst(i + 1) where !view.pending[at].posted
+                    && view.pending[at].problem == nil && view.pending[at].confirm == nil {
+                    view.pending[at].elsewhere = elsewhere
+                }
+                returnElsewhere(view)
+                return show(.send, .openInTerminal)
             }
             guard Self.unsure(error) else {
                 if let i = view.pending.firstIndex(where: { $0.id == id }) { view.pending[i].posted = false }
@@ -962,6 +981,8 @@ extension AgentsSpace {
             let plan = abilities(computer, engine: engine).plan
             draft?.offersPlan = plan
             if !plan, draft?.permissions == .plan { draft?.permissions = .ask }
+            // The user's default again, after an agent that could not be held to it.
+            if plan, !startChosePermissions, startDefaults?.step == .plan { draft?.permissions = .plan }
             guard let engine else {
                 draft?.loading = false
                 return changed()

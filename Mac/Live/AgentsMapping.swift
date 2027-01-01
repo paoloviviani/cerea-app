@@ -98,6 +98,7 @@ extension LiveMapping {
         case .offline: L("The server didn't answer. Check your connection.")
         case .unsure: L("The computer didn't answer. It may have happened: look before trying again.")
         case .computerOffline: L("The computer is offline.")
+        case .openInTerminal: L("The session may be open in a terminal. Open it here and try again.")
         case .notSupported: L("This computer can't do that.")
         case .askChanged: L("What is asked has changed. Look at it again.")
         case .alreadyAnswered: L("It was already answered.")

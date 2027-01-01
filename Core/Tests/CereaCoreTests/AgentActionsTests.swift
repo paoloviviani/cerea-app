@@ -121,6 +121,32 @@ final class AgentActionsTests: AgentsEngineCase {
         XCTAssertEqual(sends.count, 1)
     }
 
+    func testWhatIsRefusedAfterTheUserLeftIsADraftAgainAndSaid() async {
+        await ready()
+        agents.edit { $0.fail["POST /agents/messages"] = self.refused() }
+        XCTAssertTrue(engine.send("one", to: ref))
+        XCTAssertTrue(engine.send("two", to: ref))
+        engine.open(nil, in: .window)
+        await until("the notice") { $0.notice?.problem == .openInTerminal }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(sends.count, 1, "the second does not go without the first")
+        XCTAssertEqual(returned, [UnsentText(chatID: ref.draftKey, text: "one\n\ntwo")])
+        engine.open(ref, in: .window)
+        XCTAssertNil(engine.state.open?.elsewhere)
+    }
+
+    func testLeavingTheQuestionIsCancel() async {
+        await ready()
+        agents.edit { $0.fail["POST /agents/messages"] = self.refused() }
+        XCTAssertTrue(engine.send("one", to: ref))
+        await until("the question") { $0.open?.elsewhere != nil }
+        engine.open(nil, in: .window)
+        XCTAssertEqual(returned, [UnsentText(chatID: ref.draftKey, text: "one")])
+        engine.open(ref, in: .window)
+        XCTAssertNil(engine.state.open?.elsewhere)
+        XCTAssertEqual(sends.count, 1)
+    }
+
     func testCompactingAsksTheSame() async {
         await ready()
         agents.edit { $0.fail["POST /agents/compact"] = self.refused() }
@@ -149,6 +175,7 @@ final class AgentActionsTests: AgentsEngineCase {
         await until("locked") { $0.open?.locked == true }
         XCTAssertEqual(engine.state.open?.phase, .failed)
         XCTAssertEqual(engine.state.open?.messages, [])
+        XCTAssertEqual(engine.state.open?.link, .live, "the computer answered")
         fake.set { $0.routes = served }
         engine.open(ref, in: .window)
         await until("read") { $0.open?.phase == .ready && $0.open?.locked == false }
@@ -202,13 +229,13 @@ final class AgentFilesTests: AgentsEngineCase {
 
     /// `content`: what reading a file answers.
     private func open(revision: Int = 10, _ messages: [[String: Any]] = [], content: Int = 200,
-                      revert: Int = 204) async throws {
+                      body: Data = Data("notes".utf8), revert: Int = 204) async throws {
         agents.edit { fake in
             fake.uploads = true
             fake.other = { route, _, _ in
                 switch route {
                 case "GET /agents/attachments/content":
-                    if content == 200 { return FakeCerea.Reply(body: Data("notes".utf8)) }
+                    if content == 200 { return FakeCerea.Reply(body: body) }
                     return FakeCerea.Reply.json(#"{"code":"not_found"}"#, status: content)
                 case "POST /agents/revert":
                     if revert == 204 { return FakeCerea.Reply.json("", status: revert) }
@@ -570,6 +597,39 @@ final class AgentFilesTests: AgentsEngineCase {
         await wait("the picture") { sent().images.first?.thumbnail == Data("notes".utf8) }
         XCTAssertEqual(sent().images.map(\.opens), [true])
         XCTAssertEqual(agents.calls("GET /agents/attachments/content").map { $0.query["fileId"] }, [Self.second])
+    }
+
+    /// More pictures than are kept at once: each is fetched once all the same.
+    func testManyLargePicturesAreNotFetchedOverAndOver() async throws {
+        let files = (0..<5).map { at -> [String: Any] in
+            var file = Self.file(String(repeating: String(at), count: 64))
+            file["mime"] = "image/png"
+            return file
+        }
+        try await open([Self.sent("u1", files: files)], body: Data(count: 8 << 20))
+        await wait("all") { agents.calls("GET /agents/attachments/content").count == 5 }
+        for _ in 0..<10 {
+            try await Task.sleep(nanoseconds: 50_000_000)
+            _ = engine.state
+        }
+        XCTAssertEqual(agents.calls("GET /agents/attachments/content").count, 5)
+    }
+
+    func testAPictureIsAskedForAgainAfterAFailure() async throws {
+        var picture = Self.file(Self.second)
+        picture["mime"] = "image/png"
+        try await open([Self.sent("u1", files: [picture])], content: 502)
+        await wait("asked") { agents.calls("GET /agents/attachments/content").count >= 1 }
+        agents.edit { $0.other = { route, _, _ in
+            route == "GET /agents/attachments/content" ? FakeCerea.Reply(body: Data("notes".utf8)) : nil
+        } }
+        engine.open(nil, in: .window)
+        engine.open(ref, in: .window)
+        await wait("the picture") {
+            (engine.state.open?.messages.first?.blocks ?? []).contains {
+                if case .images(let files) = $0 { files.first?.thumbnail != nil } else { false }
+            }
+        }
     }
 
     func testAPictureThatCannotBeReadIsNotAskedForAgain() async throws {

@@ -25,7 +25,9 @@ struct AgentSessionView: View {
                         .environment(store)
                 }
             }
-            .alert(elsewhereTitle(session), isPresented: Binding(get: { session.elsewhere != nil }, set: { _ in }),
+            .alert(elsewhereTitle(session), isPresented: Binding(get: {
+                session.elsewhere != nil && store.agents.phase != .signInAgain
+            }, set: { _ in }),
                    presenting: session.elsewhere) { asked in
                 if asked.canContinue {
                     Button(L("Continue Here")) { store.continueHere(session.ref) }

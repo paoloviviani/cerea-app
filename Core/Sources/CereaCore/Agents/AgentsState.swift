@@ -420,6 +420,8 @@ public enum AgentsProblem: Equatable, Sendable {
     /// The computer did not answer: what was asked for may have happened.
     case unsure
     case computerOffline
+    /// The session may be open in a terminal, and the user is no longer there to be asked.
+    case openInTerminal
     /// This computer or engine can't do that.
     case notSupported
     /// What it asks changed since it was shown: look again.

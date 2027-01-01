@@ -101,7 +101,8 @@ final class AgentsSpace {
     /// Pictures sent to sessions, by the file's id.
     let pictures = ByteCache()
     var picturesAsked: Set<String> = []
-    var picturesFailed: Set<String> = []
+    /// How often one failed; 3 for one that is not asked for again until a session is read anew.
+    var picturesFailed: [String: Int] = [:]
 
     /// What waits to be answered, by computer.
     var asks: [String: [AgentAsk]] = [:]

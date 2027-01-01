@@ -2288,6 +2288,7 @@
     "The session goes back to before this message, which is then sent again. The files stay as they are now.": {},
     "The session itself is copied.": {},
     "The session made %@. Reverting deletes it from the computer. This can't be undone.": {},
+    "The session may be open in a terminal. Open it here and try again.": {},
     "The session went on meanwhile, so nothing was taken back.": {},
     "The shell and what runs in it are stopped.": {},
     "The shell ended with code %@.": {},

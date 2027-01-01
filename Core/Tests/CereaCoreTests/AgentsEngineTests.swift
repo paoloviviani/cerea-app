@@ -533,6 +533,31 @@ final class AgentsStartTests: AgentsEngineCase {
         XCTAssertEqual(agents.calls("PATCH /agents").first?.body["permissions"] as? String, "deny")
     }
 
+    func testTheDefaultOfPlanComesBackAfterAnAgentWithoutIt() async throws {
+        beginIn("deny", model: nil)
+        agents.edit { fake in
+            var computer = FakeAgents.computer("c1", "Laptop")
+            computer["agents"] = ["used": true, "detail": ["engines": [
+                ["id": "claude", "capabilities": [:]], ["id": "acp:goose", "capabilities": ["plan": false]],
+            ]]]
+            fake.computers = [computer]
+            fake.engines = [["id": "claude"], ["id": "acp:goose", "default": true]]
+        }
+        serve(); make()
+        await sheet()
+        XCTAssertEqual(engine.state.start?.permissions, .ask)
+        engine.updateStart { $0.engine = "claude" }
+        await until { $0.start?.loading == false }
+        XCTAssertEqual(engine.state.start?.permissions, .plan)
+        // A choice by hand stays.
+        engine.updateStart { $0.permissions = .auto }
+        engine.updateStart { $0.engine = "acp:goose" }
+        await until { $0.start?.loading == false }
+        engine.updateStart { $0.engine = "claude" }
+        await until { $0.start?.loading == false }
+        XCTAssertEqual(engine.state.start?.permissions, .auto)
+    }
+
     func testAChoiceByHandStaysAndAModelNotOfferedIsSaid() async throws {
         beginIn("allow", model: "gone")
         serve(); make()

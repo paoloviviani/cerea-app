@@ -130,6 +130,8 @@ extension AgentsSpace {
         if place == .window { (openRef, besideRef) = (ref, other) } else { (besideRef, openRef) = (ref, other) }
         if openRef != changesRef { closeChanges() }
         if let previous, previous != openRef, previous != besideRef { views[previous]?.stopFollowing() }
+        // Nobody sees the question of a session that was left: nothing goes, as with Cancel.
+        for view in views.values where view.elsewhere != nil && !shown(view) { returnElsewhere(view) }
         if let ref {
             let view = views[ref] ?? SessionView(ref: ref)
             views[ref] = view
@@ -154,13 +156,14 @@ extension AgentsSpace {
         }
     }
 
-    private func shown(_ view: SessionView) -> Bool {
+    func shown(_ view: SessionView) -> Bool {
         views[view.ref] === view && (view.ref == openRef || view.ref == besideRef)
     }
 
     /// What is read for a session on screen, and its stream.
     func load(_ view: SessionView) {
         if view.dead { view.stopFollowing(); view.dead = false; view.gone = false; view.locked = false }
+        picturesFailed = [:]
         follow(view)
         readDetail(view)
         readSubagents(view)
@@ -351,6 +354,8 @@ extension AgentsSpace {
         case .connecting: isOnline(ref.computer) || machines.isEmpty ? .connecting : .offline
         default: .offline
         }
+        // Its computer answered: the session is open in a terminal, not out of reach.
+        if view.locked, isOnline(ref.computer) || machines.isEmpty { out.link = .live }
         out.messages = transcript(view)
         out.hasEarlier = view.fold.hasMore
         out.loadingEarlier = view.loadingEarlier
@@ -597,16 +602,24 @@ extension AgentsSpace {
     /// once it is opened.
     private func picture(_ file: LiveFile, of ref: AgentRef) -> Data? {
         if let data = pictures[file.id] { return data }
-        guard file.size ?? 0 <= 10 << 20, !picturesFailed.contains(file.id),
+        guard file.size ?? 0 <= 10 << 20, picturesFailed[file.id, default: 0] < 3,
               picturesAsked.insert(file.id).inserted else { return nil }
         let client = client, id = file.id
         Task { [weak self] in
             let read = await self?.attempt { try await client.agentAttachment(ref, fileID: id) }
             guard let self, let read else { return }
             picturesAsked.remove(id)
-            if case .success(let data) = read { pictures[id] = data }
-            // Not asked for over and over when it failed, or is too large to keep.
-            if pictures[id] == nil { picturesFailed.insert(id) } else { changed() }
+            switch read {
+            case .success(let data):
+                pictures[id] = data
+                // Once is enough: one let go for the others of a session with many, or too large to
+                // keep, would otherwise be fetched over and over.
+                picturesFailed[id] = 3
+                changed()
+            case .failure(let error):
+                // One that is not there is not asked for again.
+                picturesFailed[id, default: 0] += (error as? APIError)?.status == 404 ? 3 : 1
+            }
         }
         return nil
     }
