@@ -162,7 +162,7 @@ enum SampleAgents {
             out.transcript.messages.append(reply("a2", [
                 .approval(ApprovalState(id: "g1", title: "Run this command?", askedBy: "Ada's laptop",
                                         facts: [FactState(label: "Folder", value: "/Users/ada/code/shop-app")],
-                                        risks: [RiskState("Changes files"), RiskState("Internet")],
+                                        risks: [RiskState("Changes files"), RiskState("Network")],
                                         message: "Upgrade the payment library to its newest version",
                                         asked: AskedCommand(command: "npm install paylib@latest --save-exact"),
                                         actions: [ActionState(id: "deny", label: "Deny", role: .deny),
