@@ -450,9 +450,9 @@ enum PictureRunner {
         }
     }
 
-    private static func severalAgents(_ then: @escaping (MacStore, PageContext) -> Void) -> (MacStore) -> Void {
+    private static func severalAgents(ownModels: Bool = true, _ then: @escaping (MacStore, PageContext) -> Void) -> (MacStore) -> Void {
         { store in
-            guard let context = SampleCode.severalAgents() else { return }
+            guard let context = SampleCode.severalAgents(ownModels: ownModels) else { return }
             store.pages = context
             agents(store)
             SampleAgents.withSeveralAgents(&store.agents)
@@ -494,6 +494,19 @@ enum PictureRunner {
         Shot(name: "346-computers-agents-open", settle: 1.6, prepare: severalAgents { store, _ in
             store.openAgentBlocks = [SampleAgents.laptop]
             store.page = .agentsStart
+        }),
+        // The administrator allows no models outside Pystino.
+        Shot(name: "346-computers-held", settle: 1.6, prepare: severalAgents(ownModels: false) { store, _ in
+            if let i = store.agents.computers.firstIndex(where: { $0.id == SampleAgents.laptop }) {
+                store.agents.computers[i].ownModelsPaired = true
+            }
+            store.page = .agentsStart
+        }),
+        Shot(name: "349-pair-computer-forced", both: false, settle: 1.6, sheet: true,
+             prepare: severalAgents(ownModels: false) { store, _ in
+            store.page = .agentsStart
+            store.samplePairingAdvanced = true
+            store.pairingShown = true
         }),
         Shot(name: "347-delegate-profiles-agents", settle: 1.6, sheet: true, prepare: severalAgents { store, _ in
             store.page = .agentsStart

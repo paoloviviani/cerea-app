@@ -130,6 +130,8 @@ struct ComputersPage: View {
                 GalopinLine(store: store, computer: computer)
                 if computer.status == .expired { expired(computer) }
                 if computer.failed { note(L("Couldn't be read. Showing what was last heard.")) }
+                if context.ownModelsOff, computer.ownModelsPaired,
+                   computer.status != .expired || computer.signInCommand != nil { ownModelsOff }
                 if block.online && computer.abilities.agents && context.revision >= CereaClient.severalAgentsRevision {
                     ComputerAgentsBlock(store: store, context: context, computer: computer)
                 }
@@ -186,6 +188,18 @@ struct ComputersPage: View {
     private func note(_ text: String) -> some View {
         Text(verbatim: text).textFont(11).foregroundStyle(Color.inkFaint)
             .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 2)
+    }
+
+    /// The administrator's switch holds back what the computer was paired to keep.
+    private var ownModelsOff: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(L("This computer's own providers and accounts are not used: models outside Pystino are off for everyone. Its choice is kept for when an administrator allows them."))
+                .textFont(12).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
+            if let page = context.ownModelsPage {
+                Link(L("Allow Them in Administration"), destination: page).textFont(12)
+            }
+        }
+        .padding(.horizontal, 2)
     }
 
     @ViewBuilder private func expired(_ computer: AgentComputer) -> some View {

@@ -77,6 +77,18 @@ public final class PageContext {
 
     public func has(_ feature: String) -> Bool { features[feature] == true }
 
+    /// The administrator allows no models outside Pystino. An older server doesn't say: false.
+    public var ownModelsOff: Bool { features["agentOwnModels"] == false }
+
+    /// Where an administrator allows them; nil for everyone else.
+    public var ownModelsPage: URL? {
+        guard let page = webPages.administration,
+              var parts = URLComponents(url: page.appendingPathComponent("agents"), resolvingAgainstBaseURL: false)
+        else { return nil }
+        parts.fragment = "own-models"
+        return parts.url
+    }
+
     /// As from the sidebar, which follows at once. Returns the ids it failed for.
     public func act(_ action: ChatAction, on ids: [String], sessions: SessionsDecision = .nothing) async -> [String] {
         await engine?.act(action, on: ids, sessions: sessions) ?? ids

@@ -463,6 +463,18 @@ final class AgentsStartTests: AgentsEngineCase {
         await until { $0.start?.loading == false && $0.start?.engine != nil }
     }
 
+    func testAComputerPairedForItsOwnModelsIsKnown() async {
+        agents.edit { fake in
+            var own = FakeAgents.computer("c1", "Laptop"), other = FakeAgents.computer("c2", "Desk")
+            own["agents"] = ["used": true, "detail": ["policy": ["ownModelsPaired": true]]]
+            other["agents"] = ["used": true, "detail": ["policy": ["fileWrite": "denied"]]]
+            fake.computers = [own, other]
+        }
+        serve(); make()
+        await until { $0.computers.count == 2 }
+        XCTAssertEqual(engine.state.computers.filter(\.ownModelsPaired).map(\.id), ["c1"])
+    }
+
     func testTheSheetLoadsForTheComputerAndFolderAndOpensWhatItMade() async throws {
         serve(); make()
         await sheet()

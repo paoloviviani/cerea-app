@@ -20,8 +20,10 @@ enum SampleCode {
     }
 
     /// A server with several agents on a computer: three found, two of them running, and two profiles.
-    @MainActor static func severalAgents() -> PageContext? {
-        PageContext.sample(features: SamplePages.features, revision: CereaClient.severalAgentsRevision) { method, path, _ in
+    @MainActor static func severalAgents(ownModels: Bool = true) -> PageContext? {
+        let features = SamplePages.features.merging(["agentOwnModels": ownModels]) { _, new in new }
+        let web = Me.WebPages(administration: URL(string: "https://chat.example.org/admin"))
+        return PageContext.sample(features: features, revision: CereaClient.severalAgentsRevision, webPages: web) { method, path, _ in
             if method == "POST" && path == "computers/pairing-code" { return (200, #"{"code":"sample-code"}"#) }
             guard method == "GET" else { return (204, "") }
             if let body = agentAnswers[path] { return (200, body) }

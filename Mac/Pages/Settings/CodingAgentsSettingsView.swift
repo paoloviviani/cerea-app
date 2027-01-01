@@ -164,17 +164,24 @@ struct CodingAgentsSettingsView: View {
         }
     }
 
+    private var modelsForced: Bool { store.pages?.ownModelsOff == true }
+
     private func ownPlan(_ on: Bool) -> some View {
         PagePart(title: L("Your own Mistral plan")) {
             Box {
                 SwitchBoxRow(title: L("Use my own Mistral plan"), detail: ComputerWords.ownPlan,
                              isOn: Binding(get: { on }, set: { ask(.plan($0)) }))
-                    .disabled(computer.busy && !computer.confirming || heldElsewhere)
+                    // One that is on can be turned off.
+                    .disabled(computer.busy && !computer.confirming || heldElsewhere || modelsForced && !on)
                 if on {
                     SwitchBoxRow(title: L("Disable Vibe's web search"),
                                  isOn: Binding(get: { coding.options.noVibeSearch }, set: { ask(.webSearchSwitch(disabled: $0)) }))
                         .disabled(computer.busy && !computer.confirming || heldElsewhere)
                 }
+            }
+            if modelsForced {
+                note(on ? L("Your Mistral plan is not used: models outside Pystino are off for everyone. Your choice is kept for when an administrator allows them.")
+                        : L("Your administrator allows only Pystino's models."))
             }
             if heldElsewhere {
                 note(L("Another app runs this connection. Stop it first, then change this."))

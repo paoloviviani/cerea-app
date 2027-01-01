@@ -347,7 +347,7 @@ private struct AgentPairingForm<Downloads: View>: View {
     }
 
     private var advancedTitle: String {
-        let count = pairing.choices.advancedChanged(pairing.groups)
+        let count = pairing.effective.advancedChanged(pairing.groups)
         let changed = String(count)
         return count == 0 ? L("Advanced") : L("Advanced (\(changed) changed)")
     }
@@ -361,7 +361,9 @@ private struct AgentPairingForm<Downloads: View>: View {
                        pairing.choices.engine == "vibe"
                            ? L("On: the agent uses only the models provided here. Turn off to also keep Vibe's built-in Mistral provider. Sign in to Mistral on this computer with “galopin launch vibe -- --setup”: its models are listed once you have. The sign-in is kept in the system keyring or, on a Linux computer without one, in files that commands the agent runs can read. Usage is billed to your own Mistral account and not tracked here. Vibe can then search the web with that account, under the “Fetch or search the web” rule. For your personal use under Mistral's terms: don't share the account.")
                            : L("On: the agent uses only the models provided here. Turn off to also keep opencode's own providers, including opencode's free models; their usage is not tracked here."),
-                       $pairing.choices.forceModels)
+                       pairing.modelsForced ? .constant(true) : $pairing.choices.forceModels)
+                    .disabled(pairing.modelsForced)
+                if pairing.modelsForced { note(L("Your administrator allows only Pystino's models.")).padding(.leading, 20) }
             }
             lines(L("Workspace folders"),
                   L("Only these folders, and anything below them, can be opened as a workspace; with none listed, anywhere can. One a line."),

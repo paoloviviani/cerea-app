@@ -49,6 +49,8 @@ public struct AgentComputer: Identifiable, Equatable, Sendable {
     public var abilities = ComputerAbilities()
     /// The agents that run there, its default first.
     public var running: [RunningAgent] = []
+    /// Paired to keep models outside Pystino, whether or not the administrator allows them now.
+    public var ownModelsPaired = false
     public init(id: String, name: String, status: Status, cloud: Bool = false, folders: [AgentFolder] = []) {
         self.id = id; self.name = name; self.status = status; self.cloud = cloud; self.folders = folders
     }

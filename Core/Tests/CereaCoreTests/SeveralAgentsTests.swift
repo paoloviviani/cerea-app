@@ -426,6 +426,27 @@ final class SeveralAgentsTests: CodeModelCase {
         XCTAssertEqual(server.calls("POST /computers/pairing-code").count, 1)
     }
 
+    func testModelsOutsidePystinoAreKeptOnlyWhereTheyAreAllowed() async {
+        let model = PairingModel(context, pacing: TestPacing().pacing)
+        await model.readGroups()
+        model.choices.forceModels = false
+        // An older server says nothing.
+        XCTAssertFalse(model.modelsForced)
+        XCTAssertTrue(model.command(server: origin)?.contains("--allow-opencode-provider") == true)
+        context.features["agentOwnModels"] = true
+        XCTAssertTrue(model.command(server: origin)?.contains("--allow-opencode-provider") == true)
+        context.features["agentOwnModels"] = false
+        XCTAssertTrue(model.modelsForced)
+        XCTAssertTrue(model.command(server: origin)?.contains("--allow-opencode-provider") == false)
+        XCTAssertEqual(model.effective.advancedChanged(model.groups), 0)
+    }
+
+    func testOnlyAnAdministratorGetsTheWayToAllowThem() {
+        XCTAssertNil(context.ownModelsPage)
+        context.webPages = Me.WebPages(administration: URL(string: "https://chat.example.org/chat/admin"))
+        XCTAssertEqual(context.ownModelsPage?.absoluteString, "https://chat.example.org/chat/admin/agents#own-models")
+    }
+
     func testGroupsAndACodeThatCannotBeReadStillGiveACommand() async {
         let model = PairingModel(context, pacing: TestPacing().pacing)
         await model.readGroups()

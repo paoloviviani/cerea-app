@@ -389,6 +389,7 @@ final class AgentsSpace {
         computer.browser = machine.kind == "browser"
         computer.lastSeen = parseDate(machine.lastSeenAt)
         computer.machineID = machine.machineId
+        computer.ownModelsPaired = machine.agents?.detail?.policy?["ownModelsPaired"]?.bool == true
         return computer
     }
 

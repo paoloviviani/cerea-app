@@ -14,6 +14,10 @@ struct ComputerAgentsSheet: View {
         Binding(get: { options[keyPath: path] }, set: { store.computerAgentsForm?[keyPath: path] = $0 })
     }
 
+    private var modelsForced: Bool { store.pages?.ownModelsOff == true }
+
+    private var ownProviders: Binding<Bool> { modelsForced ? .constant(false) : value(\.ownProviders) }
+
     /// opencode can't be installed from here, so it has to be there. Automatic needs one agent.
     private var engineMissing: Bool {
         switch options.engine {
@@ -44,7 +48,8 @@ struct ComputerAgentsSheet: View {
                 Button(L("Cancel")) { store.computerAgentsForm = nil }.buttonStyle(AppButtonStyle())
                     .keyboardShortcut(.cancelAction)
                 Button(L("Turn On")) {
-                    let chosen = options
+                    var chosen = options
+                    if modelsForced { chosen.ownProviders = false }
                     store.computerAgentsForm = nil
                     store.computerActions?.enableAgents(chosen)
                 }
@@ -85,12 +90,13 @@ struct ComputerAgentsSheet: View {
         Section {
             switch expected {
             case "vibe":
-                Toggle(L("Use my own Mistral plan"), isOn: value(\.ownProviders))
+                Toggle(L("Use my own Mistral plan"), isOn: ownProviders).disabled(modelsForced)
                 note(ComputerWords.ownPlan)
             default:
-                Toggle(L("Keep opencode's own providers"), isOn: value(\.ownProviders))
+                Toggle(L("Keep opencode's own providers"), isOn: ownProviders).disabled(modelsForced)
                 note(L("opencode's built-in providers stay available beside your server's models, and their models, its free ones included, are listed too. Your server doesn't bill or track them."))
             }
+            if modelsForced { note(L("Your administrator allows only Pystino's models.")) }
             if options.engine == "auto" {
                 note(L("All the coding agents found on this Mac run, and this switch covers each of them."))
             }

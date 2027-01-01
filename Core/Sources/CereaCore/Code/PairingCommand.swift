@@ -111,9 +111,19 @@ public final class PairingModel {
 
     public var needsGroup: Bool { AgentPairing.groupMustBeChosen(groups, group: choices.group) }
 
+    /// The administrator allows only Pystino's models: nothing else is kept, whatever was chosen.
+    public var modelsForced: Bool { context.ownModelsOff }
+
+    /// The choices as the command has them.
+    public var effective: AgentPairing {
+        var out = choices
+        if modelsForced { out.forceModels = true }
+        return out
+    }
+
     /// Nil while there is none to copy.
     public func command(server: String) -> String? {
-        groupsRead && !needsGroup ? choices.command(server: server, code: code) : nil
+        groupsRead && !needsGroup ? effective.command(server: server, code: code) : nil
     }
 
     /// Runs while the sheet is open.
