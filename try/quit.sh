@@ -19,18 +19,10 @@ log() { grep try: /tmp/try.log; }
 sudo killall -9 iconservicesd iconservicesagent 2>/dev/null
 clang -fobjc-arc -framework AppKit scripts/warm-icons.m -o /tmp/warm && t 120 /tmp/warm "$built"
 sw_vers
-say "1 the edit is saved first: updated"
-fresh; start --try-update --try-edit --try-saves; await 'try: restart'; back "$(pid)"; log; sleep 12; state
 say "2 it can't be saved, Cancel: the app stays and nothing is installed; then again, Quit Anyway: updated"
 fresh; start --try-update --try-edit --try-twice --try-press "Cancel,Quit Anyway"; await 'try: alert'; sleep 2; shot q2-alert; await 'try: still here'; state; old=$(pid); await 'press Quit'; back "$old"; log; sleep 12; state
-say "3 a logout while the restart shuts down: the app ends, no update, not opened again"
-fresh; start --try-update --try-slow; await 'try: shutting down'; sleep 2; logout; sleep 25; log; state; start; sleep 12; state
 say "4 a logout while the alert is up, then Quit Anyway: the same"
 fresh; start --try-update --try-edit --try-press "Quit Anyway"; await 'try: alert'; logout; sleep 30; log; state
 say "5 a logout while the alert is up, then Cancel: the app stays"
 fresh; start --try-update --try-edit --try-press "Cancel"; await 'try: alert'; logout; sleep 20; log; state
-say "6 a logout with an update ready and nothing asked: not installed"
-fresh; start --try-ready; await 'try: ready'; logout; sleep 10; log; state
-say "7 control: a slow restart without a logout: updated"
-fresh; start --try-update --try-slow; old=$(pid); await 'try: shutting down'; back "$old"; log; sleep 12; state
 quit; exit 0

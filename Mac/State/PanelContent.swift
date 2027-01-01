@@ -263,7 +263,7 @@ extension MacStore {
         await editor?.collectPending()
         // Words found lost just now are said before anything goes on.
         if let edited, edited.losses != losses {
-            let alert = NSAlert()
+            let alert = TryAlert()
             alert.messageText = L("Some of the last words you typed may be missing. Check the text.")
             alert.addButton(withTitle: L("Cancel"))
             alert.addButton(withTitle: goOn).hasDestructiveAction = true
@@ -275,7 +275,7 @@ extension MacStore {
         let open = fileEdit.flatMap { $0.unsaved ? $0 : nil }
         var filesSaved = true, discarding = false
         if open != nil || !unsavedEdits.unsavedFiles.isEmpty {
-            let alert = NSAlert()
+            let alert = TryAlert()
             alert.messageText = L("A PDF has changes that are not saved.")
             alert.informativeText = L("Save them as a new version of the file?")
             alert.addButton(withTitle: L("Save"))
@@ -306,7 +306,7 @@ extension MacStore {
             if discarding { discardFiles(open) }
             return true
         }
-        let alert = NSAlert()
+        let alert = TryAlert()
         alert.messageText = L("Your edits couldn't be saved.")
         alert.informativeText = keeping ? L("If you sign in as another user, they are lost.")
             : L("If you go on, they are lost.")
@@ -340,7 +340,7 @@ extension MacStore {
             work.cancel()
         }
         let finished = Finished()
-        let alert = NSAlert()
+        let alert = TryAlert()
         alert.messageText = L("Saving…")
         let bar = NSProgressIndicator(frame: CGRect(x: 0, y: 0, width: 220, height: 16))
         bar.style = .bar
@@ -373,7 +373,7 @@ extension MacStore {
     /// Asks without holding the main actor, so that replies and the editor's heartbeats go on: on
     /// the window as a sheet, or in a dialog of its own where there is none. Also while the app
     /// waits to quit.
-    @MainActor private func answer(_ alert: NSAlert, unless: Finished? = nil) async -> NSApplication.ModalResponse {
+    @MainActor private func answer(_ alert: TryAlert, unless: Finished? = nil) async -> NSApplication.ModalResponse {
         // A hidden app would ask where nobody sees it.
         NSApp.unhide(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -409,5 +409,35 @@ extension MacStore {
         if let identifier = autoOpen.next(transcript.items, allowed: allowed) {
             panel = .artifact(identifier, version: nil)
         }
+    }
+}
+
+/// Trial: as an alert, without the icon, whose service hangs on the runner.
+@MainActor final class TryAlert: NSObject {
+    enum Style { case critical, warning, informational }
+    var messageText = "", informativeText = "", alertStyle = Style.warning
+    private(set) var buttons: [NSButton] = []
+    private var end: ((Int) -> Void)?
+    private let panel = NSPanel(contentRect: NSRect(x: 200, y: 200, width: 420, height: 120), styleMask: [.titled],
+                                backing: .buffered, defer: false)
+    @discardableResult func addButton(withTitle title: String) -> NSButton {
+        let button = NSButton(title: title, target: self, action: #selector(press(_:)))
+        button.tag = 1000 + buttons.count
+        buttons.append(button)
+        return button
+    }
+    @objc private func press(_ sender: NSButton) { end?(sender.tag) }
+    private func fill() { panel.contentView = NSStackView(views: [NSTextField(labelWithString: messageText)] + buttons) }
+    func beginSheetModal(for window: NSWindow, _ done: @escaping (NSApplication.ModalResponse) -> Void) {
+        fill()
+        end = { [panel] in window.endSheet(panel, returnCode: NSApplication.ModalResponse(rawValue: $0)) }
+        window.beginSheet(panel) { [self] in panel.orderOut(nil); end = nil; done($0) }
+    }
+    func runModal() -> NSApplication.ModalResponse {
+        fill()
+        end = { NSApp.stopModal(withCode: NSApplication.ModalResponse(rawValue: $0)) }
+        let answer = NSApp.runModal(for: panel)
+        panel.orderOut(nil)
+        return answer
     }
 }
