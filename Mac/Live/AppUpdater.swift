@@ -68,6 +68,26 @@ final class AppUpdater {
         }
         store.actions.updateFailureShown = { AppDefaults.current.removeObject(forKey: Self.failedKey) }
         MacDelegate.installUpdate = { self.install() }
+        let arguments = CommandLine.arguments
+        if arguments.contains("--try-update") || arguments.contains("--try-ready") {
+            func line(_ text: String) { FileHandle.standardOutput.write(Data("try: \(text)\n".utf8)) }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(4))
+                line("blocker \(String(describing: self.engine.status.blocker))")
+                store.showSettings(.about)
+                try? await Task.sleep(for: .seconds(1))
+                store.actions.checkForUpdates()
+                await self.engine.settled()
+                line("checked \(self.engine.status.phase)")
+                store.actions.startUpdate()
+                await self.engine.settled()
+                line("\(self.engine.status.phase)")
+                guard self.engine.staged != nil, arguments.contains("--try-update") else { return }
+                if arguments.contains("--try-wait") { try? await Task.sleep(for: .seconds(8)) }
+                line("restart")
+                store.actions.restartToUpdate()
+            }
+        }
     }
 
     // MARK: At quit
