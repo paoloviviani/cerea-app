@@ -1825,6 +1825,30 @@ extension Walk {
         try picture("88-computers-agents")
         await model.tools(false, for: "opencode")
         try check("and removed", opencode?.tools?.known == .missing && model.problem == nil)
+        try await approvalPolicy(context)
+    }
+
+    /// The approval model's threshold and policy are saved, read again by a page of its own, and put back.
+    private func approvalPolicy(_ context: PageContext) async throws {
+        let page = AgentSettingsPageModel(context)
+        await page.load()
+        guard let form = page.form else { throw Failure(description: "no approval settings") }
+        let before = form.value
+        try check("the default policy and threshold at first", before.usesDefault && before.threshold == 0.85)
+        form.value.threshold = 0.9
+        form.value.instructions = "Only commands that run the project's tests."
+        await page.save()
+        try check("the threshold and policy are saved", form.failure == nil && !form.dirty)
+        let again = AgentSettingsPageModel(context)
+        await again.load()
+        try check("and the server holds them", again.form?.value.threshold == 0.9
+                  && again.form?.value.instructions == "Only commands that run the project's tests.")
+        form.value.threshold = before.threshold
+        form.value.instructions = before.defaultInstructions
+        await page.save()
+        await again.load()
+        try check("and back to the default", form.failure == nil && again.approval?.settings.instructions == ""
+                  && again.form?.value.threshold == 0.85)
     }
 
     /// Computers in the sidebar, a new session, an approval, its changes, a queued message and Stop,

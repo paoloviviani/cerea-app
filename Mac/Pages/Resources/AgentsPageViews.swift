@@ -114,12 +114,11 @@ struct ApprovalModelView: View {
                     if fixedPolicy {
                         whatAutoDoes
                         model(approval)
-                        if !page.approvalModel.isEmpty {
-                            if ownPolicy, let form = page.form {
-                                ApprovalRules(page: page, approval: approval, form: form, fixedPolicy: true)
-                            }
-                            tryIt
+                        // What was typed and not saved stays in view when None is chosen.
+                        if ownPolicy, let form = page.form, form.dirty || !page.approvalModel.isEmpty {
+                            ApprovalRules(page: page, approval: approval, form: form, fixedPolicy: true)
                         }
+                        if !page.approvalModel.isEmpty { tryIt }
                         howItDecides(approval)
                     } else {
                         model(approval)
@@ -221,8 +220,9 @@ struct ApprovalModelView: View {
 
     private var tryIt: some View {
         PagePart(title: L("Try it")) {
-            PageNote(L("Runs the chosen model on sample actions. Key cases are those any good model should get right; examples show what it decides."))
-            if ownPolicy { PageNote(L("It uses the threshold and policy above, also before you save them. The test saves nothing.")) }
+            PageNote(ownPolicy
+                     ? L("Runs the chosen model on sample actions, with the threshold and policy on this page, saved or not. Key cases must hold under any sensible policy; examples show what yours decides. Nothing is saved, and it never stops you saving.")
+                     : L("Runs the chosen model on sample actions. Key cases are those any good model should get right; examples show what it decides."))
             ApprovalTestView(page: page, ownPolicy: ownPolicy, canRun: !ownPolicy || page.form?.value.fieldsValid == true)
         }
     }
@@ -230,16 +230,18 @@ struct ApprovalModelView: View {
     /// What the model is sent, read only.
     private func howItDecides(_ approval: AutoApproval) -> some View {
         // What is saved; a server that ignores the user's own may still send it.
-        let saved = AutoApprovalDraft(approval)
-        let threshold = ownPolicy ? saved.threshold : AutoApprovalDraft().threshold
-        let policy = ownPolicy ? saved.instructions : saved.defaultInstructions
+        let threshold = (ownPolicy ? AutoApprovalDraft(approval) : AutoApprovalDraft()).threshold
         return PagePart {
             DisclosureGroup(L("How the approval model decides")) {
                 VStack(alignment: .leading, spacing: 8) {
-                    PageNote(L("The approval model answers with how sure it is that the action is safe under the policy below. At \(threshold.formatted(.percent)) or more it runs; otherwise it comes to you."))
-                    PageNote(L("The approval model receives this text with the policy in the middle. When Cerea could not read all your messages, or cannot be sure they are all your own words, a stricter text takes the policy's place and more actions come to you as cards: among other cases, when you typed on the computer itself (usually noticed, not always), attached a file that is not a picture, pasted or quoted text into a message, wrote very long messages or a very long session, answered a question card, forked from an earlier message or prompted the session from another chat too, when the agent reopened the session, or when the same command already ran."))
+                    PageNote(ownPolicy
+                             ? L("The approval model answers with how sure it is that the action is safe under your policy. At \(threshold.formatted(.percent)) or more it runs; otherwise it comes to you.")
+                             : L("The approval model answers with how sure it is that the action is safe under the policy below. At \(threshold.formatted(.percent)) or more it runs; otherwise it comes to you."))
+                    PageNote(ownPolicy
+                             ? L("The approval model receives this text with your policy in the middle. With the default policy, when Cerea could not read all your messages, or cannot be sure they are all your own words, a stricter text takes its place and more actions come to you as cards: among other cases, when you typed on the computer itself (usually noticed, not always), attached a file that is not a picture, pasted or quoted text into a message, wrote very long messages or a very long session, answered a question card, forked from an earlier message or prompted the session from another chat too, when the agent reopened the session, or when the same command already ran. A policy of your own is always sent as it is.")
+                             : L("The approval model receives this text with the policy in the middle. When Cerea could not read all your messages, or cannot be sure they are all your own words, a stricter text takes the policy's place and more actions come to you as cards: among other cases, when you typed on the computer itself (usually noticed, not always), attached a file that is not a picture, pasted or quoted text into a message, wrote very long messages or a very long session, answered a question card, forked from an earlier message or prompted the session from another chat too, when the agent reopened the session, or when the same command already ran."))
                     FixedText(title: L("Fixed, before your policy"), text: approval.frame.top)
-                    FixedText(title: L("Policy"), text: policy)
+                    if !ownPolicy { FixedText(title: L("Policy"), text: approval.frame.defaultInstructions) }
                     FixedText(title: L("Fixed, after your policy"), text: approval.frame.bottom)
                     if let example = approval.frame.exampleWithContext {
                         Text(L("What the approval model sees for each action")).textFont(13, .semibold)
@@ -429,9 +431,16 @@ private struct ApprovalRules: View {
             Button(L("Reset to Default")) { draft.wrappedValue.instructions = now.defaultInstructions }
                 .disabled(now.instructions == now.defaultInstructions)
         }) {
-            PageNote(L("What counts as routine on your computer, in plain words. It sits inside a fixed prompt you cannot change."))
+            PageNote(fixedPolicy
+                     ? L("What may run on your computer without asking you, in plain words. It covers commands, access outside the project and the use of secrets. It sits inside a fixed prompt you cannot change.")
+                     : L("What counts as routine on your computer, in plain words. It sits inside a fixed prompt you cannot change."))
             ResourceTextArea(label: L("Policy"), text: draft.instructions, height: 140)
             PageNote(L("\(now.instructions.utf16.count) of \(AutoApprovalDraft.longest) characters"))
+            if now.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                PageNote(L("The box is empty, so the default policy is used. Reset to Default to see and edit it."))
+            } else if now.usesDefault {
+                PageNote(L("You are on the default policy: it follows future updates of the default."))
+            }
             if let marker = now.marker {
                 PageNote(L("The text may not contain “\(marker)”: it marks the fixed frame."), color: .warn)
             }
