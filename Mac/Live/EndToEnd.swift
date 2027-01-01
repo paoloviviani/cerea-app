@@ -25,6 +25,9 @@ enum EndToEnd {
         return arguments[i + 1]
     }
 
+    /// Runs against a test server, which never look for updates of the app.
+    static var isTestRun: Bool { ["--server", "--data", "--e2e", "--keys"].contains { value($0) != nil } }
+
     static func driver(store: MacStore) -> LiveDriver {
         var preferences: DefaultsPreferences?
         let again = CommandLine.arguments.contains("--again") || value("--keys") != nil

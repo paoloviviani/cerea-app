@@ -40,6 +40,7 @@ final class SampleDriver {
         store.sampleStill = false
         store.sampleMenus = false
         store.notifications = NotificationSettings()
+        store.update = UpdateStatus()
         store.selection = nil
         store.fileEdit = nil
         store.sampleProblems = nil

@@ -89,6 +89,14 @@ struct MacActions {
     var setStartAtLogin: (Bool) -> Void = { _ in }
     var openLoginItems: () -> Void = {}
 
+    // Updates of the app, asked for by the About page and the menu.
+    var checkForUpdates: () -> Void = {}
+    var startUpdate: () -> Void = {}
+    var cancelUpdate: () -> Void = {}
+    var restartToUpdate: () -> Void = {}
+    /// The notice that a restart could not install the update is on screen.
+    var updateFailureShown: () -> Void = {}
+
     // What agent sessions need of the Mac; the rest goes to `MacStore.agentsActions`.
     var attachToSession: ([URL], AgentRef) -> Void = { _, _ in }
     var attachDataToSession: (Data, String, AgentRef) -> Void = { _, _, _ in } // pasted picture, file name
@@ -356,6 +364,8 @@ final class MacStore {
     var loginItem = LoginItemState.off
     /// macOS didn't accept the last change; `loginItem` still says what is true.
     var loginItemRefused = false
+    /// Whether there is a newer app, and how far getting it has come.
+    var update = UpdateStatus()
     var about = AboutState(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", project: URL(string: "https://github.com/marcoSanti/cerea-app")!)
 
     /// nil is a new chat.

@@ -26,9 +26,11 @@ struct CereaMacApp: App {
         } else {
             sample = nil
             live = EndToEnd.driver(store: store)
+            if !EndToEnd.isTestRun { AppUpdater.start(store: store) }
         }
         #else
         live = LiveDriver(store: store, system: LiveSystem())
+        AppUpdater.start(store: store)
         #endif
         _store = State(initialValue: store)
         MacDelegate.openLink = { url in
@@ -69,6 +71,11 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var waitingLinks: [URL] = []
     /// Stops what runs for this computer, before the app quits. Nil: nothing to stop.
     @MainActor static var shutdown: (@MainActor () async -> Void)?
+    /// Installs a ready update and sees that the app opens again.
+    @MainActor static var installUpdate: (@MainActor () -> Void)?
+    /// "Restart Now" has asked for the quit, and the quit under way is that one.
+    @MainActor private static var restartAsked = false
+    @MainActor private static var restarting = false
     /// Whether edits are unsaved, and what saves them or asks before they are lost.
     @MainActor static var unsavedEdits: (@MainActor () -> Bool)?
     @MainActor static var settleEdits: (@MainActor () async -> Bool)?
@@ -140,14 +147,33 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// "Restart Now": the normal quit, and the update is installed only when it really goes ahead.
+    @MainActor static func restart() {
+        // From the run loop: from inside a task, what the quit waits for could not run.
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                MacDelegate.restartAsked = true
+                NSApp.terminate(nil)
+                MacDelegate.restartAsked = false
+            }
+        }
+    }
+
     @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Another request while one is under way, as by logging out, doesn't open the app again.
+        Self.restarting = Self.restartAsked
+        Self.restartAsked = false
         guard !quitting else { return .terminateLater }
         let unsaved = Self.unsavedEdits?() == true
-        guard unsaved || Self.shutdown != nil else { return .terminateNow }
+        guard unsaved || Self.shutdown != nil else {
+            if Self.restarting { Self.installUpdate?() }
+            return .terminateNow
+        }
         quitting = true
         Task { @MainActor in
             if unsaved, await Self.settleEdits?() == false {
                 self.quitting = false
+                Self.restarting = false
                 NSApp.reply(toApplicationShouldTerminate: false)
                 return
             }
@@ -169,6 +195,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     @MainActor private func finishQuitting() {
         guard !replied else { return }
         replied = true
+        if Self.restarting { Self.installUpdate?() }
         NSApp.reply(toApplicationShouldTerminate: true)
     }
 }
@@ -251,6 +278,14 @@ struct MacCommands: Commands {
     var body: some Commands {
         let _ = register()
         SidebarCommands()
+        CommandGroup(after: .appInfo) {
+            Button(L("Check for Updates…")) {
+                show {
+                    store.showSettings(.about)
+                    store.actions.checkForUpdates()
+                }
+            }
+        }
         // Settings is a page of the window.
         CommandGroup(replacing: .appSettings) {
             Button(L("Settings…")) { show { store.openSettings() } }.keyboardShortcut(",")
