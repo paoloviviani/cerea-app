@@ -114,8 +114,14 @@ final class AgentsSpace {
     /// Of those, the ones a whole list of their computer's sessions has been read for since.
     var looked: Set<AgentRef> = []
     var cardAnswering: Set<String> = []
-    /// Words of a turn that is being taken back to be tried again.
+    /// Words of a turn that is being taken back to be tried again, or that waits for a stop.
     var retrying: [UUID: UnsentText] = [:]
+    /// Sessions with a "Try Again" under way.
+    var trying: Set<AgentRef> = []
+    /// The server's revision of the contract; 0 while not known.
+    private var revision = 0
+    /// The server takes a message of files alone.
+    var filesAlone: Bool { revision >= CereaClient.severalAgentsRevision }
     var cardAnswered: [AgentRef: [(Approval, LiveAnswer)]] = [:]
 
     var views: [AgentRef: SessionView] = [:]
@@ -153,7 +159,18 @@ final class AgentsSpace {
         env = engine.env
     }
 
+    private func readRevision() {
+        let client = client
+        Task { [weak self] in
+            guard let found = try? await client.session.discovery().revision,
+                  let self, !closed, revision != found else { return }
+            revision = found
+            changed()
+        }
+    }
+
     func start() {
+        readRevision()
         refreshMachines()
         refreshLinks()
         watched = engine.watched
@@ -175,7 +192,8 @@ final class AgentsSpace {
     func unsentTexts() -> [UnsentText] {
         views.values.flatMap { view in view.pending.filter { !view.has($0.id) }.map { (view.ref, $0) } }
             .sorted { $0.1.date < $1.1.date }
-            .map { UnsentText(chatID: $0.0.draftKey, text: $0.1.text) }
+            // One of files alone has no words to keep.
+            .compactMap { $0.1.text.isEmpty ? nil : UnsentText(chatID: $0.0.draftKey, text: $0.1.text) }
             + retrying.values
     }
 
@@ -291,6 +309,7 @@ final class AgentsSpace {
     func reload() {
         guard !closed else { return }
         if phase == .failed { phase = .loading }
+        readRevision()
         refreshMachines()
         refreshLinks()
         for ref in [openRef, besideRef].compactMap({ $0 }) {

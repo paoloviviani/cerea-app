@@ -108,10 +108,23 @@ extension AgentsSpace {
     /// `attaching` false: without the files of the message box, which stay there.
     func send(_ text: String, to ref: AgentRef, attaching: Bool = true) -> Bool {
         guard let view = writable(ref),
-              !attaching || view.attachments.allSatisfy({ $0.ready && $0.failed == nil }),
-              // The server takes no message of files alone.
-              !text.allSatisfy(\.isWhitespace) else { return false }
+              !attaching || view.attachments.allSatisfy({ $0.ready && $0.failed == nil }) else { return false }
         let attached = attaching ? view.attachments : []
+        guard takes(text, with: attached) else { return false }
+        if attaching { view.attachments = [] }
+        queue(text, attached, in: view)
+        return true
+    }
+
+    /// A message needs words, or files where the server takes those alone.
+    func takes(_ text: String, with files: [PendingFile]) -> Bool {
+        !text.allSatisfy(\.isWhitespace) || filesAlone && !files.isEmpty
+    }
+
+    /// `attached` are ready and out of the message box.
+    func queue(_ words: String, _ attached: [PendingFile], in view: SessionView) {
+        let ref = view.ref
+        let text = words.allSatisfy(\.isWhitespace) ? "" : words
         let files = attached.map { LiveFile(id: $0.id, name: $0.name, mime: $0.type, size: $0.size) }
         var pending = AgentPendingSend(id: UUID().uuidString.lowercased(), text: text, files: files,
                                        uploads: attached.compactMap(\.uploadID))
@@ -134,11 +147,9 @@ extension AgentsSpace {
         for attachment in attached where attachment.temporary {
             try? FileManager.default.removeItem(at: attachment.file)
         }
-        if attaching { view.attachments = [] }
         view.pending.append(pending)
         deliver(pending.id, in: view)
         changed()
-        return true
     }
 
     /// One after another, in the order they were written.
@@ -339,7 +350,9 @@ extension AgentsSpace {
         guard let view = views[ref] else { return }
         // One that was not sent is only forgotten.
         if let i = view.pending.firstIndex(where: { $0.id == id && $0.problem != nil && !$0.unsure }) {
-            view.pending.remove(at: i)
+            let unsent = view.pending.remove(at: i)
+            // Of one without words, the files are all there is: they go back to the message box.
+            if unsent.text.isEmpty { view.attachments = unsent.attached + view.attachments }
             return changed()
         }
         view.withdrawn.insert(id)

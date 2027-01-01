@@ -71,6 +71,7 @@ final class FakeAgents: @unchecked Sendable {
         let route = "\(r.method) \(r.route)"
         // A file of five bytes, taken in one piece.
         if locked({ uploads }), r.route.hasPrefix("/uploads") {
+            locked { log.append(("\(r.method) /uploads", r.query, [:])) }
             let tus = ["Tus-Resumable: 1.0.0"]
             if r.method == "POST" { return .init(status: 201, headers: tus + ["Location: /chat/api/v3/uploads/up1"]) }
             if r.method == "PATCH" { return .init(status: 204, headers: tus + ["Upload-Offset: 5"]) }
@@ -243,6 +244,16 @@ class AgentsEngineCase: APITestCase {
         await until("the list") { $0.phase == .ready && !$0.sessions.isEmpty }
         engine.open(ref, in: .window)
         await until("the session") { $0.open?.phase == .ready }
+    }
+
+    /// The server says it has this revision of the contract; before `make`.
+    func serverRevision(_ revision: Int) throws {
+        // Signed in again, so that the revision is read anew.
+        fake.set { $0.revision = revision }
+        let clock = clock
+        session = try SignInSession(server: fake.address, store: TokenStore(directory: dir + "/sign-in"),
+                                    now: { clock.now }, sleep: { clock.sleep($0) })
+        client = CereaClient(session: session)
     }
 
     func attachNotes() async throws {

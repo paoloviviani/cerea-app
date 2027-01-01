@@ -14,7 +14,7 @@ struct SessionActionsMenu: View {
         if session.abilities.undo {
             Button(L("Try Last Turn Again…")) {
                 if let last = session.lastSent {
-                    store.code.sheet = .tryAgain(ref, message: last.id, text: last.text, files: session.hasFiles(last.id))
+                    store.code.sheet = .tryAgain(ref, message: last.id, text: last.text)
                 }
             }
             .disabled(session.busy || session.lastSent == nil)
@@ -48,10 +48,9 @@ struct SessionMessageMenu: View {
                 Button(L("Changes of This Turn")) { store.showTurnChanges(message.id) }
             }
             if session.abilities.undo {
-                if !text.isEmpty {
+                if !text.isEmpty || session.fileCount(message.id) > 0 {
                     Button(L("Try Again From Here…")) {
-                        store.code.sheet = .tryAgain(ref, message: message.id, text: text,
-                                                     files: session.hasFiles(message.id))
+                        store.code.sheet = .tryAgain(ref, message: message.id, text: text)
                     }
                     .disabled(session.busy)
                 }
@@ -64,14 +63,27 @@ struct SessionMessageMenu: View {
 }
 
 extension SessionState {
-    /// Whether the user's message had files with it.
     /// Earlier messages were summarised at some point of what is loaded.
     var compacted: Bool {
         transcript.messages.contains { $0.blocks.contains { if case .compaction = $0 { true } else { false } } }
     }
 
-    func hasFiles(_ message: String) -> Bool {
-        transcript.messages.first { $0.id == message }?.blocks.contains { if case .files = $0 { true } else { false } } ?? false
+    /// The files of a message, pictures among them.
+    func fileCount(_ message: String) -> Int {
+        transcript.messages.first { $0.id == message }?.blocks.reduce(0) { (count: Int, block: BlockState) -> Int in
+            switch block {
+            case .images(let images): count + images.count
+            case .files(let files): count + files.count
+            default: count
+            }
+        } ?? 0
+    }
+
+    /// What a sheet names a message by: its words, or else how many files it has.
+    func label(_ message: String, _ text: String) -> String {
+        guard text.isEmpty else { return text }
+        let files = String(fileCount(message))
+        return L("Files: \(files)")
     }
 }
 

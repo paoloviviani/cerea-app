@@ -69,7 +69,16 @@ extension CereaClient {
                               timeout: Self.computerWait))
     }
 
-    /// Give `text` or `command`. `pasted` is left out: this app does not watch its input.
+    /// A file the user sent with a message: the `fileId` of its `files`. A withheld one is refused.
+    public func agentAttachment(_ ref: AgentRef, fileID: String) async throws -> Data {
+        let (data, response) = try await perform(Call(path: ["agents", "attachments", "content"],
+                                                      query: Self.of(ref) + [("fileId", fileID)], timeout: 300))
+        guard response.statusCode == 200 else { throw APIError.unreadable(status: response.statusCode) }
+        return data
+    }
+
+    /// Give `text` or `command`; `text` may be left out with uploads (from `severalAgentsRevision`
+    /// on). `pasted` is left out: this app does not watch its input.
     public func sendToAgent(_ ref: AgentRef, text: String?, command: (name: String, arguments: String, templateHash: String?)? = nil,
                             messageID: String, uploads: [String] = []) async throws {
         var body: [String: JSONValue] = ["computerId": .string(ref.computer), "agentId": .string(ref.agent),
