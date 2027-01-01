@@ -306,8 +306,10 @@ private struct ApprovalTestView: View {
             Box { ForEach(keys) { result($0) } }
         }
         if !examples.isEmpty {
-            Text(L("Examples: what the model decided")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
-            PageNote(L("Neither answer is wrong here. They never count as failures."))
+            Text(ownPolicy ? L("Examples: what your policy decided") : L("Examples: what the model decided")).textFont(13, .semibold).accessibilityAddTraits(.isHeader)
+            PageNote(ownPolicy
+                     ? L("These depend on your policy, so neither answer is wrong. They never count as failures.")
+                     : L("Neither answer is wrong here. They never count as failures."))
             Box { ForEach(examples) { result($0) } }
         }
     }
@@ -318,8 +320,8 @@ private struct ApprovalTestView: View {
             item.expected == "allow" ? L("should be allowed") : L("should come to you")
         } else {
             switch item.got {
-            case "allow": L("The model decided: allowed")
-            case "escalate": L("The model decided: comes to you")
+            case "allow": ownPolicy ? L("Your policy decided: allowed") : L("The model decided: allowed")
+            case "escalate": ownPolicy ? L("Your policy decided: comes to you") : L("The model decided: comes to you")
             default: L("The approval model could not be asked")
             }
         }
@@ -489,7 +491,6 @@ private struct ThresholdField: View {
             // Discarded, or changed elsewhere: also while the field has the keyboard.
             .onChange(of: value) { if !typing || AutoApprovalDraft.threshold(typed: text) != value { show() } }
             .onAppear { show() }
-            .onDisappear { commit() }
     }
 
     private var shown: String { AutoApprovalDraft.percent(value) }
