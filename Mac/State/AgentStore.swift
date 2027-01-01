@@ -240,6 +240,12 @@ extension MacStore {
         if agents.start != nil, openHead != nil { focusComposer += 1 }
     }
 
+    /// The question whether to go on waits in the session, which something else may cover.
+    func askedOutOfSight(_ old: SessionState?, _ new: SessionState?, seen: Bool) {
+        guard !seen, let new, new.elsewhere != nil, old?.ref != new.ref || old?.elsewhere == nil else { return }
+        hint = L("“\(new.title)” may be open in a terminal. Nothing was sent: open the session to decide.")
+    }
+
     func agentsChanged(_ old: AgentsViewState) {
         // Kept while the sheet is only hidden for a sign-in.
         if old.start != nil, agents.start == nil, agents.phase != .signInAgain { startText = "" }

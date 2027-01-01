@@ -2891,6 +2891,7 @@
     "your rule “%lld”": {},
     "“%@” is deleted for good on the computer too, also for the agent in a terminal, with its transcript and any files attached to it. Other files on the computer stay.": {},
     "“%@” is not a valid name: use 1 to 32 characters of a-z, 0-9, - or _.": {},
+    "“%@” may be open in a terminal. Nothing was sent: open the session to decide.": {},
     "“%@” stops being searched, and the chats here stop reading it if it is pinned.": {},
     "“%@” was added to the chat.": {},
     "“%@” will be deleted on all your devices.": {},
