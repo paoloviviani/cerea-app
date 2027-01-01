@@ -26,7 +26,9 @@ extension MacStore {
     var foundSessions: [AgentRow] { AgentSidebar.matching(knownSessions, search) }
 
     /// The sidebar lists a folder's recent sessions: the folder's page, which has them all, can be opened.
-    var shortensSessions: Bool { can(.folder(computer: "", folder: "")) }
+    var shortensSessions: Bool {
+        MainActor.assumeIsolated { can(.folder(computer: "", folder: "")) }
+    }
 
     var sidebarOrder: [SidebarKey] {
         AgentSidebar.order(
