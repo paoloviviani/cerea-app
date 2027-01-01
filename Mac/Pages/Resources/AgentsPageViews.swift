@@ -191,7 +191,7 @@ struct ApprovalModelView: View {
                         }
                     }
                     .labelsHidden().fixedSize()
-                    .disabled(page.choosing != nil)
+                    .disabled(page.choosing != nil || page.form?.saving == true)
                 }
             }
             if fixedPolicy {
@@ -222,6 +222,7 @@ struct ApprovalModelView: View {
     private var tryIt: some View {
         PagePart(title: L("Try it")) {
             PageNote(L("Runs the chosen model on sample actions. Key cases are those any good model should get right; examples show what it decides."))
+            if ownPolicy { PageNote(L("It uses the threshold and policy above, also before you save them. The test saves nothing.")) }
             ApprovalTestView(page: page, ownPolicy: ownPolicy, canRun: !ownPolicy || page.form?.value.fieldsValid == true)
         }
     }
@@ -347,7 +348,7 @@ private struct ApprovalRules: View {
             if !fixedPolicy { rows($form.value) }
             threshold($form.value)
             policy($form.value)
-            ResourceFormBar(canSave: form.dirty && form.value.fieldsValid, canDiscard: form.dirty, saving: form.saving,
+            ResourceFormBar(canSave: form.dirty && form.value.fieldsValid && page.choosing == nil, canDiscard: form.dirty, saving: form.saving,
                             problem: form.failure, onSave: { confirming = true }, onDiscard: { form.discard() })
                 .padding(.top, 12)
             if !fixedPolicy { testing }
@@ -482,9 +483,7 @@ private struct ThresholdField: View {
             .onDisappear { commit() }
     }
 
-    private var shown: String {
-        (value * 100).formatted(.number.grouping(.never).precision(.fractionLength(0...4)))
-    }
+    private var shown: String { AutoApprovalDraft.percent(value) }
 
     private func show() { text = shown }
 

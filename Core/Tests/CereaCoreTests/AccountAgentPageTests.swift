@@ -159,6 +159,49 @@ final class AccountAgentPageTests: APITestCase {
         }
     }
 
+    func testAPercentageGoesThereAndBack() {
+        for whole in 50...99 {
+            let threshold = AutoApprovalDraft.threshold(typed: String(whole))
+            XCTAssertEqual(threshold, Double(whole) / 100)
+            XCTAssertEqual(AutoApprovalDraft.percent(threshold), String(whole))
+        }
+    }
+
+    func testTheFormSavesNeitherTheModelNorWhatSessionsStartWith() async throws {
+        context.revision = 10
+        let page = AgentSettingsPageModel(context)
+        await page.load()
+        let form = try XCTUnwrap(page.form)
+        // As after a change elsewhere that the form had not followed.
+        form.value.modelID = "older"
+        form.value.enabled = true
+        form.value.startStep = "auto"
+        form.value.threshold = 0.9
+        form.value.instructions = "Only tests."
+        await page.save()
+        XCTAssertEqual(try XCTUnwrap(patches().last).keys.sorted(), ["instructions", "threshold"])
+        XCTAssertEqual(form.value.modelID, form.saved.modelID)
+        XCTAssertEqual(form.value.startStep, form.saved.startStep)
+    }
+
+    func testATestIsNotShownForAnotherPolicy() async throws {
+        let chosen = FakeAccountPages.approval.replacingOccurrences(of: #""enabled":false,"decisionModelId":null"#,
+                                                                    with: #""enabled":true,"decisionModelId":"judge""#)
+        routes { [server] request in
+            request.route == "/agents/auto-approval" && request.method == "GET" ? .json(chosen) : server.handle(request)
+        }
+        context.revision = 10
+        let page = AgentSettingsPageModel(context)
+        await page.load()
+        await page.runTest()
+        XCTAssertNotNil(page.test)
+        let form = try XCTUnwrap(page.form)
+        form.value.threshold = 0.9
+        XCTAssertNil(page.test)
+        form.discard()
+        XCTAssertNotNil(page.test)
+    }
+
     func testAChoiceForNewSessionsIsSavedAloneAtOnce() async throws {
         let page = AgentSettingsPageModel(context)
         await page.load()

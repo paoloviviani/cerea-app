@@ -114,6 +114,21 @@ public struct AutoApprovalDraft: Equatable, Sendable {
         return Double(text).flatMap { $0.isFinite ? $0 / 100 : nil } ?? 0
     }
 
+    /// A threshold as the field shows it, without the sign.
+    public static func percent(_ threshold: Double) -> String {
+        (threshold * 100).formatted(.number.grouping(.never).precision(.fractionLength(0...4)))
+    }
+
+    /// This draft with only what the approval form edits taken from `form`: not the model, which is saved on
+    /// its own, nor what new sessions start with.
+    func edited(in form: AutoApprovalDraft) -> AutoApprovalDraft {
+        var draft = self
+        draft.threshold = form.threshold
+        draft.instructions = form.instructions
+        draft.perClass = form.perClass
+        return draft
+    }
+
     func body(since saved: AutoApprovalDraft) -> [String: JSONValue] {
         var body: [String: JSONValue] = [:]
         if enabled != saved.enabled { body["enabled"] = .bool(enabled) }

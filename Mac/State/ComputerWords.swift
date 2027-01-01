@@ -58,11 +58,12 @@ enum ComputerWords {
         return out + text[done...]
     }
 
-    /// What Vibe's own Mistral plan means, on the switch for it.
+    /// On "Force Pystino models" while it is locked, for a choice made before.
     static var ownModelsHeld: String {
         L("Not used now: models outside Pystino are off for everyone. Your choice is kept for when an administrator allows them.")
     }
 
+    /// What Vibe's own Mistral plan means, on the switch for it.
     static var ownPlan: String {
         L("Mistral's models appear next to your server's. They are billed to your own Mistral account, and your server doesn't track them. Vibe can also search the web when it is signed in to Mistral, unless you disable that: searches are billed to your Mistral account even when a session uses your server's models. For your personal use: don't share the account.")
     }

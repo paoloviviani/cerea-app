@@ -1124,6 +1124,7 @@
     "It reads up to %@ tokens at once.": {},
     "It runs shell commands that the computer did not list.": {},
     "It starts without opening a window.": {},
+    "It uses the threshold and policy above, also before you save them. The test saves nothing.": {},
     "It was already answered.": {},
     "Italic": {},
     "Italic (⌘I)": {},

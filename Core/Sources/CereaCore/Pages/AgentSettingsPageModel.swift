@@ -18,7 +18,10 @@ public final class AgentSettingsPageModel {
     /// The model being chosen, until the server has answered; empty is None.
     public private(set) var choosing: String?
     public private(set) var modelProblem: LiveProblem?
-    public private(set) var test: AutoApprovalTest?
+    /// Not shown while the form holds something else than what was tried.
+    public var test: AutoApprovalTest? { tested == form.map(Self.judged) ? report : nil }
+    private var report: AutoApprovalTest?
+    private var tested: Judged?
     public private(set) var testing = false
     public private(set) var testProblem: LiveProblem?
     /// The server says it has no such test.
@@ -52,6 +55,12 @@ public final class AgentSettingsPageModel {
     public var settings: SettingsStore { context.userSettings }
 
     public init(_ context: PageContext) { self.context = context }
+
+    /// What the form says of how the model judges.
+    private struct Judged: Equatable { var threshold: Double, instructions: String }
+    private static func judged(_ form: ResourceForm<AutoApprovalDraft>) -> Judged {
+        Judged(threshold: form.value.threshold, instructions: form.value.storedInstructions)
+    }
 
     /// Notes a sign-in that is too old, on the way past.
     private func guarded<T: Sendable>(_ body: () async throws -> T) async throws -> T {
@@ -89,7 +98,7 @@ public final class AgentSettingsPageModel {
 
     /// Saved at once.
     public func chooseModel(_ id: String) async {
-        guard choosing == nil, approval != nil, id != approvalModel else { return }
+        guard choosing == nil, form?.saving != true, approval != nil, id != approvalModel else { return }
         choosing = id
         defer { choosing = nil }
         modelProblem = nil
@@ -182,20 +191,24 @@ public final class AgentSettingsPageModel {
     /// The threshold and policy, and an older server's rules. Only what was changed
     /// is sent.
     public func save() async {
-        guard let form, form.value.fieldsValid else { return }
+        guard let form, form.value.fieldsValid, choosing == nil else { return }
         let client = context.client
         let saved = form.saved
         let done = await form.save { draft in
-            let now = try await self.guarded { try await client.setAutoApproval(draft, since: saved) }
+            let now = try await self.guarded { try await client.setAutoApproval(saved.edited(in: draft), since: saved) }
             self.approvalSaves += 1
             self.approval = now
             return AutoApprovalDraft(now)
         }
-        if done, let approval { take(approval) }
+        guard done, let approval else { return }
+        // What was typed meanwhile stays; the rest of the form is what the server has now.
+        form.value = form.saved.edited(in: form.value)
+        take(approval)
     }
 
     private func forgetTest() {
-        test = nil
+        report = nil
+        tested = nil
         testProblem = nil
         testUnavailable = false
     }
@@ -211,6 +224,7 @@ public final class AgentSettingsPageModel {
         testing = true
         defer { testing = false }
         forgetTest()
+        let trying = form.map(Self.judged)
         let sent = draft, client = context.client, revision = context.revision
         var unavailable = false
         let answer = await context.attempt { () -> AutoApprovalTest in
@@ -223,7 +237,7 @@ public final class AgentSettingsPageModel {
         // Another model was chosen meanwhile.
         guard chosen == approvalModel else { return }
         switch answer {
-        case .success(let found): test = found
+        case .success(let found): report = found; tested = trying
         case .failure(let problem): testProblem = problem; testUnavailable = unavailable
         case nil: break
         }
