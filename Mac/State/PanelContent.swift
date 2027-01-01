@@ -418,6 +418,8 @@ extension MacStore {
     var messageText = "", informativeText = "", alertStyle = Style.warning
     private(set) var buttons: [NSButton] = []
     private var end: ((Int) -> Void)?
+    var accessoryView: NSView?
+    var window: NSWindow { panel }
     private let panel = NSPanel(contentRect: NSRect(x: 200, y: 200, width: 420, height: 120), styleMask: [.titled],
                                 backing: .buffered, defer: false)
     @discardableResult func addButton(withTitle title: String) -> NSButton {
