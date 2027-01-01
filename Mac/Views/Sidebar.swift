@@ -920,6 +920,10 @@ private struct AccountRow: View {
                 Divider()
             }
             Button(L("Settings…")) { store.openSettings() }
+            if let console = store.pages?.webPages.console {
+                Button(L("Console")) { store.actions.openLink(console) }
+                    .help(L("Manage providers, models, limits and users in the console"))
+            }
             if let client = store.pages?.client {
                 Button(L("Open in Web Browser")) { openURL(client.webPage()) }
                     .help(L("Administration and the rest the app does not do are in the web interface."))
