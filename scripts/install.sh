@@ -48,15 +48,18 @@ inside_cerea() {
   return 1
 }
 
-# Whether the process written in a folder's pid file is still there.
+# Whether the process written in a folder's pid file is still there: this script or the app. After a
+# restart of the Mac the number can be another program's.
 alive() {
   local pid
   pid=$(cat "$1/pid" 2>/dev/null || true)
-  [ -n "$pid" ] && ps -p "$pid" >/dev/null 2>&1
+  [ -n "$pid" ] || return 1
+  case $(ps -o command= -p "$pid" 2>/dev/null) in *bash* | *Cerea*) return 0 ;; esac
+  return 1
 }
 
 take_lock() {
-  local busy="Another install of Cerea is running: wait for it to end" holder
+  local busy="Another install of Cerea is running: wait for it to end. If there is none, delete $lock and run this again" holder
   if ! mkdir "$lock" 2>/dev/null; then
     # Its process may not be written yet.
     [ -s "$lock/pid" ] || sleep 2

@@ -92,8 +92,7 @@ cat "$work/notes.md" SHA256SUMS.txt
 [ -z "$check" ] || { echo "publish: $tag can be published"; exit 0; }
 
 # The install command and the app take the latest release: a build they would refuse is not it.
-latest=true
-[ -z "$adhoc" ] || latest=false
+latest=$signed
 # A draft first: the release shows only when all its files are there.
 gh release create "$tag" "${files[@]}" --repo "$repo" --target "$sha" --title "Cerea for Mac $version" \
   --notes-file "$work/notes.md" --draft
