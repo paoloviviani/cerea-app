@@ -184,6 +184,27 @@ final class AccountAgentPageTests: APITestCase {
         XCTAssertEqual(form.value.startStep, form.saved.startStep)
     }
 
+    func testWhatIsTypedDuringASaveStaysAndTheRestFollows() async throws {
+        context.revision = 10
+        let page = AgentSettingsPageModel(context)
+        await page.load()
+        let form = try XCTUnwrap(page.form)
+        // The threshold was changed elsewhere.
+        let changed = FakeAccountPages.approval.replacingOccurrences(of: #""decisionModelId":null"#,
+            with: #""decisionModelId":"judge""#).replacingOccurrences(of: #""threshold":0.85"#, with: #""threshold":0.7"#)
+        XCTAssertTrue(changed.contains("0.7"))
+        routes { _ in .json(changed) }
+        form.value.instructions = "Only tests."
+        let save = Task { await page.save() }
+        while !form.saving { await Task.yield() }
+        form.value.instructions = "Only tests!"
+        await save.value
+        XCTAssertEqual(form.value.instructions, "Only tests!")
+        XCTAssertEqual(form.value.threshold, 0.7)
+        XCTAssertEqual(form.value.modelID, "judge")
+        XCTAssertTrue(form.dirty)
+    }
+
     func testATestIsNotShownForAnotherPolicy() async throws {
         let chosen = FakeAccountPages.approval.replacingOccurrences(of: #""enabled":false,"decisionModelId":null"#,
                                                                     with: #""enabled":true,"decisionModelId":"judge""#)

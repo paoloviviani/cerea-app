@@ -193,7 +193,7 @@ public final class AgentSettingsPageModel {
     public func save() async {
         guard let form, form.value.fieldsValid, choosing == nil else { return }
         let client = context.client
-        let saved = form.saved
+        let saved = form.saved, sent = form.value
         let done = await form.save { draft in
             let now = try await self.guarded { try await client.setAutoApproval(saved.edited(in: draft), since: saved) }
             self.approvalSaves += 1
@@ -202,7 +202,7 @@ public final class AgentSettingsPageModel {
         }
         guard done, let approval else { return }
         // What was typed meanwhile stays; the rest of the form is what the server has now.
-        form.value = form.saved.edited(in: form.value)
+        if form.value != form.saved { form.value.follow(form.saved, from: sent) }
         take(approval)
     }
 
