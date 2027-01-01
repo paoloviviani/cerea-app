@@ -36,16 +36,27 @@ walk on Apple silicon.
 
 ### Getting it
 
-Each release has a zip for Apple silicon and one for Intel. Until this repository has releases of its own, they are on
-the [releases page of the fork](https://github.com/paoloviviani/cerea-app/releases) where the builds are made.
+In Terminal, for a first install and for updates:
+
+```sh
+curl -fsSL https://github.com/paoloviviani/cerea-app/releases/latest/download/install.sh | bash
+```
+
+It downloads the latest release for your Mac, checks its signature, puts it in Applications and opens it. From
+0.10.0 on, later updates can also be made in the app: **Settings, About, Update Cerea**.
+
+By hand: each release has a zip for Apple silicon and one for Intel. Until this repository has releases of its own,
+they are on the [releases page of the fork](https://github.com/paoloviviani/cerea-app/releases) where the builds are
+made.
 
 A run of the [app workflow](../../actions/workflows/app.yml) also has them, as `Cerea-mac` at the bottom of its page.
 You need to be signed in to GitHub, and builds are kept for 90 days.
 
 ### Opening it
 
-The app is not notarized, so macOS stops it the first time. Open it once, then go to **System
-Settings, Privacy & Security** and press **Open Anyway**.
+The app is not notarized. macOS blocks every copy downloaded with a browser, each time, also an update: open it,
+then go to **System Settings, Privacy & Security** and press **Open Anyway**. A copy that the command above or the app
+itself downloaded opens without that.
 
 Closing the window leaves Cerea in the menu bar. Cmd-N starts a chat, Cmd-F searches chats, Cmd-R
 reloads and Cmd-, opens Settings.

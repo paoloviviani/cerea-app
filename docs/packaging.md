@@ -44,7 +44,9 @@ again, and would change the hash recorded in `node/.node-sha256`. For the same r
 Builds are signed with a certificate of our own when the repository has the secret `CEREA_SIGNING`,
 and ad hoc otherwise. macOS remembers what the user allowed an app (folders, notifications) by its
 signature: with the certificate an update is the same app, ad hoc it is a new one each time. It is
-not notarisation: the first time, the user still needs **Open Anyway**.
+not notarisation: macOS blocks every copy a browser downloaded, each time, until the user presses
+**Open Anyway**. Such a copy is marked as from the internet; one downloaded by curl or by the app
+itself is not, and opens.
 
 - `scripts/make-signing-key.sh` makes the key, once, on the owner's Mac. The secret holds a password
   and a PKCS#12 file.
@@ -54,6 +56,35 @@ not notarisation: the first time, the user still needs **Open Anyway**.
 - Whoever can push to the repository can use the key, so only the owner has that access. With more
   maintainers, move the secret to a protected GitHub environment, with a new key.
 - With a new key, users grant the permissions once more.
+
+## Installing and updating
+
+For a first install and for updates, in Terminal:
+
+```sh
+curl -fsSL https://github.com/paoloviviani/cerea-app/releases/latest/download/install.sh | bash
+```
+
+`scripts/install.sh` is a file of each release. It refuses a download that is not signed with our
+certificate, whose hash it holds (a new key needs it changed), and another app in the place of
+`/Applications/Cerea.app`.
+
+## The updater
+
+Settings, About, **Update Cerea**. GitHub is asked only when that page is opened or **Check for
+Updates…** is chosen.
+
+- The latest version is read from where `releases/latest` redirects to.
+- The zip for the Mac's processor is downloaded and unpacked in `.cerea-update.XXXXXX` beside the app.
+- The app in it must satisfy the **running app's designated requirement**, which names the
+  certificate, have the same bundle id, be the version offered and newer, and run on this macOS.
+- **Restart Now** quits as usual. When the quit goes ahead, the signature is checked again, the
+  running app is renamed to `old.app` in that folder and the new one into its place, and a small
+  shell opens it once the process has ended.
+- The next start removes the folder, but keeps one with `old.app` unless the running app is the one
+  in the place it came from.
+- A copy that runs translocated, in a folder the user can't write, or signed ad hoc can't update
+  itself. With a new signing key, installed copies refuse the next release: users run the command.
 
 ## Releases
 
@@ -71,5 +102,6 @@ For any release:
    `build.json`: version, commit, galopin and whether the certificate is in the signature.
 3. Run `scripts/publish.sh RUN_ID --check`, then without `--check`, where `gh` is signed in as someone who may
    release. It builds nothing: it checks the run and releases the files it built, as `vVERSION` on its
-   commit, with the notes and checksums. It refuses a build
-   without our certificate, unless given `--adhoc`. The workflow itself can't release: it only reads the repository.
+   commit, with the notes, checksums and `install.sh`. It refuses a build
+   without our certificate, unless given `--adhoc`: then without `install.sh`, which would refuse the
+   build. The workflow itself can't release: it only reads the repository.
