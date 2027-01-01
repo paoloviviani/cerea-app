@@ -11,7 +11,10 @@ on:
         description: Mac runner label
         default: macos-26-intel
       only:
-        description: "compile: build the Mac app and list the errors, nothing else; opening: time the opening of chats; engines: install the real goose and Vibe; terminal: leave a session's terminal and come back; signing: only whether the key signs"
+        description: "compile: build the Mac app and list the errors, nothing else; opening: time the opening of chats; engines: install the real goose and Vibe; terminal: leave a session's terminal and come back; signing: only whether the key signs; pictures: only those named in shots"
+        default: ""
+      shots:
+        description: "With only=pictures: how the pictures' names begin, separated by commas, such as 346,347"
         default: ""
 
 permissions:
@@ -28,7 +31,7 @@ concurrency:
 
 jobs:
   core:
-    if: ${{ inputs.only != 'opening' && inputs.only != 'engines' && inputs.only != 'signing' && inputs.only != 'terminal' }}
+    if: ${{ inputs.only != 'opening' && inputs.only != 'engines' && inputs.only != 'signing' && inputs.only != 'terminal' && inputs.only != 'pictures' }}
     runs-on: ubuntu-latest
     container: swift:6.2
     timeout-minutes: 15
@@ -68,7 +71,7 @@ jobs:
           fi
 
   mac:
-    if: ${{ inputs.only != 'compile' && inputs.only != 'opening' && inputs.only != 'engines' && inputs.only != 'signing' && inputs.only != 'terminal' }}
+    if: ${{ inputs.only != 'compile' && inputs.only != 'opening' && inputs.only != 'engines' && inputs.only != 'signing' && inputs.only != 'terminal' && inputs.only != 'pictures' }}
     # GitHub often has no Apple silicon runner to give; the Intel ones build the same code.
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 120
@@ -172,10 +175,52 @@ jobs:
           name: logs
           path: logs/
 
+  # A few of the sample pictures, after a change to one screen.
+  pictures:
+    if: ${{ inputs.only == 'pictures' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Generate the project
+        run: scripts/xcodegen.sh
+      - name: Build for macOS
+        run: |
+          mkdir -p logs
+          if ! xcodebuild -project CereaPad.xcodeproj -scheme CereaMac -destination 'generic/platform=macOS' \
+              -derivedDataPath build/mac CODE_SIGNING_ALLOWED=NO build > logs/macos.log 2>&1; then
+            grep -E 'error:|BUILD FAILED' logs/macos.log | sed "s|$PWD/||" | awk '!seen[$0]++' | head -80
+            exit 1
+          fi
+      - name: Pictures
+        timeout-minutes: 15
+        env:
+          SHOTS: ${{ inputs.shots }}
+        run: |
+          [[ "$SHOTS" =~ ^[a-z0-9,-]+$ ]] || { echo "shots: names separated by commas"; exit 1; }
+          mkdir -p pictures
+          app="$PWD/build/mac/Build/Products/Debug/Cerea.app"
+          codesign --force --deep --sign - "$app"
+          clang -fobjc-arc -framework Foundation -framework CoreGraphics scripts/retina-display.m -o "$RUNNER_TEMP/retina" \
+            && { "$RUNNER_TEMP/retina" > logs/display.log 2>&1 & display=$!; sleep 6; }
+          : > logs/pictures.log
+          open -n -W --stdout "$PWD/logs/pictures.log" --stderr "$PWD/logs/pictures.log" "$app" --args \
+            --pictures "$PWD/pictures" --shots "$SHOTS" -AppleShowScrollBars WhenScrolling -ApplePersistenceIgnoreState YES
+          kill "${display:-}" 2>/dev/null || true
+          cat logs/pictures.log
+          grep -q '^pictures: done' logs/pictures.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: some-pictures
+          path: pictures/
+
   # The built app against a real Cerea with its stand-ins (database in memory, mock model and
   # sign-in provider), on the same Mac. It walks through the app and pictures its own window.
   e2e:
-    if: ${{ inputs.only != 'compile' && inputs.only != 'opening' && inputs.only != 'engines' && inputs.only != 'signing' && inputs.only != 'terminal' }}
+    if: ${{ inputs.only != 'compile' && inputs.only != 'opening' && inputs.only != 'engines' && inputs.only != 'signing' && inputs.only != 'terminal' && inputs.only != 'pictures' }}
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 60
     steps:

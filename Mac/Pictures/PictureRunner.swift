@@ -18,6 +18,13 @@ enum PictureRunner {
         return URL(fileURLWithPath: arguments[i + 1], isDirectory: true)
     }
 
+    /// `--shots 346,347`: only the pictures whose names begin so.
+    private static var wanted: [String] {
+        let arguments = CommandLine.arguments
+        guard let i = arguments.firstIndex(of: "--shots"), i + 1 < arguments.count else { return [] }
+        return arguments[i + 1].split(separator: ",").map(String.init)
+    }
+
     struct Shot {
         let name: String
         var both = true          // also at the minimum size
@@ -752,10 +759,12 @@ enum PictureRunner {
         small = NSSize(width: max(small.width, 760), height: max(small.height, 520))
         print("minimum \(small), content minimum \(window.contentMinSize)")
 
+        let wanted = wanted
+        let shown = wanted.isEmpty ? shots : shots.filter { shot in wanted.contains { shot.name.hasPrefix($0) } }
         for (look, appearance) in looks {
             NSApp.appearance = NSAppearance(named: appearance)
             for (label, size) in [("", large), ("-min", small)] {
-                for shot in shots where label.isEmpty || shot.both {
+                for shot in shown where label.isEmpty || shot.both {
                     driver.reset()
                     store.waitingShown = false
                     store.sampleRidge = 1.1
@@ -786,6 +795,8 @@ enum PictureRunner {
                 }
             }
         }
+
+        if !wanted.isEmpty { return }
 
         // Variations: more contrast, larger text.
         let variants: [(String, NSAppearance.Name, Bool, TextSize)] = [
