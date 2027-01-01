@@ -334,6 +334,26 @@ final class SchedulesTests: APITestCase {
         XCTAssertTrue(editor.agentModels.isEmpty)
     }
 
+    /// Its session's agent is not known then, and may be any of the computer's.
+    func testPlanOnAnOfflineComputerLeavesNoOtherAgentsUsualMode() async throws {
+        context.revision = CereaClient.severalAgentsRevision
+        server.list("/computers", [#"{"id":"d1","name":"box","online":false,"agents":{"used":true,"detail":{"engines":[{"id":"opencode"},{"id":"acp:vibe"}]}}}"#])
+        let model = SchedulesModel(context)
+        kept = model
+        let json = FakeSchedules.schedule("b", kind: "agent").replacingOccurrences(
+            of: #""agentId":"s1""#, with: #""agentId":"s1","modeId":"ask""#)
+        model.edit(try JSONDecoder().decode(Schedule.self, from: Data(json.utf8)))
+        let editor = try XCTUnwrap(model.editor)
+        await editor.load()
+        XCTAssertEqual(editor.draft.mode, "ask")
+        editor.draft.permission = .deny
+        let done = await editor.save()
+        XCTAssertTrue(done)
+        let line = try XCTUnwrap(server.sent.last { $0.contains(" /schedules") })
+        XCTAssertTrue(line.contains(#""permissionMode":"deny""#), line)
+        XCTAssertFalse(line.contains(#""modeId":"ask""#), line)
+    }
+
     func testANewScheduleSendsTheModeOfItsPermission() async throws {
         for (step, mode) in [(SchedulePermission.deny, "plan"), (.ask, "build"), (.allow, "build")] {
             let editor = try await agentForm(nil)

@@ -761,6 +761,7 @@ enum PictureRunner {
 
         let wanted = wanted
         let shown = wanted.isEmpty ? shots : shots.filter { shot in wanted.contains { shot.name.hasPrefix($0) } }
+        if shown.isEmpty { throw Failure(what: "no picture is named \(wanted.joined(separator: ", "))") }
         for (look, appearance) in looks {
             NSApp.appearance = NSAppearance(named: appearance)
             for (label, size) in [("", large), ("-min", small)] {

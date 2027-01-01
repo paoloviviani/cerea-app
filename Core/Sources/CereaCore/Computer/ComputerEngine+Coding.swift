@@ -447,6 +447,7 @@ extension ComputerEngine {
         guard ownCopy("vibe") == nil else { return nil }
         // The one beside the program galopin runs, then one on PATH.
         for program in agentPrograms.candidates("vibe") {
+            if let stamp = EngineVersions.stamp(program), agentProbes["vibe\n" + stamp] == false { continue }
             for file in [program, URL(fileURLWithPath: program).resolvingSymlinksInPath().path] {
                 let beside = (file as NSString).deletingLastPathComponent + "/vibe"
                 if FileManager.default.isExecutableFile(atPath: beside) { return beside }
