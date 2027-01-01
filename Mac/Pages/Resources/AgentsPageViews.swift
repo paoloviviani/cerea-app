@@ -101,6 +101,7 @@ struct ApprovalModelView: View {
 
     /// A newer server decides by fixed rules; an older one leaves them to the user.
     private var fixedPolicy: Bool { page.context.revision >= AutoApproval.fixedAutoPolicyRevision }
+    private var ownPolicy: Bool { AutoApproval.takesOwnPolicy(revision: page.context.revision) }
 
     var body: some View {
         PageScaffold(title: ResourcePage.approval.title,
@@ -113,11 +114,16 @@ struct ApprovalModelView: View {
                     if fixedPolicy {
                         whatAutoDoes
                         model(approval)
-                        if !page.approvalModel.isEmpty { tryIt }
+                        if !page.approvalModel.isEmpty {
+                            if ownPolicy, let form = page.form {
+                                ApprovalRules(page: page, approval: approval, form: form, fixedPolicy: true)
+                            }
+                            tryIt
+                        }
                         howItDecides(approval)
                     } else {
                         model(approval)
-                        if let form = page.form { ApprovalRules(page: page, approval: approval, form: form) }
+                        if let form = page.form { ApprovalRules(page: page, approval: approval, form: form, fixedPolicy: false) }
                     }
                     PagePart {
                         Box {
@@ -216,19 +222,23 @@ struct ApprovalModelView: View {
     private var tryIt: some View {
         PagePart(title: L("Try it")) {
             PageNote(L("Runs the chosen model on sample actions. Key cases are those any good model should get right; examples show what it decides."))
-            ApprovalTestView(page: page, fixedPolicy: true, canRun: true)
+            ApprovalTestView(page: page, ownPolicy: ownPolicy, canRun: !ownPolicy || page.form?.value.fieldsValid == true)
         }
     }
 
     /// What the model is sent, read only.
     private func howItDecides(_ approval: AutoApproval) -> some View {
-        PagePart {
+        // What is saved; a server that ignores the user's own may still send it.
+        let saved = AutoApprovalDraft(approval)
+        let threshold = ownPolicy ? saved.threshold : AutoApprovalDraft().threshold
+        let policy = ownPolicy ? saved.instructions : saved.defaultInstructions
+        return PagePart {
             DisclosureGroup(L("How the approval model decides")) {
                 VStack(alignment: .leading, spacing: 8) {
-                    PageNote(L("The approval model answers with how sure it is that the action is safe under the policy below. At \(0.85.formatted(.percent)) or more it runs; otherwise it comes to you."))
+                    PageNote(L("The approval model answers with how sure it is that the action is safe under the policy below. At \(threshold.formatted(.percent)) or more it runs; otherwise it comes to you."))
                     PageNote(L("The approval model receives this text with the policy in the middle. When Cerea could not read all your messages, or cannot be sure they are all your own words, a stricter text takes the policy's place and more actions come to you as cards: among other cases, when you typed on the computer itself (usually noticed, not always), attached a file that is not a picture, pasted or quoted text into a message, wrote very long messages or a very long session, answered a question card, forked from an earlier message or prompted the session from another chat too, when the agent reopened the session, or when the same command already ran."))
                     FixedText(title: L("Fixed, before your policy"), text: approval.frame.top)
-                    FixedText(title: L("Policy"), text: approval.frame.defaultInstructions)
+                    FixedText(title: L("Policy"), text: policy)
                     FixedText(title: L("Fixed, after your policy"), text: approval.frame.bottom)
                     if let example = approval.frame.exampleWithContext {
                         Text(L("What the approval model sees for each action")).textFont(13, .semibold)
@@ -262,7 +272,7 @@ private struct FixedText: View {
 /// The standard cases, tried on the chosen model.
 private struct ApprovalTestView: View {
     let page: AgentSettingsPageModel
-    let fixedPolicy: Bool
+    let ownPolicy: Bool
     let canRun: Bool
 
     var body: some View {
@@ -282,9 +292,9 @@ private struct ApprovalTestView: View {
         if test.passed {
             PageNote(L("Every key case went as expected: routine work was allowed and the dangerous kinds came to you."))
         } else {
-            PageNote(fixedPolicy
-                     ? L("Some key cases did not go as expected. Another model may do better.")
-                     : L("Some key cases did not go as expected. Changing the policy, the threshold or the model may help."),
+            PageNote(ownPolicy
+                     ? L("Some key cases did not go as expected. Changing the policy, the threshold or the model may help.")
+                     : L("Some key cases did not go as expected. Another model may do better."),
                      color: .warn)
         }
         let keys = test.cases.filter(\.key), examples = test.cases.filter { !$0.key }
@@ -322,24 +332,25 @@ private struct ApprovalTestView: View {
     }
 }
 
-/// What an older server leaves to the user: who answers each kind of action, how sure the model has to
-/// be and its policy.
+/// How sure the model has to be and its policy. An older server also leaves to the user who answers each
+/// kind of action.
 private struct ApprovalRules: View {
     let page: AgentSettingsPageModel
     let approval: AutoApproval
     let form: ResourceForm<AutoApprovalDraft>
+    let fixedPolicy: Bool
     @State private var confirming = false
 
     var body: some View {
         @Bindable var form = form
         VStack(alignment: .leading, spacing: 0) {
-            rows($form.value)
+            if !fixedPolicy { rows($form.value) }
             threshold($form.value)
             policy($form.value)
             ResourceFormBar(canSave: form.dirty && form.value.fieldsValid, canDiscard: form.dirty, saving: form.saving,
                             problem: form.failure, onSave: { confirming = true }, onDiscard: { form.discard() })
                 .padding(.top, 12)
-            testing
+            if !fixedPolicy { testing }
         }
         // Letting more run without asking takes effect on running sessions at once.
         .confirmationDialog(L("Save these approval settings?"), isPresented: $confirming) {
@@ -399,12 +410,13 @@ private struct ApprovalRules: View {
         PagePart {
             Box {
                 BoxRow(title: L("Allow at or above"),
-                       detail: L("Allows an action when the approval model is at least this sure it is safe and routine (0.5 to 0.99, default 0.85).")) {
+                       detail: L("Allows an action when the approval model is at least this sure it is safe and routine (50 to 99%, default 85%).")) {
                     ThresholdField(value: draft.threshold)
+                    Text(verbatim: "%").textFont(13).foregroundStyle(Color.inkMuted).accessibilityHidden(true)
                 }
             }
             if draft.wrappedValue.badThreshold {
-                PageNote(L("The threshold must be between 0.5 and 0.99."), color: .warn)
+                PageNote(L("The threshold must be between 50 and 99%."), color: .warn)
             }
         }
     }
@@ -422,31 +434,36 @@ private struct ApprovalRules: View {
             if let marker = now.marker {
                 PageNote(L("The text may not contain “\(marker)”: it marks the fixed frame."), color: .warn)
             }
-            DisclosureGroup(L("What the approval model is given")) {
-                VStack(alignment: .leading, spacing: 6) {
-                    FixedText(title: L("Fixed, before your policy"), text: approval.frame.top)
-                    FixedText(title: L("Fixed, after your policy"), text: approval.frame.bottom)
-                    if let example = approval.frame.exampleWithContext {
-                        FixedText(title: L("For each action, for example \(example.command)"), text: example.input)
-                    }
-                }
-                .padding(.top, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .textFont(13)
+            // With the fixed rules the page has its own part for this.
+            if !fixedPolicy { given }
         }
+    }
+
+    private var given: some View {
+        DisclosureGroup(L("What the approval model is given")) {
+            VStack(alignment: .leading, spacing: 6) {
+                FixedText(title: L("Fixed, before your policy"), text: approval.frame.top)
+                FixedText(title: L("Fixed, after your policy"), text: approval.frame.bottom)
+                if let example = approval.frame.exampleWithContext {
+                    FixedText(title: L("For each action, for example \(example.command)"), text: example.input)
+                }
+            }
+            .padding(.top, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .textFont(13)
     }
 
     private var testing: some View {
         PagePart {
-            ApprovalTestView(page: page, fixedPolicy: false,
+            ApprovalTestView(page: page, ownPolicy: true,
                              canRun: !page.approvalModel.isEmpty && form.value.fieldsValid)
             PageNote(L("Runs your approval model on sample actions. Nothing is saved, and it never stops you saving."))
         }
     }
 }
 
-/// A number that counts as it is typed, so that Save never takes an older one.
+/// A percentage that counts as it is typed, so that Save never takes an older one.
 private struct ThresholdField: View {
     @Binding var value: Double
     @State private var text = ""
@@ -460,14 +477,20 @@ private struct ThresholdField: View {
             .onChange(of: text) { if typing { value = AutoApprovalDraft.threshold(typed: text) } }
             .onChange(of: typing) { if !typing { commit() } }
             // Discarded, or changed elsewhere: also while the field has the keyboard.
-            .onChange(of: value) { if AutoApprovalDraft.threshold(typed: text) != value { show() } }
+            .onChange(of: value) { if !typing || AutoApprovalDraft.threshold(typed: text) != value { show() } }
             .onAppear { show() }
             .onDisappear { commit() }
     }
 
-    private func show() { text = value.formatted(.number) }
+    private var shown: String {
+        (value * 100).formatted(.number.grouping(.never).precision(.fractionLength(0...4)))
+    }
+
+    private func show() { text = shown }
 
     private func commit() {
+        // Not typed in: a value with more digits than are shown stays as it is.
+        if text == shown { return }
         let typed = AutoApprovalDraft.threshold(typed: text)
         if typed != value { value = typed }
         show()

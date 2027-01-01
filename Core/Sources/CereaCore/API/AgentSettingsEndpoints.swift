@@ -18,9 +18,11 @@ public enum AgentPermissionKinds {
 
 public struct AutoApproval: Decodable, Hashable, Sendable {
     /// From this API revision the server decides by fixed rules what happens to each kind of request on
-    /// Auto, and the user only chooses the approval model. A save counts only `decisionModelId`, where
-    /// null is None.
+    /// Auto. The user chooses the approval model, in `decisionModelId` alone, where null is None.
     public static let fixedAutoPolicyRevision = 9
+    /// Whether the user also sets how sure the model has to be, and its policy. Only the first revision
+    /// of the fixed rules ignores both.
+    public static func takesOwnPolicy(revision: Int) -> Bool { revision != fixedAutoPolicyRevision }
 
     public struct Stored: Decodable, Hashable, Sendable {
         /// Any of the next four may be missing.
@@ -105,10 +107,11 @@ public struct AutoApprovalDraft: Equatable, Sendable {
     /// The approval model in use. Empty is None, also for one switched off with a model still stored.
     public var approvalModel: String { enabled ? modelID : "" }
 
-    /// What was typed in the threshold's field; 0, which is refused, when it is no number.
+    /// What was typed in the threshold's field, a percentage; 0, which is refused, when it is no number.
     public static func threshold(typed: String) -> Double {
-        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
-        return Double(text).flatMap { $0.isFinite ? $0 : nil } ?? 0
+        let text = typed.replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        return Double(text).flatMap { $0.isFinite ? $0 / 100 : nil } ?? 0
     }
 
     func body(since saved: AutoApprovalDraft) -> [String: JSONValue] {
@@ -220,11 +223,11 @@ extension CereaClient {
                                      body: try Self.json(body), timeout: 60))
     }
 
-    /// Tries what is in the form on sample actions. Nothing is saved. A server of the fixed rules
-    /// takes the model alone.
+    /// Tries what is in the form on sample actions. Nothing is saved. The server that ignores
+    /// the user's threshold and policy gets the model alone.
     public func testAutoApproval(_ draft: AutoApprovalDraft, revision: Int) async throws -> AutoApprovalTest {
         var body: [String: JSONValue] = ["decisionModelId": .string(draft.modelID)]
-        if revision < AutoApproval.fixedAutoPolicyRevision {
+        if AutoApproval.takesOwnPolicy(revision: revision) {
             body["threshold"] = .number(draft.threshold)
             body["instructions"] = .string(draft.storedInstructions)
         }

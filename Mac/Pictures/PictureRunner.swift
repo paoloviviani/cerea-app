@@ -400,6 +400,19 @@ enum PictureRunner {
         store.page = .resources(.approval)
     }
 
+    /// On a server that also takes the user's threshold and policy, both being edited.
+    private static func ownPolicy(_ store: MacStore) {
+        guard let context = SamplePages.context(revision: AutoApproval.fixedAutoPolicyRevision + 1) else { return }
+        store.pages = context
+        store.page = .resources(.approval)
+        let page = store.resourceView.model(context, "agents") { AgentSettingsPageModel($0) }
+        Task { @MainActor in
+            await page.load()
+            page.form?.value.threshold = 0.9
+            page.form?.value.instructions = "Allow routine work inside the project folder. Installing packages from the project's lock file is routine too."
+        }
+    }
+
     /// The same with the chosen model tried on the standard cases.
     private static func fixedPolicyTested(_ store: MacStore) {
         fixedPolicy(store)
@@ -576,6 +589,8 @@ enum PictureRunner {
         }),
         Shot(name: "180-agents", prepare: resources(.approval)),
         Shot(name: "180-agents-fixed", prepare: fixedPolicy),
+        Shot(name: "180-agents-own", settle: 1.4, prepare: ownPolicy),
+        Shot(name: "180-agents-own-policy", settle: 1.4, prepare: ownPolicy, after: { scroll($0, to: 0.6) }),
         Shot(name: "180-agents-fixed-none", prepare: fixedPolicyNone),
         Shot(name: "180-agents-fixed-test", settle: 1.4, prepare: fixedPolicyTested, after: { scroll($0, to: 0.7) }),
         Shot(name: "181-agents-reviewer", both: false, prepare: resources(.approval), after: { scroll($0, to: 0.5) }),

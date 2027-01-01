@@ -385,9 +385,10 @@ UI text: short, user-side, says "users" not "people", no marketing.
   texts are never cut; a description from a server or a user (`BoxRow.theirs`) is, after four lines.
 - Settings, "Approval model" (in Resources, "For your agents") chooses the model that answers in an agent's
   Auto mode, or none. A server of API revision 9 or newer (`AutoApproval.fixedAutoPolicyRevision`) decides what
-  Auto does, and a save sends the model alone, null for None. The page then says what Auto does, offers the test
-  of the chosen model (which sends the model alone too) and shows what the model is given, in the web
-  interface's words. On older servers it has the per-action choices, the threshold, the policy text and the test.
+  Auto does, and choosing a model sends it alone, null for None. The page then says what Auto does, offers the test
+  of the chosen model and shows what the model is given, in the web interface's words. With a model chosen it
+  also has the threshold and the policy text, except at revision 9, which ignores both
+  (`AutoApproval.takesOwnPolicy`). On older servers it has the per-action choices, the threshold, the policy text and the test.
   What Auto does depends on the server, so the other texts about it change with the revision too
   (`MacStore.fixedAutoPolicy`).
 - "Local connectors" is in the menu only where the server says they are available to the user

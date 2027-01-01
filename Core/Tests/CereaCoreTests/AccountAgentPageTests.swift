@@ -74,7 +74,7 @@ final class AccountAgentPageTests: APITestCase {
         let page = AgentSettingsPageModel(context)
         await page.load()
         let form = try XCTUnwrap(page.form)
-        form.value.threshold = AutoApprovalDraft.threshold(typed: " 0,9 ")
+        form.value.threshold = AutoApprovalDraft.threshold(typed: " 90,5 % ")
         form.value.perClass["web"] = "you"
         await page.save()
         let body = try XCTUnwrap(server.sent.first { $0.hasPrefix("PATCH /agents/auto-approval") })
@@ -82,6 +82,7 @@ final class AccountAgentPageTests: APITestCase {
         let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         XCTAssertEqual(sent.keys.sorted(), ["perClass", "threshold"])
         XCTAssertEqual(sent["perClass"] as? [String: String], ["web": "you"])
+        XCTAssertEqual(sent["threshold"] as? Double, 0.905)
         XCTAssertEqual(AutoApprovalDraft.threshold(typed: "high"), 0)
     }
 
@@ -138,13 +139,14 @@ final class AccountAgentPageTests: APITestCase {
         XCTAssertEqual(try draft(#"{"enabled":true,"decisionModelId":null}"#).approvalModel, "")
     }
 
-    func testTheTestSendsTheModelAloneFromRevision9() async throws {
+    func testTheTestSendsTheModelAloneAtRevision9() async throws {
         let chosen = FakeAccountPages.approval.replacingOccurrences(of: #""enabled":false,"decisionModelId":null"#,
                                                                     with: #""enabled":true,"decisionModelId":"judge""#)
         routes { [server] request in
             request.route == "/agents/auto-approval" && request.method == "GET" ? .json(chosen) : server.handle(request)
         }
-        for (revision, keys) in [(9, ["decisionModelId"]), (8, ["decisionModelId", "instructions", "threshold"])] {
+        for (revision, keys) in [(9, ["decisionModelId"]), (8, ["decisionModelId", "instructions", "threshold"]),
+                                 (10, ["decisionModelId", "instructions", "threshold"])] {
             context.revision = revision
             let page = AgentSettingsPageModel(context)
             await page.load()

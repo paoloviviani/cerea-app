@@ -179,7 +179,7 @@ public final class AgentSettingsPageModel {
         if case .failed(let problem) = outcome { startProblem = problem }
     }
 
-    /// The rules, threshold and policy of a server that leaves them to the user. Only what was changed
+    /// The threshold and policy, and an older server's rules. Only what was changed
     /// is sent.
     public func save() async {
         guard let form, form.value.fieldsValid else { return }
@@ -200,11 +200,11 @@ public final class AgentSettingsPageModel {
         testUnavailable = false
     }
 
-    /// Tries the chosen model: with what the form of an older server holds, or alone.
+    /// Tries the chosen model: with the threshold and policy in the form, or alone where they don't count.
     public func runTest() async {
-        let fixed = context.revision >= AutoApproval.fixedAutoPolicyRevision
+        let own = AutoApproval.takesOwnPolicy(revision: context.revision)
         guard !testing, choosing == nil,
-              var draft = fixed ? approval.map(AutoApprovalDraft.init) : form?.value else { return }
+              var draft = own ? form?.value : approval.map(AutoApprovalDraft.init) else { return }
         let chosen = approvalModel
         guard !chosen.isEmpty else { return }
         draft.modelID = chosen
