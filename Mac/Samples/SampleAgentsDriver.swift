@@ -18,10 +18,12 @@ extension SampleDriver: AgentsActions {
 
     func reload() {
         let notice = store.agents.notice
+        let several = store.agents.computers.contains { $0.abilities.agents }
         store.agentSession = nil
         store.agentBeside = nil
         store.agentChanges = nil
         store.agents = SampleAgents.agents
+        if several { SampleAgents.withSeveralAgents(&store.agents) }
         store.agents.notice = notice
     }
 
