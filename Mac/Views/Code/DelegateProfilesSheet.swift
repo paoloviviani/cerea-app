@@ -184,7 +184,7 @@ private struct ProfileRow: View {
             }
         }
         .labelsHidden()
-        .frame(width: 140)
+        .frame(width: 140, alignment: .leading)
     }
 
     private var picker: some View {
