@@ -52,7 +52,8 @@ extension AgentsSpace {
     }
 
     /// Ends the turn that runs, and only then sends: a stop that was refused sends nothing. The
-    /// files leave the message box at once, and what is added meanwhile is for the next message.
+    /// files leave the message box at once, and what is added meanwhile is for the next message. What
+    /// is sent meanwhile goes after it: the stop would end its turn.
     func stopAndSend(_ text: String, to ref: AgentRef) -> Bool {
         guard !trying.contains(ref) else {
             show(.again, .trying)
@@ -69,15 +70,18 @@ extension AgentsSpace {
         let id = UUID()
         if !text.allSatisfy(\.isWhitespace) { retrying[id] = UnsentText(chatID: ref.draftKey, text: text) }
         changed()
-        Task { [weak self] in
-            guard let self, let stopped = await attempt({ try await client.stopAgent(ref) }) else { return }
+        let previous = view.sending
+        view.sending = Task { [weak self] in
+            await previous?.value
+            guard let self, !closed, let stopped = await attempt({ try await client.stopAgent(ref) }) else { return }
             retrying[id] = nil
             let files = held.removeValue(forKey: ref)?.files ?? []
             switch stopped {
             case .success:
                 if writable(ref) === view, takes(text, with: files) {
-                    deliver(queue(text, files, in: view), in: view)
+                    let message = queue(text, files, in: view)
                     changed()
+                    await post(message, view)
                 } else {
                     giveBack(text, files, to: view)
                     show(.send, .other)

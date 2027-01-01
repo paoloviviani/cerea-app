@@ -153,7 +153,7 @@ extension AgentsSpace {
     }
 
     /// One after another, in the order they were written.
-    private func deliver(_ id: String, in view: SessionView) {
+    func deliver(_ id: String, in view: SessionView) {
         let previous = view.sending
         view.sending = Task { [weak self, weak view] in
             await previous?.value

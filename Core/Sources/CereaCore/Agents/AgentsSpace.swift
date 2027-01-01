@@ -177,7 +177,8 @@ final class AgentsSpace {
 
     /// Says what an earlier space of this account, or an earlier run, left behind.
     func tellLostFiles() {
-        guard !key.isEmpty, env.preferences.string(Self.filesKey) == key else { return }
+        // `marked`: it is this space's own, whose files are still here.
+        guard !marked, !key.isEmpty, env.preferences.string(Self.filesKey) == key else { return }
         env.preferences.set(nil, forKey: Self.filesKey)
         engine.filesNotKept?()
     }

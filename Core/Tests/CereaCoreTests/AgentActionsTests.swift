@@ -283,6 +283,31 @@ final class AgentFilesTests: AgentsEngineCase {
         XCTAssertEqual(engine.state.open?.attachments.map(\.name), ["missing"])
     }
 
+    func testWhatIsSentWhileStoppingGoesAfterTheHeldMessage() async throws {
+        try await open()
+        let release = hold("POST /agents/stop")
+        XCTAssertTrue(engine.stopAndSend("First", to: ref))
+        XCTAssertTrue(engine.send("Second", to: ref))
+        release()
+        await wait("both sent") { sends.count == 2 }
+        XCTAssertEqual(sends.map { $0.body["text"] as? String }, ["First", "Second"])
+        XCTAssertEqual(agents.order("POST /agents/stop", "POST /agents/messages"),
+                       ["POST /agents/stop", "POST /agents/messages", "POST /agents/messages"])
+    }
+
+    func testASignInAgainDoesNotCallKeptFilesLost() async throws {
+        try await open()
+        try await attachNotes()
+        agents.edit { $0.fail["POST /agents/stop"] = .init(status: 409, code: "computer_offline") }
+        XCTAssertTrue(engine.stopAndSend("", to: ref))
+        await until("back in the box") { $0.notice?.what == .stop && $0.open?.attachments.count == 1 }
+        engine.setAccount(AgentsAccount(client: client, key: "server\nada"))
+        XCTAssertEqual(lost, 0)
+        engine.setAccount(nil)
+        make()
+        XCTAssertEqual(lost, 1)
+    }
+
     func testARefusedStopPutsTheFilesBackBeforeWhatWasAdded() async throws {
         try await open()
         try await attachNotes()
