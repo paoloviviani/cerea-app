@@ -130,7 +130,7 @@ struct ComputersPage: View {
                 GalopinLine(store: store, computer: computer)
                 if computer.status == .expired { expired(computer) }
                 if computer.failed { note(L("Couldn't be read. Showing what was last heard.")) }
-                if context.ownModelsOff, computer.ownModelsPaired,
+                if context.has("agents"), context.ownModelsOff, computer.ownModelsPaired,
                    computer.status != .expired || computer.signInCommand != nil { ownModelsOff }
                 if block.online && computer.abilities.agents && context.revision >= CereaClient.severalAgentsRevision {
                     ComputerAgentsBlock(store: store, context: context, computer: computer)

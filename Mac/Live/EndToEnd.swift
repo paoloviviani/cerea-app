@@ -1808,6 +1808,15 @@ extension Walk {
         store.openAgentBlocks.insert(computer)
         store.page = .agentsStart
         await pause(2)
+        // The harness pairs for its own models, which the server's administrator has not allowed.
+        try check("the server says that models outside Pystino are off", context.features["agentOwnModels"] == false)
+        try check("and that the computer was paired for its own",
+                  store.agents.computers.first { $0.id == computer }?.ownModelsPaired == true)
+        let pairing = PairingModel(context)
+        pairing.choices.forceModels = false
+        await pairing.readGroups()
+        try check("a new pairing keeps to the server's models",
+                  pairing.command(server: "https://cerea.example")?.contains("--allow-opencode-provider") == false)
         let model = store.code.model(context, "agents/" + computer) { context in
             ComputerAgentsModel(context, computer: computer, running: [], profiles: false)
         }
