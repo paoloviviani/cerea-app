@@ -55,12 +55,13 @@ extension ComputerEngineTests {
         await until("waiting") { e.state.coding.confirmation == .waiting && e.state.coding.switching == nil && !e.state.busy }
         XCTAssertTrue(e.state.codingAgents)
         XCTAssertEqual(enrolls.count, 2)
-        for flag in ["--yes", "--engine opencode", "--default-group", "--allow-file-write", "--allow-terminal", "--allow-command-shell",
+        for flag in ["--yes", "--engine auto", "--default-group", "--allow-file-write",
                      "--workspace-root \(home)/code", "--creds \(credentialsFile)", "--loopback"] {
             XCTAssertTrue(enrolls[1].contains(flag), "\(flag): \(enrolls[1])")
         }
         XCTAssertFalse(enrolls[1].contains("--connectors-only"))
         XCTAssertFalse(enrolls[1].contains("--no-terminal"))
+        XCTAssertEqual(e.state.coding.options.engine, "opencode", "an already paired one starts on its recorded engine")
         XCTAssertEqual(e.state.coding.confirmationURL?.absoluteString, fake.address.appendingPathComponent("code").absoluteString)
         await until("one galopin") { alive.count == 1 }
         await until("the copy is gone") { !exists(own + "/before-switch") }
@@ -422,16 +423,14 @@ extension ComputerEngineTests {
                   to: own + "/policy.json")
         let read = AgentPolicy.options(directory: own, fallbackEngine: "goose")
         XCTAssertEqual(read.folders, ["/a"])
-        XCTAssertFalse(read.terminals)
         var chosen = read
-        chosen.projectConfig = false
         chosen.anyFolder = true
         try AgentPolicy.align(directory: own, with: chosen)
         let text = try String(contentsOfFile: own + "/policy.json", encoding: .utf8)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         XCTAssertEqual(object["files"] as? String, "read")
         XCTAssertEqual(object["fileWrite"] as? String, "allowed")
-        XCTAssertEqual(object["projectConfig"] as? String, "denied")
+        XCTAssertEqual(object["projectConfig"] as? String, "allowed", "a retired key is not written any more")
         XCTAssertEqual(object["workspaceRoots"] as? [String], [])
         XCTAssertEqual((object["permission"] as? [String: Any])?["deny"] as? [String], ["web"])
         XCTAssertEqual(object["terminal"] as? String, "denied")
@@ -625,16 +624,35 @@ extension ComputerEngineTests {
         XCTAssertEqual(read(shares), shared)
     }
 
-    func testTerminalsOffAlsoRefusesShellInSlashCommands() async throws {
+    /// galopin refuses what turned something off at pairing, and ignores what only restated a default.
+    func testNoOptionThatPairingNoLongerTakesIsPassed() async throws {
         try codingWorld()
         let e = await connected(codingEnvironment())
         row(pending: true, used: true)
-        var chosen = options
-        chosen.terminals = false
-        e.enableAgents(chosen)
+        e.enableAgents(options)
         await until("on") { e.state.codingAgents && e.state.coding.switching == nil && !e.state.busy }
-        XCTAssertTrue(enrolls[1].contains("--no-command-shell"), enrolls[1])
-        XCTAssertFalse(enrolls[1].contains("--allow-command-shell"), enrolls[1])
+        for flag in ["--no-terminal", "--no-command-shell", "--no-vibe-search", "--allow-terminal",
+                     "--allow-command-shell", "--allow-project-config"] {
+            XCTAssertFalse(enrolls[1].contains(flag), "\(flag): \(enrolls[1])")
+        }
+    }
+
+    func testAutomaticTakesTheAgentsThatAreThereTheUsersOwnAmongThem() {
+        func coding(_ engines: ComputerCoding.Engine...) -> ComputerCoding {
+            var out = ComputerCoding()
+            out.engines = engines
+            return out
+        }
+        XCTAssertEqual(ComputerCoding.Options().engine, "auto")
+        XCTAssertNil(coding(.init(id: "opencode", name: "opencode", installed: false, installable: false)).autoEngine)
+        XCTAssertEqual(coding(.init(id: "goose", name: "goose", installed: false, installable: true, elsewhere: "/g"))
+            .autoEngine, "goose")
+        XCTAssertEqual(coding(.init(id: "goose", name: "goose", installed: true, installable: true),
+                              .init(id: "vibe", name: "Vibe", installed: false, installable: true, elsewhere: "/v"))
+            .autoEngine, "vibe")
+        try? FileManager.default.createDirectory(atPath: own, withIntermediateDirectories: true)
+        XCTAssertEqual(AgentPolicy.options(directory: own, fallbackEngine: "auto").engine, "auto",
+                       "never paired with coding agents")
     }
 
     func testAScriptJustWrittenIsLeftForItsTerminal() async throws {

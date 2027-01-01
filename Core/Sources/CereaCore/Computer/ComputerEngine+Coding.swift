@@ -43,8 +43,7 @@ extension ComputerEngine {
         readEngines()
         readTools()
         guard let record = connected else { return }
-        let fallback = coding.engines.first { $0.installed }?.id ?? "opencode"
-        coding.options = AgentPolicy.options(directory: record.directory, fallbackEngine: fallback)
+        coding.options = AgentPolicy.options(directory: record.directory, fallbackEngine: "auto")
         let vibe = codingAgents && Pairing.Credentials.read(record.directory + "/credentials.json")?.engine == "vibe"
         coding.ownPlan = vibe ? coding.options.ownProviders : nil
         coding.canSignIn = hasVibeSignIn
@@ -115,7 +114,8 @@ extension ComputerEngine {
                       isDirectory.boolValue else { return "The folder \(folder) is not there." }
             }
         }
-        if options.engine == "opencode" && findProgram("opencode") == nil {
+        if options.engine == "opencode" && findProgram("opencode") == nil
+            || options.engine == "auto" && coding.autoEngine == nil {
             return "opencode is not installed on this Mac. Install it first, or choose another engine."
         }
         return nil
@@ -296,15 +296,8 @@ extension ComputerEngine {
         case .defaultGroup: out.defaultGroup = true
         case .group(let name): out.group = name.trimmingCharacters(in: .whitespaces)
         }
-        out.noTerminal = !o.terminals
-        out.allowTerminal = o.terminals
-        // A repository's slash commands can run shell snippets: that goes with terminals.
-        out.noCommandShell = !o.terminals
-        out.allowCommandShell = o.terminals
-        out.allowProjectConfig = o.projectConfig
         out.workspaceRoots = o.anyFolder ? [] : o.folders
         out.allowEngineProviders = o.ownProviders
-        out.noVibeSearch = o.engine == "vibe" && o.ownProviders && o.noVibeSearch
         return out
     }
 

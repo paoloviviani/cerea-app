@@ -12,26 +12,14 @@ public enum GalopinArguments {
         public var engine: String?
         public var group: String?
         public var defaultGroup: Bool
-        public var noTerminal: Bool
-        public var allowProjectConfig: Bool
         public var workspaceRoots: [String]
         public var safeDirs: [String]
-        /// `--allow-terminal`: turns terminals on again where they were off before.
-        public var allowTerminal = false
-        /// Refuses slash commands whose template runs shell.
-        public var noCommandShell = false
-        /// `--allow-command-shell`: allows them again where they were refused before.
-        public var allowCommandShell = false
-        /// The engine's own providers (opencode, Vibe). Not with `allowProjectConfig`, which wins.
+        /// The engine's own providers (opencode, Vibe).
         public var allowEngineProviders = false
-        /// `--no-vibe-search`. galopin keeps it from an earlier enrolment when the flag is left out.
-        public var noVibeSearch = false
 
         public init(agent: Bool, flow: Flow = .auto, engine: String? = nil, group: String? = nil, defaultGroup: Bool = false,
-                    noTerminal: Bool = false, allowProjectConfig: Bool = false,
                     workspaceRoots: [String] = [], safeDirs: [String] = []) {
             self.agent = agent; self.flow = flow; self.engine = engine; self.group = group; self.defaultGroup = defaultGroup
-            self.noTerminal = noTerminal; self.allowProjectConfig = allowProjectConfig
             self.workspaceRoots = workspaceRoots; self.safeDirs = safeDirs
         }
     }
@@ -56,16 +44,9 @@ public enum GalopinArguments {
         if o.agent {
             if let engine = o.engine, !engine.isEmpty { a += ["--engine", engine] }
             if o.defaultGroup { a.append("--default-group") } else if let g = o.group, !g.isEmpty { a += ["--group", g] }
-            if o.noTerminal { a.append("--no-terminal") }
-            if o.allowTerminal && !o.noTerminal { a.append("--allow-terminal") }
-            if o.noCommandShell { a.append("--no-command-shell") }
-            if o.allowCommandShell && !o.noCommandShell { a.append("--allow-command-shell") }
             // The user can always edit the folders agents may open. A galopin before 0.103.0 has to be told.
             a.append("--allow-file-write")
-            // galopin refuses the two together.
-            if o.allowProjectConfig { a.append("--allow-project-config") }
-            else if o.allowEngineProviders { a.append("--allow-opencode-provider") }
-            if o.noVibeSearch { a.append("--no-vibe-search") }
+            if o.allowEngineProviders { a.append("--allow-opencode-provider") }
             for r in o.workspaceRoots { a += ["--workspace-root", expandHome(r, home: home)] }
             for d in o.safeDirs { a += ["--safe-dir", expandHome(d, home: home)] }
         }

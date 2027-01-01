@@ -65,11 +65,9 @@ enum AgentPolicy {
         // An older galopin records it for Vibe only. For opencode the field counts only while coding
         // agents are on with it: otherwise it is what another engine left there.
         out.ownProviders = out.engine == "vibe" ? providers == true
-            : out.engine == "opencode" && ((agents ? providers : nil) ?? opencodeKeepsProviders(directory))
+            : ["opencode", "auto"].contains(out.engine) && ((agents ? providers : nil) ?? opencodeKeepsProviders(directory))
         out.noVibeSearch = policy?["noVibeSearch"] as? Bool == true
         guard let policy else { return out }
-        out.terminals = policy["terminal"] as? String == "allowed"
-        out.projectConfig = policy["projectConfig"] as? String == "allowed"
         out.folders = policy["workspaceRoots"] as? [String] ?? []
         return out
     }
@@ -83,15 +81,11 @@ enum AgentPolicy {
         // The user can always see and edit the folders agents may open.
         policy["files"] = "read"
         policy["fileWrite"] = "allowed"
-        policy["projectConfig"] = options.projectConfig ? "allowed" : "denied"
         if options.anyFolder { policy["workspaceRoots"] = [String]() }
         policy["allowEngineProviders"] = options.ownProviders
         // Never allowed by a new enrolment. A newer galopin writes false itself; an older one keeps
         // a true it finds.
         policy["allowFreeModels"] = false
-        // galopin keeps it when its flag is not given, and leaves it out when false. Another engine
-        // shows no such choice, so what a Vibe left is kept.
-        if options.engine == "vibe" { policy["noVibeSearch"] = options.noVibeSearch ? true : nil }
         try write(policy, to: path)
     }
 

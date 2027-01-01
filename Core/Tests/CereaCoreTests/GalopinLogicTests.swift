@@ -30,10 +30,10 @@ final class GalopinLogicTests: XCTestCase {
     func testEnrollArguments() {
         XCTAssertEqual(GalopinArguments.enroll(address: "https://c.example/chat", options: .init(agent: false, flow: .loopback), home: "/h"),
                        ["enroll", "--cerea", "https://c.example/chat", "--connectors-only", "--loopback"])
-        let agent = GalopinArguments.PairOptions(agent: true, engine: "goose", group: "g1", noTerminal: true,
+        let agent = GalopinArguments.PairOptions(agent: true, engine: "goose", group: "g1",
                                                  workspaceRoots: ["~/Documents/CereaTrial"])
         XCTAssertEqual(GalopinArguments.enroll(address: "https://c.example", options: agent, replace: true, home: "/h"),
-                       ["enroll", "--cerea", "https://c.example", "--yes", "--engine", "goose", "--group", "g1", "--no-terminal",
+                       ["enroll", "--cerea", "https://c.example", "--yes", "--engine", "goose", "--group", "g1",
                         "--allow-file-write", "--workspace-root", "/h/Documents/CereaTrial"])
     }
 

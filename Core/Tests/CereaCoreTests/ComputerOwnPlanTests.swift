@@ -288,18 +288,14 @@ extension ComputerEngineTests {
         }
         XCTAssertFalse(flags { _ in }.contains("--allow-opencode-provider"))
         XCTAssertTrue(flags { $0.allowEngineProviders = true }.contains("--allow-opencode-provider"))
-        let project = flags { $0.allowEngineProviders = true; $0.allowProjectConfig = true }
-        XCTAssertTrue(project.contains("--allow-project-config"))
-        XCTAssertFalse(project.contains("--allow-opencode-provider"), "galopin refuses the two together")
     }
 
     func testOnlyTheChoicesAnEngineShowsAreTaken() {
         var o = ComputerCoding.Options()
         o.ownProviders = true
-        o.projectConfig = true
-        XCTAssertFalse(o.fitted.ownProviders)
+        XCTAssertTrue(o.fitted.ownProviders)
         o.choose(engine: "vibe")
-        XCTAssertEqual([o.ownProviders, o.projectConfig], [false, false])
+        XCTAssertFalse(o.ownProviders)
         o.ownProviders = true
         XCTAssertTrue(o.fitted.ownProviders, "enough by itself")
         o.noVibeSearch = true
@@ -317,14 +313,14 @@ extension ComputerEngineTests {
         var chosen = AgentPolicy.options(directory: own, fallbackEngine: "goose")
         XCTAssertFalse(chosen.ownProviders)
         chosen.ownProviders = true
-        chosen.noVibeSearch = true
         try AgentPolicy.align(directory: own, with: chosen)
+        XCTAssertNil(policy(own)["noVibeSearch"], "pairing no longer takes it")
+        try AgentPolicy.setVibeSearch(directory: own, on: false)
         var back = AgentPolicy.options(directory: own, fallbackEngine: "goose")
         XCTAssertEqual([back.ownProviders, back.noVibeSearch], [true, true])
         XCTAssertEqual(policy(own)["allowFreeModels"] as? Bool, false)
         XCTAssertEqual(policy(own)["noVibeSearch"] as? Bool, true)
-        chosen.noVibeSearch = false
-        try AgentPolicy.align(directory: own, with: chosen)
+        try AgentPolicy.setVibeSearch(directory: own, on: true)
         XCTAssertNil(policy(own)["noVibeSearch"], "left out when false")
         let mode = try FileManager.default.attributesOfItem(atPath: own + "/policy.json")[.posixPermissions]
         XCTAssertEqual((mode as? NSNumber)?.intValue, 0o600)
@@ -358,9 +354,9 @@ extension ComputerEngineTests {
         XCTAssertFalse(AgentPolicy.options(directory: own, fallbackEngine: "opencode").ownProviders)
     }
 
-    func testAnotherEngineLeavesVibesSearchChoice() throws {
+    func testAPairingLeavesVibesSearchChoice() throws {
         try write(#"{"noVibeSearch":true}"#, to: own + "/policy.json")
-        for engine in ["opencode", "goose"] {
+        for engine in ["auto", "opencode", "goose", "vibe"] {
             var chosen = ComputerCoding.Options()
             chosen.engine = engine
             try AgentPolicy.align(directory: own, with: chosen)
@@ -378,8 +374,7 @@ extension ComputerEngineTests {
     }
 
     /// Coding agents switched on with Vibe, through the form.
-    private func vibeAgents(_ env: ComputerEnvironment? = nil, plan own: Bool = false,
-                            noSearch: Bool = false) async throws -> ComputerEngine {
+    private func vibeAgents(_ env: ComputerEnvironment? = nil, plan own: Bool = false) async throws -> ComputerEngine {
         fake.set { $0.meExtra = #"{"user":{"id":"u1","name":"Ada"},"features":{"localConnectors":true,"agents":true}}"# }
         try FileManager.default.createDirectory(atPath: home + "/code", withIntermediateDirectories: true)
         try write(agentCredentials("vibe"), to: dir + "/agentcreds.json")
@@ -389,7 +384,6 @@ extension ComputerEngineTests {
         o.choose(engine: "vibe")
         o.folders = [home + "/code"]
         o.ownProviders = own
-        o.noVibeSearch = noSearch
         e.enableAgents(o)
         await until("on") { e.state.coding.confirmation == .confirmed && e.state.coding.switching == nil && !e.state.busy
             && e.state.phase == online }
@@ -404,12 +398,6 @@ extension ComputerEngineTests {
         XCTAssertFalse(enrolls[1].contains("--no-vibe-search"), enrolls[1])
         XCTAssertEqual(e.state.coding.options.engine, "vibe")
         XCTAssertEqual(e.state.coding.ownPlan, true)
-    }
-
-    func testVibeSwitchedOnWithoutItsSearchPassesTheFlag() async throws {
-        let e = try await vibeAgents(plan: true, noSearch: true)
-        XCTAssertTrue(enrolls[1].contains("--no-vibe-search"), enrolls[1])
-        XCTAssertTrue(e.state.coding.options.noVibeSearch)
     }
 
     func testTheSearchIsSwitchedWithTheConnectionRestarted() async throws {

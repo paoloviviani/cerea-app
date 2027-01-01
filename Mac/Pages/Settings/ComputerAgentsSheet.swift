@@ -14,16 +14,25 @@ struct ComputerAgentsSheet: View {
         Binding(get: { options[keyPath: path] }, set: { store.computerAgentsForm?[keyPath: path] = $0 })
     }
 
-    /// opencode can't be installed from here, so it has to be there.
+    /// opencode can't be installed from here, so it has to be there. Automatic needs one agent.
     private var engineMissing: Bool {
-        options.engine == "opencode" && coding.engines.first { $0.id == "opencode" }?.installed == false
+        switch options.engine {
+        case "opencode": coding.engines.first { $0.id == "opencode" }?.installed == false
+        case "auto": coding.autoEngine == nil
+        default: false
+        }
+    }
+
+    /// The agent that pairing will take, as far as this Mac shows it.
+    private var expected: String {
+        options.engine == "auto" ? coding.autoEngine ?? "opencode" : options.engine
     }
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
                 engine
-                if options.engine != "goose" { providers }
+                if expected != "goose" { providers }
                 billing
                 permissions
                 folders
@@ -52,7 +61,9 @@ struct ComputerAgentsSheet: View {
         Section {
             Picker(L("Engine"), selection: Binding(get: { options.engine },
                                                    set: { store.computerAgentsForm?.choose(engine: $0) })) {
-                ForEach(ComputerCoding.engineIDs, id: \.self) { Text(verbatim: ComputerCoding.name($0)).tag($0) }
+                ForEach(ComputerCoding.choosableEngines, id: \.self) { id in
+                    Text(verbatim: id == "auto" ? L("Automatic") : ComputerCoding.name(id)).tag(id)
+                }
             }
             if engineMissing {
                 HStack {
@@ -64,22 +75,21 @@ struct ComputerAgentsSheet: View {
                 note(L("It is installed first. This can take a few minutes."))
             }
         } footer: {
-            Text(L("The program that does the coding."))
+            Text(options.engine == "auto" ? L("Uses the coding agents already on this Mac.")
+                 : L("The program that does the coding."))
         }
     }
 
     /// Vibe has one switch for its own plan. Not shown for goose, which has no providers of its own.
     private var providers: some View {
         Section {
-            switch options.engine {
+            switch expected {
             case "vibe":
                 Toggle(L("Use my own Mistral plan"), isOn: value(\.ownProviders))
                 note(ComputerWords.ownPlan)
-                if options.ownProviders { noSearch(value(\.noVibeSearch)) }
             default:
                 Toggle(L("Keep opencode's own providers"), isOn: value(\.ownProviders))
-                    .disabled(options.projectConfig)
-                note(L("opencode's built-in providers stay available beside your server's models, and their models, its free ones included, are listed too. Your server doesn't bill or track them. Not together with a project's own opencode setup."))
+                note(L("opencode's built-in providers stay available beside your server's models, and their models, its free ones included, are listed too. Your server doesn't bill or track them."))
             }
         } header: {
             Text(L("Models"))
@@ -103,9 +113,10 @@ struct ComputerAgentsSheet: View {
 
     private var permissions: some View {
         Section(L("What this Mac allows")) {
-            Toggle(L("Terminals: open a shell on this Mac from Cerea"), isOn: value(\.terminals))
-            Toggle(L("Use a project's own opencode setup, which can run programs"), isOn: value(\.projectConfig))
-                .disabled(options.engine != "opencode" || options.ownProviders)
+            note(L("Pairing lets this computer run terminals, slash commands that run shell, agent tools and background subagents."))
+            if options.engine == "opencode" || options.engine == "auto" {
+                note(L("Each project's own opencode setup is always loaded."))
+            }
         }
     }
 
@@ -162,14 +173,6 @@ struct ComputerAgentsSheet: View {
         if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: done) }
         else { panel.begin(completionHandler: done) }
     }
-}
-
-/// Under "Use my own Mistral plan", as in the web's pairing dialog.
-@MainActor
-private func noSearch(_ off: Binding<Bool>) -> some View {
-    Toggle(isOn: off) { Text(L("Disable Vibe's web search")).textFont(12) }
-        .toggleStyle(.switch).controlSize(.small)
-        .padding(.leading, 20)
 }
 
 /// Pages outside the app.

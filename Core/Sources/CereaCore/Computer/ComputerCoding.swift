@@ -15,11 +15,9 @@ public struct ComputerCoding: Equatable, Sendable {
             case group(String)
         }
 
-        /// `opencode`, `goose` or `vibe`.
-        public var engine = "opencode"
+        /// `auto` (whatever is on this Mac), `opencode`, `goose` or `vibe`.
+        public var engine = "auto"
         public var billing = Billing.defaultGroup
-        public var terminals = true
-        public var projectConfig = false
         /// Agents may open any folder. Never the choice to begin with.
         public var anyFolder = false
         /// The folders agents may open, when not any.
@@ -27,7 +25,7 @@ public struct ComputerCoding: Equatable, Sendable {
         /// The engine's own providers beside the server's (opencode, Vibe). Their models are listed,
         /// opencode's free ones included.
         public var ownProviders = false
-        /// Vibe's web search stays off although its own providers are kept.
+        /// Vibe's web search is off although its own providers are kept. Switched after pairing.
         public var noVibeSearch = false
 
         public init() {}
@@ -38,24 +36,13 @@ public struct ComputerCoding: Equatable, Sendable {
             engine = new
             ownProviders = false
             noVibeSearch = false
-            if new != "opencode" { projectConfig = false }
         }
 
-        /// The choices as the engine takes them. Only a project's setup or opencode's own
-        /// providers can be kept, not both.
+        /// The choices as the engine takes them.
         public var fitted: Options {
             var out = self
-            switch engine {
-            case "vibe":
-                out.projectConfig = false
-            case "goose":
-                out.ownProviders = false
-                out.projectConfig = false
-                out.noVibeSearch = false
-            default:
-                if projectConfig { out.ownProviders = false }
-                out.noVibeSearch = false
-            }
+            if engine != "vibe" { out.noVibeSearch = false }
+            if engine == "goose" { out.ownProviders = false }
             return out
         }
 
@@ -162,5 +149,15 @@ public struct ComputerCoding: Equatable, Sendable {
     }
 
     public static let engineIDs = ["opencode", "goose", "vibe"]
+    /// What pairing can be asked for.
+    public static let choosableEngines = ["auto"] + engineIDs
+
+    /// The engine `auto` takes: the first found of opencode, Vibe and goose, the user's own among
+    /// them. Nil when none is there.
+    public var autoEngine: String? {
+        ["opencode", "vibe", "goose"].first { id in
+            engines.contains { $0.id == id && ($0.installed || $0.elsewhere != nil) }
+        }
+    }
     public static let toolIDs = ["opencode", "goose", "vibe", "claude"]
 }

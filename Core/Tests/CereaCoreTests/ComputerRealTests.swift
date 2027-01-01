@@ -167,7 +167,6 @@ final class ComputerRealTests: XCTestCase {
         var options = computer.state.coding.options
         XCTAssertFalse(options.anyFolder)
         options.folders = [code]
-        options.terminals = false
         computer.enableAgents(options)
         // The code confirms it, with no step in the browser.
         try await wait("the server's word", 90) {
@@ -178,7 +177,7 @@ final class ComputerRealTests: XCTestCase {
         XCTAssertEqual(row.first?["id"] as? String, id)
         XCTAssertEqual(row.first?["pending"] as? Bool, false)
         let policy = try String(contentsOfFile: dir + "/support/galopin/policy.json", encoding: .utf8)
-        XCTAssertTrue(policy.contains("cereacomputer-") && policy.contains("\"denied\""), policy)
+        XCTAssertTrue(policy.contains("cereacomputer-"), policy)
 
         XCTAssertNil(computer.state.problem)
 
