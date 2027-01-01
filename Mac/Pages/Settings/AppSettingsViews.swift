@@ -370,18 +370,18 @@ private struct UpdatePart: View {
     }
 
     @ViewBuilder private var controls: some View {
-        if let offered { Link(L("What's New"), destination: UpdateSource.page(offered)).textFont(13) }
+        if let offered { Link(L("What's New"), destination: UpdateSource.page(offered)).textFont(13).fixedSize() }
         switch update.phase {
         case .idle, .upToDate, .failed:
             Button(L("Check Again")) { store.actions.checkForUpdates() }
         case .available:
             if update.blocker == nil {
-                Button(L("Update Cerea")) { store.actions.startUpdate() }.buttonStyle(.borderedProminent)
+                Button(L("Update Cerea")) { store.actions.startUpdate() }.buttonStyle(.borderedProminent).fixedSize()
             } else {
                 Button(L("Check Again")) { store.actions.checkForUpdates() }
             }
         case .ready:
-            Button(L("Restart Now")) { store.actions.restartToUpdate() }.buttonStyle(.borderedProminent)
+            Button(L("Restart Now")) { store.actions.restartToUpdate() }.buttonStyle(.borderedProminent).fixedSize()
         case .checking, .preparing:
             ProgressView().controlSize(.small)
         case .downloading:
