@@ -320,7 +320,7 @@ final class MacStore {
         didSet {
             let head = agentSession.map(SessionHead.init)
             if openHead != head { openHead = head }
-            askedOutOfSight(oldValue, agentSession, seen: page == nil || keptUnderSettings)
+            askedOutOfSight(oldValue, agentSession, seen: page == nil)
         }
     }
     var agentBeside: SessionState? {

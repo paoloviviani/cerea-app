@@ -26,7 +26,8 @@ struct AgentSessionView: View {
                 }
             }
             .alert(elsewhereTitle(session), isPresented: Binding(get: {
-                session.elsewhere != nil && store.agents.phase != .signInAgain
+                // Under Settings nothing can be pressed: it is asked on the way back.
+                session.elsewhere != nil && store.agents.phase != .signInAgain && !covered
             }, set: { _ in }),
                    presenting: session.elsewhere) { asked in
                 if asked.canContinue {
