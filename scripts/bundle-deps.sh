@@ -53,14 +53,11 @@ version=$(jq -r .version "$src/package.json")
 # This app's choices for Vibe follow the galopin of 0.102.0 (docs/this-computer.md): an older one
 # refuses --no-vibe-search and lists a Mistral plan's models only with the free models too. One before
 # 0.105.0 does not know the code that confirms this Mac, and would hand it on to what it starts.
-# The app also needs the pairing of Cerea PR 999 (`enroll --engine auto`), which released 0.108.0
-# lacks and later commits of that number have: the source is asked for it.
-need=0.105.0
+# One before 0.109.0 has no Automatic pairing (`enroll --engine auto`) and none of Cerea's tools.
+need=0.109.0
 too_old=
 if [ "$(printf '%s\n' "$need" "$version" | sort -V | head -n 1)" != "$need" ]; then
   too_old="is older than $need"
-elif ! grep -qs 'engineAuto = "auto"' "$src"/agent/*.go; then
-  too_old="has no 'galopin enroll --engine auto' (Cerea PR 999)"
 fi
 if [ -n "$too_old" ]; then
   [ "${CEREA_PIN_OLD:-}" = 1 ] ||
