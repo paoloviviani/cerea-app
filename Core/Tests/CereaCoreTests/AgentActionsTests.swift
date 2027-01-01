@@ -470,6 +470,39 @@ final class AgentFilesTests: AgentsEngineCase {
         XCTAssertEqual(againFolders, [])
     }
 
+    /// What was sent can be opened from its message, as on the web.
+    func testSentFilesOpenAndPicturesAreFetchedOnce() async throws {
+        var picture = Self.file(Self.second), held = Self.file(String(repeating: "c", count: 64), withheld: true)
+        picture["mime"] = "image/png"
+        held["name"] = "held.txt"
+        try await open([Self.sent("u1", files: [Self.file(Self.first), picture, held, Self.file(nil)])])
+        func sent() -> (images: [LiveFile], files: [LiveFile]) {
+            var out: (images: [LiveFile], files: [LiveFile]) = ([], [])
+            for block in engine.state.open?.messages.first?.blocks ?? [] {
+                if case .images(let files) = block { out.images += files }
+                if case .files(let files) = block { out.files += files }
+            }
+            return out
+        }
+        XCTAssertEqual(sent().files.map(\.opens), [true, false, false])
+        XCTAssertEqual(sent().files.first?.sent, SessionFile(session: ref, fileID: Self.first))
+        await wait("the picture") { sent().images.first?.thumbnail == Data("notes".utf8) }
+        XCTAssertEqual(sent().images.map(\.opens), [true])
+        XCTAssertEqual(agents.calls("GET /agents/attachments/content").map { $0.query["fileId"] }, [Self.second])
+    }
+
+    func testAPictureThatCannotBeReadIsNotAskedForAgain() async throws {
+        var picture = Self.file(Self.second)
+        picture["mime"] = "image/png"
+        try await open([Self.sent("u1", files: [picture])], content: 404)
+        await wait("asked") { agents.calls("GET /agents/attachments/content").count == 1 }
+        try await attachNotes()
+        XCTAssertTrue(engine.send("More", to: ref))
+        await wait("sent") { sends.count == 1 }
+        _ = engine.state
+        XCTAssertEqual(agents.calls("GET /agents/attachments/content").count, 1)
+    }
+
     func testAFileThatCannotBeReadLeavesTheTurn() async throws {
         try await open([Self.sent("u1", "Look", files: [Self.file(Self.first)])], content: 404)
         engine.tryAgain("u1", text: "Look", of: ref)

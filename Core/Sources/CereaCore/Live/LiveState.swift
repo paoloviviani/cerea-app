@@ -296,6 +296,17 @@ public struct LiveTaskSession: Equatable, Sendable {
 }
 
 /// A file or picture of a message.
+/// A file sent to an agent session: the server keeps it with the session, without versions.
+public struct SessionFile: Equatable, Sendable {
+    public var session: AgentRef
+    public var fileID: String
+
+    public init(session: AgentRef, fileID: String) {
+        self.session = session
+        self.fileID = fileID
+    }
+}
+
 public struct LiveFile: Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
@@ -303,6 +314,10 @@ public struct LiveFile: Identifiable, Equatable, Sendable {
     public var size: Int? = nil
     /// Nil when the chat no longer keeps it, so it cannot be opened or saved.
     public var ref: FileVersionRef? = nil
+    /// Of a file sent to an agent session, in place of `ref`.
+    public var sent: SessionFile? = nil
+    /// Of a message that is still on its way: there is nothing to open yet.
+    public var underway = false
     /// A thumbnail, once fetched.
     public var thumbnail: Data? = nil
     public var withheld = false
@@ -315,6 +330,9 @@ public struct LiveFile: Identifiable, Equatable, Sendable {
     public var reader: String? = nil
     public var readerFallback = false
     public var unread: String? = nil
+
+    /// It can be opened and saved.
+    public var opens: Bool { ref != nil || sent != nil }
 }
 
 public struct LiveArtifact: Identifiable, Equatable, Sendable {

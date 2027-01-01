@@ -1687,6 +1687,12 @@ extension Walk {
 
 // MARK: Agent sessions
 
+private extension SessionState {
+    func sentFiles(_ message: String) -> [FileState] {
+        transcript.messages.first { $0.id == message }?.blocks.flatMap { if case .files(let files) = $0 { files } else { [] } } ?? []
+    }
+}
+
 extension Walk {
     private var session: SessionState? { store.agentSession }
 
@@ -1763,10 +1769,16 @@ extension Walk {
         guard let sent = session?.lastSent else { throw Failure(description: "no message was sent") }
         try check("the message has the file and no words",
                   sessionTexts(.user).count == before + 1 && sent.text.isEmpty && session?.fileCount(sent.id) == 1)
+        try check("it can be opened", session?.sentFiles(sent.id).map(\.available) == [true])
         let read = try await agentCalls(with: "plums-4711")
         try check("the model got what is in the file", read > 0)
         await pause(1)
         try picture("84-file-alone")
+        if let id = session?.sentFiles(sent.id).first?.id { store.actions.openFile(id) }
+        try await agentsWait("the file is beside the session") { if case .attached? = store.panel { true } else { false } }
+        await pause(2)
+        try picture("84-file-open")
+        store.panel = nil
 
         try await agentAnswer(["content": ["The same list, ", "read again."]])
         store.code.sheet = .tryAgain(ref, message: sent.id, text: sent.text)

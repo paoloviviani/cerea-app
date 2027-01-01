@@ -50,7 +50,7 @@ struct FilePane: View {
         return "\(version?.writes ?? 0)/\(listedKey)"
     }
 
-    private var contentKey: String { "\(file?.ref?.versionID ?? "")/\(contentName)/\(tries)" }
+    private var contentKey: String { "\(file?.ref?.versionID ?? file?.sent?.fileID ?? "")/\(contentName)/\(tries)" }
 
     private var office: Bool { OfficePreview.makes(name) }
 
@@ -221,7 +221,7 @@ struct FilePane: View {
                 IconButton(symbol: "arrow.down.circle", label: L("Save to This Mac…"), size: 12) {
                     if let file { store.actions.saveLive(file) }
                 }
-                .disabled(file?.ref == nil)
+                .disabled(file?.opens != true)
                 ShareButton { url.flatMap { store.actions.copyFile(name, $0) } }
                     .frame(width: 26, height: 24)
                     .disabled(url == nil)
@@ -250,7 +250,7 @@ struct FilePane: View {
     @ViewBuilder private var content: some View {
         if file?.withheld == true {
             PanelMessage(text: L("This file was held back and can't be opened."), symbol: "hand.raised")
-        } else if file?.ref == nil {
+        } else if file?.opens != true {
             PanelMessage(text: L("The chat no longer keeps this file."), symbol: "doc.badge.ellipsis")
         } else if office {
             officeContent
@@ -278,7 +278,7 @@ struct FilePane: View {
 
     /// The server's PDF, only read. Save, Share and the rest stay with the file itself.
     @ViewBuilder private var officeContent: some View {
-        switch OfficePreview.shown(offered: store.offersPreviews, wanted: previewRequest, answered: previewed) {
+        switch OfficePreview.shown(offered: store.offersPreviews && file?.sent == nil, wanted: previewRequest, answered: previewed) {
         case .opening:
             opening
         case .pdf(let pdf):
@@ -323,7 +323,7 @@ struct FilePane: View {
 
     private func fetch() async {
         url = nil
-        guard let file, file.ref != nil else { return }
+        guard let file, file.opens else { return }
         loading = true
         let fetched = await store.actions.fetch(file)
         guard !Task.isCancelled else { return }

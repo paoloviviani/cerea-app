@@ -518,8 +518,12 @@ extension AgentsSpace {
         }
         let subagents = Dictionary(view.subagents.compactMap { s in s.toolCallId.map { ($0, s) } },
                                    uniquingKeysWith: { a, _ in a })
+        let sent = Set(messages.flatMap { $0.files.filter { $0.available != false && $0.withheld == nil }.compactMap(\.fileId) })
         for i in out.indices {
-            if out[i].role != .assistant { continue }
+            if out[i].role != .assistant {
+                out[i].blocks = out[i].blocks.map { opening($0, sent, of: view.ref) }
+                continue
+            }
             for j in out[i].blocks.indices {
                 switch out[i].blocks[j] {
                 case .ask(var card):
@@ -552,6 +556,42 @@ extension AgentsSpace {
             out.append(message)
         }
         return out
+    }
+
+    /// The files of the user's messages, as the session keeps them: to open and save, pictures drawn.
+    private func opening(_ block: LiveBlock, _ sent: Set<String>, of ref: AgentRef) -> LiveBlock {
+        func filled(_ files: [LiveFile], pictures: Bool) -> [LiveFile] {
+            files.map { file in
+                guard file.ref == nil, sent.contains(file.id) else { return file }
+                var file = file
+                file.sent = SessionFile(session: ref, fileID: file.id)
+                if pictures { file.thumbnail = picture(file, of: ref) }
+                return file
+            }
+        }
+        return switch block {
+        case .files(let files): .files(filled(files, pictures: false))
+        case .images(let files): .images(filled(files, pictures: true))
+        default: block
+        }
+    }
+
+    /// A picture that was sent, fetched the first time it is asked for. A large one is only drawn
+    /// once it is opened.
+    private func picture(_ file: LiveFile, of ref: AgentRef) -> Data? {
+        if let data = pictures[file.id] { return data }
+        guard file.size ?? 0 <= 10 << 20, !picturesFailed.contains(file.id),
+              picturesAsked.insert(file.id).inserted else { return nil }
+        let client = client, id = file.id
+        Task { [weak self] in
+            let read = await self?.attempt { try await client.agentAttachment(ref, fileID: id) }
+            guard let self, let read else { return }
+            picturesAsked.remove(id)
+            if case .success(let data) = read { pictures[id] = data }
+            // Not asked for over and over when it failed, or is too large to keep.
+            if pictures[id] == nil { picturesFailed.insert(id) } else { changed() }
+        }
+        return nil
     }
 
     private static func block(_ sub: AgentSubagentRecord, title: String?) -> LiveSubAgent {

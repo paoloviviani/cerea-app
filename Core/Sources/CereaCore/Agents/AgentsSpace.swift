@@ -98,6 +98,11 @@ final class AgentsSpace {
     /// Chats with a reply being written.
     var generating: Set<String> = []
 
+    /// Pictures sent to sessions, by the file's id.
+    let pictures = ByteCache()
+    var picturesAsked: Set<String> = []
+    var picturesFailed: Set<String> = []
+
     /// What waits to be answered, by computer.
     var asks: [String: [AgentAsk]] = [:]
     var askReads: [String: Coalesced] = [:]

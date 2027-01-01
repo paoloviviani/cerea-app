@@ -666,6 +666,37 @@ final class ChatFixTests: LiveFixCase {
         await eventually({ self.picture(self.engine.state)?.thumbnail != nil }, each: { self.engine.dismissNotice() })
     }
 
+    /// A file sent to an agent session is fetched from the session, and marked like any other.
+    func testAFileOfASessionIsFetchedAndSaved() async throws {
+        var marked: [String] = []
+        configure = { $0.quarantine = { marked.append($0.pathExtension) } }
+        make()
+        await signIn()
+        fake.set { [chats] server in
+            server.routes = { request in
+                guard request.path.hasSuffix("/agents/attachments/content") else { return chats.handle(request) }
+                return request.query["fileId"] == "f1" ? .init(body: Data("notes".utf8))
+                    : .json(#"{"code":"not_found"}"#, status: 404)
+            }
+        }
+        var file = LiveFile(id: "f1", name: "notes.txt", mime: "text/plain")
+        file.sent = SessionFile(session: AgentRef(computer: "c1", agent: "s1"), fileID: "f1")
+        let opened = await engine.fetch(file)
+        XCTAssertEqual(opened?.lastPathComponent, "notes.txt")
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(opened)), Data("notes".utf8))
+        let saved = URL(fileURLWithPath: dir + "/mine.txt")
+        var done = await engine.save(file, to: saved)
+        XCTAssertTrue(done)
+        // Saved where the user chose: marked before it takes its name.
+        XCTAssertEqual(marked, ["txt", "part"])
+        file.sent?.fileID = "gone"
+        done = await engine.save(file, to: saved)
+        XCTAssertFalse(done)
+        XCTAssertEqual(try Data(contentsOf: saved), Data("notes".utf8), "the file that was there stays")
+        XCTAssertNotNil(engine.state.notice)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir).filter { $0.hasSuffix(".part") }, [])
+    }
+
     /// S8, and one download of a version at a time.
     func testFilesAreMarkedAndOneThatCannotBeIsNotOpened() async throws {
         struct Refused: Error {}

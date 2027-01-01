@@ -126,7 +126,11 @@ extension AgentsSpace {
     func queue(_ words: String, _ attached: [PendingFile], in view: SessionView) -> String {
         let ref = view.ref
         let text = words.allSatisfy(\.isWhitespace) ? "" : words
-        let files = attached.map { LiveFile(id: $0.id, name: $0.name, mime: $0.type, size: $0.size) }
+        let files = attached.map {
+            var file = LiveFile(id: $0.id, name: $0.name, mime: $0.type, size: $0.size)
+            file.underway = true
+            return file
+        }
         var pending = AgentPendingSend(id: UUID().uuidString.lowercased(), text: text, files: files,
                                        uploads: attached.compactMap(\.uploadID))
         pending.attached = attached

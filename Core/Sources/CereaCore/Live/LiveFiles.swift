@@ -53,6 +53,36 @@ extension Account {
     }
 }
 
+extension Account {
+    /// As `download(_:to:what:mark:)`, of a file sent to an agent session.
+    func download(_ sent: SessionFile, to destination: URL, what: LiveNotice.What, mark: DownloadMark? = nil) async -> Bool {
+        let part = destination.deletingLastPathComponent().appendingPathComponent(".cerea-" + UUID().uuidString + ".part")
+        let client = client
+        let result = await attempt {
+            do {
+                let data = try await client.agentAttachment(sent.session, fileID: sent.fileID)
+                try data.write(to: part)
+                try await mark?(part)
+                guard replaceFile(destination, with: part) else { throw CocoaError(.fileWriteUnknown) }
+            } catch {
+                try? FileManager.default.removeItem(at: part)
+                throw error
+            }
+        }
+        if case .failure(let error)? = result { engine.show(what, engine.problem(error)) }
+        if case .success? = result { return true }
+        return false
+    }
+
+    /// False also where there is nothing to read.
+    fileprivate func download(_ file: LiveFile, to destination: URL, what: LiveNotice.What,
+                              mark: DownloadMark? = nil) async -> Bool {
+        if let ref = file.ref { return await download(ref, to: destination, what: what, mark: mark) }
+        if let sent = file.sent { return await download(sent, to: destination, what: what, mark: mark) }
+        return false
+    }
+}
+
 extension ChatEngine {
     /// A name from the server, as one safe file name.
     public nonisolated static func fileName(_ name: String) -> String { safeFileName(name) }
@@ -60,12 +90,12 @@ extension ChatEngine {
     /// The file, downloaded into the app's own private folder, marked as from the internet and ready
     /// to be opened. Nil when it could not be marked.
     public func fetch(_ file: LiveFile) async -> URL? {
-        guard let account, let ref = file.ref else { return nil }
-        let folder = URL(fileURLWithPath: env.downloads).appendingPathComponent(Self.fileName(ref.versionID))
+        guard let account, let key = file.ref?.versionID ?? file.sent?.fileID else { return nil }
+        let folder = URL(fileURLWithPath: env.downloads).appendingPathComponent(Self.fileName(key))
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
         let destination = folder.appendingPathComponent(Self.fileName(file.name))
-        let done = await account.download(ref, to: destination, what: .open)
+        let done = await account.download(file, to: destination, what: .open)
         // Signed out meanwhile: nothing of that account stays.
         guard !account.closed else {
             try? FileManager.default.removeItem(at: folder)
@@ -76,9 +106,9 @@ extension ChatEngine {
 
     /// Saves the file where the user chose, marked in the same way.
     public func save(_ file: LiveFile, to destination: URL) async -> Bool {
-        guard let account, let ref = file.ref else { return false }
+        guard let account, file.opens else { return false }
         let quarantine = env.quarantine
-        return await account.download(ref, to: destination, what: .download, mark: { try await quarantine($0) })
+        return await account.download(file, to: destination, what: .download, mark: { try await quarantine($0) })
     }
 
     /// Reads the open chat again, after something was saved into it.

@@ -129,13 +129,13 @@ struct LiveMapping {
         case .images(let images):
             return .images(images.map { file in
                 files[file.id] = file
-                return ImageState(id: file.id, name: file.name, data: file.thumbnail, available: file.ref != nil,
+                return ImageState(id: file.id, name: file.name, data: file.thumbnail, available: file.opens,
                                   prompt: file.prompt, revisedPrompt: file.revisedPrompt)
             })
         case .files(let list):
             return .files(list.map { file in
                 files[file.id] = file
-                return FileState(id: file.id, name: file.name, detail: detail(file), available: file.ref != nil,
+                return FileState(id: file.id, name: file.name, detail: detail(file), available: file.opens,
                                  note: note(file), noteWarns: file.unread != nil || file.readerFallback)
             })
         case .subAgent(let agent):
@@ -205,7 +205,7 @@ struct LiveMapping {
 
     private func detail(_ file: LiveFile) -> String {
         if file.withheld { return L("Withheld") }
-        var parts = [file.ref == nil ? L("Not available") : file.size.map { Self.bytes($0) } ?? file.mime]
+        var parts = [!file.opens && !file.underway ? L("Not available") : file.size.map { Self.bytes($0) } ?? file.mime]
         if let pages = file.pages, pages > 0 { parts.append(pages == 1 ? L("1 page read") : L("\(String(pages)) pages read")) }
         return parts.joined(separator: " · ")
     }
