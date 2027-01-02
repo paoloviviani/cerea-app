@@ -34,6 +34,8 @@ public final class SkillsPageModel {
 
     public init(_ context: PageContext) { self.context = context }
 
+    /// The built-in skills are folded until asked for, and stay as they are on the way back from one.
+    public var providedShown = false
     public var own: [Skill] { skills.filter(\.own) }
     public var provided: [Skill] { skills.filter { !$0.own } }
     public var open: Skill? { skills.first { $0.id == openID } }

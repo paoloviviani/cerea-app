@@ -590,6 +590,9 @@ enum PictureRunner {
         Shot(name: "175-memory", prepare: resources(.memory)),
         Shot(name: "176-memory-empty", both: false, prepare: resources(.memory, empty: true)),
         Shot(name: "177-skills", prepare: resources(.skills)),
+        Shot(name: "177-skills-built-in", prepare: resources(.skills) { store, context in
+            store.resourceView.model(context, "skills") { SkillsPageModel($0) }.providedShown = true
+        }),
         Shot(name: "178-skill", prepare: resources(.skills) { store, context in
             let page = store.resourceView.model(context, "skills") { SkillsPageModel($0) }
             Task { @MainActor in await page.load(); await page.show("s1") }
