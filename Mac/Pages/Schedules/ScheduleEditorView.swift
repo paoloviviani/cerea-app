@@ -282,14 +282,11 @@ struct ScheduleEditorView: View {
                 .labelsHidden().fixedSize()
             }
             ResourceFormField(title: L("Permission mode"), help: draft.permission == .allowAll ? nil : permissionHelp) {
-                Picker(L("Permission mode"), selection: $editor.draft.permission) {
-                    if editor.offersSession { Text(L("The session's own")).tag(SchedulePermission.session) }
-                    if editor.offersPlan { Text(L("Plan")).tag(SchedulePermission.deny) }
-                    Text(L("Ask")).tag(SchedulePermission.ask)
-                    Text(L("Auto")).tag(SchedulePermission.allow)
-                    if editor.offersAllow { Text(L("Allow")).tag(SchedulePermission.allowAll) }
+                // The choices in a row are wider than a small window's page.
+                ViewThatFits(in: .horizontal) {
+                    permissionPicker.pickerStyle(.segmented).fixedSize()
+                    permissionPicker.pickerStyle(.menu).fixedSize()
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
                 if draft.permission == .allowAll {
                     Label(permissionHelp, systemImage: "exclamationmark.triangle").textFont(12).foregroundStyle(Color.warn)
                         .fixedSize(horizontal: false, vertical: true)
@@ -300,6 +297,17 @@ struct ScheduleEditorView: View {
                 }
             }
         }
+    }
+
+    private var permissionPicker: some View {
+        Picker(L("Permission mode"), selection: $editor.draft.permission) {
+            if editor.offersSession { Text(L("The session's own")).tag(SchedulePermission.session) }
+            if editor.offersPlan { Text(L("Plan")).tag(SchedulePermission.deny) }
+            Text(L("Ask")).tag(SchedulePermission.ask)
+            Text(L("Auto")).tag(SchedulePermission.allow)
+            if editor.offersAllow { Text(L("Allow")).tag(SchedulePermission.allowAll) }
+        }
+        .labelsHidden()
     }
 
     private var permissionHelp: String {
