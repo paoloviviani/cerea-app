@@ -460,6 +460,47 @@ final class SchedulesTests: APITestCase {
         XCTAssertEqual(editor.draft.permission, .ask)
     }
 
+    func testOffItsSessionAScheduleIsOnPlanWhenTheUsersStepIsNotKnown() async throws {
+        context.revision = CereaClient.scheduleStepsRevision
+        routes { [server] r in
+            r.route == "/agents/auto-approval" ? .json(#"{"code":"internal_error","detail":"No."}"#, status: 500) : server.handle(r)
+        }
+        let editor = try await agentForm(#""sessionMode":"existing","agentId":"s1","permissionMode":"ask","step":"session""#)
+        editor.choose(session: "")
+        XCTAssertEqual(editor.draft.permission, .deny)
+        try await assertSent(editor, "deny", step: nil, mode: "plan")
+    }
+
+    func testOldSchedulesMoveAsBeforeWhereStepsAreKnown() async throws {
+        context.revision = CereaClient.scheduleStepsRevision
+        let old = #""sessionMode":"existing","agentId":"s1","permissionMode":"allow""#
+        var editor = try await agentForm(old)
+        try await assertSent(editor, "allow", step: nil, mode: nil)
+        editor = try await agentForm(old + #","step":"allow""#)
+        XCTAssertEqual(editor.draft.permission, .allowAll)
+        editor.choose(session: "")
+        XCTAssertEqual(editor.draft.permission, .deny)
+        editor.choose(session: "s1")
+        XCTAssertEqual(editor.draft.permission, .allowAll)
+        try await assertSent(editor, "allow", step: "allow", mode: nil)
+    }
+
+    func testTakingASessionAndLeavingItAgainIsNoChange() async {
+        context.revision = CereaClient.scheduleStepsRevision
+        startWith("auto")
+        let model = SchedulesModel(context)
+        model.new(ScheduleDraft(kind: .agent))
+        let editor = model.editor!
+        await editor.load()
+        await editor.choose(workspace: "w1")
+        editor.choose(session: "s1")
+        XCTAssertTrue(editor.unsaved)
+        editor.choose(session: "")
+        await editor.choose(workspace: "")
+        XCTAssertEqual(editor.draft.permission, .allow)
+        XCTAssertFalse(editor.unsaved)
+    }
+
     func testAnOlderServerIsOfferedAndSentNoStep() async throws {
         context.revision = CereaClient.scheduleStepsRevision - 1
         startWith("allow")

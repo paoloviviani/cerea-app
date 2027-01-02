@@ -292,8 +292,8 @@ public final class ScheduleEditorModel {
     @ObservationIgnored private var chatPermissionTouched = false
     /// The permission the user chose here, as opposed to what was filled in for them.
     @ObservationIgnored private var picked: SchedulePermission?
-    /// What the user's new sessions start with, and what was stored.
-    @ObservationIgnored private var usualStep = SchedulePermission.ask
+    /// What the user's new sessions start with, once read, and what was stored.
+    @ObservationIgnored private var usualStep: SchedulePermission?
     @ObservationIgnored private let storedStep: SchedulePermission?
     @ObservationIgnored private var agentModelTouched = false
     @ObservationIgnored private var modeChosen = false
@@ -417,9 +417,11 @@ public final class ScheduleEditorModel {
     private func step(for draft: ScheduleDraft) -> SchedulePermission? {
         let wanted: SchedulePermission
         if let picked { wanted = picked } else if editing == nil {
-            wanted = offersAllow ? .session : usualStep
+            wanted = offersAllow ? .session : usualStep ?? .ask
         } else if storedStep == .session { wanted = .session } else { return nil }
-        return wanted == .session && !draft.usesSession ? usualStep : wanted
+        guard wanted == .session, !draft.usesSession else { return wanted }
+        // Not known: taking an old schedule off its session must not loosen it.
+        return usualStep ?? (editing == nil ? .ask : .deny)
     }
 
     /// Moving an old schedule must not loosen it. Without a stored mode, only a session left where it was has one
