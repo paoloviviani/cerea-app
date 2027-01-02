@@ -148,9 +148,9 @@ struct ComputerAgentsBlock: View {
                 Label(L("Cerea's tools added"), systemImage: "checkmark").textFont(11)
                     .foregroundStyle(Color.inkMuted).fixedSize()
             } else if agent.tools?.known == .missing {
-                Button(L("Add Cerea's Tools")) { Task { await model.tools(true, for: agent.engine) } }
+                Button(L("Add Cerea's Tools in the Terminal")) { Task { await model.tools(true, for: agent.engine) } }
                     .controlSize(.small).fixedSize().disabled(model.changing)
-                    .accessibilityLabel(L("Add Cerea's tools to \(agent.name)"))
+                    .accessibilityLabel(L("Add Cerea's tools to \(agent.name) in the terminal"))
             }
         }
         if hasMenu(agent) {
