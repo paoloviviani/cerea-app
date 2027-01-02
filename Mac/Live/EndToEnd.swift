@@ -1834,7 +1834,38 @@ extension Walk {
         try check("the models are read again", count > 0 && model.problem == nil)
         await pause(1)
         try picture("88-computers-models-refreshed")
+        try await scheduleSteps(context, computer)
         try await approvalPolicy(context)
+    }
+
+    /// A schedule in a session, on the session's own permission and then on Allow: the server holds both.
+    private func scheduleSteps(_ context: PageContext, _ computer: String) async throws {
+        let model = SchedulesModel(context)
+        model.new(ScheduleDraft(kind: .agent))
+        guard let form = model.editor else { throw Failure(description: "no schedule form") }
+        await form.load()
+        await form.choose(computer: computer)
+        for workspace in form.workspaces where form.sessions.isEmpty { await form.choose(workspace: workspace.id) }
+        guard let session = form.sessions.first else { throw Failure(description: "no session to schedule") }
+        form.choose(session: session.id)
+        try check("a schedule in a session starts on the session's own permission", form.draft.permission == .session)
+        form.draft.name = "Walked schedule"
+        form.draft.prompt = "What is in this folder?"
+        var saved = await form.save()
+        var made: Schedule? { model.schedules.first { $0.name == "Walked schedule" } }
+        print("SCHEDULE \(String(describing: form.problem)) \(String(describing: form.failure)) \(String(describing: made?.target.agent))")
+        try check("the server holds it on the session's own", saved && made?.target.agent?.step == "session"
+                  && made?.target.agent?.permissionMode == "ask" && made?.target.agent?.modeId == nil)
+        guard let stored = made else { return }
+        model.edit(stored)
+        guard let again = model.editor else { throw Failure(description: "no schedule form") }
+        await again.load()
+        try check("it is shown as stored", again.draft.permission == .session && !again.unsaved)
+        again.draft.permission = .allowAll
+        saved = await again.save()
+        try check("and on Allow", saved && made?.target.agent?.step == "allow" && made?.target.agent?.permissionMode == "allow")
+        await model.delete(stored.id)
+        try check("the schedule is deleted", made == nil && model.problem == nil)
     }
 
     /// The approval model's threshold and policy are saved, read again by a page of its own, and put back.
