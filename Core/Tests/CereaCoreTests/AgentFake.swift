@@ -4,7 +4,7 @@ import XCTest
 
 /// The agents' part of a server, for the engine's tests.
 final class FakeAgents: @unchecked Sendable {
-    struct Answer { var status: Int; var code: String; var details: [String: Any]? = nil }
+    struct Answer { var status: Int; var code: String; var details: [String: Any]? = nil; var detail: String? = nil }
 
     private let lock = NSLock()
     var removed: [String] = []
@@ -20,6 +20,8 @@ final class FakeAgents: @unchecked Sendable {
     var subagents: [[String: Any]] = []
     var commands: [[String: Any]] = []
     var changes: [String: Any] = ["files": []]
+    var models: [[String: Any]] = [["id": "m1", "label": "One", "efforts": ["low"]],
+                                   ["id": "m2", "label": "Two", "isDefault": true, "efforts": []]]
     var modes: [[String: Any]] = [["id": "code", "label": "Code"]]
     var engines: [[String: Any]] = [["id": "claude"]]
     /// Routes a test adds.
@@ -99,7 +101,7 @@ final class FakeAgents: @unchecked Sendable {
         return locked {
             if let refuse { return problem(refuse.status, refuse.code) }
             let failing = fail.removeValue(forKey: route)
-            if let failing, lose.remove(route) == nil { return problem(failing.status, failing.code, failing.details) }
+            if let failing, lose.remove(route) == nil { return problem(failing.status, failing.code, failing.details, failing.detail) }
             let answer = serve(route, r, body)
             return failing.map { problem($0.status, $0.code) } ?? answer
         }
@@ -111,9 +113,11 @@ final class FakeAgents: @unchecked Sendable {
         return .json(object(out))
     }
 
-    private func problem(_ status: Int, _ code: String, _ details: [String: Any]? = nil) -> FakeCerea.Reply {
+    private func problem(_ status: Int, _ code: String, _ details: [String: Any]? = nil,
+                         _ detail: String? = nil) -> FakeCerea.Reply {
         var out: [String: Any] = ["status": status, "code": code, "title": code]
         if let details { out["details"] = details }
+        if let detail { out["detail"] = detail }
         return .json(object(out), status: status)
     }
 
@@ -163,8 +167,7 @@ final class FakeAgents: @unchecked Sendable {
         case "GET /agents/changes": return .json(object(changes))
         case "GET /agents/engines": return list(engines)
         case "GET /agents/engines/models":
-            return list([["id": "m1", "label": "One", "efforts": ["low"]],
-                         ["id": "m2", "label": "Two", "isDefault": true, "efforts": []]])
+            return list(models)
         case "GET /agents/engines/modes": return list(modes)
         default: return other?(route, r.query, body) ?? problem(404, "not_found")
         }

@@ -8,17 +8,29 @@ import Glibc
 @testable import CereaCore
 
 /// The tests' only use of real time: ends a test that hangs. A stuck await cannot be failed from
-/// outside, so the whole run stops, naming the test.
-final class Watchdog {
-    private let timer = DispatchSource.makeTimerSource(queue: .global())
+/// outside, so the whole run stops, naming the test. A thread, as libdispatch on Linux once crashed
+/// while it took down a source.
+final class Watchdog: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var stopped = false
 
     init(_ test: String, seconds: Int = 60) {
-        timer.schedule(deadline: .now() + .seconds(seconds))
-        timer.setEventHandler { fatalError("\(test) did not finish in \(seconds) s") }
-        timer.resume()
+        let end = Date(timeIntervalSinceNow: TimeInterval(seconds))
+        Thread.detachNewThread { [condition] in
+            condition.lock()
+            defer { condition.unlock() }
+            while !self.stopped {
+                if !condition.wait(until: end) && !self.stopped { fatalError("\(test) did not finish in \(seconds) s") }
+            }
+        }
     }
 
-    func stop() { timer.cancel() }
+    func stop() {
+        condition.lock()
+        stopped = true
+        condition.broadcast()
+        condition.unlock()
+    }
 }
 
 /// Time the tests move by hand.

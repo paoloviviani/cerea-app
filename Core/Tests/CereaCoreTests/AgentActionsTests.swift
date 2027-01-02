@@ -47,6 +47,30 @@ final class AgentActionsTests: AgentsEngineCase {
                        SessionAbilities(compact: true, undo: true, restoresFiles: false, redo: true))
     }
 
+    func testOpeningTheModelMenuReadsTheModelsAgainAndKeepsThemWhenThatFails() async {
+        let route = "GET /agents/engines/models"
+        await ready()
+        await until("models") { $0.open?.models.map(\.id) == ["m1", "m2"] }
+        let before = agents.calls(route).count
+        agents.edit {
+            $0.models = [["id": "m3", "label": "Three", "efforts": []]]
+            $0.fail[route] = .init(status: 504, code: "computer_did_not_answer")
+        }
+        engine.reloadModels(ref)
+        await wait("the failed read") { agents.calls(route).count > before }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(engine.state.open?.models.map(\.id), ["m1", "m2"])
+        agents.edit { $0.fail[route] = nil }
+        // A first one may still be read: then nothing is asked.
+        for _ in 0..<200 where engine.state.open?.models.map(\.id) != ["m3"] {
+            engine.reloadModels(ref)
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(engine.state.open?.models.map(\.id), ["m3"])
+        XCTAssertNil(agents.calls(route).last?.query["refresh"])
+        XCTAssertNil(engine.state.notice)
+    }
+
     func testAChosenModeIsSent() async {
         await ready()
         await until("modes") { $0.open?.modes.isEmpty == false }

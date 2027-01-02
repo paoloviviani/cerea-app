@@ -1825,6 +1825,15 @@ extension Walk {
         try picture("88-computers-agents")
         await model.tools(false, for: "opencode")
         try check("and removed", opencode?.tools?.known == .missing && model.problem == nil)
+        try check("the computer's agents can read their models again",
+                  store.agents.computers.first { $0.id == computer }?.abilities.modelRefresh == true)
+        if let agent = opencode { await model.refreshModels(agent) }
+        guard case .models(let count)? = model.refreshed["opencode"] else {
+            throw Failure(description: "no models: \(String(describing: model.problem))")
+        }
+        try check("the models are read again", count > 0 && model.problem == nil)
+        await pause(1)
+        try picture("88-computers-models-refreshed")
         try await approvalPolicy(context)
     }
 

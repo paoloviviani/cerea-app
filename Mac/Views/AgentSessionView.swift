@@ -48,11 +48,12 @@ struct AgentSessionView: View {
     }
 
     private func elsewhereReason(_ agent: String) -> String {
-        switch agent {
+        switch ComputerAgents.key(agent) ?? agent {
         case "opencode": L("opencode is still working on it somewhere else. If you continue, two turns run at once.")
         case "goose": L("goose changed it in the last two minutes, outside Cerea. If both work on it at once, one answer can be lost.")
+        case "claude": L("Claude Code has it open on that computer. If both work on it at once, turns can be lost.")
         case "": L("Another program may be working on it there.")
-        default: L("\(agent) may be working on it there.")
+        default: L("\(ComputerAgents.label(agent)) may be working on it there.")
         }
     }
 

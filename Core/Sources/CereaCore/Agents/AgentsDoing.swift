@@ -98,6 +98,13 @@ extension AgentsSpace {
         }
     }
 
+    /// The computer refused it before anything was sent. The server has only the one code for that and for
+    /// whatever else fails there, and knows it by the sentence too.
+    static func saysNotSent(_ error: any Error) -> Bool {
+        guard let error = error as? APIError, error.code.known == .upstream_error else { return false }
+        return error.detail.contains("nothing was sent")
+    }
+
     /// The view a message can be written into: nil where none can.
     func writable(_ ref: AgentRef) -> SessionView? {
         guard !closed, !lapsed, let view = views[ref], !view.gone, view.parent == nil,
@@ -362,9 +369,10 @@ extension AgentsSpace {
                 returnElsewhere(view)
                 return show(.send, .openInTerminal)
             }
-            guard Self.unsure(error) else {
+            guard Self.unsure(error), !Self.saysNotSent(error) else {
                 if let i = view.pending.firstIndex(where: { $0.id == id }) { view.pending[i].posted = false }
-                set(id, view, problem: Self.sendProblem(error), unsure: false)
+                // An earlier try may have arrived all the same: that doubt stays.
+                set(id, view, problem: Self.sendProblem(error))
                 return show(.send, error: error)
             }
             // It may have arrived: look before saying that it did not.

@@ -6,6 +6,8 @@ public enum CodeProblem: Error, Equatable, Sendable {
     case computerOffline
     /// The computer did not answer: what was asked for may have happened.
     case unsure
+    /// The same for what only reads.
+    case unanswered
     case notSupported
     /// A sign-in of the last 7 days is needed.
     case signIn

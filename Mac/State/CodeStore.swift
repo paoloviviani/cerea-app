@@ -125,6 +125,7 @@ extension LiveMapping {
         case .offline: L("The server didn't answer. Check your connection.")
         case .computerOffline: L("The computer is offline.")
         case .unsure: L("The computer didn't answer. It may have happened: look before trying again.")
+        case .unanswered: L("The computer didn't answer. Try again.")
         case .notSupported: L("This computer can't do that. galopin there may need an update.")
         case .signIn: L("Sign in again to use your computers.")
         case .notFound: L("It isn't there any more.")

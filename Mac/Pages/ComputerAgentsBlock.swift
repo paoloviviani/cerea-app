@@ -131,6 +131,12 @@ struct ComputerAgentsBlock: View {
                     }
                 }
                 if let line = line(agent) { small(line, .inkMuted) }
+                switch model.refreshed[agent.engine] {
+                case .reading: small(L("Reading the models…"), .inkMuted)
+                case .models(1): small(L("Up to date: 1 model."), .inkMuted)
+                case .models(let count): small(L("Up to date: \(count) models."), .inkMuted)
+                case nil: EmptyView()
+                }
                 if let detail = agent.detail, !detail.isEmpty { small(detail, .warn) }
                 if agent.tools?.known == .conflict {
                     small(L("This agent already has another entry named like Cerea's tools, so they are not added."), .warn)
@@ -161,14 +167,22 @@ struct ComputerAgentsBlock: View {
 
     private func mayBeDefault(_ agent: InstalledAgent) -> Bool { !agent.isDefault && agent.state == .ready }
 
+    private func mayRefresh(_ agent: InstalledAgent) -> Bool {
+        computer.abilities.modelRefresh && agent.state == .ready && agent.engineId != nil
+    }
+
     private func hasMenu(_ agent: InstalledAgent) -> Bool {
-        mayBeDefault(agent) || agent.canChangeSetup || agent.tools?.known == .installed
+        mayBeDefault(agent) || mayRefresh(agent) || agent.canChangeSetup || agent.tools?.known == .installed
     }
 
     @ViewBuilder private func agentMenu(_ agent: InstalledAgent, _ model: ComputerAgentsModel) -> some View {
         Group {
             if mayBeDefault(agent) {
                 Button(L("Make Default")) { Task { await model.makeDefault(agent: agent.engine) } }
+            }
+            if mayRefresh(agent) {
+                Button(L("Refresh Models")) { Task { await model.refreshModels(agent) } }
+                    .disabled(model.refreshed[agent.engine] == .reading)
             }
             if agent.canChangeSetup {
                 if agent.setup?.known == .own {
@@ -190,7 +204,7 @@ struct ComputerAgentsBlock: View {
             return L("\(name) will use the settings Cerea gives it, and ask as you choose in each session. Your own settings are not changed.")
         }
         let own = L("\(name) will use its own models, account and rules. It may edit files and run commands without asking you.")
-        // goose and Vibe can't be held to Plan on the user's own settings.
+        // goose, Vibe and Claude Code can't be held to Plan on the user's own settings.
         return own + " " + (change.agent.engine == "opencode" ? L("Plan still prevents changes.")
                             : L("Plan is not offered for it then."))
     }

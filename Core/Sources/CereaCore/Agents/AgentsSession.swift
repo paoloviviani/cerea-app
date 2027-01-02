@@ -63,6 +63,8 @@ final class SessionView {
     var models: [AgentEngineModel] = []
     /// What `models` are of.
     var modelsOf: String?
+    /// They are read again for the menu.
+    var reloadingModels = false
     var commands: [AgentCommandRecord]?
     /// Held while the list is read for the message box.
     var readingCommands = false
@@ -253,6 +255,24 @@ extension AgentsSpace {
             }
             guard let self, let view else { return }
             if case .success(let models)? = found { view.models = models } else { view.modelsOf = nil }
+            changed()
+        }
+    }
+
+    func reloadModels(_ ref: AgentRef) {
+        guard let view = views[ref], let record = view.record, view.parent == nil, !view.models.isEmpty,
+              !view.reloadingModels else { return }
+        view.reloadingModels = true
+        let client = client
+        Task { [weak self, weak view] in
+            let found = await self?.attempt {
+                try await client.agentModels(computer: ref.computer, engine: record.engineId, workspace: record.workspaceId)
+            }
+            guard let self, let view else { return }
+            view.reloadingModels = false
+            guard case .success(let models)? = found, !models.isEmpty, models != view.models,
+                  view.record?.engineId == record.engineId, view.record?.workspaceId == record.workspaceId else { return }
+            view.models = models
             changed()
         }
     }

@@ -132,10 +132,14 @@ extension CereaClient {
         [("computerId", computer), ("engineId", engine), ("workspaceId", workspace)]
     }
 
-    public func agentModels(computer: String, engine: String, workspace: String?) async throws -> [AgentEngineModel] {
+    /// With `refresh` the agent asks its providers again, which can take a minute. Only for a computer whose
+    /// `capabilities.modelRefresh` says so.
+    public func agentModels(computer: String, engine: String, workspace: String?,
+                            refresh: Bool = false) async throws -> [AgentEngineModel] {
         struct Answer: Decodable { @Lossy var items: [AgentEngineModel] }
         let answer: Answer = try await decode(Call(path: ["agents", "engines", "models"],
-                                                   query: Self.engineQuery(computer, engine, workspace),
+                                                   query: Self.engineQuery(computer, engine, workspace)
+                                                       + [("refresh", refresh ? "true" : nil)],
                                                    timeout: Self.computerWait))
         return answer.items
     }

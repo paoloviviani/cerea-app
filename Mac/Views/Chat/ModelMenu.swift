@@ -15,6 +15,7 @@ struct ModelMenu: View {
     let selectEffort: (String?) -> Void
     /// Nil where the level cannot go back to the default; else whether one is chosen.
     var chosen: Bool? = nil
+    var opened: () -> Void = {}
 
     @State private var open = false
     @State private var searching = false
@@ -37,6 +38,7 @@ struct ModelMenu: View {
             searching = false
             active = id
             open = true
+            opened()
         } label: {
             HStack(spacing: 4) {
                 if compact {
