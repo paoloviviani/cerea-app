@@ -4,6 +4,8 @@ import Foundation
 public struct ScheduleDraft: Equatable, Sendable {
     public static let longestName = 80, longestPrompt = 8000
     public static let newWorkspace = "__new__"
+    /// The modes that the permissions choose by themselves.
+    static let ofPermissions = ["build", "plan"]
 
     public enum Problem: Equatable, Sendable {
         case name, grant, chat, model, computer, workspace, folder, prompt, stopAfter
@@ -89,10 +91,10 @@ public struct ScheduleDraft: Equatable, Sendable {
             workspace = agent.workspaceId
             session = agent.sessionMode == "existing" ? agent.agentId ?? "" : ""
             engine = agent.engineId ?? ""
-            mode = agent.modeId.flatMap { ["build", "plan"].contains($0) ? nil : $0 } ?? ""
+            mode = agent.modeId.flatMap { Self.ofPermissions.contains($0) ? nil : $0 } ?? ""
             agentModel = agent.modelId ?? ""
             // A stored plan is Plan, whatever was stored beside it.
-            permission = agent.modeId == "plan" ? .deny : agent.permissionMode.flatMap(SchedulePermission.init) ?? .ask
+            permission = agent.modeId == "plan" ? .deny : SchedulePermission(agent)
             workspaceName = agent.names?.workspace ?? ""
             sessionName = agent.names?.agent ?? ""
         }
@@ -121,6 +123,8 @@ public struct ScheduleDraft: Equatable, Sendable {
     public var stopAfterRuns: Int? { Int(clean(stopAfter)) }
 
     public var makesWorkspace: Bool { workspace == Self.newWorkspace }
+    /// Every run goes to one session that is there already.
+    public var usesSession: Bool { !session.isEmpty && !makesWorkspace }
 
     /// What is missing, the first first. `grantMissing`: this server needs background access and
     /// the user's sign-in did not give it.
@@ -154,14 +158,16 @@ public struct ScheduleDraft: Equatable, Sendable {
             }
             return .object(["kind": .string("chat"), "chat": .object(chat)])
         }
-        let existing = !session.isEmpty && !makesWorkspace
+        let existing = usesSession
         var agent: [String: JSONValue] = [
             "computerId": .string(computer), "workspaceId": .string(workspace),
-            "sessionMode": .string(existing ? "existing" : "new"), "permissionMode": .string(permission.rawValue),
+            "sessionMode": .string(existing ? "existing" : "new"), "permissionMode": .string(permission.mode),
         ]
+        if let step = permission.step { agent["step"] = .string(step) }
         if existing { agent["agentId"] = .string(session) }
         if !existing && !engine.isEmpty { agent["engineId"] = .string(engine) }
-        if namingMode { agent["modeId"] = .string(mode.isEmpty ? (permission == .deny ? "plan" : "build") : mode) }
+        // Naming the mode of a permission would switch the session from its own.
+        if namingMode && (permission != .session || !mode.isEmpty && !Self.ofPermissions.contains(mode)) { agent["modeId"] = .string(mode.isEmpty ? (permission == .deny ? "plan" : "build") : mode) }
         if !agentModel.isEmpty { agent["modelId"] = .string(agentModel) }
         var names: [String: JSONValue] = [:]
         if !workspaceName.isEmpty { names["workspace"] = .string(workspaceName) }

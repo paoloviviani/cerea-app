@@ -46,14 +46,30 @@ struct SkillsPageView: View {
                         PagePart { Box(lazy: true) { ForEach(page.own) { row(page, $0) } } }
                     }
                     if !page.provided.isEmpty {
-                        PagePart(title: L("Built in (read only)")) {
-                            Box { ForEach(page.provided) { row(page, $0) } }
+                        PagePart {
+                            providedHeading(page)
+                            if page.providedShown { Box { ForEach(page.provided) { row(page, $0) } } }
                         }
                     }
                 }
             }
             .padding(.top, 4)
         }
+    }
+
+    private func providedHeading(_ page: SkillsPageModel) -> some View {
+        Button { page.providedShown.toggle() } label: {
+            HStack(spacing: 6) {
+                Text(L("Built-in skills (\(page.provided.count)) — read-only")).textFont(15, .semibold)
+                Image(systemName: "chevron.right").textFont(10, .semibold).foregroundStyle(Color.inkFaint)
+                    .rotationEffect(.degrees(page.providedShown ? 90 : 0)).accessibilityHidden(true)
+            }
+            .padding(.vertical, 3).padding(.horizontal, 6)
+        }
+        .buttonStyle(QuietButtonStyle())
+        .padding(.leading, -6)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(page.providedShown ? L("Expanded") : L("Collapsed"))
     }
 
     private func row(_ page: SkillsPageModel, _ skill: Skill) -> some View {

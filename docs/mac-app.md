@@ -406,7 +406,8 @@ UI text: short, user-side, says "users" not "people", no marketing.
   up. Extraction takes files only, not addresses, and a transcript is plain text: the API has no more.
 - Schedules (`Mac/Pages/Schedules`): for chats and agent sessions, also reached from a chat's and a session's
   menu, ⌘K and a chat's background work. Scheduled chats need access that is given on the web; a schedule
-  that lacks it says so.
+  that lacks it says so. From API revision 11 an agent's schedule can be on Allow or, in an existing session, on
+  "The session's own" (the contract's `step`); an older server is never sent either.
 - The Mac's notifications of scheduled runs and background tasks come from the event stream, so they arrive
   only while the app runs. Which to show is chosen in Settings, Notifications, and is off at first.
 

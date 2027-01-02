@@ -6,8 +6,9 @@ import Foundation
 enum SampleTools {
     static let features = ["schedules": true, "agents": true, "agentSchedules": true]
 
-    @MainActor static func context(unavailable: Bool = false, empty: Bool = false, noAccess: Bool = false) -> PageContext? {
-        PageContext.sample(features: features) { method, path, query in
+    @MainActor static func context(unavailable: Bool = false, empty: Bool = false, noAccess: Bool = false,
+                                   revision: Int = 0) -> PageContext? {
+        PageContext.sample(features: features, revision: revision) { method, path, query in
             guard method == "GET" else { return (204, "") }
             switch path {
             case "tools": return (200, unavailable ? noTools : status)
