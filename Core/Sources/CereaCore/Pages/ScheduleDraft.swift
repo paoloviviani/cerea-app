@@ -4,6 +4,8 @@ import Foundation
 public struct ScheduleDraft: Equatable, Sendable {
     public static let longestName = 80, longestPrompt = 8000
     public static let newWorkspace = "__new__"
+    /// The modes that the permissions choose by themselves.
+    static let ofPermissions = ["build", "plan"]
 
     public enum Problem: Equatable, Sendable {
         case name, grant, chat, model, computer, workspace, folder, prompt, stopAfter
@@ -89,7 +91,7 @@ public struct ScheduleDraft: Equatable, Sendable {
             workspace = agent.workspaceId
             session = agent.sessionMode == "existing" ? agent.agentId ?? "" : ""
             engine = agent.engineId ?? ""
-            mode = agent.modeId.flatMap { ["build", "plan"].contains($0) ? nil : $0 } ?? ""
+            mode = agent.modeId.flatMap { Self.ofPermissions.contains($0) ? nil : $0 } ?? ""
             agentModel = agent.modelId ?? ""
             // A stored plan is Plan, whatever was stored beside it.
             permission = agent.modeId == "plan" ? .deny : SchedulePermission(agent)
@@ -165,7 +167,7 @@ public struct ScheduleDraft: Equatable, Sendable {
         if existing { agent["agentId"] = .string(session) }
         if !existing && !engine.isEmpty { agent["engineId"] = .string(engine) }
         // Naming the mode of a permission would switch the session from its own.
-        if namingMode && (permission != .session || !mode.isEmpty && !AgentModes.isDriven(mode)) { agent["modeId"] = .string(mode.isEmpty ? (permission == .deny ? "plan" : "build") : mode) }
+        if namingMode && (permission != .session || !mode.isEmpty && !Self.ofPermissions.contains(mode)) { agent["modeId"] = .string(mode.isEmpty ? (permission == .deny ? "plan" : "build") : mode) }
         if !agentModel.isEmpty { agent["modelId"] = .string(agentModel) }
         var names: [String: JSONValue] = [:]
         if !workspaceName.isEmpty { names["workspace"] = .string(workspaceName) }

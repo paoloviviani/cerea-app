@@ -451,8 +451,13 @@ final class SchedulesTests: APITestCase {
         XCTAssertEqual(editor.draft.permission, .allowAll)
         try await assertSent(editor, "allow", step: "allow", mode: "build")
         // An agent of the user's own stays with the session's own step; another engine's usual mode does not.
+        func session(on engine: String) {
+            server.list("/agents", [#"{"id":"s1","workspaceId":"w1","engineId":"\#(engine)","title":"Top","state":"idle"}"#])
+        }
+        session(on: "opencode")
         editor = try await agentForm(own + #","modeId":"docs""#, modes: ["build", "plan", "docs"])
         try await assertSent(editor, "ask", step: "session", mode: "docs")
+        session(on: "acp:goose")
         editor = try await agentForm(own, engine: "acp:goose", modes: ["approve", "auto"])
         try await assertSent(editor, "ask", step: "session", mode: nil)
         // A step beside another permission says nothing.
