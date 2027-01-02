@@ -158,10 +158,10 @@ final class SeveralAgentsTests: CodeModelCase {
         await model.load()
         await model.refreshModels(model.agents[0])
         XCTAssertEqual(model.refreshed, ["opencode": .models(2)])
-        server.on("PUT /agents/installed", Scripted.problem(409, "computer_offline"))
+        server.on("PUT /agents/installed/setup", Scripted.problem(409, "computer_offline"))
         await model.use(.own, for: "opencode")
         XCTAssertEqual(model.refreshed, ["opencode": .models(2)], "nothing was changed")
-        server.on("PUT /agents/installed", Scripted.problem(504, "computer_did_not_answer"))
+        server.on("PUT /agents/installed/setup", Scripted.problem(504, "computer_did_not_answer"))
         await model.use(.own, for: "opencode")
         XCTAssertEqual(model.refreshed, [:], "it may have changed")
 
@@ -173,7 +173,7 @@ final class SeveralAgentsTests: CodeModelCase {
         let agent = model.agents[0]
         let refreshing = Task { await model.refreshModels(agent) }
         await wait("the reading") { model.refreshed["opencode"] == .reading }
-        server.on("PUT /agents/installed", installed([Self.agent("opencode", default: true)]))
+        server.on("PUT /agents/installed/setup", installed([Self.agent("opencode", default: true)]))
         await model.use(.own, for: "opencode")
         XCTAssertEqual(model.refreshed, [:])
         gate.signal()
