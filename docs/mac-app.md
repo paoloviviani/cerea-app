@@ -246,6 +246,8 @@ ready one can be made the default, and the delegate profiles. While an agent sta
 Where the computer says `capabilities.modelRefresh` (Cerea from revision 11), a ready agent's menu has "Refresh
 Models": the agent asks its providers again, and its row says how many models it has now. Opening a session's model
 menu reads that list again without asking the providers, and keeps the old one when that fails.
+Claude Code is one of the agents from Cerea's PR 1015 on. galopin finds the user's own install; the app installs none
+and offers no sign-in for it. A message the computer refused with "nothing was sent" shows the computer's sentence.
 Session rows of a computer with several agents name theirs. "New Coding Session" has an "Agent" menu, with the
 computer's profiles.
 

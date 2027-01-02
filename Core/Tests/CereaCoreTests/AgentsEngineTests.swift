@@ -179,6 +179,23 @@ final class AgentsSessionTests: AgentsEngineCase {
         XCTAssertEqual(agents.calls("POST /agents/messages").count, 1)
     }
 
+    /// The session's model is gone: the computer's words are shown, and another can be chosen.
+    func testWhatTheComputerRefusedToSendSaysWhyAndGoesOnAnotherModel() async throws {
+        let why = "This session's model is no longer available, so nothing was sent. Choose another model."
+        agents.fail["POST /agents/messages"] = .init(status: 502, code: "upstream_error", detail: why)
+        serve(); make()
+        await openSession()
+        XCTAssertTrue(engine.send("Hello", to: ref))
+        await until { $0.open?.messages.last?.blocks.contains(.notSent(.server(why))) == true }
+        XCTAssertEqual(engine.state.notice?.problem, .server(why))
+        await until { $0.open?.models.map(\.id) == ["m1", "m2"] }
+        agents.edit { $0.fail["POST /agents/messages"] = nil }
+        engine.setModel("m2", of: ref)
+        await wait("the model") { agents.calls("PATCH /agents").last?.body["model"] as? String == "m2" }
+        engine.retry(try XCTUnwrap(engine.state.open?.messages.last?.id), of: ref)
+        await wait("the second post") { agents.calls("POST /agents/messages").count == 2 }
+    }
+
     func testOneThatDidNotArriveIsSaidSoAndSentAgainOnlyByTheUser() async throws {
         agents.fail["POST /agents/messages"] = .init(status: 504, code: "computer_did_not_answer")
         serve(); make()
