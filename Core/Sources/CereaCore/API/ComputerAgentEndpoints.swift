@@ -6,7 +6,7 @@ public struct InstalledAgent: Decodable, Hashable, Sendable, Identifiable {
     public enum Setup: String, Sendable { case cerea, own }
     /// `conflict`: another entry of the agent's has their name.
     public enum Tools: String, Sendable { case installed, missing, conflict }
-    /// galopin's name for it: `opencode`, `vibe`, `goose`.
+    /// galopin's name for it: `opencode`, `vibe`, `goose`, `claude`.
     public var engine: String
     public var name: String
     /// The agent it runs as, once it runs.

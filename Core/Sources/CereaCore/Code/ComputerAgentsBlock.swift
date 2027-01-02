@@ -33,6 +33,8 @@ public final class ComputerAgentsModel {
     @ObservationIgnored private var reading = 0
     /// How often each agent's settings were changed here.
     @ObservationIgnored private var setups: [String: Int] = [:]
+    /// How often the models were refreshed, by the agent's id.
+    @ObservationIgnored private var refreshes: [String: Int] = [:]
     @ObservationIgnored private let context: PageContext
     @ObservationIgnored public let computer: String
     @ObservationIgnored private let pacing: Pacing
@@ -99,7 +101,7 @@ public final class ComputerAgentsModel {
     }
 
     private func readModels(of agents: [InstalledAgent], mine: Int) async {
-        let client = context.client, id = computer
+        let client = context.client, id = computer, before = refreshes
         let found = await withTaskGroup(of: (String, [AgentEngineModel]?).self,
                                         returning: [String: [AgentEngineModel]].self) { group in
             for engine in agents.compactMap(\.engineId) {
@@ -112,7 +114,8 @@ public final class ComputerAgentsModel {
             return out
         }
         guard mine == reading else { return }
-        listed = found
+        // One refreshed since has the newer list.
+        listed = found.merging(listed.filter { refreshes[$0.key] != before[$0.key] }) { _, newer in newer }
     }
 
     /// While an agent starts, every 4 seconds. Cancelled with the view that runs it.
@@ -151,10 +154,11 @@ public final class ComputerAgentsModel {
         switch found {
         case .success(let models):
             listed[id] = models
+            refreshes[id, default: 0] += 1
             refreshed[engine] = .models(models.count)
         case .failure(let failed):
             refreshed[engine] = nil
-            problem = failed
+            problem = failed == .unsure ? .unanswered : failed
         case nil: refreshed[engine] = nil
         }
     }
@@ -162,13 +166,14 @@ public final class ComputerAgentsModel {
     /// The agent restarts: it is read until it is ready again.
     public func use(_ setup: InstalledAgent.Setup, for engine: String) async {
         let client = context.client, id = computer
+        guard !changing else { return }
+        // A refresh that still runs is of the list of before.
+        setups[engine, default: 0] += 1
+        if refreshed[engine] == .reading { refreshed[engine] = nil }
         let changed = await change(restarts: true) {
             try await client.setAgentSetup(computer: id, engine: engine, setup)
         }
-        guard changed else { return }
-        // Another list now.
-        setups[engine, default: 0] += 1
-        refreshed[engine] = nil
+        if changed || problem == .unsure { refreshed[engine] = nil }
     }
 
     public func tools(_ install: Bool, for engine: String) async {

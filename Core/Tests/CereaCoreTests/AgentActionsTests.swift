@@ -61,7 +61,7 @@ final class AgentActionsTests: AgentsEngineCase {
         try? await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(engine.state.open?.models.map(\.id), ["m1", "m2"])
         agents.edit { $0.fail[route] = nil }
-        // One that is still being read is not asked for twice.
+        // A first one may still be read: then nothing is asked.
         for _ in 0..<200 where engine.state.open?.models.map(\.id) != ["m3"] {
             engine.reloadModels(ref)
             try? await Task.sleep(nanoseconds: 10_000_000)

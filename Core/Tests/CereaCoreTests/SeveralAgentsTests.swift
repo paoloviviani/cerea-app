@@ -147,7 +147,7 @@ final class SeveralAgentsTests: CodeModelCase {
         server.on("GET /agents/engines/models", Scripted.problem(504, "computer_did_not_answer"))
         await model.refreshModels(model.agents[0])
         XCTAssertEqual(model.refreshed, [:])
-        XCTAssertNotNil(model.problem)
+        XCTAssertEqual(model.problem, .unanswered)
         XCTAssertEqual(model.profiles.map(\.model), ["Three"])
     }
 
@@ -158,9 +158,12 @@ final class SeveralAgentsTests: CodeModelCase {
         await model.load()
         await model.refreshModels(model.agents[0])
         XCTAssertEqual(model.refreshed, ["opencode": .models(2)])
-        server.on("PUT /agents/installed", Scripted.problem(504, "computer_did_not_answer"))
+        server.on("PUT /agents/installed", Scripted.problem(409, "computer_offline"))
         await model.use(.own, for: "opencode")
         XCTAssertEqual(model.refreshed, ["opencode": .models(2)], "nothing was changed")
+        server.on("PUT /agents/installed", Scripted.problem(504, "computer_did_not_answer"))
+        await model.use(.own, for: "opencode")
+        XCTAssertEqual(model.refreshed, [:], "it may have changed")
 
         let gate = DispatchSemaphore(value: 0)
         routes { [server] request in
@@ -176,6 +179,29 @@ final class SeveralAgentsTests: CodeModelCase {
         gate.signal()
         await refreshing.value
         XCTAssertEqual(model.refreshed, [:])
+        XCTAssertNil(model.problem)
+    }
+
+    func testASlowReadDoesNotReplaceARefreshedList() async {
+        server.on("GET /agents/installed", installed([Self.agent("opencode", default: true)]))
+        scriptProfiles([["name": "a", "modelId": "m3"]])
+        let gate = DispatchSemaphore(value: 0)
+        routes { [server] request in
+            guard request.route == "/agents/engines/models" else { return server.handle(request) }
+            if request.query["refresh"] == "true" {
+                return Scripted.json(["items": [["id": "m3", "label": "Three", "efforts": []]]])
+            }
+            gate.wait()
+            return server.handle(request)
+        }
+        let model = block()
+        let loading = Task { await model.load() }
+        await wait("the profiles") { model.hasProfiles }
+        await model.refreshModels(model.agents[0])
+        XCTAssertEqual(model.profiles.map(\.model), ["Three"])
+        gate.signal()
+        await loading.value
+        XCTAssertEqual(model.profiles.map(\.model), ["Three"])
     }
 
     func testAStartingAgentIsReadUntilItIsReady() async {

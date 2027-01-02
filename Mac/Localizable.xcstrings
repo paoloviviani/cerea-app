@@ -2187,6 +2187,7 @@
     "The computer can't be asked right now: this is an earlier copy.": {},
     "The computer couldn't tell what this session changed: these are the folder's uncommitted changes.": {},
     "The computer didn't answer. It may have happened: look before trying again.": {},
+    "The computer didn't answer. Try again.": {},
     "The computer didn't take the permissions you chose, so the message wasn't sent.": {},
     "The computer is not reachable": {},
     "The computer is not reachable. What you type now is lost.": {},
