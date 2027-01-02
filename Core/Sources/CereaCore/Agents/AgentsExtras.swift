@@ -16,6 +16,7 @@ extension AgentsSpace {
         out.git = has("git"); out.terminal = has("terminal")
         out.delegateProfiles = has("delegateProfiles")
         out.agents = has("agents")
+        out.modelRefresh = has("modelRefresh")
         out.agentTools = detail.policy?["agentTools"]?.string != "denied"
         if let policy = detail.policy {
             if policy["files"]?.string == "off" { out.files = false; out.search = false; out.upload = false; out.download = false }

@@ -243,6 +243,9 @@ From revision 10, an online computer that runs several agents has a block under 
 (`Mac/Pages/ComputerAgentsBlock.swift` over `Code/ComputerAgentsBlock.swift`), folded at first and remembered per
 computer. Folded, it names the agents, marks a failed one and counts the profiles. Open, it lists the agents, where a
 ready one can be made the default, and the delegate profiles. While an agent starts it is read every 4 seconds.
+Where the computer says `capabilities.modelRefresh` (Cerea from revision 11), a ready agent's menu has "Refresh
+Models": the agent asks its providers again, and its row says how many models it has now. Opening a session's model
+menu reads that list again without asking the providers, and keeps the old one when that fails.
 Session rows of a computer with several agents name theirs. "New Coding Session" has an "Agent" menu, with the
 computer's profiles.
 

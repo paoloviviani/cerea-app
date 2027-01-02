@@ -508,6 +508,16 @@ enum PictureRunner {
             store.openAgentBlocks = [SampleAgents.laptop]
             store.page = .agentsStart
         }),
+        Shot(name: "346-computers-agents-refreshed", settle: 1.6, prepare: severalAgents { store, _ in
+            store.openAgentBlocks = [SampleAgents.laptop]
+            store.page = .agentsStart
+            guard let context = store.pages,
+                  let laptop = store.agents.computers.first(where: { $0.id == SampleAgents.laptop }) else { return }
+            let model = store.code.model(context, "agents/" + laptop.id) { context in
+                ComputerAgentsModel(context, computer: laptop.id, running: laptop.running, profiles: true)
+            }
+            for agent in model.agents { Task { await model.refreshModels(agent) } }
+        }),
         // The administrator allows no models outside Pystino.
         Shot(name: "346-computers-held", settle: 1.6, prepare: severalAgents(ownModels: false) { store, _ in
             store.page = .agentsStart

@@ -176,6 +176,7 @@ public final class AgentsEngine: AgentsActions {
     }
     public func setPermissions(_ permissions: AgentPermissions, of ref: AgentRef) { space?.setPermissions(permissions, of: ref) }
     public func setModel(_ id: String, of ref: AgentRef) { space?.setModel(id, of: ref) }
+    public func reloadModels(_ ref: AgentRef) { space?.reloadModels(ref) }
     public func setMode(_ id: String, of ref: AgentRef) { space?.setMode(id, of: ref) }
     public func stopAndSend(_ text: String, to ref: AgentRef) -> Bool { space?.stopAndSend(text, to: ref) ?? false }
     public func compact(_ ref: AgentRef) { space?.compact(ref) }

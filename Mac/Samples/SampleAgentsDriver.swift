@@ -118,6 +118,7 @@ extension SampleDriver: AgentsActions {
 
     func setPermissions(_ permissions: AgentPermissions, of ref: AgentRef) { changeSession(ref) { $0.permissions = permissions } }
     func setModel(_ id: String, of ref: AgentRef) { changeSession(ref) { $0.modelID = id } }
+    func reloadModels(_ ref: AgentRef) {}
     func setEffort(_ effort: String?, of ref: AgentRef) { changeSession(ref) { $0.effort = effort } }
 
     func attach(_ files: [URL], temporary: Bool, to ref: AgentRef) {

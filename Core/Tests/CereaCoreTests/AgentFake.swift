@@ -20,6 +20,8 @@ final class FakeAgents: @unchecked Sendable {
     var subagents: [[String: Any]] = []
     var commands: [[String: Any]] = []
     var changes: [String: Any] = ["files": []]
+    var models: [[String: Any]] = [["id": "m1", "label": "One", "efforts": ["low"]],
+                                   ["id": "m2", "label": "Two", "isDefault": true, "efforts": []]]
     var modes: [[String: Any]] = [["id": "code", "label": "Code"]]
     var engines: [[String: Any]] = [["id": "claude"]]
     /// Routes a test adds.
@@ -163,8 +165,7 @@ final class FakeAgents: @unchecked Sendable {
         case "GET /agents/changes": return .json(object(changes))
         case "GET /agents/engines": return list(engines)
         case "GET /agents/engines/models":
-            return list([["id": "m1", "label": "One", "efforts": ["low"]],
-                         ["id": "m2", "label": "Two", "isDefault": true, "efforts": []]])
+            return list(models)
         case "GET /agents/engines/modes": return list(modes)
         default: return other?(route, r.query, body) ?? problem(404, "not_found")
         }

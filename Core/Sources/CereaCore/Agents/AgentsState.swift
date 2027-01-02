@@ -92,6 +92,8 @@ public struct ComputerAbilities: Equatable, Sendable {
     public var delegateProfiles = false
     /// Its galopin runs several coding agents.
     public var agents = false
+    /// Its agents can read their models again.
+    public var modelRefresh = false
     /// False where it was enrolled without agent tools.
     public var agentTools = true
     /// The folders under which folders may be opened; empty while not told.
@@ -546,6 +548,8 @@ public protocol AgentsActions: AnyObject {
     func tryAgain(_ message: String, text: String, of ref: AgentRef)
     func loadCommands(_ ref: AgentRef)
     func setModel(_ id: String, of ref: AgentRef)
+    /// Reads the models again for a menu that opens; the old ones stay when that fails.
+    func reloadModels(_ ref: AgentRef)
     func setEffort(_ effort: String?, of ref: AgentRef)
     func attach(_ files: [URL], temporary: Bool, to ref: AgentRef)
     func removeAttachment(_ id: String, of ref: AgentRef)

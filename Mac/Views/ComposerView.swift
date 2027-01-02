@@ -228,7 +228,8 @@ struct ComposerView: View {
             if !session.models.isEmpty {
                 ModelMenu(models: session.models, id: session.modelID, effort: session.effort, compact: compact,
                           session: true, select: { store.agentsActions?.setModel($0, of: ref) },
-                          selectEffort: { store.agentsActions?.setEffort($0, of: ref) })
+                          selectEffort: { store.agentsActions?.setEffort($0, of: ref) },
+                          opened: { store.agentsActions?.reloadModels(ref) })
             }
             let modes = AgentModes.offered(session.modes, current: session.modeID, engine: session.engineID,
                                            permissions: session.permissions, subagent: session.readOnly)

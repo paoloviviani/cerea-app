@@ -55,6 +55,8 @@ final class SeveralAgentsTests: CodeModelCase {
         XCTAssertEqual(ComputerAgents.agent(engine: nil, in: agents)?.id, "opencode")
         XCTAssertEqual(ComputerAgents.label("acp:vibe"), "Mistral Vibe")
         XCTAssertEqual(ComputerAgents.label("something"), "something")
+        XCTAssertEqual(ComputerAgents.label("acp:@agentclientprotocol/claude-agent-acp"), "Claude Code")
+        XCTAssertEqual(ComputerAgents.label("claude"), "Claude Code")
 
         let models = try JSONDecoder().decode([AgentEngineModel].self, from: Data(
             #"[{"id":"pystino/m","label":"M","efforts":[]},{"id":"own","label":"Own","efforts":[]}]"#.utf8))
@@ -125,6 +127,55 @@ final class SeveralAgentsTests: CodeModelCase {
         server.on("PUT /agents/installed", Scripted.problem(504, "computer_did_not_answer"))
         await model.makeDefault(agent: "opencode")
         XCTAssertEqual(model.problem, .unsure)
+    }
+
+    func testRefreshedModelsAreCountedAndNameTheProfiles() async {
+        server.on("GET /agents/installed", installed([Self.agent("opencode", default: true), Self.agent("vibe")]))
+        scriptProfiles([["name": "a", "modelId": "m3"]])
+        let model = block()
+        await model.load()
+        XCTAssertEqual(model.profiles.map(\.model), ["m3"])
+        XCTAssertTrue(server.calls("GET /agents/engines/models").allSatisfy { $0.query["refresh"] == nil })
+        server.on("GET /agents/engines/models", json: ["items": [["id": "m3", "label": "Three", "efforts": []]]])
+        await model.refreshModels(model.agents[0])
+        let asked = server.calls("GET /agents/engines/models").last
+        XCTAssertEqual(asked?.query["refresh"], "true")
+        XCTAssertEqual(asked?.query["engineId"], "opencode")
+        XCTAssertEqual(model.refreshed, ["opencode": .models(1)])
+        XCTAssertEqual(model.profiles.map(\.model), ["Three"])
+
+        server.on("GET /agents/engines/models", Scripted.problem(504, "computer_did_not_answer"))
+        await model.refreshModels(model.agents[0])
+        XCTAssertEqual(model.refreshed, [:])
+        XCTAssertNotNil(model.problem)
+        XCTAssertEqual(model.profiles.map(\.model), ["Three"])
+    }
+
+    func testOtherSettingsEndWhatTheRefreshSaidAlsoOneStillRunning() async {
+        server.on("GET /agents/installed", installed([Self.agent("opencode", default: true)]))
+        scriptProfiles([])
+        let model = block(TestPacing().pacing)
+        await model.load()
+        await model.refreshModels(model.agents[0])
+        XCTAssertEqual(model.refreshed, ["opencode": .models(2)])
+        server.on("PUT /agents/installed", Scripted.problem(504, "computer_did_not_answer"))
+        await model.use(.own, for: "opencode")
+        XCTAssertEqual(model.refreshed, ["opencode": .models(2)], "nothing was changed")
+
+        let gate = DispatchSemaphore(value: 0)
+        routes { [server] request in
+            if request.route == "/agents/engines/models" { gate.wait() }
+            return server.handle(request)
+        }
+        let agent = model.agents[0]
+        let refreshing = Task { await model.refreshModels(agent) }
+        await wait("the reading") { model.refreshed["opencode"] == .reading }
+        server.on("PUT /agents/installed", installed([Self.agent("opencode", default: true)]))
+        await model.use(.own, for: "opencode")
+        XCTAssertEqual(model.refreshed, [:])
+        gate.signal()
+        await refreshing.value
+        XCTAssertEqual(model.refreshed, [:])
     }
 
     func testAStartingAgentIsReadUntilItIsReady() async {

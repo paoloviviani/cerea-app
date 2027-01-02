@@ -279,6 +279,7 @@ enum SampleAgents {
     static func withSeveralAgents(_ state: inout AgentsViewState) {
         guard let i = state.computers.firstIndex(where: { $0.id == laptop }) else { return }
         state.computers[i].abilities.agents = true
+        state.computers[i].abilities.modelRefresh = true
         state.computers[i].abilities.delegateProfiles = true
         // Said only where the administrator does not allow them.
         state.computers[i].ownModelsPaired = true

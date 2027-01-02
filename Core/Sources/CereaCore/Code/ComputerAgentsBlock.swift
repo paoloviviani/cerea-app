@@ -15,10 +15,14 @@ public final class ComputerAgentsModel {
         public var id: String { name }
     }
 
+    public enum Refreshed: Equatable, Sendable { case reading, models(Int) }
+
     public private(set) var agents: [InstalledAgent]
     public private(set) var changing = false
     /// What the last read or change said.
     public private(set) var problem: CodeProblem?
+    /// What "Refresh Models" found, by `engine`.
+    public private(set) var refreshed: [String: Refreshed] = [:]
     private var kept: DelegateProfileSet?
     /// Models by the id of the agent that offers them.
     private var listed: [String: [AgentEngineModel]] = [:]
@@ -27,6 +31,8 @@ public final class ComputerAgentsModel {
     @ObservationIgnored private var keepsProfiles: Bool
     /// An answer to an older read is dropped.
     @ObservationIgnored private var reading = 0
+    /// How often each agent's settings were changed here.
+    @ObservationIgnored private var setups: [String: Int] = [:]
     @ObservationIgnored private let context: PageContext
     @ObservationIgnored public let computer: String
     @ObservationIgnored private let pacing: Pacing
@@ -131,10 +137,38 @@ public final class ComputerAgentsModel {
         await change(restarts: true) { try await client.setDefaultAgent(computer: id, engine: engine) }
     }
 
+    /// The agent asks its providers again. Another agent can be read meanwhile.
+    public func refreshModels(_ agent: InstalledAgent) async {
+        guard let id = agent.engineId, refreshed[agent.engine] != .reading else { return }
+        let engine = agent.engine, client = context.client, computer = computer, setup = setups[engine, default: 0]
+        refreshed[engine] = .reading
+        problem = nil
+        let found = await context.code {
+            try await client.agentModels(computer: computer, engine: id, workspace: nil, refresh: true)
+        }
+        // Its settings changed meanwhile: this is the list of the others.
+        guard setups[engine, default: 0] == setup else { return }
+        switch found {
+        case .success(let models):
+            listed[id] = models
+            refreshed[engine] = .models(models.count)
+        case .failure(let failed):
+            refreshed[engine] = nil
+            problem = failed
+        case nil: refreshed[engine] = nil
+        }
+    }
+
     /// The agent restarts: it is read until it is ready again.
     public func use(_ setup: InstalledAgent.Setup, for engine: String) async {
         let client = context.client, id = computer
-        await change(restarts: true) { try await client.setAgentSetup(computer: id, engine: engine, setup) }
+        let changed = await change(restarts: true) {
+            try await client.setAgentSetup(computer: id, engine: engine, setup)
+        }
+        guard changed else { return }
+        // Another list now.
+        setups[engine, default: 0] += 1
+        refreshed[engine] = nil
     }
 
     public func tools(_ install: Bool, for engine: String) async {
@@ -142,8 +176,10 @@ public final class ComputerAgentsModel {
         await change(restarts: false) { try await client.setAgentTools(computer: id, engine: engine, install: install) }
     }
 
-    private func change(restarts: Bool, _ ask: @escaping @Sendable () async throws -> [InstalledAgent]) async {
-        guard !changing else { return }
+    /// Whether it was done.
+    @discardableResult
+    private func change(restarts: Bool, _ ask: @escaping @Sendable () async throws -> [InstalledAgent]) async -> Bool {
+        guard !changing else { return false }
         changing = true
         problem = nil
         defer { changing = false }
@@ -151,15 +187,17 @@ public final class ComputerAgentsModel {
         case .success(let now):
             reading += 1
             agents = now
-            guard restarts else { return }
+            guard restarts else { return true }
             // The computer connects again before it says its new default.
             Task { [pacing, refresh] in
                 try? await pacing.sleep(1.5)
                 refresh()
             }
+            return true
         case .failure(let failed): problem = failed
         case nil: break
         }
+        return false
     }
 
     public func makeDefault(profile name: String) async {

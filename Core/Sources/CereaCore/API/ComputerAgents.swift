@@ -20,7 +20,7 @@ public struct RunningAgent: AgentBackend, Hashable, Sendable, Identifiable {
 
 /// Which of a computer's agents something is about, as on the web.
 public enum ComputerAgents {
-    /// The name galopin files an agent under (`opencode`, `vibe`, `goose`), nil for another.
+    /// The name galopin files an agent under (`opencode`, `vibe`, `goose`, `claude`), nil for another.
     public static func key(_ id: String) -> String? {
         var name = id.lowercased()
         if name.hasPrefix("acp:") { name = String(name.dropFirst(4)) }
@@ -28,6 +28,7 @@ public enum ComputerAgents {
         case "opencode": return "opencode"
         case "goose": return "goose"
         case "@mistralai/mistral-vibe", "mistral-vibe", "vibe": return "vibe"
+        case "@agentclientprotocol/claude-agent-acp", "claude", "claude code": return "claude"
         default: return nil
         }
     }
@@ -37,6 +38,7 @@ public enum ComputerAgents {
         case "opencode": "opencode"
         case "goose": "goose"
         case "vibe": "Mistral Vibe"
+        case "claude": "Claude Code"
         default: id
         }
     }
