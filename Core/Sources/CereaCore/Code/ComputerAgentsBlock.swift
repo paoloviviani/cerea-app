@@ -142,7 +142,7 @@ public final class ComputerAgentsModel {
 
     /// The agent asks its providers again. Another agent can be read meanwhile.
     public func refreshModels(_ agent: InstalledAgent) async {
-        guard let id = agent.engineId, refreshed[agent.engine] != .reading else { return }
+        guard !changing, let id = agent.engineId, refreshed[agent.engine] != .reading else { return }
         let engine = agent.engine, client = context.client, computer = computer, setup = setups[engine, default: 0]
         refreshed[engine] = .reading
         problem = nil

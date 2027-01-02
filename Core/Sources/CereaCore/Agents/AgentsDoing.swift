@@ -371,7 +371,8 @@ extension AgentsSpace {
             }
             guard Self.unsure(error), !Self.saysNotSent(error) else {
                 if let i = view.pending.firstIndex(where: { $0.id == id }) { view.pending[i].posted = false }
-                set(id, view, problem: Self.sendProblem(error), unsure: false)
+                // An earlier try may have arrived all the same: that doubt stays.
+                set(id, view, problem: Self.sendProblem(error))
                 return show(.send, error: error)
             }
             // It may have arrived: look before saying that it did not.
