@@ -14,7 +14,43 @@ public enum ScheduleRunStatus: String, Sendable {
 /// Where a chat schedule posts.
 public enum ScheduleChatMode: String, Sendable { case `continue`, new, dedicated }
 /// What a run may do with nobody there. `deny` is the agents' "Plan".
-public enum SchedulePermission: String, Sendable { case deny, ask, allow }
+/// What a run may do. `allow` is Auto for an agent, as the contract has it; `allowAll` is Allow there, and
+/// `session` whatever the schedule's own session is on. Chats have only `ask` and `allow`.
+public enum SchedulePermission: String, Sendable {
+    case deny, ask, allow, allowAll, session
+
+    init(_ agent: ScheduleTarget.Agent) {
+        // A step beside another permission says nothing.
+        switch (agent.permissionMode, agent.step) {
+        case ("allow", "allow"): self = .allowAll
+        case ("ask", "session") where agent.sessionMode == "existing": self = .session
+        case ("deny", _): self = .deny
+        case ("allow", _): self = .allow
+        default: self = .ask
+        }
+    }
+
+    /// The contract's `permissionMode`, which every server knows, and the `step` beside it.
+    var mode: String {
+        switch self {
+        case .deny: "deny"
+        case .ask, .session: "ask"
+        case .allow, .allowAll: "allow"
+        }
+    }
+    var step: String? {
+        switch self {
+        case .allowAll: "allow"
+        case .session: "session"
+        default: nil
+        }
+    }
+}
+
+extension CereaClient {
+    /// The revision of the contract from which an agent's schedule takes a `step`.
+    public static let scheduleStepsRevision = 11
+}
 
 public struct ScheduleRecurrence: Decodable, Hashable, Sendable {
     public struct Hours: Decodable, Hashable, Sendable { public var every: Int }
@@ -69,6 +105,8 @@ public struct ScheduleTarget: Decodable, Hashable, Sendable {
         public var modeId: String?
         public var modelId: String?
         public var permissionMode: String?
+        /// "allow" or "session", where `permissionMode` alone does not say it.
+        public var step: String?
         public var names: Names?
     }
     public var kind: String

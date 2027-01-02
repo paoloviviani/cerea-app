@@ -364,6 +364,113 @@ final class SchedulesTests: APITestCase {
         }
     }
 
+    // MARK: Allow and the session's own
+
+    private func target(_ editor: ScheduleEditorModel) async throws -> [String: JSONValue] {
+        let done = await editor.save()
+        XCTAssertTrue(done)
+        let line = try XCTUnwrap(server.sent.last { $0.contains(" /schedules") })
+        let body = try JSONDecoder().decode(JSONValue.self, from: Data(line[line.firstIndex(of: "{")!...].utf8))
+        guard case .object(let all) = body, case .object(let target)? = all["target"],
+              case .object(let agent)? = target["agent"] else { XCTFail(line); return [:] }
+        return agent
+    }
+
+    private func assertSent(_ editor: ScheduleEditorModel, _ permission: String, step: String?, mode: String?,
+                            line: UInt = #line) async throws {
+        let sent = try await target(editor)
+        XCTAssertEqual(sent["permissionMode"], .string(permission), line: line)
+        XCTAssertEqual(sent["step"], step.map { .string($0) }, line: line)
+        XCTAssertEqual(sent["modeId"], mode.map { .string($0) }, line: line)
+    }
+
+    private func startWith(_ step: String) {
+        routes { [server] r in
+            guard r.method == "GET", r.route == "/agents/auto-approval" else { return server.handle(r) }
+            return .json(#"{"settings":{"enabled":true,"threshold":0.8,"sessionStartStep":"\#(step)"},"frame":{"defaultInstructions":""}}"#)
+        }
+    }
+
+    func testANewScheduleStartsOnTheUsersStepOrTheSessionsOwn() async throws {
+        context.revision = CereaClient.scheduleStepsRevision
+        startWith("allow")
+        var editor = try await agentForm(nil)
+        XCTAssertEqual(editor.draft.permission, .allowAll)
+        XCTAssertFalse(editor.offersSession)
+        try await assertSent(editor, "allow", step: "allow", mode: "build")
+        editor = try await agentForm(nil)
+        editor.choose(session: "s1")
+        XCTAssertEqual(editor.draft.permission, .session)
+        XCTAssertTrue(editor.offersSession)
+        XCTAssertFalse(editor.comesBack)
+        try await assertSent(editor, "ask", step: "session", mode: nil)
+        // A new session has no step of its own, also when the user picked that.
+        editor = try await agentForm(nil)
+        editor.choose(session: "s1")
+        editor.draft.permission = .ask
+        XCTAssertTrue(editor.comesBack)
+        editor.draft.permission = .session
+        editor.choose(session: "")
+        XCTAssertEqual(editor.draft.permission, .allowAll)
+        editor.choose(session: "s1")
+        XCTAssertEqual(editor.draft.permission, .session)
+        // Auto is as it was.
+        editor.draft.permission = .allow
+        editor.choose(session: "")
+        try await assertSent(editor, "allow", step: nil, mode: "build")
+    }
+
+    func testScheduleThisSessionStartsOnItsOwnBeforeAnythingIsRead() {
+        context.revision = CereaClient.scheduleStepsRevision
+        let model = SchedulesModel(context)
+        var draft = ScheduleDraft(kind: .agent)
+        draft.computer = "d1"
+        draft.workspace = "w1"
+        draft.session = "s1"
+        model.new(draft)
+        XCTAssertEqual(model.editor?.draft.permission, .session)
+        XCTAssertEqual(model.editor?.unsaved, false)
+    }
+
+    func testStoredStepsAreShownAndSentAsTheyAre() async throws {
+        context.revision = CereaClient.scheduleStepsRevision
+        startWith("deny")
+        let own = #""sessionMode":"existing","agentId":"s1","permissionMode":"ask","step":"session""#
+        var editor = try await agentForm(own)
+        XCTAssertEqual(editor.draft.permission, .session)
+        try await assertSent(editor, "ask", step: "session", mode: nil)
+        // Off its session it is on the user's step, and back on it as it was.
+        editor = try await agentForm(own)
+        editor.choose(session: "")
+        XCTAssertEqual(editor.draft.permission, .deny)
+        editor.choose(session: "s1")
+        XCTAssertEqual(editor.draft.permission, .session)
+        editor.choose(session: "")
+        try await assertSent(editor, "deny", step: nil, mode: "plan")
+        editor = try await agentForm(#""sessionMode":"new","modeId":"build","permissionMode":"allow","step":"allow""#)
+        XCTAssertEqual(editor.draft.permission, .allowAll)
+        try await assertSent(editor, "allow", step: "allow", mode: "build")
+        // An agent of the user's own stays with the session's own step; another engine's usual mode does not.
+        editor = try await agentForm(own + #","modeId":"docs""#, modes: ["build", "plan", "docs"])
+        try await assertSent(editor, "ask", step: "session", mode: "docs")
+        editor = try await agentForm(own, engine: "acp:goose", modes: ["approve", "auto"])
+        try await assertSent(editor, "ask", step: "session", mode: nil)
+        // A step beside another permission says nothing.
+        editor = try await agentForm(#""sessionMode":"new","modeId":"build","permissionMode":"ask","step":"allow""#)
+        XCTAssertEqual(editor.draft.permission, .ask)
+    }
+
+    func testAnOlderServerIsOfferedAndSentNoStep() async throws {
+        context.revision = CereaClient.scheduleStepsRevision - 1
+        startWith("allow")
+        let editor = try await agentForm(nil)
+        XCTAssertEqual(editor.draft.permission, .allow)
+        editor.choose(session: "s1")
+        XCTAssertEqual(editor.draft.permission, .allow)
+        XCTAssertFalse(editor.offersAllow || editor.offersSession || editor.comesBack)
+        try await assertSent(editor, "allow", step: nil, mode: "build")
+    }
+
     func testAnAgentOfTheUsersOwnIsOfferedAndSentAsItIs() async throws {
         let editor = try await agentForm(nil, modes: ["build", "plan", "docs"])
         XCTAssertEqual(editor.modeChoices.map(\.id), ["docs"])

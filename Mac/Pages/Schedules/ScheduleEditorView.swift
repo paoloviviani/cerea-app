@@ -233,6 +233,7 @@ struct ScheduleEditorView: View {
     private var session: some View {
         ResourceFormField(title: L("Session"),
                           help: draft.session.isEmpty ? L("Each run starts a session titled “name · date” in this workspace.")
+                            : editor.offersSession ? L("Every run goes to this one session. Its agent and model are set from the choices below.")
                             : L("Every run goes to this one session; its mode, model and permission setting are set to the ones below.")) {
             Picker(L("Session"), selection: Binding(get: { draft.session }, set: { editor.choose(session: $0) })) {
                 Text(L("A new session each run")).tag("")
@@ -280,13 +281,23 @@ struct ScheduleEditorView: View {
                 }
                 .labelsHidden().fixedSize()
             }
-            ResourceFormField(title: L("Permission mode"), help: permissionHelp) {
+            ResourceFormField(title: L("Permission mode"), help: draft.permission == .allowAll ? nil : permissionHelp) {
                 Picker(L("Permission mode"), selection: $editor.draft.permission) {
+                    if editor.offersSession { Text(L("The session's own")).tag(SchedulePermission.session) }
                     if editor.offersPlan { Text(L("Plan")).tag(SchedulePermission.deny) }
                     Text(L("Ask")).tag(SchedulePermission.ask)
                     Text(L("Auto")).tag(SchedulePermission.allow)
+                    if editor.offersAllow { Text(L("Allow")).tag(SchedulePermission.allowAll) }
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
+                if draft.permission == .allowAll {
+                    Label(permissionHelp, systemImage: "exclamationmark.triangle").textFont(12).foregroundStyle(Color.warn)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if editor.comesBack {
+                    Text(L("The session's own permission setting comes back when the run ends.")).textFont(12)
+                        .foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -298,6 +309,8 @@ struct ScheduleEditorView: View {
         case .allow: store.fixedAutoPolicy
             ? L("Auto: most actions run. Commands, outside access and secrets go to your approval model if you chose one; without one, commands and secrets wait for you. Actions that are always refused stay refused.")
             : L("Auto: the riskier actions go to your approval model or come to you, as set in Resources, Approval model. Actions that are always refused stay refused.")
+        case .allowAll: L("The agent does not ask; only actions this computer always refuses are refused. It can read secrets and send them anywhere. Nobody is watching, so choose this only for work you trust.")
+        case .session: L("Each run uses the permission setting the session is on at that moment. If it is on Ask, the run waits at its first approval.")
         }
     }
 

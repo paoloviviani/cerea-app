@@ -235,7 +235,7 @@ public final class ScheduleEditorModel {
         didSet {
             guard !applying else { return }
             if draft.chatPermission != oldValue.chatPermission { chatPermissionTouched = true }
-            if draft.permission != oldValue.permission { permissionTouched = true }
+            if draft.permission != oldValue.permission { picked = draft.permission }
             if draft.agentModel != oldValue.agentModel { agentModelTouched = true }
             if draft.mode != oldValue.mode { modeChosen = !draft.mode.isEmpty }
             if draft.computer != oldValue.computer { computerTouched = true }
@@ -290,7 +290,11 @@ public final class ScheduleEditorModel {
     @ObservationIgnored private var agentDefaulted = false
     @ObservationIgnored private var applying = false
     @ObservationIgnored private var chatPermissionTouched = false
-    @ObservationIgnored private var permissionTouched = false
+    /// The permission the user chose here, as opposed to what was filled in for them.
+    @ObservationIgnored private var picked: SchedulePermission?
+    /// What the user's new sessions start with, and what was stored.
+    @ObservationIgnored private var usualStep = SchedulePermission.ask
+    @ObservationIgnored private let storedStep: SchedulePermission?
     @ObservationIgnored private var agentModelTouched = false
     @ObservationIgnored private var modeChosen = false
     @ObservationIgnored private var computerTouched = false
@@ -312,8 +316,10 @@ public final class ScheduleEditorModel {
         self.draft = draft
         baseline = draft
         self.editing = editing
+        storedStep = editing == nil ? nil : draft.permission
         choiceAgent = draft.engine
         self.chooseKind = chooseKind && context.has("schedules") && context.has("agentSchedules")
+        if editing == nil { followTarget() }
     }
 
     /// What the user wrote or chose would be lost by leaving. What loading fills in does not count.
@@ -331,7 +337,13 @@ public final class ScheduleEditorModel {
     public var computerOnline: Bool { computers.first { $0.id == draft.computer }?.online == true }
 
     private var severalAgents: Bool { context.revision >= CereaClient.severalAgentsRevision }
-    private var makesSessions: Bool { draft.session.isEmpty || draft.makesWorkspace }
+    private var makesSessions: Bool { !draft.usesSession }
+
+    /// Whether the server tells Allow from Auto, and can leave a session on its own permission.
+    public var offersAllow: Bool { context.revision >= CereaClient.scheduleStepsRevision }
+    public var offersSession: Bool { offersAllow && draft.usesSession }
+    /// The run changes its session's permission, until it ends.
+    public var comesBack: Bool { offersSession && draft.permission != .session }
 
     /// The agent of a new session each run.
     public var newAgent: String { draft.engine.isEmpty ? there.first?.id ?? "" : draft.engine }
@@ -384,7 +396,7 @@ public final class ScheduleEditorModel {
     /// switch the session it runs in, which could loosen it.
     private var keepsNoMode: Bool {
         guard let stored = editing?.target.agent, stored.modeId == nil else { return false }
-        return !moved(from: stored) && !permissionTouched && !modeChosen
+        return !moved(from: stored) && picked == nil && !modeChosen
     }
 
     /// Whether the runs go elsewhere than the stored schedule sends them.
@@ -400,11 +412,27 @@ public final class ScheduleEditorModel {
         return listed.isEmpty && stored.computerId == draft.computer ? there : listed
     }
 
+    /// The permission of this form, unless it is an old schedule's to follow: the user's pick, a stored "the
+    /// session's own", or for a new one where it runs. A new session each run has none of its own.
+    private func step(for draft: ScheduleDraft) -> SchedulePermission? {
+        let wanted: SchedulePermission
+        if let picked { wanted = picked } else if editing == nil {
+            wanted = offersAllow ? .session : usualStep
+        } else if storedStep == .session { wanted = .session } else { return nil }
+        return wanted == .session && !draft.usesSession ? usualStep : wanted
+    }
+
     /// Moving an old schedule must not loosen it. Without a stored mode, only a session left where it was has one
     /// of its own, and an agent of the user's own stays on its computer: anywhere else on opencode, or coming from
     /// it, the form is on Plan until the user picks a step. Between other engines, and back again, it is the stored step.
     private func followTarget() {
-        guard let stored = editing?.target.agent, !permissionTouched, !(stored.modeId.map(AgentModes.isDriven) ?? false)
+        if let step = step(for: draft) {
+            if draft.permission != step { apply { draft.permission = step } }
+            // What a new form starts with is not the user's.
+            if editing == nil, picked == nil, let start = self.step(for: baseline) { baseline.permission = start }
+            return
+        }
+        guard let stored = editing?.target.agent, !(stored.modeId.map(AgentModes.isDriven) ?? false)
         else { return }
         let away = moved(from: stored)
         let keeps = stored.modeId == nil ? !away && stored.sessionMode == "existing" : stored.computerId == draft.computer
@@ -415,19 +443,22 @@ public final class ScheduleEditorModel {
         let unpinned = severalAgents && stored.sessionMode != "existing" && stored.engineId == nil
             && stored.modeId == nil && storedAgents(stored).count > 1
         let plan = !keeps && (left || (engine != nil || away) && AgentModes.hasOwnAgents(engine)) || unpinned && !away
-        let step = plan ? .deny : stored.permissionMode.flatMap(SchedulePermission.init) ?? .ask
+        let step = plan ? .deny : SchedulePermission(stored)
         guard draft.permission != step else { return }
         // Away from what is stored, the form as opened keeps its own step.
         if away { apply { draft.permission = step } } else { prefill { $0.permission = step } }
     }
 
-    /// What is sent. Another engine's usual mode, which was filled in, must not stand over Plan.
+    /// What is sent. Another engine's usual mode, which was filled in, must not stand over Plan or the session's own.
     private var toSend: [String: JSONValue] {
         var draft = draft
         // Which one it is may not be known: an offline computer's session, or one not listed.
         let known = there.isEmpty ? computers.first { $0.id == draft.computer }?.agents ?? [] : there
         let agents = provider.map { [$0] } ?? known.map(\.id)
-        if draft.permission == .deny, agents.contains(where: { AgentModes.usual($0) == draft.mode }) { draft.mode = "" }
+        if draft.permission == .session, !AgentModes.hasOwnAgents(engine) { draft.mode = "" }
+        if [.deny, .session].contains(draft.permission), agents.contains(where: { AgentModes.usual($0) == draft.mode }) {
+            draft.mode = ""
+        }
         // Stored always, so that a later change of default does not move it. An older server knows no agent.
         draft.engine = severalAgents ? newAgent : ""
         return draft.body(namingMode: !keepsNoMode)
@@ -482,22 +513,22 @@ public final class ScheduleEditorModel {
         case .failure(let failure): computerProblem = failure
         case nil: return
         }
-        if editing == nil {
-            // A new one starts from the user's choices for new sessions.
+        // A new one starts from the user's choices for new sessions; one taken off its session falls back to them.
+        if editing == nil || offersAllow {
             if !agentDefaulted, case .success(let approval)? = await context.attempt({ try await client.autoApproval() }),
                !agentDefaulted {
                 agentDefaulted = true
-                if !permissionTouched {
-                    switch approval.settings.sessionStartStep {
-                    case "deny": prefill { $0.permission = .deny }
-                    case "ask": prefill { $0.permission = .ask }
-                    case "auto", "allow": prefill { $0.permission = .allow }
-                    default: break
-                    }
+                switch approval.settings.sessionStartStep {
+                case "deny": usualStep = .deny
+                case "auto": usualStep = .allow
+                case "allow": usualStep = offersAllow ? .allowAll : .allow
+                default: usualStep = .ask
                 }
-                if !agentModelTouched && draft.agentModel.isEmpty { wantedModel = approval.settings.sessionStartModel }
+                // An old one follows when its computer is read, below.
+                if editing == nil { followTarget() }
+                if editing == nil && !agentModelTouched && draft.agentModel.isEmpty { wantedModel = approval.settings.sessionStartModel }
             }
-            if !computerTouched && draft.computer.isEmpty && computers.count == 1 {
+            if editing == nil && !computerTouched && draft.computer.isEmpty && computers.count == 1 {
                 let only = computers[0].id
                 prefill { $0.computer = only }
             }
@@ -740,14 +771,15 @@ public final class ScheduleEditorModel {
     #if DEBUG
     /// Filled by hand, for pictures.
     public func fill(chatModels: [Choice] = [], mayAllow: Bool = false, access: ScheduleAccess? = nil,
-                     computers: [Computer] = [], workspaces: [Choice] = [], modes: [AgentChoice] = [],
-                     preview: SchedulePreview? = nil, problem: ScheduleDraft.Problem? = nil) {
+                     computers: [Computer] = [], workspaces: [Choice] = [], sessions: [Choice] = [],
+                     modes: [AgentChoice] = [], preview: SchedulePreview? = nil, problem: ScheduleDraft.Problem? = nil) {
         fixed = true
         self.chatModels = chatModels
         self.mayAllow = mayAllow
         self.access = access
         self.computers = computers
         self.workspaces = workspaces
+        self.sessions = sessions
         self.modes = modes
         self.preview = preview
         self.problem = problem

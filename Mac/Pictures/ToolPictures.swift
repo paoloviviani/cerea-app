@@ -5,9 +5,11 @@ import SwiftUI
 /// The Tools and the schedules: pictures 190 to 209.
 extension PictureRunner {
     private static func tool(_ page: ToolPage, unavailable: Bool = false, empty: Bool = false, noAccess: Bool = false,
+                             revision: Int = 0,
                              _ then: @escaping @MainActor (MacStore, PageContext) -> Void = { _, _ in }) -> (MacStore) -> Void {
         { store in
-            guard let context = SampleTools.context(unavailable: unavailable, empty: empty, noAccess: noAccess) else { return }
+            guard let context = SampleTools.context(unavailable: unavailable, empty: empty, noAccess: noAccess,
+                                                    revision: revision) else { return }
             store.pages = context
             store.page = .tools(page)
             then(store, context)
@@ -26,7 +28,8 @@ extension PictureRunner {
             chatModels: [.init(id: "example/swift-large", name: "Swift Large")], mayAllow: true,
             access: SampleTools.decoded(ScheduleAccess.self, #"{"required":true,"granted":false,"active":false}"#),
             computers: [.init(id: "m1", name: "Workstation", online: true)],
-            workspaces: [.init(id: "w1", name: "river-model")], modes: [.init(id: "plan", name: "Plan")],
+            workspaces: [.init(id: "w1", name: "river-model")],
+            sessions: [.init(id: "s1", name: "Fix the flow solver")], modes: [.init(id: "plan", name: "Plan")],
             preview: SampleTools.decoded(SchedulePreview.self,
                                          #"{"next":["2026-05-05T06:30:00Z","2026-05-06T06:30:00Z","2026-05-07T06:30:00Z"]}"#))
     }
@@ -47,6 +50,15 @@ extension PictureRunner {
         draft.repeats = .weekly
         draft.timezone = "UTC"
         return draft
+    }
+
+    private static func sessionDraft(_ step: SchedulePermission?) -> @MainActor (MacStore, PageContext) -> Void {
+        { store, context in
+            var draft = agentDraft
+            draft.session = "s1"
+            form(store, context, draft)
+            if let step { store.schedules(context).editor?.draft.permission = step }
+        }
     }
 
     static let toolShots: [Shot] = [
@@ -92,6 +104,10 @@ extension PictureRunner {
         Shot(name: "201-schedule-form-agent", prepare: tool(.schedules) { store, context in
             form(store, context, agentDraft)
         }),
+        Shot(name: "201-schedule-form-session", prepare: tool(.schedules, revision: CereaClient.scheduleStepsRevision,
+                                                              sessionDraft(nil))),
+        Shot(name: "201-schedule-form-allow", prepare: tool(.schedules, revision: CereaClient.scheduleStepsRevision,
+                                                            sessionDraft(.allowAll))),
         Shot(name: "202-schedules-sign-in", both: false, prepare: tool(.schedules) { store, context in
             store.schedules(context).fill([], needsSignIn: true)
         }),
