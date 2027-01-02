@@ -15,7 +15,7 @@ It covers what Cerea's web interface offers its users, natively.
   shown as the server's PDF.
 - **Resources and tools**: connectors, skills, knowledge, memory, assistants, schedules, dictation, usage and quotas.
 - **Coding agents**: sessions on paired computers, with changes, files, git and terminal.
-- **This Mac**: share folders, run connectors, and run coding agents (opencode, goose, Vibe) with the galopin
+- **This Mac**: share folders, run connectors, and run coding agents (opencode, goose, Vibe, Claude Code) with the galopin
   inside the app.
 
 It needs **macOS 14 or newer** and **Cerea 0.97.0 or newer** (it uses the public API v3). Some features need a newer
